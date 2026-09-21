@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""deckworker - the UNO Q's own service.
+
+The UNO Q keeps the hardware that is physically bolted to it: the Modulino Thermo and Movement on its Qwiic connector, reachable only
+through this board's arduino-router socket. This service owns that link and serves it over HTTP, so whatever runs the deck - deckd on
+this board today, deckd on the Pi 5 tomorrow - reads sensors the same way.
+
+  GET  /sensors   the latest reading (metric and US units, plus roll/pitch/g)
+  GET  /health    bridge state, microcontroller firmware, how many resets it has needed
+  POST /reset     reset the microcontroller (the recurring fix when its Bridge methods do not register)
+
+It also carries the watchdog: after a cold boot the sketch sometimes never registers with the router, and a reset clears it.
+"""
+import json, math, os, subprocess, sys, threading, time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bridge import Router
+
+VERSION = "0.1"
+SOCKET = os.environ.get("DECK_ROUTER_SOCKET", "/var/run/arduino-router.sock")
+RESET_CMD = os.environ.get("DECK_MCU_RESET", "/opt/openocd/bin/arduino-reset.sh")
+PORT = int(os.environ.get("DECK_WORKER_PORT", "8090"))
+POLL_HZ = float(os.environ.get("DECK_WORKER_POLL_HZ", "5"))
+
+
+class Sensors(threading.Thread):
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.lock = threading.Lock()
+        self.data = {"ok": False, "error": "starting", "t": 0}
+        self.resets = 0; self.mcu_version = None; self.last_reset = 0
+
+    def snapshot(self):
+        with self.lock: return dict(self.data)
+
+    def reset_mcu(self, reason="asked"):
+        self.last_reset = time.time(); self.resets += 1
+        try:
+            subprocess.run(RESET_CMD, shell=True, timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except Exception: return False
+
+    def run(self):
+        r = Router(SOCKET); down_since = None
+        while True:
+            try:
+                # "temperature,humidity,ax,ay,az,gx,gy,gz,flags"  flags bit0 = thermo present, bit1 = movement present
+                f = [float(x) for x in str(r.call("read_sensors")).split(",")]
+                flags = int(f[8]); out = {"ok": True, "t": time.time(), "flags": flags, "error": None}
+                if flags & 1:
+                    out["thermo"] = {"temperature": f[0], "temperature_f": f[0] * 9 / 5 + 32, "humidity": f[1]}
+                if flags & 2:
+                    ax, ay, az = f[2], f[3], f[4]
+                    out["move"] = {"ax": ax, "ay": ay, "az": az, "gx": f[5], "gy": f[6], "gz": f[7],
+                                   "roll": math.degrees(math.atan2(ay, az)),
+                                   "pitch": math.degrees(math.atan2(-ax, math.hypot(ay, az))),
+                                   "g": math.sqrt(ax * ax + ay * ay + az * az)}
+                if self.mcu_version is None:
+                    try: self.mcu_version = str(r.call("mcu_version"))
+                    except Exception: pass
+                with self.lock: self.data = out
+                down_since = None
+                time.sleep(1.0 / max(0.2, POLL_HZ))
+            except Exception as e:
+                with self.lock: self.data = {"ok": False, "error": str(e), "t": time.time()}
+                r.close(); time.sleep(2.0)
+                # After a cold power-up the sketch's registration sometimes never lands; a reset always fixes it.
+                down_since = down_since or time.time()
+                if "not available" in str(e) and time.time() - down_since > 25 and time.time() - self.last_reset > 90:
+                    self.reset_mcu("methods missing")
+
+
+def make_handler(sensors):
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, *a): pass
+
+        def _send(self, code, body):
+            body = json.dumps(body).encode()
+            self.send_response(code); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store")
+            self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path == "/sensors": self._send(200, sensors.snapshot())
+            elif path in ("/health", "/"):
+                d = sensors.snapshot()
+                self._send(200, {"service": "deckworker", "version": VERSION, "bridge_ok": bool(d.get("ok")),
+                                 "error": d.get("error"), "mcu_version": sensors.mcu_version, "resets": sensors.resets,
+                                 "age": round(time.time() - d.get("t", 0), 2) if d.get("t") else None})
+            else: self._send(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self.path.split("?")[0] == "/reset":
+                n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+                self._send(200, {"ok": sensors.reset_mcu("http"), "resets": sensors.resets})
+            else: self._send(404, {"error": "not found"})
+    return H
+
+
+def main():
+    s = Sensors(); s.start()
+    print("deckworker %s on port %d (bridge %s)" % (VERSION, PORT, SOCKET), flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(s)).serve_forever()
+
+
+if __name__ == "__main__": main()

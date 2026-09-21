@@ -126,9 +126,10 @@ voice:
   dictate_append: " "                     # typed after each dictated phrase
 
 sensors:
-  router_socket: "/var/run/arduino-router.sock"
+  # The Modulinos are only reachable from the UNO Q, so they are served by unoq/worker. Point this at wherever that board is:
+  # "http://127.0.0.1:8090" while deckd runs on the UNO Q, "http://Pansie.local:8090" once deckd moves to the Pi 5.
+  worker_url: "http://127.0.0.1:8090"
   poll_hz: 5
-  mcu_reset_cmd: "/opt/openocd/bin/arduino-reset.sh"     # run when the sketch's methods stay unavailable (no sudo needed); empty = never
 
 net:                         # WiFi link to the GIGA (keyboard/mouse events, voice, GPS, display forwarding, OTA)
   host: 0.0.0.0

@@ -25,6 +25,7 @@ mkdir -p ~/deckd ~/.config/deckd ~/.config/systemd/user ~/models
 ~/deckd-venv/bin/pip install -q esptool piper-tts faster-whisper
 [ -f ~/models/en_US-lessac-low.onnx ] || (cd ~/models && ~/deckd-venv/bin/python -m piper.download_voices en_US-lessac-low)
 cp -r "$HERE/deckd/." ~/deckd/
+mkdir -p ~/deckworker && cp -r "$HERE/worker/." ~/deckworker/
 [ -f ~/.config/deckd/config.yaml ] || printf '# local overrides for ~/deckd/config.yaml (kept across updates)\napi:\n  token: ""\nnet:\n  token: ""\n' > ~/.config/deckd/config.yaml
 
 # keyboard/mouse injection and serial ports without root
@@ -50,7 +51,22 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 EOF
+# deckworker serves the Modulinos over HTTP so whatever runs the deck - deckd here today, deckd on the Pi 5 later - reads them the same way
+cat > ~/.config/systemd/user/deckworker.service <<EOF
+[Unit]
+Description=AI Cyberdeck worker (UNO Q sensors)
+After=network.target
+
+[Service]
+ExecStart=%h/deckd-venv/bin/python %h/deckworker/worker.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
 systemctl --user daemon-reload
+systemctl --user enable deckworker
 systemctl --user enable deckd
 sudo loginctl enable-linger "$USER"
 echo
