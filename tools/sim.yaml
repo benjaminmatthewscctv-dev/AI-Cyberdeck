@@ -1,0 +1,5 @@
+# deckd overrides for a hardware-free test on the PC:  DECKD_CONFIG=tools/sim.yaml python unoq/deckd/main.py   +   python tools/sim_giga.py simtest
+net: { token: "simtest" }
+api: { port: 18080 }
+giga: { port: NONE }
+ai: { manage_server: false }

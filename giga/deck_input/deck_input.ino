@@ -1,0 +1,655 @@
+// AI Cyberdeck - input console for the Arduino GIGA R1 WiFi + GIGA Display Shield.
+//
+// The GIGA's USB-C port enumerates on the UNO Q as a composite device:
+//   * HID keyboard + mouse  -> the touch screen is an on-screen keyboard and a trackpad for the UNO Q's Linux desktop
+//   * CDC serial            -> a line protocol to the "deckd" service on the UNO Q (voice audio, GPS, macro buttons, status)
+//
+// Pages (tabs along the top):  KEYS  PAD  VOICE  DECK  INFO
+//   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
+//   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
+//   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply)
+//   DECK   12 macro buttons whose labels and actions are defined on the UNO Q (config.yaml)
+//   INFO   GPS fix, link state, counters
+//
+// Serial protocol, one line per message, fields separated by commas:
+//   GIGA -> Q   H,deck_input,<version>                     hello (at boot and in answer to "?")
+//               G,<fix>,<lat>,<lon>,<alt_m>,<sats>,<knots>,<course>,<hhmmss>,<ddmmyy>     once per second
+//               V,START,<DICTATE|ASK>,<rate>   A,<base64 s16le pcm>   V,STOP
+//               E,BTN,<n>      E,TTS_STOP      E,PAGE,<name>
+//   Q -> GIGA   T,<text>            type text through the HID keyboard (\n \t \\ escapes)
+//               K,<usage>,<mods>    raw HID key (hex)          M,<dx>,<dy>,<buttons>,<wheel>   mouse
+//               S,<text>            status line                R,<text>   assistant reply shown on the VOICE page
+//               B,<n>,<label>       label of macro button n    P  keep-alive      ?  request hello
+//
+// GPS: GPS TX -> any hardware RX pin (0, 19, 17 or 15). The port and baud rate are found automatically; both NMEA text and
+// u-blox UBX binary are decoded. The current module is a u-blox sending UBX at 115200 on pin 0 (RX0).
+
+#include <Arduino_GigaDisplay_GFX.h>
+#include <Arduino_GigaDisplayTouch.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSans9pt7b.h>
+#include <PDM.h>
+#include "PluggableUSBHID.h"
+#include "USBMouseKeyboard.h"
+#include "types.h"
+#include "net.h"
+
+#define FW_VERSION   "0.14"
+#define AUDIO_RATE   16000
+#define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
+
+// ---------------------------------------------------------------- HID
+class DeckHID : public USBMouseKeyboard {
+public:
+  DeckHID() : USBMouseKeyboard(false) {}
+  bool keyRaw(uint8_t usage, uint8_t mods) {            // press + release of one HID usage
+    HID_REPORT r; memset(r.data, 0, 9);
+    r.data[0] = REPORT_ID_KEYBOARD; r.data[1] = mods; r.data[3] = usage; r.length = 9;
+    if (!send(&r)) return false;
+    r.data[1] = 0; r.data[3] = 0;
+    return send(&r);
+  }
+};
+DeckHID usbhid;
+
+// Input goes to the UNO Q over WiFi (deckd injects it through uinput) when the control link is up, otherwise out of the USB-C port as HID.
+static void linkLine(const char *line) { if (netCtrlUp) netSend(line); else if (Serial) Serial.println(line); }
+class Input {
+  uint8_t held = 0;
+  void ev(const char *fmt, int a = 0, int b = 0, int c = 0) { char l[40]; snprintf(l, sizeof l, fmt, a, b, c); netSend(l); }
+public:
+  void keyRaw(uint8_t usage, uint8_t mods) { if (netCtrlUp) { flush(); ev("I,K,%d,%d", usage, mods); } else usbhid.keyRaw(usage, mods); }
+  int pendX = 0, pendY = 0, pendZ = 0;
+  void move(int dx, int dy) { if (netCtrlUp) { pendX += dx; pendY += dy; } else usbhid.move(dx, dy); }
+  void scroll(int z) { if (netCtrlUp) pendZ += z; else usbhid.scroll(z); }
+  void flush() {                                                    // called once per loop: the accumulated motion is one message
+    if (!netCtrlUp || (!pendX && !pendY && !pendZ)) return;
+    ev("I,M,%d,%d,%d", pendX, pendY, pendZ); pendX = pendY = pendZ = 0;
+  }
+  void click(uint8_t b) { if (netCtrlUp) { flush(); ev("I,C,%d", b); } else usbhid.click(b); }
+  void press(uint8_t b) { if (netCtrlUp) { flush(); ev("I,D,%d,1", b); } else usbhid.press(b); }
+  void release(uint8_t b) { if (netCtrlUp) { flush(); ev("I,D,%d,0", b); } else usbhid.release(b); }
+  void update(int dx, int dy, int b, int wh) { usbhid.update(dx, dy, b, wh); }
+};
+Input hid;
+
+enum { MOD_CTRL = 0x01, MOD_SHIFT = 0x02, MOD_ALT = 0x04, MOD_SUPER = 0x08 };
+
+// ASCII -> HID usage (+ shift). Returns 0 when the character has no key.
+static uint8_t asciiToUsage(char c, uint8_t *shift) {
+  *shift = 0;
+  if (c >= 'a' && c <= 'z') return 0x04 + (c - 'a');
+  if (c >= 'A' && c <= 'Z') { *shift = 1; return 0x04 + (c - 'A'); }
+  if (c >= '1' && c <= '9') return 0x1e + (c - '1');
+  if (c == '0') return 0x27;
+  const char *sd = "!@#$%^&*()"; const char *p = strchr(sd, c);
+  if (c && p) { *shift = 1; return 0x1e + (p - sd); }
+  static const struct { char plain, shifted; uint8_t usage; } t[] = {
+    {'-', '_', 0x2d}, {'=', '+', 0x2e}, {'[', '{', 0x2f}, {']', '}', 0x30}, {'\\', '|', 0x31}, {';', ':', 0x33},
+    {'\'', '"', 0x34}, {'`', '~', 0x35}, {',', '<', 0x36}, {'.', '>', 0x37}, {'/', '?', 0x38} };
+  for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+    if (c == t[i].plain) return t[i].usage;
+    if (c == t[i].shifted) { *shift = 1; return t[i].usage; }
+  }
+  switch (c) { case ' ': return 0x2c; case '\n': return 0x28; case '\t': return 0x2b; case 8: return 0x2a; case 27: return 0x29; case 127: return 0x4c; }
+  return 0;
+}
+static void typeChar(char c, uint8_t mods) {
+  uint8_t sh, u = asciiToUsage(c, &sh);
+  if (u) hid.keyRaw(u, mods | (sh ? MOD_SHIFT : 0));
+}
+
+// ---------------------------------------------------------------- display
+GigaDisplay_GFX tft;
+Arduino_GigaDisplayTouch touch;
+#define W 800
+#define H 480
+#define BAR_H 44
+static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3); }
+static uint16_t C_BG, C_KEY, C_KEY_HI, C_KEY_MOD, C_TEXT, C_DIM, C_ACC, C_OK, C_WARN, C_BAD, C_PANEL;
+
+static void textCentered(const char *s, int x, int y, int w, int h, const GFXfont *f, uint16_t col) {
+  int16_t bx, by; uint16_t bw, bh;
+  tft.setFont(f); tft.setTextSize(1); tft.setTextColor(col);
+  tft.getTextBounds(s, 0, 0, &bx, &by, &bw, &bh);
+  tft.setCursor(x + (w - (int)bw) / 2 - bx, y + (h - (int)bh) / 2 - by);
+  tft.print(s);
+}
+static void textAt(const char *s, int x, int y, const GFXfont *f, uint16_t col) {
+  tft.setFont(f); tft.setTextSize(1); tft.setTextColor(col); tft.setCursor(x, y); tft.print(s);
+}
+
+// ---------------------------------------------------------------- pages
+static const char *pageName[PG_COUNT] = { "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
+static Page page = PG_KEYS;
+static char statusLine[64] = "waiting for UNO Q";
+static char replyText[600] = "";
+static uint32_t lastRxMs = 0;
+static bool linked() { return lastRxMs && millis() - lastRxMs < 6000; }
+
+// ---------------------------------------------------------------- keyboard layout
+// code: printable ASCII, or one of the specials below. w is in half-key units; every row adds up to 30.
+enum { K_ESC = 0x100, K_BKSP, K_TAB, K_ENTER, K_DEL, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_SPACE, K_CTRL, K_SHIFT, K_ALT, K_SUPER, K_FN };
+static const Key row0[] = { {"Esc", 0, K_ESC, 2}, {"1", "!", '1', 2}, {"2", "@", '2', 2}, {"3", "#", '3', 2}, {"4", "$", '4', 2}, {"5", "%", '5', 2}, {"6", "^", '6', 2},
+  {"7", "&", '7', 2}, {"8", "*", '8', 2}, {"9", "(", '9', 2}, {"0", ")", '0', 2}, {"-", "_", '-', 2}, {"=", "+", '=', 2}, {"Bksp", 0, K_BKSP, 4} };
+static const Key row1[] = { {"Tab", 0, K_TAB, 3}, {"q", "Q", 'q', 2}, {"w", "W", 'w', 2}, {"e", "E", 'e', 2}, {"r", "R", 'r', 2}, {"t", "T", 't', 2}, {"y", "Y", 'y', 2},
+  {"u", "U", 'u', 2}, {"i", "I", 'i', 2}, {"o", "O", 'o', 2}, {"p", "P", 'p', 2}, {"[", "{", '[', 2}, {"]", "}", ']', 2}, {"\\", "|", '\\', 3} };
+static const Key row2[] = { {"Ctrl", 0, K_CTRL, 4}, {"a", "A", 'a', 2}, {"s", "S", 's', 2}, {"d", "D", 'd', 2}, {"f", "F", 'f', 2}, {"g", "G", 'g', 2}, {"h", "H", 'h', 2},
+  {"j", "J", 'j', 2}, {"k", "K", 'k', 2}, {"l", "L", 'l', 2}, {";", ":", ';', 2}, {"'", "\"", '\'', 2}, {"Enter", 0, K_ENTER, 4} };
+static const Key row3[] = { {"Shift", 0, K_SHIFT, 4}, {"z", "Z", 'z', 2}, {"x", "X", 'x', 2}, {"c", "C", 'c', 2}, {"v", "V", 'v', 2}, {"b", "B", 'b', 2}, {"n", "N", 'n', 2},
+  {"m", "M", 'm', 2}, {",", "<", ',', 2}, {".", ">", '.', 2}, {"/", "?", '/', 2}, {"", 0, K_UP, 2}, {"Del", 0, K_DEL, 4} };
+static const Key row4[] = { {"Fn", 0, K_FN, 3}, {"Alt", 0, K_ALT, 3}, {"Sup", 0, K_SUPER, 3}, {"`", "~", '`', 2}, {"", 0, K_SPACE, 13}, {"", 0, K_LEFT, 2}, {"", 0, K_DOWN, 2}, {"", 0, K_RIGHT, 2} };
+static const Key *rows[5] = { row0, row1, row2, row3, row4 };
+static const uint8_t rowLen[5] = { sizeof row0 / sizeof(Key), sizeof row1 / sizeof(Key), sizeof row2 / sizeof(Key), sizeof row3 / sizeof(Key), sizeof row4 / sizeof(Key) };
+#define ROW_H ((H - BAR_H) / 5)
+
+// sticky modifiers: 0 = off, 1 = one-shot, 2 = locked
+static uint8_t modState[4] = {0, 0, 0, 0};      // ctrl shift alt super
+static bool fnLayer = false;
+static uint8_t modBits() { uint8_t m = 0; for (int i = 0; i < 4; i++) if (modState[i]) m |= (1 << i); return m; }
+static void modsConsume() { for (int i = 0; i < 4; i++) if (modState[i] == 1) modState[i] = 0; }
+
+static void keyRect(int r, int k, int *x, int *y, int *w, int *h) {
+  int u = 0; for (int i = 0; i < k; i++) u += rows[r][i].w;
+  *x = u * W / 30; *w = (u + rows[r][k].w) * W / 30 - *x; *y = BAR_H + r * ROW_H; *h = ROW_H;
+}
+static void drawArrow(int cx, int cy, uint16_t code, uint16_t col) {
+  int s = 11;
+  if (code == K_UP) tft.fillTriangle(cx, cy - s, cx - s, cy + s, cx + s, cy + s, col);
+  if (code == K_DOWN) tft.fillTriangle(cx, cy + s, cx - s, cy - s, cx + s, cy - s, col);
+  if (code == K_LEFT) tft.fillTriangle(cx - s, cy, cx + s, cy - s, cx + s, cy + s, col);
+  if (code == K_RIGHT) tft.fillTriangle(cx + s, cy, cx - s, cy - s, cx - s, cy + s, col);
+}
+static const char *fnLabel(const Key &k) {
+  static char b[5];
+  if (k.code >= '1' && k.code <= '9') { snprintf(b, sizeof b, "F%d", k.code - '0'); return b; }
+  if (k.code == '0') return "F10"; if (k.code == '-') return "F11"; if (k.code == '=') return "F12";
+  if (k.code == K_UP) return "PgU"; if (k.code == K_DOWN) return "PgD"; if (k.code == K_LEFT) return "Hom"; if (k.code == K_RIGHT) return "End";
+  if (k.code == K_BKSP) return "Del";
+  return 0;
+}
+static void drawKey(int r, int k, bool pressed) {
+  int x, y, w, h; keyRect(r, k, &x, &y, &w, &h);
+  const Key &key = rows[r][k];
+  uint16_t fill = C_KEY;
+  int mi = key.code == K_CTRL ? 0 : key.code == K_SHIFT ? 1 : key.code == K_ALT ? 2 : key.code == K_SUPER ? 3 : -1;
+  if (mi >= 0 && modState[mi]) fill = modState[mi] == 2 ? C_ACC : C_KEY_MOD;
+  if (key.code == K_FN && fnLayer) fill = C_ACC;
+  if (pressed) fill = C_KEY_HI;
+  tft.fillRect(x, y, w, h, C_BG);
+  tft.fillRoundRect(x + 2, y + 2, w - 4, h - 4, 7, fill);
+  const char *fl = fnLayer ? fnLabel(key) : 0;
+  bool shiftOn = modState[1] != 0;
+  if (fl) textCentered(fl, x, y, w, h, &FreeSans9pt7b, C_TEXT);
+  else if (key.code >= K_UP && key.code <= K_RIGHT) drawArrow(x + w / 2, y + h / 2, key.code, C_TEXT);
+  else {
+    const char *s = (shiftOn && key.shifted) ? key.shifted : key.label;
+    textCentered(s, x, y, w, h, strlen(s) > 1 ? &FreeSans9pt7b : &FreeSansBold12pt7b, C_TEXT);
+    if (key.shifted && !shiftOn && !(key.code >= 'a' && key.code <= 'z')) textAt(key.shifted, x + 8, y + 20, &FreeSans9pt7b, C_DIM);
+  }
+}
+static void drawKeys() { for (int r = 0; r < 5; r++) for (int k = 0; k < rowLen[r]; k++) drawKey(r, k, false); }
+
+static void sendKey(const Key &key) {
+  uint8_t mods = modBits();
+  if (fnLayer) {
+    uint8_t u = 0;
+    if (key.code >= '1' && key.code <= '9') u = 0x3a + (key.code - '1');
+    else if (key.code == '0') u = 0x43; else if (key.code == '-') u = 0x44; else if (key.code == '=') u = 0x45;
+    else if (key.code == K_UP) u = 0x4b; else if (key.code == K_DOWN) u = 0x4e; else if (key.code == K_LEFT) u = 0x4a; else if (key.code == K_RIGHT) u = 0x4d;
+    else if (key.code == K_BKSP) u = 0x4c;
+    if (u) { hid.keyRaw(u, mods); return; }
+  }
+  switch (key.code) {
+    case K_ESC: hid.keyRaw(0x29, mods); break;    case K_BKSP: hid.keyRaw(0x2a, mods); break;
+    case K_TAB: hid.keyRaw(0x2b, mods); break;    case K_ENTER: hid.keyRaw(0x28, mods); break;
+    case K_DEL: hid.keyRaw(0x4c, mods); break;    case K_SPACE: hid.keyRaw(0x2c, mods); break;
+    case K_UP: hid.keyRaw(0x52, mods); break;     case K_DOWN: hid.keyRaw(0x51, mods); break;
+    case K_LEFT: hid.keyRaw(0x50, mods); break;   case K_RIGHT: hid.keyRaw(0x4f, mods); break;
+    default: if (key.code < 0x80) typeChar((char)key.code, mods); break;
+  }
+}
+
+// ---------------------------------------------------------------- top bar
+#define TAB_W 88
+static void drawBar() {
+  tft.fillRect(0, 0, W, BAR_H, C_PANEL);
+  for (int i = 0; i < PG_COUNT; i++) {
+    bool on = i == page;
+    tft.fillRoundRect(i * TAB_W + 3, 4, TAB_W - 6, BAR_H - 8, 6, on ? C_ACC : C_KEY);
+    textCentered(pageName[i], i * TAB_W, 0, TAB_W, BAR_H, &FreeSans9pt7b, on ? C_BG : C_TEXT);
+  }
+  tft.fillCircle(PG_COUNT * TAB_W + 18, BAR_H / 2, 7, linked() ? C_OK : C_BAD);
+  textAt(statusLine, PG_COUNT * TAB_W + 34, 28, &FreeSans9pt7b, C_TEXT);
+}
+
+// ---------------------------------------------------------------- trackpad page
+#define PAD_BTN_H 90
+#define PAD_SCROLL_W 80
+static bool dragLock = false;
+static void drawPad() {
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  tft.drawRoundRect(4, BAR_H + 4, W - PAD_SCROLL_W - 8, H - BAR_H - PAD_BTN_H - 8, 10, C_DIM);
+  textCentered("drag = move   tap = click   2 fingers: tap = right click, drag = scroll", 4, BAR_H + 4, W - PAD_SCROLL_W - 8, 40, &FreeSans9pt7b, C_DIM);
+  tft.fillRoundRect(W - PAD_SCROLL_W + 2, BAR_H + 4, PAD_SCROLL_W - 6, H - BAR_H - PAD_BTN_H - 8, 10, C_PANEL);
+  textCentered("scroll", W - PAD_SCROLL_W, BAR_H + 4, PAD_SCROLL_W, 40, &FreeSans9pt7b, C_DIM);
+  const char *lbl[4] = { "LEFT", dragLock ? "DRAG ON" : "DRAG", "MIDDLE", "RIGHT" };
+  for (int i = 0; i < 4; i++) {
+    tft.fillRoundRect(i * 200 + 3, H - PAD_BTN_H + 3, 194, PAD_BTN_H - 6, 8, (i == 1 && dragLock) ? C_ACC : C_KEY);
+    textCentered(lbl[i], i * 200, H - PAD_BTN_H, 200, PAD_BTN_H, &FreeSansBold12pt7b, C_TEXT);
+  }
+}
+
+// ---------------------------------------------------------------- voice page
+static VoiceMode voice = V_IDLE;
+static bool voiceLatched = false;
+static int voiceLevel = 0;
+static void drawWrapped(const char *s, int x, int y, int cols, int maxLines, uint16_t col) {
+  tft.setFont(); tft.setTextSize(2); tft.setTextColor(col);
+  int line = 0; const char *p = s;
+  while (*p && line < maxLines) {
+    int n = 0, lastSp = -1;
+    while (p[n] && p[n] != '\n' && n < cols) { if (p[n] == ' ') lastSp = n; n++; }
+    int take = (p[n] && p[n] != '\n' && lastSp > 0) ? lastSp : n;
+    tft.setCursor(x, y + line * 20);
+    for (int i = 0; i < take; i++) tft.write(p[i]);
+    p += take; while (*p == ' ' || *p == '\n') { p++; if (p[-1] == '\n') break; }
+    line++;
+  }
+}
+static void drawVoiceButtons() {
+  const char *l0 = voice == V_DICTATE ? "LISTENING..." : "DICTATE", *l1 = voice == V_ASK ? "LISTENING..." : "ASK AI";
+  tft.fillRoundRect(10, BAR_H + 10, 300, 170, 14, voice == V_DICTATE ? C_BAD : C_KEY);
+  textCentered(l0, 10, BAR_H + 10, 300, 130, &FreeSansBold12pt7b, C_TEXT);
+  textCentered("speech -> typed text", 10, BAR_H + 110, 300, 60, &FreeSans9pt7b, C_DIM);
+  tft.fillRoundRect(320, BAR_H + 10, 300, 170, 14, voice == V_ASK ? C_BAD : C_KEY);
+  textCentered(l1, 320, BAR_H + 10, 300, 130, &FreeSansBold12pt7b, C_TEXT);
+  textCentered("talk with the assistant", 320, BAR_H + 110, 300, 60, &FreeSans9pt7b, C_DIM);
+  tft.fillRoundRect(630, BAR_H + 10, 160, 170, 14, C_KEY_MOD);
+  textCentered("STOP", 630, BAR_H + 10, 160, 130, &FreeSansBold12pt7b, C_TEXT);
+  textCentered("silence speech", 630, BAR_H + 110, 160, 60, &FreeSans9pt7b, C_DIM);
+}
+static void drawVoiceLevel() {
+  tft.fillRect(10, BAR_H + 190, 780, 16, C_PANEL);
+  int w = voiceLevel * 780 / 100; if (w > 780) w = 780;
+  if (voice != V_IDLE) tft.fillRect(10, BAR_H + 190, w, 16, w > 600 ? C_WARN : C_OK);
+}
+static void drawVoiceReply() {
+  tft.fillRect(0, BAR_H + 214, W, H - BAR_H - 214, C_BG);
+  drawWrapped(replyText[0] ? replyText : "hold a button to talk (or tap once to latch, tap again to finish)", 12, BAR_H + 220, 64, 10, replyText[0] ? C_TEXT : C_DIM);
+}
+static void drawVoice() { tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG); drawVoiceButtons(); drawVoiceLevel(); drawVoiceReply(); }
+
+// ---------------------------------------------------------------- deck (macro) page
+static char btnLabel[12][20] = { "Dashboard", "Chat", "Coder", "Vision", "Sensors", "GPS map", "Terminal", "New chat", "Snapshot", "Mute voice", "Theme", "Restart AI" };
+static void deckRect(int i, int *x, int *y, int *w, int *h) { *w = W / 4; *h = (H - BAR_H) / 3; *x = (i % 4) * *w; *y = BAR_H + (i / 4) * *h; }
+static void drawDeckBtn(int i, bool pressed) {
+  int x, y, w, h; deckRect(i, &x, &y, &w, &h);
+  tft.fillRect(x, y, w, h, C_BG);
+  tft.fillRoundRect(x + 5, y + 5, w - 10, h - 10, 12, pressed ? C_KEY_HI : C_KEY);
+  textCentered(btnLabel[i], x, y, w, h, &FreeSansBold12pt7b, C_TEXT);
+}
+static void drawDeck() { for (int i = 0; i < 12; i++) drawDeckBtn(i, false); }
+
+// ---------------------------------------------------------------- apps (launcher): the list comes from the app store on the UNO Q
+struct AppEntry { char id[34], target[8], name[24]; };
+static AppEntry appList[10]; static int appCount = 0, appArmed = -1; static uint32_t appArmedMs = 0;
+static void appRect(int i, int *x, int *y, int *w, int *h) { *w = W / 2; *h = (H - BAR_H) / 5; *x = (i % 2) * *w; *y = BAR_H + (i / 2) * *h; }
+static void drawApps() {
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  if (!appCount) { textCentered("no apps yet - upload them on the web dashboard of the UNO Q", 0, BAR_H, W, H - BAR_H, &FreeSans9pt7b, C_DIM); return; }
+  for (int i = 0; i < appCount; i++) {
+    int x, y, w, h; appRect(i, &x, &y, &w, &h); bool armed = i == appArmed;
+    tft.fillRoundRect(x + 5, y + 5, w - 10, h - 10, 12, armed ? C_WARN : C_KEY);
+    textAt(appList[i].name, x + 22, y + 38, &FreeSansBold12pt7b, armed ? C_BG : C_TEXT);
+    char sub[48]; bool run = !strcmp(appList[i].target, "linux"); snprintf(sub, sizeof sub, armed ? "tap again to %s" : "%s", armed ? (run ? "run" : "flash") : appList[i].target);
+    textAt(sub, x + 22, y + 64, &FreeSans9pt7b, armed ? C_BG : C_DIM);
+  }
+}
+
+// ---------------------------------------------------------------- GPS
+static struct { int fix; double lat, lon; float alt, knots, course; int sats; char hms[8], dmy[8]; uint32_t sentences, lastMs; } gps;
+static double nmeaDeg(const char *v, const char *hemi) {
+  if (!*v) return 0; double d = atof(v); int deg = (int)(d / 100); double r = deg + (d - deg * 100) / 60.0;
+  return (*hemi == 'S' || *hemi == 'W') ? -r : r;
+}
+static void gpsSentence(char *s) {
+  char *star = strchr(s, '*'); if (!star) return;
+  uint8_t cs = 0; for (char *p = s + 1; p < star; p++) cs ^= (uint8_t)*p;
+  if (cs != (uint8_t)strtoul(star + 1, 0, 16)) return;
+  *star = 0;
+  char *f[20]; int n = 0; f[n++] = s;
+  for (char *p = s; *p && n < 20; p++) if (*p == ',') { *p = 0; f[n++] = p + 1; }
+  gps.sentences++; gps.lastMs = millis();
+  if (strlen(f[0]) < 6) return;
+  const char *type = f[0] + 3;
+  if (!strcmp(type, "GGA") && n >= 10) {
+    gps.fix = atoi(f[6]); gps.sats = atoi(f[7]); gps.alt = atof(f[9]);
+    if (gps.fix) { gps.lat = nmeaDeg(f[2], f[3]); gps.lon = nmeaDeg(f[4], f[5]); }
+    strncpy(gps.hms, f[1], 6); gps.hms[6] = 0;
+  } else if (!strcmp(type, "RMC") && n >= 10) {
+    if (*f[2] == 'A') { gps.lat = nmeaDeg(f[3], f[4]); gps.lon = nmeaDeg(f[5], f[6]); gps.knots = atof(f[7]); gps.course = atof(f[8]); if (!gps.fix) gps.fix = 1; }
+    else gps.fix = 0;
+    strncpy(gps.hms, f[1], 6); gps.hms[6] = 0; strncpy(gps.dmy, f[9], 6); gps.dmy[6] = 0;
+  }
+}
+// u-blox binary (UBX) decoder: drone-style GPS modules ship with NMEA switched off and send NAV-* frames instead.
+static int32_t ubxI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); }
+static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
+  gps.sentences++; gps.lastMs = millis();
+  if (cls != 0x01) return;
+  if (id == 0x02 && len >= 28) { gps.lon = ubxI4(p + 4) * 1e-7; gps.lat = ubxI4(p + 8) * 1e-7; gps.alt = ubxI4(p + 16) / 1000.0f; }
+  else if (id == 0x06 && len >= 52) { gps.fix = (p[10] == 2 || p[10] == 3) && (p[11] & 1) ? 1 : 0; gps.sats = p[47]; }
+  else if (id == 0x03 && len >= 16) { gps.fix = (p[4] == 2 || p[4] == 3) && (p[5] & 1) ? 1 : 0; }
+  else if (id == 0x12 && len >= 36) { gps.knots = (uint32_t)ubxI4(p + 20) * 0.0194384f; gps.course = ubxI4(p + 24) * 1e-5f; }
+  else if (id == 0x21 && len >= 20 && (p[19] & 0x04)) { snprintf(gps.hms, sizeof gps.hms, "%02d%02d%02d", p[16], p[17], p[18]); snprintf(gps.dmy, sizeof gps.dmy, "%02d%02d%02d", p[15], p[14], (p[12] | (p[13] << 8)) % 100); }
+  else if (id == 0x07 && len >= 92) {
+    gps.fix = (p[20] == 2 || p[20] == 3) && (p[21] & 1) ? 1 : 0; gps.sats = p[23];
+    gps.lon = ubxI4(p + 24) * 1e-7; gps.lat = ubxI4(p + 28) * 1e-7; gps.alt = ubxI4(p + 36) / 1000.0f;
+    gps.knots = ubxI4(p + 60) * 0.00194384f; gps.course = ubxI4(p + 64) * 1e-5f;
+    snprintf(gps.hms, sizeof gps.hms, "%02d%02d%02d", p[8], p[9], p[10]); snprintf(gps.dmy, sizeof gps.dmy, "%02d%02d%02d", p[7], p[6], (p[4] | (p[5] << 8)) % 100);
+  }
+}
+static void ubxByte(uint8_t c) {
+  static uint8_t st = 0, cls, id, ckA, ckB, buf[100]; static uint16_t len, n;
+  switch (st) {
+    case 0: if (c == 0xB5) st = 1; break;
+    case 1: st = c == 0x62 ? 2 : (c == 0xB5 ? 1 : 0); break;
+    case 2: cls = c; ckA = c; ckB = ckA; st = 3; break;
+    case 3: id = c; ckA += c; ckB += ckA; st = 4; break;
+    case 4: len = c; ckA += c; ckB += ckA; st = 5; break;
+    case 5: len |= (uint16_t)c << 8; ckA += c; ckB += ckA; n = 0; st = len ? 6 : 7; if (len > 512) st = 0; break;
+    case 6: if (n < sizeof buf) buf[n] = c; n++; ckA += c; ckB += ckA; if (n >= len) st = 7; break;
+    case 7: st = c == ckA ? 8 : 0; break;
+    case 8: if (c == ckB) ubxFrame(cls, id, buf, len < sizeof buf ? len : sizeof buf); st = 0; break;
+  }
+}
+// The GPS may sit on any hardware UART at any common baud rate: until valid NMEA arrives, step through the candidates every 3 s.
+static arduino::UART *const gpsPorts[] = { &Serial2, &Serial1, &Serial3, &Serial4 };
+static const char *const gpsPortName[] = { "Serial2 RX1=pin19", "Serial1 RX0=pin0", "Serial3 RX2=pin17", "Serial4 RX3=pin15" };
+static const uint32_t gpsBauds[] = { 9600, 38400, 115200, 4800 };
+static uint8_t gpsDump[40]; static int gpsDumpN = 0;
+static int gpsCand = 0; static uint32_t gpsCandMs = 0, gpsRaw = 0; static bool gpsLocked = false;
+static arduino::UART *gpsPort() { return gpsPorts[(gpsCand / 4) % 4]; }
+static void gpsOpen() { gpsPort()->begin(gpsBauds[gpsCand % 4]); gpsCandMs = millis(); }
+// Electrical check while no GPS is found: edges and idle level on every UART pin, RX and TX (a wire one pin off is the usual mistake).
+// "pin:edges:level" - a live GPS TX line shows hundreds of edges and idles high; a floating pin shows 0 edges and reads low (pull-down).
+static char gpsPins[120] = "";
+static void gpsProbePins() {
+  static const uint8_t pins[] = { 0, 1, 19, 18, 17, 16, 15, 14 }; int o = 0; gpsPins[0] = 0;
+  for (unsigned i = 0; i < sizeof pins; i++) {
+    pinMode(pins[i], INPUT_PULLDOWN); delay(2);
+    int last = digitalRead(pins[i]), edges = 0, highs = 0, n = 0; uint32_t t0 = micros();
+    while (micros() - t0 < 120000) { int v = digitalRead(pins[i]); if (v != last) { edges++; last = v; } highs += v; n++; }
+    o += snprintf(gpsPins + o, sizeof gpsPins - o, "%s%d:%d:%d", i ? "," : "", pins[i], edges, highs * 2 > n ? 1 : 0);
+  }
+}
+static void gpsScan() {
+  bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
+  if (alive) { gpsLocked = true; return; }
+  if (millis() - gpsCandMs < (gps.sentences ? 30000u : 3000u)) return;   // a port that has worked before gets 30 s of patience before the scan resumes
+  gpsLocked = false; gpsPort()->end(); gpsCand = (gpsCand + 1) % 16; gpsRaw = 0;
+  if (gpsCand == 0) gpsProbePins();                                   // once per full cycle, with every UART closed
+  gpsOpen();
+}
+static void gpsPoll() {
+  gpsScan();
+  static char line[100]; static int len = 0;
+  while (gpsPort()->available()) {
+    char c = gpsPort()->read(); gpsRaw++; ubxByte((uint8_t)c); if (gpsDumpN < (int)sizeof gpsDump) gpsDump[gpsDumpN++] = c;
+    if (c == '$') len = 0;
+    if (c == '\r' || c == '\n') { if (len > 6) { line[len] = 0; gpsSentence(line); } len = 0; }
+    else if (len < (int)sizeof line - 1) line[len++] = c;
+  }
+}
+static void drawInfo() {
+  char b[120];
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  textAt("AI Cyberdeck input console  v" FW_VERSION, 16, BAR_H + 34, &FreeSansBold12pt7b, C_ACC);
+  snprintf(b, sizeof b, "UNO Q link: %s", linked() ? "connected" : "no traffic from deckd"); textAt(b, 16, BAR_H + 74, &FreeSans9pt7b, C_TEXT);
+  bool alive = gps.lastMs && millis() - gps.lastMs < 3000;
+  snprintf(b, sizeof b, "GPS: %s   sentences %lu   satellites %d", !alive ? "scanning UARTs for NMEA..." : gps.fix ? "FIX" : "searching", (unsigned long)gps.sentences, gps.sats); textAt(b, 16, BAR_H + 104, &FreeSans9pt7b, alive ? (gps.fix ? C_OK : C_WARN) : C_BAD);
+  snprintf(b, sizeof b, "lat %.6f   lon %.6f   alt %.0f ft", gps.lat, gps.lon, gps.alt * 3.28084f); textAt(b, 16, BAR_H + 134, &FreeSans9pt7b, C_TEXT);
+  snprintf(b, sizeof b, "speed %.1f mph   course %.0f   UTC %s  date %s", gps.knots * 1.15078f, gps.course, gps.hms, gps.dmy); textAt(b, 16, BAR_H + 164, &FreeSans9pt7b, C_TEXT);
+  snprintf(b, sizeof b, "uptime %lu s", (unsigned long)(millis() / 1000)); textAt(b, 16, BAR_H + 194, &FreeSans9pt7b, C_DIM);
+  snprintf(b, sizeof b, "WiFi: %s %s   %s", netInfo.wifi ? netInfo.ssid : "-", netInfo.wifi ? netInfo.ip : "", netInfo.note); textAt(b, 16, BAR_H + 224, &FreeSans9pt7b, netInfo.wifi ? C_OK : C_WARN);
+  snprintf(b, sizeof b, "deckd: %s   control %s   display %s", netInfo.host[0] ? netInfo.host : "not found", netCtrlUp ? "up" : "down", netInfo.display ? "up" : "down"); textAt(b, 16, BAR_H + 254, &FreeSans9pt7b, netCtrlUp ? C_OK : C_DIM);
+  snprintf(b, sizeof b, "gauge on USB-A: %s   frames %lu   last %lu bytes in %lu ms", netInfo.gauge ? "connected" : "not found", (unsigned long)netInfo.frames, (unsigned long)netInfo.lastFrameBytes, (unsigned long)netInfo.lastFrameMs); textAt(b, 16, BAR_H + 284, &FreeSans9pt7b, netInfo.gauge ? C_OK : C_DIM);
+  textAt(netCtrlUp ? "input: over WiFi to deckd (uinput)" : "input: USB HID keyboard + mouse on the USB-C port", 16, BAR_H + 314, &FreeSans9pt7b, C_DIM);
+}
+
+static void drawPage() {
+  tft.startBuffering();
+  drawBar();
+  if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
+  tft.endBuffering();
+}
+
+// ---------------------------------------------------------------- audio (PDM microphone on the display shield)
+#define ARING 16384
+static int16_t aring[ARING]; static volatile uint32_t aHead = 0, aTail = 0;
+static volatile bool micOn = false;
+static void onPDM() {
+  static int16_t tmp[512];
+  int n = PDM.available(); if (n > (int)sizeof tmp) n = sizeof tmp;
+  n = PDM.read(tmp, n) / 2;
+  if (!micOn) return;
+  for (int i = 0; i < n; i++) { uint32_t nh = (aHead + 1) % ARING; if (nh == aTail) break; aring[aHead] = tmp[i]; aHead = nh; }
+}
+static void b64line(const uint8_t *d, int n) {            // n is a multiple of 3
+  static const char tb[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  static char out[2 + 700 + 1]; int o = 0; out[o++] = 'A'; out[o++] = ',';
+  for (int i = 0; i < n; i += 3) { uint32_t v = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; out[o++] = tb[v >> 18]; out[o++] = tb[(v >> 12) & 63]; out[o++] = tb[(v >> 6) & 63]; out[o++] = tb[v & 63]; }
+  out[o++] = '\n'; out[--o] = 0; linkLine(out);
+}
+static void audioPump(bool flush) {
+  static uint8_t chunk[510]; static int fill = 0; static uint32_t peakAt = 0; static int peak = 0;
+  while (aTail != aHead) {
+    int16_t s = aring[aTail]; aTail = (aTail + 1) % ARING;
+    int a = s < 0 ? -s : s; if (a > peak) peak = a;
+    chunk[fill++] = s & 0xFF; chunk[fill++] = (s >> 8) & 0xFF;
+    if (fill == 510) { b64line(chunk, 510); fill = 0; }
+  }
+  if (flush && fill) { while (fill % 6) chunk[fill++] = 0; b64line(chunk, fill); fill = 0; }
+  if (millis() - peakAt > 80) { peakAt = millis(); voiceLevel = peak * 100 / 12000; peak = 0; if (page == PG_VOICE && voice != V_IDLE) { tft.startBuffering(); drawVoiceLevel(); tft.endBuffering(); } }
+}
+static void voiceStart(VoiceMode m) {
+  if (voice != V_IDLE) return;
+  aHead = aTail = 0; voice = m; micOn = true; replyText[0] = 0;
+  { char l[40]; snprintf(l, sizeof l, "V,START,%s,%d", m == V_DICTATE ? "DICTATE" : "ASK", AUDIO_RATE); linkLine(l); }
+  tft.startBuffering(); drawVoiceButtons(); drawVoiceReply(); tft.endBuffering();
+}
+static void voiceStop() {
+  if (voice == V_IDLE) return;
+  micOn = false; audioPump(true); voice = V_IDLE; voiceLatched = false; voiceLevel = 0;
+  linkLine("V,STOP");
+  tft.startBuffering(); drawVoiceButtons(); drawVoiceLevel(); tft.endBuffering();
+}
+
+// ---------------------------------------------------------------- serial protocol (from the UNO Q)
+static void unescape(char *s) { char *o = s; for (; *s; s++) { if (*s == '\\' && s[1]) { s++; *o++ = *s == 'n' ? '\n' : *s == 't' ? '\t' : *s; } else *o++ = *s; } *o = 0; }
+static void handleLine(char *l) {
+  lastRxMs = millis();
+  if (l[0] == '?') { linkLine("H,deck_input," FW_VERSION); return; }
+  if (l[0] == 'P') return;
+  if (l[1] != ',') return;
+  char *a = l + 2;
+  switch (l[0]) {
+    case 'T': unescape(a); for (char *p = a; *p; p++) { typeChar(*p, 0); } break;
+    case 'K': { char *e; uint8_t u = strtoul(a, &e, 16); uint8_t m = *e == ',' ? strtoul(e + 1, 0, 16) : 0; hid.keyRaw(u, m); } break;
+    case 'M': { int dx = 0, dy = 0, b = 0, wh = 0; sscanf(a, "%d,%d,%d,%d", &dx, &dy, &b, &wh); hid.update(dx, dy, b, wh); } break;
+    case 'S': strncpy(statusLine, a, sizeof statusLine - 1); statusLine[sizeof statusLine - 1] = 0; tft.startBuffering(); drawBar(); tft.endBuffering(); break;
+    case 'R': unescape(a); strncpy(replyText, a, sizeof replyText - 1); replyText[sizeof replyText - 1] = 0; if (page == PG_VOICE) { tft.startBuffering(); drawVoiceReply(); tft.endBuffering(); } break;
+    case 'L': {                                                        // L,<count>   or   L,<index>,<id>,<target>,<name>
+      char *f[4]; int n = 0; f[n++] = a; for (char *q = a; *q && n < 4; q++) if (*q == ',') { *q = 0; f[n++] = q + 1; }
+      if (n == 1) { appCount = atoi(f[0]); if (appCount > 10) appCount = 10; if (appCount < 0) appCount = 0; appArmed = -1; }
+      else if (n == 4) { int i = atoi(f[0]); if (i >= 0 && i < 10) { strncpy(appList[i].id, f[1], 33); appList[i].id[33] = 0; strncpy(appList[i].target, f[2], 7); appList[i].target[7] = 0; strncpy(appList[i].name, f[3], 23); appList[i].name[23] = 0; } }
+      if (page == PG_APPS) { tft.startBuffering(); drawApps(); tft.endBuffering(); } } break;
+    case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
+  }
+}
+static void serialPoll() {
+  static char line[700]; static int len = 0;
+  static char nline[700]; static int nlen = 0; static bool wasUp = false;
+  if (netCtrlUp != wasUp) { wasUp = netCtrlUp; nlen = 0; if (wasUp) { netSend("H,deck_input," FW_VERSION); } tft.startBuffering(); drawBar(); tft.endBuffering(); }
+  if (netCtrlUp) {
+    if (!ctrlClient.connected()) netCtrlUp = false;
+    else for (int budget = 2048; budget > 0 && ctrlClient.available(); budget--) {
+      char c = ctrlClient.read();
+      if (c == 10 || c == 13) { if (nlen) { nline[nlen] = 0; handleLine(nline); } nlen = 0; }
+      else if (nlen < (int)sizeof nline - 1) nline[nlen++] = c;
+    }
+  }
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') { if (len) { line[len] = 0; handleLine(line); } len = 0; }
+    else if (len < (int)sizeof line - 1) line[len++] = c;
+  }
+}
+
+// ---------------------------------------------------------------- touch handling
+static bool tDown = false; static int tCount = 0, tMaxCount = 0; static Pt tStart, tLast, tNow; static uint32_t tDownMs, tSeenMs; static float tTravel;
+static int heldRow = -1, heldKey = -1; static uint32_t repeatAt = 0;
+static int heldDeck = -1; static int padZone = 0;      // 1 pad, 2 scroll strip, 3 buttons
+static float scrollAcc = 0, mvx = 0, mvy = 0;
+static uint32_t voiceDownMs = 0;
+
+static Pt mapTouch(const GDTpoint_t &p) {
+  Pt q; q.x = p.y; q.y = 479 - p.x;
+#if TOUCH_FLIP
+  q.x = 799 - q.x; q.y = 479 - q.y;
+#endif
+  return q;
+}
+static bool findKey(Pt p, int *r, int *k) {
+  if (p.y < BAR_H) return false;
+  *r = (p.y - BAR_H) / ROW_H; if (*r > 4) *r = 4;
+  for (int i = 0; i < rowLen[*r]; i++) { int x, y, w, h; keyRect(*r, i, &x, &y, &w, &h); if (p.x >= x && p.x < x + w) { *k = i; return true; } }
+  return false;
+}
+static void setPage(Page p) {
+  if (voice != V_IDLE) voiceStop();
+  page = p; drawPage();
+  { char l[24]; snprintf(l, sizeof l, "E,PAGE,%s", pageName[p]); linkLine(l); }
+}
+
+static void onDown(Pt p) {
+  if (p.y < BAR_H) { int t = p.x / TAB_W; if (t < PG_COUNT && t != page) setPage((Page)t); return; }
+  if (page == PG_KEYS) {
+    int r, k; if (!findKey(p, &r, &k)) return;
+    const Key &key = rows[r][k];
+    int mi = key.code == K_CTRL ? 0 : key.code == K_SHIFT ? 1 : key.code == K_ALT ? 2 : key.code == K_SUPER ? 3 : -1;
+    tft.startBuffering();
+    if (mi >= 0) { modState[mi] = (modState[mi] + 1) % 3; if (mi == 1) drawKeys(); else drawKey(r, k, false); }
+    else if (key.code == K_FN) { fnLayer = !fnLayer; drawKeys(); }
+    else {
+      heldRow = r; heldKey = k; repeatAt = millis() + 450;
+      bool hadShift = modState[1] == 1;
+      sendKey(key); modsConsume();
+      if (hadShift) drawKeys(); else { for (int rr = 2; rr < 5; rr++) for (int kk = 0; kk < rowLen[rr]; kk++) if (rows[rr][kk].code >= K_CTRL && rows[rr][kk].code <= K_SUPER) drawKey(rr, kk, false); }
+      drawKey(r, k, true);
+    }
+    tft.endBuffering();
+  } else if (page == PG_PAD) {
+    if (p.y >= H - PAD_BTN_H) {
+      padZone = 3; int b = p.x / 200;
+      if (b == 0) hid.click(MOUSE_LEFT); else if (b == 2) hid.click(MOUSE_MIDDLE); else if (b == 3) hid.click(MOUSE_RIGHT);
+      else { dragLock = !dragLock; if (dragLock) hid.press(MOUSE_LEFT); else hid.release(MOUSE_LEFT); tft.startBuffering(); drawPad(); tft.endBuffering(); }
+    } else padZone = p.x >= W - PAD_SCROLL_W ? 2 : 1;
+    scrollAcc = mvx = mvy = 0;
+  } else if (page == PG_VOICE) {
+    if (p.y < BAR_H + 190) {
+      if (p.x >= 630) { if (voice != V_IDLE) voiceStop(); linkLine("E,TTS_STOP"); }
+      else if (voice != V_IDLE) voiceStop();                                   // a tap while latched ends the recording
+      else { voiceDownMs = millis(); voiceStart(p.x < 315 ? V_DICTATE : V_ASK); }
+    }
+  } else if (page == PG_APPS) {
+    int i = (p.x / (W / 2)) + ((p.y - BAR_H) / ((H - BAR_H) / 5)) * 2;
+    if (i >= 0 && i < appCount) {
+      if (appArmed == i && millis() - appArmedMs < 4000) { char l[48]; snprintf(l, sizeof l, "E,APP,%s", appList[i].id); linkLine(l); appArmed = -1; }   // two taps: flashing a board is not a casual action
+      else { appArmed = i; appArmedMs = millis(); }
+      tft.startBuffering(); drawApps(); tft.endBuffering();
+    }
+  } else if (page == PG_DECK) {
+    int i = (p.x / (W / 4)) + ((p.y - BAR_H) / ((H - BAR_H) / 3)) * 4;
+    if (i >= 0 && i < 12) { heldDeck = i; tft.startBuffering(); drawDeckBtn(i, true); tft.endBuffering(); { char l[16]; snprintf(l, sizeof l, "E,BTN,%d", i); linkLine(l); } }
+  }
+}
+static void onMove(Pt p, Pt prev, int fingers) {
+  if (page != PG_PAD || padZone == 3) return;
+  float dx = p.x - prev.x, dy = p.y - prev.y;
+  if (padZone == 2 || fingers >= 2) {
+    scrollAcc += dy / 18.0f; int s = (int)scrollAcc;
+    if (s) { scrollAcc -= s; hid.scroll(-s); }
+    return;
+  }
+  float sp = sqrtf(dx * dx + dy * dy), gain = sp < 2 ? 1.0f : sp < 8 ? 1.6f : 2.6f;      // simple pointer acceleration
+  mvx += dx * gain; mvy += dy * gain;
+  int ix = (int)mvx, iy = (int)mvy;
+  if (ix || iy) { mvx -= ix; mvy -= iy; hid.move(ix, iy); }
+}
+static void onUp() {
+  uint32_t held = millis() - tDownMs;
+  if (page == PG_KEYS && heldRow >= 0) { tft.startBuffering(); drawKey(heldRow, heldKey, false); tft.endBuffering(); heldRow = heldKey = -1; }
+  if (page == PG_PAD && padZone == 1 && held < 220 && tTravel < 12) { if (tMaxCount >= 2) hid.click(MOUSE_RIGHT); else hid.click(MOUSE_LEFT); }
+  if (page == PG_VOICE && voice != V_IDLE && voiceDownMs) {
+    if (millis() - voiceDownMs < 350) voiceLatched = true;                     // short tap: keep listening until the next tap
+    else voiceStop();
+    voiceDownMs = 0;
+  }
+  if (page == PG_DECK && heldDeck >= 0) { tft.startBuffering(); drawDeckBtn(heldDeck, false); tft.endBuffering(); heldDeck = -1; }
+  padZone = 0;
+}
+static void touchPoll() {
+  static uint32_t lastPoll = 0;
+  if (millis() - lastPoll < 8) return; lastPoll = millis();
+  GDTpoint_t pts[5]; int n = touch.getTouchPoints(pts);
+  if (n > 0) {
+    Pt p = mapTouch(pts[0]); tSeenMs = millis();
+    if (!tDown) { tDown = true; tStart = tLast = p; tDownMs = millis(); tTravel = 0; tCount = tMaxCount = n; onDown(p); }
+    else {
+      if (n != tCount) { tCount = n; tLast = p; if (n > tMaxCount) tMaxCount = n; }          // finger added/removed: no jump
+      else if (p.x != tLast.x || p.y != tLast.y) { tTravel += fabsf(p.x - tLast.x) + fabsf(p.y - tLast.y); onMove(p, tLast, n); tLast = p; }
+    }
+  } else if (tDown && millis() - tSeenMs > 45) { tDown = false; onUp(); }
+  if (tDown && page == PG_KEYS && heldRow >= 0 && millis() >= repeatAt) { repeatAt = millis() + 70; sendKey(rows[heldRow][heldKey]); }
+}
+
+// ---------------------------------------------------------------- setup / loop
+void setup() {
+  Serial.begin(115200);
+  gpsOpen();
+  C_BG = rgb(10, 14, 20); C_KEY = rgb(38, 48, 62); C_KEY_HI = rgb(90, 140, 210); C_KEY_MOD = rgb(70, 60, 110); C_TEXT = rgb(235, 240, 245);
+  C_DIM = rgb(120, 135, 150); C_ACC = rgb(60, 200, 190); C_OK = rgb(70, 210, 110); C_WARN = rgb(240, 180, 50); C_BAD = rgb(225, 70, 70); C_PANEL = rgb(22, 28, 38);
+  tft.begin(); tft.setRotation(1); tft.setTextWrap(false);
+  touch.begin();
+  PDM.onReceive(onPDM); PDM.setBufferSize(1024);
+  if (!PDM.begin(1, AUDIO_RATE)) strcpy(statusLine, "mic failed");
+  drawPage();
+  netBegin();
+  Serial.println("H,deck_input," FW_VERSION);
+}
+
+void loop() {
+  hid.flush(); netFlush();                                          // one packet per pass keeps the pointer responsive
+  if (!tDown && voice == V_IDLE) delay(2);                          // leave CPU time for the network and USB-host threads
+  static uint32_t lastGpsTx = 0, lastBar = 0; static bool wasLinked = false;
+  touchPoll();
+  serialPoll();
+  gpsPoll();
+  if (voice != V_IDLE) audioPump(false);
+  if (millis() - lastGpsTx >= 1000) {
+    lastGpsTx = millis();
+    if (voice == V_IDLE) { char u[96]; snprintf(u, sizeof u, "D,gps,%d,%s,%lu,%lu,%lu", (int)gpsLocked, gpsPortName[(gpsCand / 4) % 4], (unsigned long)gpsBauds[gpsCand % 4], (unsigned long)gps.sentences, (unsigned long)gpsRaw); linkLine(u);
+      if (!gpsLocked && gpsDumpN) { char h[100] = "D,gpsraw,"; int o = 9; for (int i = 0; i < gpsDumpN; i++) o += snprintf(h + o, sizeof h - o, "%02X", gpsDump[i]); linkLine(h); }
+      gpsDumpN = 0;
+      if (!gpsLocked && gpsPins[0]) { char h[140]; snprintf(h, sizeof h, "D,gpspins,%s", gpsPins); linkLine(h); } }
+    if (voice == V_IDLE) { char u[140]; snprintf(u, sizeof u, "D,usb,%d,%lu,%lu,%lu,%s", (int)netInfo.gauge, (unsigned long)netInfo.frames, (unsigned long)netInfo.lastFrameMs, (unsigned long)netInfo.lastFrameBytes, gaugeHost.seen); linkLine(u); }
+    if (voice == V_IDLE) {
+      char b[160]; snprintf(b, sizeof b, "G,%d,%.6f,%.6f,%.1f,%d,%.2f,%.1f,%s,%s", gps.lastMs && millis() - gps.lastMs < 3000 ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy);
+      linkLine(b);
+    }
+    if (page == PG_INFO && !tDown) { tft.startBuffering(); drawInfo(); tft.endBuffering(); }
+  }
+  if (millis() - lastBar > 1000) { lastBar = millis(); if (linked() != wasLinked) { wasLinked = linked(); tft.startBuffering(); drawBar(); tft.endBuffering(); } }
+}

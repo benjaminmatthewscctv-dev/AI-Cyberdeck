@@ -1,0 +1,26 @@
+--- USBEndpoint_STM.cpp.orig	2026-09-21 05:44:37.188962800 -0500
++++ USBEndpoint_STM.cpp	2026-09-21 05:44:37.279808400 -0500
+@@ -179,6 +179,12 @@
+     ep_queue.get(0);
+     MBED_ASSERT(*addr == 0);
+     transfer_len =   td_current->size <= max_size ? td_current->size : max_size;
++    /* AI-Cyberdeck patch: a control IN data stage longer than one packet must go to the HAL as ONE request. Submitted packet by
++       packet, the HAL starts every request with DATA1, so the second packet fails the data toggle check (devices whose
++       configuration descriptor is longer than 64 bytes, e.g. CDC-ACM, could not be enumerated). */
++    if ((type == EP_TYPE_CTRL) && !setup && (dir == IN)) {
++        transfer_len = td_current->size;
++    }
+     buf_start = (uint8_t *)td_current->currBufPtr;
+ 
+     //Now add this free TD at this end of the queue
+--- USBHALHost_STM.cpp.orig	2026-09-21 05:44:37.217977400 -0500
++++ USBHALHost_STM.cpp	2026-09-21 05:44:37.279808400 -0500
+@@ -111,7 +111,7 @@
+ #if defined(MAX_NOTREADY_RETRY)
+                     td->retry = 0;
+ #endif
+-                    if (td->size >  max_size) {
++                    if ((td->size >  max_size) && !((type == EP_TYPE_CTRL) && (dir == 1) && !td->setup)) {   /* AI-Cyberdeck patch: control IN was submitted whole */
+                         /*  enqueue  another request */
+                         td->currBufPtr += max_size;
+                         td->size -= max_size;

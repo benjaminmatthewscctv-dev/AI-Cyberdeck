@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Cyberdeck</title>
+<style>
+  :root { --bg:#0a0e14; --panel:#151c26; --text:#e8eef4; --dim:#7a8a9a; --acc:#3cc8be; --bad:#e14646; --ok:#46d26e; }
+  * { box-sizing: border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px system-ui,sans-serif; }
+  main { max-width: 1100px; margin: auto; padding: 12px 16px; display:grid; gap:12px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  section { background:var(--panel); border-radius:10px; padding:12px; min-width:0; } h2 { margin:0 0 8px; font-size:12px; letter-spacing:.08em; color:var(--dim); text-transform:uppercase; }
+  img { width:100%; border-radius:6px; display:block; } input,select,button { font:inherit; color:inherit; background:var(--bg); border:1px solid #2a3442; border-radius:6px; padding:8px; }
+  button { cursor:pointer; background:#22303f; } button.go { background:var(--acc); color:#04201e; border:0; font-weight:600; } button.del { color:var(--bad); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; } .row > input[type=text], .row > input:not([type]) { flex:1; min-width:120px; }
+  .app { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid #222c38; flex-wrap:wrap; } .app b { flex:1; min-width:120px; } .tag { font-size:11px; padding:2px 7px; border-radius:9px; background:#22303f; color:var(--dim); }
+  pre { margin:0; max-height:260px; overflow:auto; font:12px ui-monospace,Consolas,monospace; color:#b8c4d0; white-space:pre-wrap; word-break:break-word; } .dim { color:var(--dim); } .pill { display:inline-block; padding:2px 8px; border-radius:9px; margin-right:4px; background:#22303f; } .pill.on { background:var(--ok); color:#04200c; }
+</style>
+<main>
+  <section style="grid-column:1/-1"><div class="row" style="margin:0;align-items:center"><b style="font-size:16px;flex:1">AI Cyberdeck</b><span id="links"></span>
+    <input id="token" type="password" placeholder="API token" size="14" autocomplete="off"></div></section>
+  <section><h2>Display</h2><img id="frame" alt="deck screen">
+    <div class="row"><button onclick="act('page:dashboard')">dashboard</button><button onclick="act('page:desktop')">desktop</button><button onclick="act('page:chat')">chat</button><button onclick="act('page:sensors')">sensors</button><button onclick="act('page:gps')">gps</button><button onclick="act('page:system')">system</button><button onclick="act('theme:next')">theme</button></div>
+    <form class="row" onsubmit="ask();return false"><input id="q" placeholder="ask the assistant…"><button class="go">ask</button></form></section>
+  <section><h2>Camera</h2><img id="cam" alt="camera offline"><div class="row"><button onclick="act('page:camera')">show on display</button><button onclick="act('vision:snapshot:Describe what you see.')">describe it</button>
+    <button class="go" onclick="post('/listen?ms=5000&mode=ASK')">talk 5s</button><button onclick="post('/listen?ms=5000&mode=DICTATE')">dictate 5s</button></div></section>
+  <section><h2>Apps</h2>
+    <form onsubmit="upload();return false"><div class="row" style="margin:0"><input id="name" placeholder="app name" required>
+      <select id="target"><option value="linux">UNO Q (Linux script)</option><option value="esp32">ESP32 (.bin)</option><option value="av">AV satellite (.bin, over WiFi)</option><option value="giga">GIGA R1 (.bin)</option><option value="gauge">Display (.bin)</option><option value="mcu">UNO Q MCU (sketch .tar.gz)</option></select></div>
+      <div class="row"><input id="file" type="file" required><input id="offset" placeholder="ESP32 offset (auto)" size="16"><button class="go">upload</button></div></form>
+    <div id="apps" style="margin-top:8px"></div><div class="dim" id="esp" style="margin-top:6px"></div></section>
+  <section style="grid-column:1/-1"><h2>Log</h2><pre id="log"></pre></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), tok = $('token');
+try { tok.value = localStorage.getItem('deckToken') || ''; tok.onchange = () => localStorage.setItem('deckToken', tok.value); } catch (e) {}
+const api = (path, opt = {}) => fetch(path, { ...opt, headers: { 'X-Deck-Token': tok.value, ...(opt.headers || {}) } }).then(r => r.json()).then(j => { if (j.error) $('log').textContent = j.error; return j; });
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+const act = a => post('/action', { action: a }), ask = () => { post('/ask', { text: $('q').value }); $('q').value = ''; act('page:chat'); };
+function upload() { const f = $('file').files[0]; if (!f) return;
+  const qs = new URLSearchParams({ name: $('name').value, target: $('target').value, filename: f.name, offset: $('offset').value });
+  api('/apps/upload?' + qs, { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } }).then(refresh); }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function refresh() { api('/apps').then(s => {
+  $('apps').innerHTML = (s.apps || []).map(a => `<div class="app"><b>${esc(a.name)}</b><span class="tag">${esc(a.target)}</span><span class="dim">${(a.size / 1024).toFixed(0)} KB</span>
+    ${a.running ? `<button onclick="post('/apps/stop').then(refresh)">stop</button>` : `<button class="go" onclick="post('/apps/launch',{id:'${esc(a.id)}'}).then(refresh)">${a.target == 'linux' ? 'run' : 'flash'}</button>`}
+    <button class="del" onclick="if(confirm('Delete ${esc(a.name)}?'))post('/apps/delete',{id:'${esc(a.id)}'}).then(refresh)">delete</button></div>`).join('') || '<div class="dim">no apps yet</div>';
+  $('esp').textContent = 'ESP32 port: ' + (s.esp32_port || 'none detected');
+  const lines = (s.ota && s.ota.busy ? s.ota.log : (s.log && s.log.length ? s.log : (s.ota || {}).log)) || []; $('log').textContent = lines.join('\n'); $('log').scrollTop = 1e9; }); }
+function links() { fetch('/state').then(r => r.json()).then(d => { const l = d.links || {};
+  $('links').innerHTML = [['gauge', l.gauge], ['giga', l.giga], ['mcu', l.mcu], ['ai ' + ((d.ai || {}).status || ''), (d.ai || {}).status == 'ready']].map(([n, on]) => `<span class="pill ${on ? 'on' : ''}">${esc(n)}</span>`).join(''); }); }
+setInterval(() => { $('frame').src = '/frame.jpg?' + Date.now(); }, 800); setInterval(() => { $('cam').src = '/camera.jpg?' + Date.now(); }, 1500); setInterval(refresh, 2000); setInterval(links, 3000); refresh(); links();
+</script>

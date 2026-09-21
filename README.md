@@ -1,0 +1,195 @@
+# AI Cyberdeck
+
+| Board | Role | Code |
+|---|---|---|
+| Arduino UNO Q (2 GB) | Brain: local models (chat / coder / vision), voice, dashboard renderer, control API, OTA hub | `unoq/deckd/` (Linux service), `unoq/mcu_sensors/` (STM32U585 sketch: Modulino Thermo + Movement on Qwiic) |
+| GIGA R1 WiFi + Display Shield | Touch console: keyboard, trackpad, push-to-talk microphone, 12 macro buttons, GPS, USB host for the gauge | `giga/deck_input/` |
+| DiaGauge FX (salvaged STM32F769 display) | 800x480 screen for the AI dashboard | firmware lives in `../DiaGauge-FX` |
+
+## Wiring (powered hub on the UNO Q, everything else wireless)
+
+```
+powered USB hub ──upstream──► UNO Q USB-C        (the hub MUST be powered: see below)
+   ├── DiaGauge display USB-C   data + power     ~7 fps, 66 ms per frame
+   └── ESP32 AV satellite       power only       (it talks to the deck over WiFi)
+GPS TX ──► GIGA pin 0 (RX0)     (any RX pin works: port, baud and protocol are auto-detected; NMEA and u-blox UBX)
+UNO Q Qwiic ── Modulino Thermo ── Modulino Movement
+GIGA R1 + Display Shield: WiFi only, powered from its own USB-C or a hub port
+```
+
+**The UNO Q never supplies USB power.** Its USB-C is `power_role = [sink]`, `data_role = [host]`: it drives devices but takes power
+rather than giving it, and the kernel logs `usb_vbus: disabling` at boot. A plain USB-C-to-USB-A adapter therefore leaves anything
+attached dead - a **powered** hub is required, and it also keeps the UNO Q itself running. The dock's HDMI cannot work either: the port
+reports no alternate modes, so there is no DisplayPort output on this board.
+
+
+The GIGA finds deckd by UDP broadcast and opens two TCP connections to it:
+
+* **control** – key/mouse events (injected into Linux through `/dev/uinput`), voice audio, GPS, macro buttons, status text
+* **service** – dashboard frames (JPEG → forwarded to the gauge over USB), a transparent tunnel to the gauge, the GIGA's own OTA images
+
+Both start with a shared token; with an empty token the WiFi link stays off. If the GIGA's USB-C is plugged into a computer instead,
+it is a normal USB keyboard + mouse + serial port and speaks the same protocol over serial (that is the fallback transport).
+
+## First-time setup
+
+1. **GIGA** – edit `giga/deck_input/arduino_secrets.h` (WiFi networks, `DECK_TOKEN`), then upload once over USB:
+   `arduino-cli compile -u -p COMx --fqbn arduino:mbed_giga:giga giga/deck_input`
+2. **UNO Q** – copy the `unoq` folder over and run `bash install.sh` (and `bash install.sh models` for llama.cpp / whisper.cpp).
+   Put the same token in `~/.config/deckd/config.yaml` under `net.token`, and choose an `api.token`.
+3. **UNO Q microcontroller** – `python tools/deckflash.py mcu` (or upload `unoq/mcu_sensors` from App Lab / arduino-cli).
+4. Open `http://<uno-q>:8080/` – the same frame the gauge shows, plus an ask box.
+
+### Models (2 GB board: one model in RAM at a time, deckd swaps them per profile)
+
+| Profile | Suggested GGUF | RAM |
+|---|---|---|
+| chat | Qwen2.5-1.5B-Instruct Q4_K_M | ~1.1 GB |
+| coder | Qwen2.5-Coder-1.5B-Instruct Q4_K_M | ~1.1 GB |
+| vision | SmolVLM-500M-Instruct Q8_0 + mmproj | ~0.7 GB |
+
+Speech-to-text: whisper.cpp `base.en`. Text-to-speech: piper (`en_US-lessac-low`). Audio out: any ALSA device (USB dongle / Bluetooth).
+All paths and commands are in `config.yaml`.
+
+## Using it
+
+* **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
+* **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
+  gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.
+* **DECK** – 12 macro buttons; labels and actions come from `buttons:` in `config.yaml`.
+* **Dashboard** – `dashboard:` in `config.yaml` is a 12x8 grid of widgets (`stat bar spark clock text chat gps attitude ai`) bound to any
+  value of the live state (`deckctl.py state`). Themes under `themes:`. `deckctl.py reload` applies edits without a restart.
+* `tools/deckctl.py` – ask, say, type, switch page/profile/theme, run any action, grab the screen.
+
+## Remote flashing (OTA) – `tools/deckflash.py`
+
+```
+python tools/deckflash.py giga      # compiles the sketch, sends it over WiFi; the GIGA stores UPDATE.BIN in QSPI and its bootloader installs it
+python tools/deckflash.py gauge     # ../DiaGauge-FX firmware.bin -> the gauge's own self-updater, through the GIGA tunnel (or direct USB)
+python tools/deckflash.py mcu       # sketch source -> built and flashed by arduino-cli on the UNO Q
+python tools/deckflash.py deckd     # updates the service itself (previous version kept in ~/deckd.bak), restarts it
+python tools/deckflash.py all
+```
+
+`--host <uno-q-ip> --token <api.token>` (or env `DECK_HOST` / `DECK_TOKEN`). Progress is printed and also shown on the gauge.
+Every image is CRC-checked before it is applied. Recovery if an update goes wrong: GIGA – double-tap reset and upload over USB;
+gauge – BOOT0 jumper + the ROM bootloader (see the DiaGauge README); UNO Q MCU – re-run the flash; deckd – `~/deckd.bak`.
+`arduino_secrets.h` is never sent anywhere; an OTA build uses the copy on the PC that compiles it.
+
+## What this deck is for
+
+A base station away from home: testing equipment on site, driving the BIMO project, hosting the owner's tooling, and acting as the
+brains for whatever else is running. The UNO Q is the computer, the GIGA console is its keyboard/mouse/screen, the salvaged display is
+the big readout, and the ESP32 satellite is its ears, voice and eye. Everything is reachable over the network and updatable remotely,
+so nothing needs a laptop in the field. Long-running jobs belong in the app store (Apps, below) so they survive and can be started
+from the touch screen.
+
+## Audio/video satellite (LAFVIN ESP32-S3 1.69" LCD + CAM) - `esp32_av/deck_av`
+
+The deck's **speaker** (MAX98357) and **camera** (OV3660), on WiFi: it joins the same networks as the GIGA, finds deckd by its beacon and
+announces itself; no cable to the deck is needed (USB only for power). deckd then uses it automatically:
+
+* text-to-speech and any `say` goes to its speaker (falls back to `voice.play_cmd` when it is offline)
+* **microphone**: hold its BOOT button to talk - the recording is buffered in PSRAM, deckd fetches it, transcribes it and answers
+  through the same speaker. A single tap is "describe what you see" (camera + vision model), a double tap stops speech.
+  `POST /listen?ms=5000&mode=ASK|DICTATE` does the same from the dashboard ("talk 5s" / "dictate 5s" in the Camera panel).
+  Audio is high-passed at ~40 Hz on the board and the gain is adjustable (`GAIN`, 4 = unity); quiet-room noise floor is about rms 150.
+* camera page on the display (`page:camera`), `GET /camera.jpg`, and a Camera panel in the web dashboard
+* firmware updates over WiFi: `bash tools/build_av.sh` then `python tools/deckflash.py av` (first flash over USB: `bash tools/build_av.sh COM3`)
+
+Build note: WiFi networks and `DECK_TOKEN` are taken from `giga/deck_input/arduino_secrets.h` at build time - one secrets file for the deck.
+The board's original flash (PAL firmware + its settings) is saved in `esp32_av/backup/`; restore with
+`python -m esptool --port COMx write_flash 0 esp32_av/backup/lafvin_full_16MB_backup.bin`.
+
+## Apps: upload on the web dashboard, launch from the deck
+
+`http://<uno-q>:8080/` has an **Apps** panel: name + target + file. Apps are kept in `~/deck-apps/` on the UNO Q and appear on the
+GIGA's **APPS** page (tap once to arm, again to launch) and in the dashboard.
+
+| Target | Upload | Launch does |
+|---|---|---|
+| UNO Q (Linux) | `.py`, `.sh` or an executable | runs it on the UNO Q, output in the dashboard log, stop button (`examples/hello_deck.py`) |
+| ESP32 | `.bin` (app image -> 0x10000; name containing merged/factory/full -> 0x0; or give the offset) | `esptool write_flash` from the UNO Q |
+| GIGA / Display / UNO Q MCU | `.bin` / `.bin` / sketch `.tar.gz` | same path as `deckflash.py`; a "Stock ... firmware" entry is saved on every OTA so the way back is one tap |
+
+ESP32 port: `apps.esp32_port` in `config.yaml` (`auto` = a USB-serial adapter on the UNO Q; a network port such as `rfc2217://host:port` also works).
+esptool is plain Python and lives in the UNO Q's venv. ESP32 boards on the **GIGA's** hub are not reachable yet: the GIGA's USB-host stack has no
+CP210x/CH34x drivers (only native-USB ESP32-S3/C3 would enumerate as CDC), so that route needs either a native-USB board plus a tunnel, or UART wiring.
+
+## Testing without hardware
+
+```
+DECKD_CONFIG=tools/sim.yaml python unoq/deckd/main.py      # deckd on the PC, API on :18080
+python tools/sim_giga.py simtest                           # pretend GIGA: frames, GIGA OTA, gauge OTA through the tunnel
+```
+
+## The UNO Q's own desktop on the salvaged display
+
+The UNO Q already runs a full XFCE desktop on X display `:0` (lightdm, xfwm4, chromium, a real GPU). The **desktop** page mirrors it onto
+the 800x480 display, and the GIGA's keyboard and trackpad already drive that same session through `/dev/uinput` - so the deck is a real
+computer, not just a dashboard. It needs a graphical login to exist; enable auto-login once (the only step that needs the owner's password):
+
+```
+sudo sed -i 's/^#*autologin-user=.*/autologin-user=arduino/; s/^#*autologin-session=.*/autologin-session=xfce/' /etc/lightdm/lightdm.conf
+sudo systemctl restart lightdm
+```
+
+If the mirror ever shows "the desktop session is not on the active console", something (a lock screen, a second login) has taken the
+console: X refuses to hand over the screen of a background console. Neither `chvt` nor killing the greeter fixes it - lightdm respawns
+the greeter immediately - so restart the display manager and autologin brings back a single clean session:
+
+```
+sudo systemctl restart lightdm
+```
+
+Until autologin is enabled the page prints the setup lines on the display itself. Frame rate is whatever the display link gives (1-4 fps) - fine for
+running a tool or reading output, not for video.
+
+## The gauge's vehicle port is gone
+
+The salvaged display connects to the deck through its **USB-C** side port (the STM32F769's only USB: OTG_HS on PB14/PB15). The original
+**USB-B** socket that supplied power and OBD-II/CAN is **not present on this board**, so there is no vehicle connector to reuse - the
+recovered pinout confirms nothing else on the chip was ever wired to USB, and that shell carried the car's power and CAN lines instead.
+
+CAN itself is still in the silicon and in our firmware (**CAN1 on PA11/PA12**, listen-only 500 kbps by default, `C<kbps>` / `Cs` / `Cx`).
+Reviving it would mean checking whether the CAN transceiver is still populated where the connector used to be and soldering to it. For
+field work a USB-CAN adapter on the UNO Q is the easier and more capable route: it lands in Linux, where the tools and the AI already are.
+
+## Frame rate, and the two things that limited it
+
+Measured on hardware, 800x480 frames:
+
+| Path | Frame rate | Per frame |
+|---|---|---|
+| Through the GIGA relay (WiFi -> USB host) | 0.2 - 2 fps | 145 - 536 ms |
+| **Direct USB to the UNO Q** | **8.0 fps** | **29 ms** |
+
+Two separate causes, both found by measuring rather than guessing:
+
+1. **The GIGA relay.** Its USB host writes one 64-byte packet per transfer. Moving the display's USB-C onto the UNO Q's powered hub
+   removed it from the video path entirely. deckd already prefers a directly attached display, so this needed no configuration.
+2. **Backlight brownout.** The panel drew enough at high brightness to drop itself off the USB bus (`usb 1-1: USB disconnect`, repeatedly).
+   `gauge.backlight_level: 3` stopped that *and* halved the per-frame time from 61 ms to 29 ms.
+
+**8 fps is a hard ceiling, not a config choice.** At 10 fps the display stops acknowledging frames and wedges; at 15 fps it is measurably
+*slower* (6.1 fps) because its JPEG decoder saturates. Above the ceiling it needs a power cycle, since it has no reset line - so deckd
+now backs off after four failed frames and puts "power-cycle it" on the dashboard instead of hammering a display that cannot recover.
+
+Input latency: the GIGA batches a whole pass of input into one TCP segment and merges pointer movement (firmware 0.14). This mbed release
+exposes no TCP_NODELAY, so each separate small write waited a round trip for Nagle - and the round trip here is 24-180 ms. WiFi power save
+was also on for the UNO Q; disabling it (`nmcli con modify "<ssid>" 802-11-wireless.powersave 2`) dropped the floor from 24 ms to 3.7 ms.
+
+## Status (2026-09-21, GIGA 0.14, AV satellite 0.8, MCU 0.3)
+
+Working on hardware: display over direct USB at **8.0 fps / 26-30 ms per frame**, the UNO Q's own XFCE desktop mirrored onto it,
+keyboard and trackpad from the GIGA injected through `/dev/uinput`, Modulino Thermo + Movement incl. gyro (US units), the home PC's
+models over Tailscale with local fallback, text-to-speech (piper) and speech-to-text (faster-whisper) both in memory, the app store,
+the web dashboard, and over-the-air updates of every board.
+Not yet confirmed: speech recognition against a real voice through the satellite microphone (the electrical side is verified).
+Open: GPS sends nothing - the module is powered but its TX wire is not on a GIGA UART pin, so move it onto pin 0. The GIGA and the
+AV satellite were both offline at the end of the session and look like power rather than faults.
+Lessons built into the code: never leave a bulk IN transfer pending on the GIGA's USB host; network buffers on the GIGA must be in
+internal RAM; Arduino_Portenta_OTA needs `HAL_PWR_EnableBkUpAccess()` + the RTC clock before `update()`; the MCU sketch offers its Bridge
+methods until the router accepts them and never again; the ESP32 must stop I2S when idle and flush its DMA buffers when starting; prime
+the microphone's DC filter and drop a warm-up window; no deckd module may be called `av.py` (it shadows PyAV); the display has no reset
+line, so deckd backs off and asks for a power cycle rather than hammering it.

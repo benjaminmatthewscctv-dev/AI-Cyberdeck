@@ -1,0 +1,149 @@
+# AI Cyberdeck - deckd configuration. Everything here can be changed and reloaded live:  deckctl reload
+# A copy in ~/.config/deckd/config.yaml overrides this file key by key.
+
+gauge:                       # the DiaGauge FX display (USB CDC 0483:5740)
+  port: auto                 # auto = find by USB id, or /dev/ttyACM1
+  fps: 8                     # measured ceiling: 8.0 fps at 29 ms/frame. Above this the display's decoder saturates, frames stop being acknowledged and it wedges                   # upper limit only; the real rate is set by the link (see README, 'Frame rate'). ~10 fps on direct USB, ~2-4 via the GIGA
+  jpeg_quality: 65          # smaller frames = higher frame rate through the GIGA (about 25 KB per dashboard frame)
+  backlight_level: 3         # 0-7. This panel browns out and drops off USB near full brightness; 3 is stable. null = leave as is
+
+giga:                        # the GIGA R1 input console (USB CDC 2341:xxxx)
+  port: auto
+
+api:
+  host: 0.0.0.0
+  port: 8080
+  token: ""                  # empty: only localhost may POST. Set a token to control the deck from the LAN (header X-Deck-Token)
+
+ui:
+  theme: midnight
+  units: us                  # us = Fahrenheit, feet, miles, mph   |   metric
+  start_page: dashboard
+  pages: [dashboard, desktop, chat, camera, sensors, gps, system]
+  desktop_display: ":0"      # X display mirrored by the 'desktop' page (the UNO Q's own XFCE session)
+  desktop_size: "1280x768"   # screen size set on that display: 5:3 like the panel, so the mirror fills it. Empty = leave it alone      # order used by "page:next"
+
+themes:
+  midnight: { bg: "#0a0e14", panel: "#151c26", text: "#e8eef4", dim: "#7a8a9a", accent: "#3cc8be", ok: "#46d26e", warn: "#f0b432", bad: "#e14646" }
+  amber:    { bg: "#0c0800", panel: "#1c1404", text: "#ffc850", dim: "#8a6a20", accent: "#ff9a1e", ok: "#ffc850", warn: "#ff7a1e", bad: "#ff4a2a" }
+  paper:    { bg: "#f2efe6", panel: "#e2ddd0", text: "#1c1c1c", dim: "#6c6a62", accent: "#1f6feb", ok: "#1a7f37", warn: "#9a6700", bad: "#cf222e" }
+
+# Dashboard layout: a 12 x 8 grid on the 800 x 480 screen. Each widget: type, grid box [col, row, width, height], and its options.
+# Widget types: stat, bar, spark, clock, text, chat, gps, attitude, ai
+# "source" is a dotted path into the live state (see  deckctl state): sys.cpu, sys.mem, sys.temp, thermo.temperature, thermo.humidity,
+# move.ax/ay/az/roll/pitch, gps.lat/lon/alt/sats/knots, ai.tokens_per_s, ...
+dashboard:
+  - { type: ai,       box: [0, 0, 8, 2] }
+  - { type: clock,    box: [8, 0, 4, 2] }
+  - { type: chat,     box: [0, 2, 8, 4], lines: 8 }
+  - { type: bar,      box: [8, 2, 4, 1], label: CPU,  source: sys.cpu,  max: 100, unit: "%" }
+  - { type: bar,      box: [8, 3, 4, 1], label: RAM,  source: sys.mem,  max: 100, unit: "%" }
+  - { type: stat,     box: [8, 4, 2, 2], label: SoC,  source: sys.temp_f, unit: "F", fmt: "{:.0f}" }        # metric: sys.temp / C
+  - { type: stat,     box: [10, 4, 2, 2], label: Air, source: thermo.temperature_f, unit: "F", fmt: "{:.1f}" }   # metric: thermo.temperature / C
+  - { type: spark,    box: [0, 6, 4, 2], label: "CPU %", source: sys.cpu, max: 100 }
+  - { type: attitude, box: [4, 6, 2, 2] }
+  - { type: stat,     box: [6, 6, 2, 2], label: RH,   source: thermo.humidity, unit: "%", fmt: "{:.0f}" }
+  - { type: gps,      box: [8, 6, 4, 2] }
+
+# Macro buttons on the GIGA's DECK page (12). Actions:
+#   page:<name>|next   profile:<name>   ai:new_chat   ai:ask:<prompt>   vision:snapshot[:<prompt>]   tts:mute   tts:say:<text>
+#   theme:<name>|next  type:<text>      key:<usage hex>,<mods hex>      shell:<command>              service:restart_ai
+buttons:
+  - { label: Dashboard,  action: "page:dashboard" }
+  - { label: Chat,       action: "page:chat" }
+  - { label: Coder,      action: "profile:homecoder" }
+  - { label: Vision,     action: "profile:homevision" }
+  - { label: Sensors,    action: "page:sensors" }
+  - { label: GPS,        action: "page:gps" }
+  - { label: Desktop,    action: "page:desktop" }            # Ctrl+Alt+T
+  - { label: New chat,   action: "ai:new_chat" }
+  - { label: Snapshot,   action: "vision:snapshot:Describe what you see." }
+  - { label: Mute voice, action: "tts:mute" }
+  - { label: Theme,      action: "theme:next" }
+  - { label: Home AI,    action: "profile:home" }            # big models on the home PC over Tailscale
+
+ai:
+  endpoint: "http://127.0.0.1:8081"      # llama.cpp llama-server (OpenAI-compatible API)
+  manage_server: true                     # deckd starts/stops llama-server itself when the profile changes (one model in RAM at a time)
+  server_bin: "~/llama.cpp/build/bin/llama-server"
+  threads: 4
+  default_profile: home
+  max_tokens: 384
+  profiles:
+    chat:
+      model: "~/models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+      ctx: 4096
+      system: "You are the assistant of a handheld cyberdeck. Answer briefly and concretely; replies are shown on a small screen and spoken aloud."
+    coder:
+      model: "~/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
+      ctx: 4096
+      system: "You are a coding assistant on a handheld cyberdeck. Give short, correct code and one-line explanations."
+    vision:
+      model: "~/models/SmolVLM-500M-Instruct-Q8_0.gguf"
+      mmproj: "~/models/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf"
+      ctx: 4096
+      system: "You describe images for the user of a handheld cyberdeck. Be brief and specific."
+    # --- on the home PC over Tailscale (LAPTOP-R4UvUE36, Ollama). See docs/TAILSCALE.md.
+    home:
+      endpoint: "http://laptop-r4uvue36:11434"
+      model: "qwen3:14b"
+      fallback: chat                        # used automatically when the home PC cannot be reached
+      max_tokens: 1024
+      system: "You are the assistant of a handheld cyberdeck used for field work: testing equipment on site, running the owner's tools and projects. Be concise and practical; replies are shown on a small screen and spoken aloud. /no_think"
+    homecoder:
+      endpoint: "http://laptop-r4uvue36:11434"
+      model: "qwen2.5-coder:14b"
+      fallback: coder
+      max_tokens: 1536
+      system: "You are a coding assistant on a handheld cyberdeck. Give short, correct code and one-line explanations."
+    homebig:
+      endpoint: "http://laptop-r4uvue36:11434"
+      model: "gpt-oss:20b"
+      fallback: home
+      max_tokens: 1536
+      system: "You are the assistant of a handheld cyberdeck. Think carefully, then answer concisely."
+    homevision:
+      endpoint: "http://laptop-r4uvue36:11434"
+      model: "qwen2.5vl:3b"
+      vision: true                          # accepts images: camera snapshots go here
+      fallback: vision
+      max_tokens: 512
+      system: "You describe images for the user of a handheld cyberdeck, often photos of equipment, wiring and screens. Be brief and specific; read out any text you can see."
+  vision_profile: homevision                    # which profile handles snapshots when the current one cannot see
+  context_from_sensors: true              # prepend a one-line summary of sensors/GPS to the system prompt
+
+vision:
+  capture: "ffmpeg -loglevel error -y -f v4l2 -i /dev/video0 -frames:v 1 {out}"     # any command that writes a JPEG to {out}
+
+voice:
+  whisper_model: tiny.en      # speech-to-text in memory (faster-whisper): tiny.en ~1.2x real time on the UNO Q, base.en is more accurate and ~2.5x slower. Empty = use stt_cmd
+  language: en
+  stt_cmd: "~/whisper.cpp/build/bin/whisper-cli -m ~/models/ggml-base.en.bin -t 4 -nt -np -f {wav}"
+  piper_model: "~/models/en_US-lessac-low.onnx"      # loaded once and kept in memory (pip package piper-tts in ~/deckd-venv)
+  tts_cmd: "~/deckd-venv/bin/python -m piper -m ~/models/en_US-lessac-low.onnx -f {wav}"    # fallback when the in-memory voice is unavailable; text on stdin
+  play_cmd: "aplay -q {wav}"              # USB audio dongle / Bluetooth speaker = the default ALSA device
+  speak_replies: true
+  dictate_append: " "                     # typed after each dictated phrase
+
+sensors:
+  router_socket: "/var/run/arduino-router.sock"
+  poll_hz: 5
+  mcu_reset_cmd: "/opt/openocd/bin/arduino-reset.sh"     # run when the sketch's methods stay unavailable (no sudo needed); empty = never
+
+net:                         # WiFi link to the GIGA (keyboard/mouse events, voice, GPS, display forwarding, OTA)
+  host: 0.0.0.0
+  port: 47801                # control; the service connection uses port + 1. deckd announces itself by UDP broadcast on 47800
+  token: ""                  # must equal DECK_TOKEN in the GIGA's arduino_secrets.h. Empty = WiFi link disabled
+
+ota:
+  mcu_cmd: "arduino-cli compile --upload -b arduino:zephyr:unoq {sketch}"     # runs on the UNO Q itself
+  restart_cmd: "systemctl --user restart deckd"                                # after a deckd self-update (falls back to re-exec)
+
+apps:                        # app store / launcher (web dashboard "Apps", GIGA "APPS" page); files live in ~/deck-apps
+  esp32_port: auto           # auto = first Espressif / CP210x / CH34x / FTDI serial port on the UNO Q. Or /dev/ttyUSB0, rfc2217://host:port
+  esp32_baud: 460800
+  esptool: "~/deckd-venv/bin/python -m esptool"
+
+av:                          # ESP32-S3 audio/video satellite (esp32_av/deck_av): finds deckd by itself, shares net.token
+  button_prompt: "Describe what you see."     # single tap of its BOOT button: snapshot + this question to the vision model
+  button_mode: ASK                            # what holding BOOT does with the recording: ASK (talk to the assistant) or DICTATE (type it)
