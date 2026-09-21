@@ -1,0 +1,33 @@
+# deckrouter - which backend answers which request. Overrides go in ~/.config/deckrouter/router.yaml (kept across updates).
+listen:
+  host: 0.0.0.0
+  port: 8100
+
+backends:
+  local:                                    # the coding model on the Pi 5's own CPU (8 GB, NVMe). llama.cpp's server speaks this API.
+    endpoint: "http://127.0.0.1:8080"
+    model: "qwen2.5-coder-7b-instruct-q4_k_m"
+    timeout: 600
+    enabled: true
+
+  home:                                     # the home PC over Tailscale - big models, reached only when the Pi would struggle
+    endpoint: "http://laptop-r4uvue36:11434"
+    model: "qwen2.5-coder:14b"              # `ollama list` on that PC also has devstral:24b, gpt-oss:20b, qwen3:14b, llama3.2-vision
+    no_think: true                          # qwen3 spends its whole token budget on hidden reasoning without this; harmless for other models
+    timeout: 900
+    enabled: true
+
+  worker:                                   # the UNO Q: anything that needs the hardware bolted to it (sensors, camera, microphone)
+    endpoint: "http://Pansie.local:8090"
+    model: "auto"
+    enabled: false                          # turn on once unoq/worker is running
+
+routing:
+  order: [local, home]                      # preference when the request is small: try the Pi first, fall back to the home PC
+  large_order: [home, local]                # when it is big, prefer the home PC
+  image_order: [home, local]                # the Pi has no vision model; llama3.2-vision and qwen2.5vl live on the home PC
+  large_prompt_tokens: 1500                 # roughly 6 kB of prompt: above this the Pi gets slow
+  large_output_tokens: 1200                 # a long answer costs the Pi far more than the network trip to the home PC
+
+# Callers can always override: model "home:devstral:24b", or {"deck_route": "home"} in the body.
+# A backend that fails mid-request is marked dead and the next one in `order` is tried once.

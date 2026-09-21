@@ -76,6 +76,22 @@ Every image is CRC-checked before it is applied. Recovery if an update goes wron
 gauge – BOOT0 jumper + the ROM bootloader (see the DiaGauge README); UNO Q MCU – re-run the flash; deckd – `~/deckd.bak`.
 `arduino_secrets.h` is never sent anywhere; an OTA build uses the copy on the PC that compiles it.
 
+## Where this is going: the Pi 5 as the hub
+
+A Raspberry Pi 5 (8 GB, NVMe on the M.2 HAT, official 7" DSI touchscreen) becomes the central board. The plan, in the order it can be
+built without breaking what already runs:
+
+| Piece | Role | State |
+|---|---|---|
+| `pi/deckrouter/` | One OpenAI-compatible endpoint every device talks to. Sizes each request and sends it to the Pi's own coding model, or over Tailscale to the home PC when it is too large. | **written and tested** (routing decisions and failover verified on hardware) |
+| Coding model on the Pi | llama.cpp on the Pi's CPU; a 7B Q4 coder fits 8 GB. NVMe makes loading quick. | waiting on the Pi |
+| `unoq/worker/` | The UNO Q keeps the hardware bolted to it (Modulino sensors) and serves it over HTTP, so deckd no longer has to be on that board. | next |
+| deckd moves to the Pi | The Pi gets the gauge display (its USB-A ports supply power, unlike the UNO Q), the GIGA link, the A/V satellite, the app store. | after the worker split |
+| 7" display source switch | The GIGA chooses whether the Pi's screen shows the Pi's own desktop or the UNO Q's, over VNC on the LAN rather than the 8 fps JPEG path. | after deckd moves |
+
+Routing is decided by measurable properties - prompt size, requested output, whether an image is attached - never by guessing intent, and
+any caller can force a backend with `model: "home:devstral:24b"` or `{"deck_route": "home"}`. See `pi/deckrouter/router.yaml`.
+
 ## What this deck is for
 
 A base station away from home: testing equipment on site, driving the BIMO project, hosting the owner's tooling, and acting as the
