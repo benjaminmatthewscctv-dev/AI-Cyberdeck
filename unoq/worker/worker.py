@@ -7,9 +7,11 @@ this board today, deckd on the Pi 5 tomorrow - reads sensors the same way.
 
   GET  /sensors   the latest reading (metric and US units, plus roll/pitch/g)
   GET  /health    bridge state, microcontroller firmware, how many resets it has needed
-  POST /reset     reset the microcontroller (the recurring fix when its Bridge methods do not register)
+  POST /reset     reset the microcontroller
+  POST /reflash   rebuild and upload its sketch
 
-It also carries the watchdog: after a cold boot the sketch sometimes never registers with the router, and a reset clears it.
+It also carries the watchdog. After a cold boot the sketch sometimes never registers its methods with the router; measured on this
+board, a reset alone usually does not bring them back but a reflash always has, so the watchdog resets first and escalates.
 """
 import json, math, os, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -19,6 +21,9 @@ from bridge import Router
 VERSION = "0.1"
 SOCKET = os.environ.get("DECK_ROUTER_SOCKET", "/var/run/arduino-router.sock")
 RESET_CMD = os.environ.get("DECK_MCU_RESET", "/opt/openocd/bin/arduino-reset.sh")
+# A reset alone often does not bring the sketch's Bridge methods back after a cold boot; reflashing always has. So the watchdog
+# escalates rather than resetting forever. Set DECK_MCU_REFLASH empty to disable.
+REFLASH_CMD = os.environ.get("DECK_MCU_REFLASH", "cd ~/cyberdeck-src && arduino-cli compile --upload -b arduino:zephyr:unoq mcu_sensors")
 PORT = int(os.environ.get("DECK_WORKER_PORT", "8090"))
 POLL_HZ = float(os.environ.get("DECK_WORKER_POLL_HZ", "5"))
 
@@ -28,17 +33,26 @@ class Sensors(threading.Thread):
         super().__init__(daemon=True)
         self.lock = threading.Lock()
         self.data = {"ok": False, "error": "starting", "t": 0}
-        self.resets = 0; self.mcu_version = None; self.last_reset = 0
+        self.resets = 0; self.reflashes = 0; self.mcu_version = None; self.last_reset = 0; self.last_reflash = 0; self.busy = ""
 
     def snapshot(self):
         with self.lock: return dict(self.data)
 
-    def reset_mcu(self, reason="asked"):
-        self.last_reset = time.time(); self.resets += 1
-        try:
-            subprocess.run(RESET_CMD, shell=True, timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
+    def _run(self, cmd, timeout):
+        try: return subprocess.run(cmd, shell=True, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         except Exception: return False
+
+    def reset_mcu(self, reason="asked"):
+        self.last_reset = time.time(); self.resets += 1; self.busy = "resetting (%s)" % reason
+        try: return self._run(RESET_CMD, 40)
+        finally: self.busy = ""
+
+    def reflash_mcu(self, reason="asked"):
+        """the heavier remedy: rebuild and upload the sketch. Takes about a minute and always works when a reset does not."""
+        if not REFLASH_CMD: return False
+        self.last_reflash = time.time(); self.reflashes += 1; self.busy = "reflashing (%s)" % reason
+        try: return self._run(REFLASH_CMD, 480)
+        finally: self.busy = ""
 
     def run(self):
         r = Router(SOCKET); down_since = None
@@ -64,10 +78,11 @@ class Sensors(threading.Thread):
             except Exception as e:
                 with self.lock: self.data = {"ok": False, "error": str(e), "t": time.time()}
                 r.close(); time.sleep(2.0)
-                # After a cold power-up the sketch's registration sometimes never lands; a reset always fixes it.
-                down_since = down_since or time.time()
-                if "not available" in str(e) and time.time() - down_since > 25 and time.time() - self.last_reset > 90:
-                    self.reset_mcu("methods missing")
+                # After a cold power-up the sketch's registration sometimes never lands. Reset first, reflash if that did not take.
+                down_since = down_since or time.time(); down_for = time.time() - down_since
+                if "not available" in str(e):
+                    if down_for > 90 and time.time() - self.last_reflash > 900: self.reflash_mcu("still missing after a reset")
+                    elif down_for > 25 and time.time() - self.last_reset > 90: self.reset_mcu("methods missing")
 
 
 def make_handler(sensors):
@@ -87,14 +102,15 @@ def make_handler(sensors):
             elif path in ("/health", "/"):
                 d = sensors.snapshot()
                 self._send(200, {"service": "deckworker", "version": VERSION, "bridge_ok": bool(d.get("ok")),
-                                 "error": d.get("error"), "mcu_version": sensors.mcu_version, "resets": sensors.resets,
+                                 "error": d.get("error"), "mcu_version": sensors.mcu_version, "resets": sensors.resets, "reflashes": sensors.reflashes, "busy": sensors.busy,
                                  "age": round(time.time() - d.get("t", 0), 2) if d.get("t") else None})
             else: self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path.split("?")[0] == "/reset":
-                n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
-                self._send(200, {"ok": sensors.reset_mcu("http"), "resets": sensors.resets})
+            path = self.path.split("?")[0]
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            if path == "/reset": self._send(200, {"ok": sensors.reset_mcu("http"), "resets": sensors.resets})
+            elif path == "/reflash": self._send(200, {"ok": sensors.reflash_mcu("http"), "reflashes": sensors.reflashes})
             else: self._send(404, {"error": "not found"})
     return H
 
