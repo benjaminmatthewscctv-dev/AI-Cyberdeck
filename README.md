@@ -76,6 +76,14 @@ Every image is CRC-checked before it is applied. Recovery if an update goes wron
 gauge – BOOT0 jumper + the ROM bootloader (see the DiaGauge README); UNO Q MCU – re-run the flash; deckd – `~/deckd.bak`.
 `arduino_secrets.h` is never sent anywhere; an OTA build uses the copy on the PC that compiles it.
 
+## Audio on the Pi 5 (Codec Zero)
+
+`pi/setup-audio.sh` - speaker and microphone through a Raspberry Pi Codec Zero (DA7213). The board is detected on its own (its HAT
+EEPROM loads the overlay, so it appears as a card with no `dtoverlay` line) but it does **not** come up routed: the codec boots with its
+output mixers disconnected and Lineout muted, so a speaker plugged into a perfectly working board is silent. The script applies
+Raspberry Pi's tested mixer preset, saves it so `alsa-restore` replays it at boot, and makes the codec the default ALSA device instead
+of HDMI. Verified on hardware: Lineout on at 76%, and the onboard microphone records real signal.
+
 ## Where this is going: the Pi 5 as the hub
 
 A Raspberry Pi 5 (8 GB, NVMe on the M.2 HAT, official 7" DSI touchscreen) becomes the central board. The plan, in the order it can be
