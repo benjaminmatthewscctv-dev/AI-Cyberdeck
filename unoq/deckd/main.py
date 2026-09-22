@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """deckd - the AI Cyberdeck service on the UNO Q. Run:  python3 main.py   (install.sh sets it up as a systemd service)."""
-import os, sys, json, time, threading, subprocess, hmac
+import os, sys, json, time, threading, subprocess, hmac, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import load_config, State, SysMon
@@ -98,6 +98,18 @@ class Deck:
         elif verb == "type": self.giga.type_text(arg)
         elif verb == "key":
             u, _, m = arg.partition(","); self.giga.key(int(u, 16), int(m or "0", 16))
+        elif verb == "router":                                            # drive the Pi's request router, e.g. router:model:7b
+            sub, _, rest = arg.partition(":")
+            base = str(self.cfg.get("router", {}).get("url") or "http://deckhub:8100").rstrip("/")
+            if sub == "model":
+                self.toast("loading " + rest)
+                def switch():
+                    try:
+                        req = urllib.request.Request(base + "/models/switch", json.dumps({"name": rest}).encode(), {"Content-Type": "application/json"})
+                        with urllib.request.urlopen(req, timeout=300) as r: d = json.load(r)
+                        self.toast(d.get("message", "switched")); self.state.set("ai.local_model", d.get("current"))
+                    except Exception as e: self.toast("switch failed: %s" % str(e)[:40])
+                threading.Thread(target=switch, daemon=True).start()
         elif verb == "shell": subprocess.Popen(arg, shell=True)
         elif verb == "service" and arg == "restart_ai": self.toast("restarting the model"); self.brain.set_profile(self.brain.profile or self.cfg["ai"]["default_profile"])
         elif verb == "reload": self.reload()

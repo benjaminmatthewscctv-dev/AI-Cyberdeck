@@ -22,6 +22,18 @@ backends:
     model: "auto"
     enabled: false                          # turn on once unoq/worker is running
 
+# The local models on this box. One is loaded at a time (8 GB); switching repoints `local_model_link` and restarts the server,
+# so llama.service always runs whatever `current.gguf` points at. Switchable from the GIGA console and the web dashboard.
+local_model_link: "~/models/current.gguf"
+local_model_service: "llama.service"
+local_models:
+  3b:
+    label: "Coder 3B (fast)"
+    path: "~/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf"
+  7b:
+    label: "Coder 7B (better)"
+    path: "~/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf"
+
 routing:
   order: [local, home]                      # preference when the request is small: try the Pi first, fall back to the home PC
   large_order: [home, local]                # when it is big, prefer the home PC

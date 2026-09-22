@@ -48,19 +48,19 @@ dashboard:
 # Macro buttons on the GIGA's DECK page (12). Actions:
 #   page:<name>|next   profile:<name>   ai:new_chat   ai:ask:<prompt>   vision:snapshot[:<prompt>]   tts:mute   tts:say:<text>
 #   theme:<name>|next  type:<text>      key:<usage hex>,<mods hex>      shell:<command>              service:restart_ai
-buttons:
+buttons:                     # exactly 12 - the GIGA's DECK page is a 4x3 grid and anything past 12 is simply not shown
   - { label: Dashboard,  action: "page:dashboard" }
   - { label: Chat,       action: "page:chat" }
-  - { label: Coder,      action: "profile:homecoder" }
-  - { label: Vision,     action: "profile:homevision" }
+  - { label: Desktop,    action: "page:desktop" }
   - { label: Sensors,    action: "page:sensors" }
-  - { label: GPS,        action: "page:gps" }
-  - { label: Desktop,    action: "page:desktop" }            # Ctrl+Alt+T
-  - { label: New chat,   action: "ai:new_chat" }
-  - { label: Snapshot,   action: "vision:snapshot:Describe what you see." }
-  - { label: Mute voice, action: "tts:mute" }
-  - { label: Theme,      action: "theme:next" }
+  - { label: Coder 3B,   action: "router:model:3b" }         # fast local coder on the Pi: about 5.6 tok/s, loads in ~30 s
+  - { label: Coder 7B,   action: "router:model:7b" }         # better local coder: about 2.3 tok/s, loads in ~70 s
   - { label: Home AI,    action: "profile:home" }            # big models on the home PC over Tailscale
+  - { label: Vision,     action: "profile:homevision" }
+  - { label: Snapshot,   action: "vision:snapshot:Describe what you see." }
+  - { label: New chat,   action: "ai:new_chat" }
+  - { label: Mute voice, action: "tts:mute" }
+  - { label: GPS,        action: "page:gps" }
 
 ai:
   endpoint: "http://127.0.0.1:8081"      # llama.cpp llama-server (OpenAI-compatible API)
@@ -144,6 +144,9 @@ apps:                        # app store / launcher (web dashboard "Apps", GIGA 
   esp32_port: auto           # auto = first Espressif / CP210x / CH34x / FTDI serial port on the UNO Q. Or /dev/ttyUSB0, rfc2217://host:port
   esp32_baud: 460800
   esptool: "~/deckd-venv/bin/python -m esptool"
+
+router:                      # the request router on the Pi 5 (pi/deckrouter). Console buttons switch its local model through this.
+  url: "http://deckhub:8100"
 
 av:                          # ESP32-S3 audio/video satellite (esp32_av/deck_av): finds deckd by itself, shares net.token
   button_prompt: "Describe what you see."     # single tap of its BOOT button: snapshot + this question to the vision model

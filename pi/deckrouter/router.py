@@ -12,11 +12,13 @@ Routing is by measurable properties (prompt size, requested output, images, expl
 A caller can always force a backend: model "local:..." / "home:..." , or {"deck_route": "home"} in the request body.
 
   GET  /health          what is reachable right now
+  GET  /models/local    the local models on this box, and which one is loaded
+  POST /models/switch   {"name": "7b"} - point the model server at another local model and restart it
   GET  /v1/models       the union of the models each reachable backend offers, prefixed by backend
   POST /v1/chat/completions   OpenAI-compatible, streaming or not
   POST /route/explain   the routing decision for a request, without running it
 """
-import json, os, sys, time, threading, urllib.request, urllib.error
+import json, os, subprocess, sys, time, threading, urllib.request, urllib.error
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -93,8 +95,57 @@ class Backend:
         except Exception: return []
 
 
+class LocalModels:
+    """The Pi has 8 GB, so exactly one local model is loaded at a time. Switching means pointing a symlink at another file and
+    restarting the model server - the service runs whatever `current` points at, so nothing else needs to know the file names."""
+    def __init__(self, cfg):
+        self.cfg = cfg.get("local_models") or {}
+        self.link = os.path.expanduser(str(cfg.get("local_model_link") or "~/models/current.gguf"))
+        self.service = str(cfg.get("local_model_service") or "llama.service")
+        self.busy = ""
+
+    def available(self):
+        out = {}
+        for name, spec in self.cfg.items():
+            path = os.path.expanduser(str(spec.get("path", "")))
+            out[name] = {"path": path, "present": os.path.exists(path), "label": spec.get("label", name),
+                         "size_mb": (os.path.getsize(path) // 1048576) if os.path.exists(path) else 0}
+        return out
+
+    def current(self):
+        try: target = os.path.realpath(self.link)
+        except OSError: return None
+        for name, spec in self.cfg.items():
+            if os.path.realpath(os.path.expanduser(str(spec.get("path", "")))) == target: return name
+        return None
+
+    def switch(self, name, wait=240):
+        spec = self.cfg.get(name)
+        if not spec: return False, "no local model called %s" % name
+        path = os.path.expanduser(str(spec.get("path", "")))
+        if not os.path.exists(path): return False, "%s is not downloaded yet" % name
+        if self.current() == name: return True, "%s is already loaded" % name
+        self.busy = "loading " + name
+        try:
+            tmp = self.link + ".new"
+            if os.path.lexists(tmp): os.remove(tmp)
+            os.symlink(path, tmp); os.replace(tmp, self.link)
+            subprocess.run(["systemctl", "--user", "restart", self.service], timeout=60, check=False)
+            # a 7B takes a while to page in from the SD card; report only once it actually answers
+            deadline = time.time() + wait
+            while time.time() < deadline:
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=3) as r:
+                        if r.status == 200: return True, "%s loaded" % name
+                except Exception: pass
+                time.sleep(2)
+            return False, "%s did not come up within %ds" % (name, wait)
+        finally: self.busy = ""
+
+
 class Router:
     def __init__(self, cfg):
+        self.local_models = LocalModels(cfg)
         self.cfg = cfg
         self.backends = {n: Backend(n, s) for n, s in (cfg.get("backends") or {}).items()}
         self.stats = {"requests": 0, "by_backend": {}, "failovers": 0}
@@ -184,7 +235,11 @@ def make_handler(router):
             path = self.path.split("?")[0]
             if path in ("/health", "/"):
                 self._send(200, {"backends": {n: {"alive": b.health(), "endpoint": b.endpoint, "model": b.model, "detail": b.detail}
-                                              for n, b in router.backends.items()}, "stats": router.stats})
+                                              for n, b in router.backends.items()}, "stats": router.stats,
+                                 "local_model": router.local_models.current(), "busy": router.local_models.busy})
+            elif path == "/models/local":
+                self._send(200, {"current": router.local_models.current(), "busy": router.local_models.busy,
+                                 "available": router.local_models.available()})
             elif path == "/v1/models":
                 data = []
                 for n, b in router.backends.items():
@@ -197,6 +252,10 @@ def make_handler(router):
             path = self.path.split("?")[0]
             body = self._body()
             if body is None: self._send(400, {"error": "bad json"}); return
+            if path == "/models/switch":
+                ok, msg = router.local_models.switch(str(body.get("name", "")))
+                self._send(200 if ok else 409, {"ok": ok, "message": msg, "current": router.local_models.current()})
+                return
             if path == "/route/explain":
                 name, why = router.decide(body)
                 self._send(200, {"backend": name, "reason": why, "approx_prompt_tokens": approx_tokens(body.get("messages")),
