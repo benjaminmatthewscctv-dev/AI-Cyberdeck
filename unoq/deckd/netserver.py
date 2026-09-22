@@ -61,7 +61,7 @@ class NetServer:
                 if not b: break
                 line += b
             f = line.decode("ascii", "replace").strip().split(",")
-            if len(f) < 3 or f[0] != "HELLO" or not hmac.compare_digest(f[1], self.token): conn.close(); return
+            if len(f) < 3 or f[0] != "HELLO" or not hmac.compare_digest(f[1].encode(), self.token.encode()): conn.close(); return
             handler(conn, addr)
         except OSError: pass
 
@@ -160,6 +160,8 @@ class NetServer:
             def __enter__(s):
                 server.service_lock.acquire()
                 if not server.service: server.service_lock.release(); raise RuntimeError("the GIGA is not connected over WiFi")
-                server.service.sendall(b"T\n"); time.sleep(0.2); return SockIO(server.service)
+                try: server.service.sendall(b"T\n")
+                except OSError: server._drop_service(); server.service_lock.release(); raise
+                time.sleep(0.2); return SockIO(server.service)
             def __exit__(s, *a): server._drop_service(); server.service_lock.release()
         return _T()

@@ -34,7 +34,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.14"
+#define FW_VERSION   "0.15"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -380,7 +380,8 @@ static void gpsProbePins() {
   for (unsigned i = 0; i < sizeof pins; i++) {
     pinMode(pins[i], INPUT_PULLDOWN); delay(2);
     int last = digitalRead(pins[i]), edges = 0, highs = 0, n = 0; uint32_t t0 = micros();
-    while (micros() - t0 < 120000) { int v = digitalRead(pins[i]); if (v != last) { edges++; last = v; } highs += v; n++; }
+    // 30 ms is ~30 characters at 9600 baud: plenty of edges, and the UI is frozen for 8 x 30 ms instead of a second
+    while (micros() - t0 < 30000) { int v = digitalRead(pins[i]); if (v != last) { edges++; last = v; } highs += v; n++; }
     o += snprintf(gpsPins + o, sizeof gpsPins - o, "%s%d:%d:%d", i ? "," : "", pins[i], edges, highs * 2 > n ? 1 : 0);
   }
 }
@@ -491,11 +492,13 @@ static void handleLine(char *l) {
 static void serialPoll() {
   static char line[700]; static int len = 0;
   static char nline[700]; static int nlen = 0; static bool wasUp = false;
-  if (netCtrlUp != wasUp) { wasUp = netCtrlUp; nlen = 0; if (wasUp) { netSend("H,deck_input," FW_VERSION); } tft.startBuffering(); drawBar(); tft.endBuffering(); }
+  static uint32_t netRxMs = 0;
+  if (netCtrlUp != wasUp) { wasUp = netCtrlUp; nlen = 0; netRxMs = millis(); if (wasUp) { netSend("H,deck_input," FW_VERSION); } tft.startBuffering(); drawBar(); tft.endBuffering(); }
   if (netCtrlUp) {
-    if (!ctrlClient.connected()) netCtrlUp = false;
+    // deckd pings every 2 s: 10 s of silence means it is gone even if the socket still looks open (a crash sends no FIN)
+    if (!ctrlClient.connected() || millis() - netRxMs > 10000) netCtrlUp = false;
     else for (int budget = 2048; budget > 0 && ctrlClient.available(); budget--) {
-      char c = ctrlClient.read();
+      char c = ctrlClient.read(); netRxMs = millis();
       if (c == 10 || c == 13) { if (nlen) { nline[nlen] = 0; handleLine(nline); } nlen = 0; }
       else if (nlen < (int)sizeof nline - 1) nline[nlen++] = c;
     }

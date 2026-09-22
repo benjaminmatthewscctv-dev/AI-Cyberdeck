@@ -27,7 +27,7 @@
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define FW_VERSION "0.8"
+#define FW_VERSION "0.9"
 #define SVC_PORT 47810
 #define BEACON_PORT 47800
 #define ANNOUNCE_PORT 47803
@@ -101,12 +101,28 @@ static void speakerRate(uint32_t rate) {
   static int16_t hush[512] = {0};
   for (int k = 0; k < 6; k++) i2s.write((uint8_t *)hush, sizeof hush);             // flush the DMA buffers: they start full of noise
 }
+// While a sound plays the main loop is not running, so the play loop itself watches for the next request and the button:
+// STOP is answered at once, anything else waits (PLAY also ends the current sound, so the new one starts right away).
+static WiFiClient queued; static String queuedLine; static bool swallowPress = false;
+static String readLine(WiFiClient &c);
+static void pollDuringPlay() {
+  if (digitalRead(BOOT_BTN) == LOW) { stopPlay = true; swallowPress = true; }   // a press while speaking: be quiet (and nothing more)
+  if (queued) return;
+  WiFiClient s = server.accept(); if (!s) return;
+  s.setNoDelay(true);
+  String line = readLine(s);
+  if (line.startsWith("STOP ") && line.substring(5) == DECK_TOKEN) { stopPlay = true; s.print("OK\n"); s.stop(); return; }
+  if (line.startsWith("PLAY ")) stopPlay = true;
+  queued = s; queuedLine = line;
+}
 static void playStream(WiFiClient &c, uint32_t rate, uint32_t bytes) {
   static int16_t in[1024], out[2048];
   speakerRate(rate); stopPlay = false; plays++; setActivity("SPEAKING");
   uint32_t got = 0, idle = millis(); int gain = volumePct * 256 / 100; uint8_t odd = 0; bool haveOdd = false;
   const long FADE_SAMPLES = rate / 100; long fade = 0;
+  uint32_t lastPoll = 0;
   while (got < bytes && !stopPlay && c.connected() && millis() - idle < 5000) {
+    if (millis() - lastPoll > 30) { lastPoll = millis(); pollDuringPlay(); if (stopPlay) break; }
     int avail = c.available(); if (avail <= 0) { delay(2); continue; }
     uint8_t *p = (uint8_t *)in; int room = sizeof in - 1; if (haveOdd) { p[0] = odd; }
     int n = c.read(p + (haveOdd ? 1 : 0), min(min(avail, room), (int)(bytes - got)));
@@ -164,9 +180,10 @@ static String readLine(WiFiClient &c) {
   while (millis() - t0 < 3000 && l.length() < 120) { int ch = c.read(); if (ch < 0) { delay(1); continue; } if (ch == '\n') break; l += (char)ch; }
   l.trim(); return l;
 }
-static void handleClient(WiFiClient &c) {
-  c.setNoDelay(true);
-  String line = readLine(c); int s1 = line.indexOf(' ');
+static void handleLine(WiFiClient &c, String line);
+static void handleClient(WiFiClient &c) { c.setNoDelay(true); handleLine(c, readLine(c)); }
+static void handleLine(WiFiClient &c, String line) {
+  int s1 = line.indexOf(' ');
   String cmd = s1 < 0 ? line : line.substring(0, s1), rest = s1 < 0 ? "" : line.substring(s1 + 1);
   int s2 = rest.indexOf(' '); String token = s2 < 0 ? rest : rest.substring(0, s2), args = s2 < 0 ? "" : rest.substring(s2 + 1);
   if (token != DECK_TOKEN) { c.print("!token\n"); return; }
@@ -181,7 +198,9 @@ static void handleClient(WiFiClient &c) {
     playStream(c, rate, bytes); c.print("OK\n");
   } else if (cmd == "REC") {
     uint32_t ms = args.toInt(); if (ms < 200) ms = 200; if (ms > MIC_MAX_SECONDS * 1000u) ms = MIC_MAX_SECONDS * 1000u;
-    recordStart(); uint32_t t0 = millis();
+    recordStart();
+    if (!recording) { c.printf("0 %u\n", (unsigned)MIC_RATE); return; }   // mic did not start: an empty recording, never the previous one
+    uint32_t t0 = millis();
     while (recording && millis() - t0 < ms) { recordPump(); delay(1); }
     recordStop();
     uint32_t n = recLen; c.printf("%u %u\n", (unsigned)(n * 2), (unsigned)MIC_RATE);
@@ -240,9 +259,11 @@ void loop() {
   int n = udp.parsePacket();
   if (n > 0) { char b[48]; n = udp.read(b, sizeof b - 1); b[max(n, 0)] = 0; if (!strncmp(b, "DECKD,", 6) && (!deckKnown || deckAddr != udp.remoteIP())) { deckAddr = udp.remoteIP(); deckKnown = true; lastAnnounce = 0; drawStatus(); } }
   if (deckKnown && millis() - lastAnnounce > 5000) { lastAnnounce = millis(); announce("DECKAV"); }
+  if (queued) { WiFiClient q = queued; String l = queuedLine; queued = WiFiClient(); handleLine(q, l); q.stop(); }   // arrived while speaking
   WiFiClient c = server.accept();
   if (c) { handleClient(c); c.stop(); }
   bool down = digitalRead(BOOT_BTN) == LOW;
+  if (swallowPress) { if (!down) swallowPress = false; wasDown = false; delay(2); return; }   // that press stopped speech: not a tap
   static uint32_t lastTapMs = 0;
   if (down && !wasDown) btnDown = millis();
   if (down && !recording && millis() - btnDown > 400) recordStart();     // held: push to talk

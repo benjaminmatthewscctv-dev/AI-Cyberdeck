@@ -23,7 +23,7 @@ class AV(threading.Thread):
             try: data, addr = s.recvfrom(128)
             except socket.timeout: self.state.set("links.av", self.online); continue
             f = data.decode("ascii", "replace").split(",")
-            if len(f) < 3 or not self.token or not hmac.compare_digest(f[1], self.token): continue
+            if len(f) < 3 or not self.token or not hmac.compare_digest(f[1].encode(), self.token.encode()): continue
             self.addr = addr[0]; self.port = int(f[2]) if f[2].isdigit() else 47810; self.seen = time.time()
             self.state.update("av", {"ip": self.addr, "fw": f[3] if len(f) > 3 else "?"}); self.state.set("links.av", True)
             kind = {"DECKAV_BTN": "snapshot", "DECKAV_LONG": "long", "DECKAV_VOICE": "voice", "DECKAV_SHORT": "short"}.get(f[0])

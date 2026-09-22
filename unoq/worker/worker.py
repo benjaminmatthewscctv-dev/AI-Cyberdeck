@@ -13,7 +13,7 @@ this board today, deckd on the Pi 5 tomorrow - reads sensors the same way.
 It also carries the watchdog. After a cold boot the sketch sometimes never registers its methods with the router; measured on this
 board, a reset alone usually does not bring them back but a reflash always has, so the watchdog resets first and escalates.
 """
-import json, math, os, subprocess, sys, threading, time
+import hmac, json, math, os, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bridge import Router
@@ -26,6 +26,7 @@ RESET_CMD = os.environ.get("DECK_MCU_RESET", "/opt/openocd/bin/arduino-reset.sh"
 REFLASH_CMD = os.environ.get("DECK_MCU_REFLASH", "cd ~/cyberdeck-src && arduino-cli compile --upload -b arduino:zephyr:unoq mcu_sensors")
 PORT = int(os.environ.get("DECK_WORKER_PORT", "8090"))
 POLL_HZ = float(os.environ.get("DECK_WORKER_POLL_HZ", "5"))
+TOKEN = os.environ.get("DECK_WORKER_TOKEN", "")          # needed for /reset and /reflash from another machine
 
 
 class Sensors(threading.Thread):
@@ -34,6 +35,7 @@ class Sensors(threading.Thread):
         self.lock = threading.Lock()
         self.data = {"ok": False, "error": "starting", "t": 0}
         self.resets = 0; self.reflashes = 0; self.mcu_version = None; self.last_reset = 0; self.last_reflash = 0; self.busy = ""
+        self.op = threading.Lock()                               # one reset or reflash at a time, watchdog or HTTP
 
     def snapshot(self):
         with self.lock: return dict(self.data)
@@ -43,16 +45,17 @@ class Sensors(threading.Thread):
         except Exception: return False
 
     def reset_mcu(self, reason="asked"):
+        if not self.op.acquire(blocking=False): return False
         self.last_reset = time.time(); self.resets += 1; self.busy = "resetting (%s)" % reason
         try: return self._run(RESET_CMD, 40)
-        finally: self.busy = ""
+        finally: self.busy = ""; self.op.release()
 
     def reflash_mcu(self, reason="asked"):
         """the heavier remedy: rebuild and upload the sketch. Takes about a minute and always works when a reset does not."""
-        if not REFLASH_CMD: return False
+        if not REFLASH_CMD or not self.op.acquire(blocking=False): return False
         self.last_reflash = time.time(); self.reflashes += 1; self.busy = "reflashing (%s)" % reason
         try: return self._run(REFLASH_CMD, 480)
-        finally: self.busy = ""
+        finally: self.busy = ""; self.op.release()
 
     def run(self):
         r = Router(SOCKET); down_since = None
@@ -108,7 +111,12 @@ def make_handler(sensors):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(min(n, 65536))
+            given = self.headers.get("X-Deck-Token")
+            local = self.client_address[0] in ("127.0.0.1", "::1") and given is not None and not self.headers.get("Origin")
+            if not local and not (TOKEN and given and hmac.compare_digest(given.encode(), TOKEN.encode())):
+                self._send(403, {"error": "send X-Deck-Token (DECK_WORKER_TOKEN) - or call from this board"}); return
+            if sensors.busy: self._send(409, {"error": "busy: " + sensors.busy}); return
             if path == "/reset": self._send(200, {"ok": sensors.reset_mcu("http"), "resets": sensors.resets})
             elif path == "/reflash": self._send(200, {"ok": sensors.reflash_mcu("http"), "reflashes": sensors.reflashes})
             else: self._send(404, {"error": "not found"})

@@ -1,6 +1,6 @@
 """The AI side: llama.cpp server management (one model in RAM at a time, switched by profile), streaming chat, vision snapshots,
 and the voice pipeline (whisper.cpp for speech-to-text, piper for text-to-speech)."""
-import os, re, json, time, base64, threading, subprocess, tempfile, wave, shlex, urllib.request, urllib.error
+import http.client, os, re, json, time, base64, threading, subprocess, tempfile, wave, shlex, urllib.request, urllib.error
 from core import expand
 
 
@@ -95,7 +95,7 @@ class Brain:
                     if not delta: continue
                     text += delta; n += 1; self.state.chat_update_last(text); self.state.set("ai.tokens_per_s", n / max(0.2, time.time() - t0))
                     if time.time() - last_push > 1.0: last_push = time.time(); self.on_reply(text, False)
-        except (urllib.error.URLError, OSError, ValueError, KeyError) as e: text = text or "Model error: %s" % e
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError) as e: text = text or "Model error: %s" % e
         text = re.sub(r"(?s)<think>.*?</think>\s*", "", text).strip() or text.strip()     # reasoning models: keep the answer, drop the thinking
         self.state.chat_update_last(text); self.state.set("ai.status", "ready")
         self.history += [{"role": "user", "content": prompt}, {"role": "assistant", "content": text}]

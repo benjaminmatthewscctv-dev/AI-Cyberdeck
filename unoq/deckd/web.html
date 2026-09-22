@@ -30,6 +30,7 @@
 <script>
 const $ = id => document.getElementById(id), tok = $('token');
 try { tok.value = localStorage.getItem('deckToken') || ''; tok.onchange = () => localStorage.setItem('deckToken', tok.value); } catch (e) {}
+const tq = () => 'token=' + encodeURIComponent(tok.value) + '&';     // for images, which cannot carry the header
 const api = (path, opt = {}) => fetch(path, { ...opt, headers: { 'X-Deck-Token': tok.value, ...(opt.headers || {}) } }).then(r => r.json()).then(j => { if (j.error) $('log').textContent = j.error; return j; });
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 const act = a => post('/action', { action: a }), ask = () => { post('/ask', { text: $('q').value }); $('q').value = ''; act('page:chat'); };
@@ -43,7 +44,7 @@ function refresh() { api('/apps').then(s => {
     <button class="del" onclick="if(confirm('Delete ${esc(a.name)}?'))post('/apps/delete',{id:'${esc(a.id)}'}).then(refresh)">delete</button></div>`).join('') || '<div class="dim">no apps yet</div>';
   $('esp').textContent = 'ESP32 port: ' + (s.esp32_port || 'none detected');
   const lines = (s.ota && s.ota.busy ? s.ota.log : (s.log && s.log.length ? s.log : (s.ota || {}).log)) || []; $('log').textContent = lines.join('\n'); $('log').scrollTop = 1e9; }); }
-function links() { fetch('/state').then(r => r.json()).then(d => { const l = d.links || {};
+function links() { fetch('/state?' + tq()).then(r => r.json()).then(d => { const l = d.links || {};
   $('links').innerHTML = [['gauge', l.gauge], ['giga', l.giga], ['mcu', l.mcu], ['ai ' + ((d.ai || {}).status || ''), (d.ai || {}).status == 'ready']].map(([n, on]) => `<span class="pill ${on ? 'on' : ''}">${esc(n)}</span>`).join(''); }); }
-setInterval(() => { $('frame').src = '/frame.jpg?' + Date.now(); }, 800); setInterval(() => { $('cam').src = '/camera.jpg?' + Date.now(); }, 1500); setInterval(refresh, 2000); setInterval(links, 3000); refresh(); links();
+setInterval(() => { $('frame').src = '/frame.jpg?' + tq() + Date.now(); }, 800); setInterval(() => { $('cam').src = '/camera.jpg?' + tq() + Date.now(); }, 1500); setInterval(refresh, 2000); setInterval(links, 3000); refresh(); links();
 </script>

@@ -147,13 +147,16 @@ static void netOta(uint32_t len, uint32_t want) {
 
 static void netTunnel() {                                             // raw bytes both ways until the client disconnects
   strcpy(netInfo.note, "gauge tunnel open"); gaugeHost.flushInput(); dispClient.setTimeout(2);
+  uint32_t lastTraffic = millis();
   while (dispClient.connected() && gaugeHost.connected()) {
+    // a peer that vanished without closing (UNO Q crash, WiFi drop) never ends recv(): give up after a minute of silence both ways
+    if (millis() - lastTraffic > 60000) { strcpy(netInfo.note, "gauge tunnel idle, closed"); break; }
     int n = dispClient.read(frameBuf, 4096);
     if (n > 0 && !gaugeHost.write(frameBuf, n)) break;
     uint8_t back[256]; int m = 0, c; gaugeHost.armRead();
     while (m < (int)sizeof back && (c = gaugeHost.read()) >= 0) back[m++] = c;
     if (m) dispClient.write(back, m);
-    if (n <= 0 && !m) napMs(1);
+    if (n > 0 || m) lastTraffic = millis(); else napMs(1);
   }
   dispClient.stop(); strcpy(netInfo.note, "linked over WiFi");
 }
@@ -187,6 +190,9 @@ static void netTask() {
     if (millis() - lastGauge > 1000) { lastGauge = millis(); netInfo.gauge = gaugeHost.connect(); }
     if (!netJoin()) { napMs(3000); continue; }
     if (!deckKnown) netFindDeck();
+    // The service link lives and dies with the control link. A deckd that crashed never sends FIN, so the only sign is the control
+    // link going quiet (serialPoll drops it); without this the GIGA would sit on a dead service socket and never reconnect.
+    if (!netCtrlUp && dispClient.connected()) dispClient.stop();
     if (deckKnown && millis() - lastTry > 2000) {
       lastTry = millis();
       if (!netCtrlUp) {

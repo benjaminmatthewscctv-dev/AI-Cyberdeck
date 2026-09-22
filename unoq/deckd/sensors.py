@@ -6,7 +6,7 @@ it runs on the UNO Q itself (worker on localhost) or on the Pi 5 (worker across 
 
 Set `sensors.worker_url` in config.yaml. The worker owns the microcontroller reset watchdog, so nothing here needs to know about it.
 """
-import json, threading, time, urllib.request, urllib.error
+import http.client, json, threading, time, urllib.request, urllib.error
 
 
 class Sensors(threading.Thread):
@@ -30,7 +30,7 @@ class Sensors(threading.Thread):
                 else:
                     self.state.set("links.mcu", False); self.state.set("links.mcu_error", d.get("error"))
                 time.sleep(period)
-            except (urllib.error.URLError, OSError, ValueError) as e:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
                 self.state.set("links.mcu", False)
                 self.state.set("links.mcu_error", "worker unreachable at %s (%s)" % (self.url, str(e)[:60]))
                 time.sleep(3.0)

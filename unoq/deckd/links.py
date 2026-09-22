@@ -53,7 +53,8 @@ class Gauge(threading.Thread):
                     if d > 0: time.sleep(d)
                     continue
                 t_send = time.time()
-                self._apc("J%d" % len(self.last_jpeg)); self.ser.write(self.last_jpeg); self._ack()
+                self._apc("J%d" % len(self.last_jpeg)); self.ser.write(self.last_jpeg)
+                if not self._ack(): raise serial.SerialException("the display refused the frame")
                 self.frames += 1; self.state.set("links.gauge", True); self.state.set("links.gauge_via", "usb"); self.fails = 0; self.state.set("links.gauge_note", "")
                 self.state.set("links.gauge_send_ms", int((time.time() - t_send) * 1000))
             except (serial.SerialException, OSError):
@@ -106,6 +107,10 @@ class GigaLink(threading.Thread):
 
     # ---- receiving
     def handle_line(self, line):
+        try: self._handle_line(line)
+        except (ValueError, IndexError) as e: self.state.set("links.giga_note", "bad line from the GIGA: %s" % str(e)[:60])
+
+    def _handle_line(self, line):
         if not line: return
         kind, _, rest = line.partition(",")
         if kind == "A":

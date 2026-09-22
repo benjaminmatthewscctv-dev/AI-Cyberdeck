@@ -85,20 +85,22 @@ class Ota:
 
     # ---- UNO Q microcontroller
     def _mcu(self, data):
-        work = tempfile.mkdtemp(prefix="deck_mcu_")
+        work = tempfile.mkdtemp(prefix="deck_mcu_"); sketch_root = None
         try:
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar: _safe_extract(tar, work)
             inos = [os.path.join(r, f) for r, _, fs in os.walk(work) for f in fs if f.endswith(".ino")]
             if not inos: self.log("no .ino in the archive"); return False
             name = os.path.splitext(os.path.basename(inos[0]))[0]           # arduino-cli wants <name>/<name>.ino
-            sketch = os.path.join(tempfile.mkdtemp(prefix="deck_sketch_"), name); shutil.copytree(os.path.dirname(inos[0]), sketch)
+            sketch_root = tempfile.mkdtemp(prefix="deck_sketch_"); sketch = os.path.join(sketch_root, name); shutil.copytree(os.path.dirname(inos[0]), sketch)
             cmd = expand(self.cfg["ota"]["mcu_cmd"]).replace("{sketch}", sketch)
             self.log("$ " + cmd)
             p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             for line in p.stdout:
                 if line.strip(): self.log(line.rstrip()[:200])
             return p.wait() == 0
-        finally: shutil.rmtree(work, ignore_errors=True)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            if sketch_root: shutil.rmtree(sketch_root, ignore_errors=True)
 
     # ---- deckd itself
     def _deckd(self, data):

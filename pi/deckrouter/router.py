@@ -25,6 +25,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, "router.yaml")
 
 
+class ClientGone(Exception):
+    """the caller hung up mid-answer - says nothing about the backend"""
+
+
 def load_config(path=None):
     import yaml
     path = path or os.environ.get("DECKROUTER_CONFIG") or DEFAULT_CONFIG
@@ -188,8 +192,9 @@ class Router:
             if name != skip and self.get(name) and self.get(name).health(): return name
         return None
 
-    def forward(self, name, body, wfile, send_head):
-        """Streams the backend's answer straight through. Returns (ok, note)."""
+    def forward(self, name, body, wfile, send_head, progress):
+        """Streams the backend's answer straight through. progress["sent"] turns True once the reply has started: from then on
+        there is no failing over (the client already has half an answer) and no error page. Raises ClientGone when the caller left."""
         b = self.get(name)
         out = dict(body); out.pop("deck_route", None)
         model = str(out.get("model") or "")
@@ -203,11 +208,14 @@ class Router:
         req = urllib.request.Request(b.endpoint + "/v1/chat/completions", json.dumps(out).encode(), b.headers())
         timeout = int(b.spec.get("timeout", 600))
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            send_head(200, r.headers.get("Content-Type", "application/json"))
+            try: send_head(200, r.headers.get("Content-Type", "application/json"))
+            except OSError as e: raise ClientGone(e)
+            progress["sent"] = True
             while True:
-                chunk = r.read(8192)
+                chunk = r.read(8192)                                   # a backend failure here propagates as itself
                 if not chunk: break
-                wfile.write(chunk); wfile.flush()
+                try: wfile.write(chunk); wfile.flush()
+                except OSError as e: raise ClientGone(e)
         return True, "ok"
 
 
@@ -270,13 +278,23 @@ def make_handler(router):
             for attempt in (name, router._fallback(router.cfg.get("routing", {}).get("order", ["local", "home"]), name)):
                 if not attempt or attempt in tried: continue
                 tried.append(attempt)
+                progress = {"sent": False}
                 try:
-                    router.forward(attempt, body, self.wfile, self._head); return
-                except Exception as e:
-                    router.get(attempt).alive = False; router.get(attempt).checked = 0
-                    if attempt != tried[0]: break
-                    router.stats["failovers"] += 1
-                    sys.stderr.write("deckrouter: %s failed (%s), trying the next backend\n" % (attempt, str(e)[:100]))
+                    router.forward(attempt, body, self.wfile, self._head, progress); return
+                except ClientGone: self.close_connection = True; return
+                except urllib.error.HTTPError as e:
+                    if e.code < 500:                                  # the backend is fine and refused this request: pass that on
+                        try: detail = e.read()[:4000]
+                        except Exception: detail = b""
+                        self._send(e.code, detail or {"error": str(e)}, e.headers.get("Content-Type") or "application/json"); return
+                    err = e
+                except Exception as e: err = e
+                if progress["sent"]:                                  # half an answer is out: cut it off, never append a second one
+                    sys.stderr.write("deckrouter: %s failed mid-answer (%s)\n" % (attempt, str(err)[:100])); self.close_connection = True; return
+                router.get(attempt).alive = False; router.get(attempt).checked = 0
+                if attempt != tried[0]: break
+                router.stats["failovers"] += 1
+                sys.stderr.write("deckrouter: %s failed (%s), trying the next backend\n" % (attempt, str(err)[:100]))
             self._send(502, {"error": "every backend failed", "tried": tried, "first_choice_reason": why})
     return H
 

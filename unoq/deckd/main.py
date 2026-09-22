@@ -117,14 +117,16 @@ class Deck:
         return True
 
     def reload(self):
-        new = load_config(); self.cfg.clear(); self.cfg.update(new); self.giga.labels_sent = False; self.toast("configuration reloaded")
+        new = load_config()
+        for k in [k for k in self.cfg if k not in new]: self.cfg.pop(k, None)
+        self.cfg.update(new); self.giga.labels_sent = False                  # keys are replaced one by one, never all missing at once; self.toast("configuration reloaded")
 
 
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>AI Cyberdeck</title>
 <body style="background:#0a0e14;color:#e8eef4;font-family:sans-serif;max-width:820px;margin:auto;padding:10px">
 <img id=f src=/frame.jpg style="width:100%;border-radius:8px"><form onsubmit="ask();return false" style="display:flex;gap:6px;margin-top:8px">
 <input id=q placeholder="ask the deck..." style="flex:1;padding:10px;background:#151c26;color:inherit;border:0;border-radius:6px"><input id=t placeholder=token size=8 style="padding:10px;background:#151c26;color:inherit;border:0;border-radius:6px"><button>ask</button></form>
-<script>setInterval(()=>{f.src='/frame.jpg?'+Date.now()},700);function ask(){fetch('/ask',{method:'POST',headers:{'X-Deck-Token':t.value},body:JSON.stringify({text:q.value})});q.value=''}</script>"""
+<script>setInterval(()=>{f.src='/frame.jpg?token='+encodeURIComponent(t.value)+'&'+Date.now()},700);function ask(){fetch('/ask',{method:'POST',headers:{'X-Deck-Token':t.value},body:JSON.stringify({text:q.value})});q.value=''}</script>"""
 
 
 def make_handler(deck):
@@ -133,17 +135,34 @@ def make_handler(deck):
         def _send(self, code, body, ctype="application/json"):
             if isinstance(body, (dict, list)): body = json.dumps(body)
             if isinstance(body, str): body = body.encode()
-            self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
-        def _allowed(self):
+            try: self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError): pass          # the client gave up waiting: nothing to tell it
+        def _token_ok(self, given):
             token = str(deck.cfg["api"].get("token") or "")
-            if self.client_address[0] in ("127.0.0.1", "::1"): return True
-            return bool(token) and hmac.compare_digest(self.headers.get("X-Deck-Token", ""), token)
+            return bool(token) and hmac.compare_digest(str(given).encode("utf-8", "replace"), token.encode("utf-8", "replace"))
+        def _given(self):
+            return self.headers.get("X-Deck-Token") or parse_qs(urlparse(self.path).query).get("token", [""])[0]
+        def _local(self):
+            if self.client_address[0] not in ("127.0.0.1", "::1"): return False
+            # A web page open in the deck's own browser also connects from 127.0.0.1. It cannot send a custom header to another
+            # origin without a CORS preflight (which is never answered), and its Origin names the other site - so a local caller
+            # must send X-Deck-Token (any value) and must not come from a foreign page.
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""): return False
+            return self.headers.get("X-Deck-Token") is not None
+        def _allowed(self):
+            return self._local() or self._token_ok(self._given())
+        def _may_read(self):                                              # pictures and state: local readers, or the token
+            if not deck.cfg["api"].get("token") or self.client_address[0] in ("127.0.0.1", "::1"): return True
+            return self._token_ok(self._given())
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/":
                 try:
                     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web.html"), "rb") as f: self._send(200, f.read(), "text/html; charset=utf-8")
                 except OSError: self._send(200, PAGE, "text/html")
+            elif path == "/health": self._send(200, {"ok": True, "version": VERSION})
+            elif not self._may_read(): self._send(403, {"error": "send api.token as X-Deck-Token or ?token="})
             elif path == "/apps": self._send(200, deck.apps.status())
             elif path == "/camera.jpg":
                 try: self._send(200, deck.av.jpeg(max_age=0.5), "image/jpeg")

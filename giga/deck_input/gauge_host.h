@@ -37,7 +37,9 @@ public:
     if (!dev) return false;
     while (len) {
       uint32_t n = len > 4096 ? 4096 : len;
-      if (host->bulkWrite(dev, bulk_out, (uint8_t *)data, n) != USB_TYPE_OK) { dev = NULL; return false; }
+      // keep dev: connect() drops it once the gauge is really gone. Clearing it here made connect() enumerate the still-present
+      // device again, and every enumeration allocates endpoints the host stack never frees.
+      if (host->bulkWrite(dev, bulk_out, (uint8_t *)data, n) != USB_TYPE_OK) return false;
       data += n; len -= n;
     }
     return true;
