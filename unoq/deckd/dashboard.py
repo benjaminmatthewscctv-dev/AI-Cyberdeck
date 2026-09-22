@@ -179,19 +179,32 @@ class Renderer:
         lib.XQueryPointer(dpy, root, ctypes.byref(rr), ctypes.byref(cr), ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy), ctypes.byref(mask))
         return rx.value, ry.value, mask.value
 
+    def _grab_desktop(self, display):
+        """The deck's own desktop. X11 hands it over through PIL; Wayland (the Pi 5 runs labwc) has no such call, so grim is used -
+        it speaks the wlroots screencopy protocol that labwc implements."""
+        import io, subprocess
+        if str(display).startswith("wayland") or os.environ.get("DECK_WAYLAND"):
+            env = dict(os.environ, WAYLAND_DISPLAY=str(display), XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()))
+            r = subprocess.run(["grim", "-t", "ppm", "-"], capture_output=True, timeout=10, env=env)
+            if r.returncode != 0 or not r.stdout: raise OSError((r.stderr or b"grim failed").decode()[:120])
+            return Image.open(io.BytesIO(r.stdout))
+        from PIL import ImageGrab
+        return ImageGrab.grab(xdisplay=display)
+
     def page_desktop(self, d):
-        """the UNO Q's own X desktop, scaled onto the display. The GIGA's keyboard and trackpad already drive that session."""
+        """the deck's own desktop, scaled onto the display. The GIGA's keyboard and trackpad already drive that session."""
         c = self.theme(); display = self.cfg["ui"].get("desktop_display", ":0")
         try:
-            from PIL import ImageGrab, ImageDraw as ID
+            from PIL import ImageDraw as ID
             size = str(self.cfg["ui"].get("desktop_size") or "")
-            if size and size != self._sized:                               # 1280x768 is 5:3 like the panel: fills it with nothing cropped
-                os.system("DISPLAY=%s xrandr --fb %s >/dev/null 2>&1" % (display, size)); self._sized = size
-            scr = ImageGrab.grab(xdisplay=display)
+            if size and size != self._sized and not str(display).startswith("wayland"):
+                os.system("DISPLAY=%s xrandr --fb %s >/dev/null 2>&1" % (display, size)); self._sized = size   # 5:3 fills the panel with nothing cropped
+            scr = self._grab_desktop(display)
             if scr.mode != "RGB": scr = scr.convert("RGB")
             scale = min(W / scr.width, H / scr.height)
             out = scr.resize((max(1, int(scr.width * scale)), max(1, int(scr.height * scale))), Image.BILINEAR)
             try:
+                if str(display).startswith("wayland"): raise NotImplementedError   # grim already includes the cursor
                 px, py, mask = self._pointer(display)
                 cx, cy = int(px * scale), int(py * scale); g = ID.Draw(out)
                 g.polygon([(cx, cy), (cx, cy + 17), (cx + 5, cy + 13), (cx + 9, cy + 20), (cx + 12, cy + 18), (cx + 8, cy + 11), (cx + 14, cy + 11)], fill="#ffffff", outline="#000000")

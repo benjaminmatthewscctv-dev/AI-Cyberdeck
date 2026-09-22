@@ -76,6 +76,23 @@ Every image is CRC-checked before it is applied. Recovery if an update goes wron
 gauge – BOOT0 jumper + the ROM bootloader (see the DiaGauge README); UNO Q MCU – re-run the flash; deckd – `~/deckd.bak`.
 `arduino_secrets.h` is never sent anywhere; an OTA build uses the copy on the PC that compiles it.
 
+## The Pi 5 (deckhub)
+
+| Piece | State |
+|---|---|
+| Tailscale as `deckhub` | joined; reaches the home PC in 6 ms direct, and the UNO Q's worker |
+| Audio - Codec Zero speaker + microphone | working, persists across reboots (`pi/setup-audio.sh`) |
+| llama.cpp built from source, `llama.service` | running |
+| Coding model - Qwen2.5-Coder-3B Q4_K_M | **5.3 tokens/sec** on the four CPU cores |
+| `deckrouter.service` | running; small requests stay local, large ones go to the home PC |
+| 7" DSI touchscreen | detected, 800x480 - the same resolution as the salvaged display |
+| Screen capture | Wayland (labwc), so `grim` rather than PIL - deckd handles both |
+| `/dev/uinput` | opened to the `input` group, ready for the GIGA's keyboard and trackpad |
+| deckd | staged in `~/deckd` with a Pi config, not started - the display has to move across first |
+
+The Pi 5 runs **Wayland**, not X, which is why the desktop page uses `grim`: there is no X call to hand over the screen, and PIL's grab
+does not work there. `ui.desktop_display: "wayland-0"` selects that path, `":0"` the X one.
+
 ## Audio on the Pi 5 (Codec Zero)
 
 `pi/setup-audio.sh` - speaker and microphone through a Raspberry Pi Codec Zero (DA7213). The board is detected on its own (its HAT
