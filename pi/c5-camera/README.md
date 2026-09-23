@@ -26,7 +26,8 @@ SkyViper camera --WiFi "deck-cam" 192.168.77.2--> ESP32-C5 (hosts deck-cam, rout
 - The C5 sends the camera a MAVLink HEARTBEAT every second (it only brings its WiFi up when it sees a flight controller).
 - **c5-camera** (this service, on deckhub):
   - keeps the route `192.168.77.0/24 via <deck-c5.local>` (follows the C5's address),
-  - pulls the RTSP stream over TCP (one connection through the C5),
+  - pulls the RTSP stream (1280x720 H.264, ~20 fps, ~1.6 Mbit/s) over UDP - over TCP the camera dropped the session after a
+    few frames through the C5,
   - records it unchanged to the SSD: `~/camera/rec/YYYYmmdd-HHMMSS.ts`, 5-minute pieces, oldest deleted above 20 GB,
   - keeps a live snapshot in RAM (`/dev/shm/c5-camera/latest.jpg`, 4 per second) for dashboards and the AI side,
   - serves `http://100.100.233.56:8001/` (live view + status), `/stream.mjpg`, `/latest.jpg`, `/status.json`
@@ -39,4 +40,4 @@ curl -s localhost:8001/status.json
 ```
 
 Install: `/opt/c5-camera/c5_camera.py`, `/etc/systemd/system/c5-camera.service` (runs as techup-dev0 with CAP_NET_ADMIN for the
-route). Settings in the unit: `CAMERA_MAX_GB`, `CAMERA_FPS`, `CAMERA_PORT`, `CAMERA_BIND`.
+route). Settings in the unit: `CAMERA_MAX_GB`, `CAMERA_FPS`, `CAMERA_ROTATE` (live view only), `CAMERA_PORT`, `CAMERA_BIND`.

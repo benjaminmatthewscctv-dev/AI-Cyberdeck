@@ -5,15 +5,16 @@ The camera board serves H.264 over RTSP (rtsp://<camera>/media/stream2). It live
 (192.168.77.0/24, camera = .2), and the C5 routes between that and its own WiFi. So this service:
 
   1. finds the C5 (deck-c5.local) and keeps a route to 192.168.77.0/24 through it (it moves when the C5 gets a new address),
-  2. finds the camera on deck-cam (RTSP port open, .2 first) and pulls the video with ffmpeg over TCP (one connection through the
-     C5, no UDP ports to open),
+  2. finds the camera on deck-cam (RTSP port open, .2 first) and pulls the video (1280x720 H.264, ~20 fps, ~1.6 Mbit/s) with
+     ffmpeg over UDP: over TCP (interleaved) the camera dropped the session after ~3 frames through the C5; UDP ran steadily
+     (the C5 routes without NAT, so the RTP packets reach deckhub as they are),
   3. records it unchanged to the SSD in 5-minute pieces (~/camera/rec/YYYYmmdd-HHMMSS.ts; MPEG-TS, so a piece cut off by a dropped
      link still plays) and deletes the oldest pieces above CAMERA_MAX_GB,
-  4. keeps a live snapshot in RAM (/dev/shm/c5-camera/latest.jpg, a few per second) for the dashboards and the AI side,
+  4. keeps a live snapshot in RAM (/dev/shm/c5-camera/latest.jpg, 640x360, a few per second) for the dashboards and the AI side,
   5. serves  /  (live view + status)   /stream.mjpg   /latest.jpg   /status.json   on port 8001 (Tailscale address + localhost).
 
   journalctl -u c5-camera -f
-  CAMERA_MAX_GB=20  CAMERA_FPS=4  CAMERA_PORT=8001  CAMERA_BIND="100.100.233.56 127.0.0.1"   (environment, see the unit)
+  CAMERA_MAX_GB=20  CAMERA_FPS=4  CAMERA_ROTATE=0  CAMERA_PORT=8001  CAMERA_BIND="100.100.233.56 127.0.0.1"   (environment, see the unit)
 """
 import glob, http.server, json, os, shutil, socket, socketserver, subprocess, threading, time
 
@@ -26,6 +27,8 @@ LIVE_DIR = "/dev/shm/c5-camera"
 LIVE_JPG = LIVE_DIR + "/latest.jpg"
 MAX_BYTES = float(os.environ.get("CAMERA_MAX_GB", "20")) * 1e9
 FPS = os.environ.get("CAMERA_FPS", "4")
+ROTATE = os.environ.get("CAMERA_ROTATE", "0")            # live view only (recordings stay as the camera sends them): 0/90/180/270
+ROTATE_VF = {"90": ",transpose=clock", "180": ",hflip,vflip", "270": ",transpose=cclock"}
 PORT = int(os.environ.get("CAMERA_PORT", "8001"))
 BIND = os.environ.get("CAMERA_BIND", "100.100.233.56 127.0.0.1").split()
 
@@ -70,18 +73,27 @@ def prune():
 
 def stream(cam):
     url = "rtsp://%s%s" % (cam, RTSP_PATH)
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin",
-           "-rtsp_transport", "tcp", "-timeout", "5000000", "-i", url,
+    live_vf = "fps=%s,scale=640:-2%s,format=yuvj420p" % (FPS, ROTATE_VF.get(ROTATE, ""))
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",                      # -y: latest.jpg survives restarts
+           "-rtsp_transport", "udp", "-buffer_size", "2097152", "-timeout", "5000000", "-i", url,
            "-map", "0:v", "-c", "copy", "-f", "segment", "-segment_time", "300", "-segment_format", "mpegts",
            "-reset_timestamps", "1", "-strftime", "1", os.path.join(REC_DIR, "%Y%m%d-%H%M%S.ts"),
-           "-map", "0:v", "-vf", "fps=%s" % FPS, "-q:v", "6", "-f", "image2", "-update", "1", "-atomic_writing", "1", LIVE_JPG]
+           # full-range yuvj420p and one thread: the mjpeg encoder refuses to start otherwise (ffmpeg 7.1, "frame thread encoder")
+           "-map", "0:v", "-vf", live_vf, "-threads", "1", "-q:v", "6",
+           "-f", "image2", "-update", "1", "-atomic_writing", "1", LIVE_JPG]
     log("pulling %s" % url)
     p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     state["streaming"] = True; state["since"] = time.time()
-    last_err = ""
+    last_err, glitches, told = "", 0, time.time()
     for line in p.stderr:
-        last_err = line.strip()
-        if "error" in last_err.lower() or "failed" in last_err.lower(): print("ffmpeg: " + last_err, flush=True)
+        line = line.strip()
+        if line.startswith("[h264") or "concealing" in line or "corrupt" in line.lower():
+            glitches += 1                                  # a lost UDP packet: a smeared block for a frame, not worth a log line each
+        else:
+            last_err = line; print("ffmpeg: " + line, flush=True)
+        state["glitches"] = glitches
+        if glitches and time.time() - told > 600:
+            print("%d decode glitches so far (lost UDP packets)" % glitches, flush=True); told = time.time()
     p.wait()
     state["streaming"] = False
     log("video stopped after %d s (ffmpeg exit %d%s)" % (time.time() - state["since"], p.returncode, ": " + last_err if last_err else ""))
