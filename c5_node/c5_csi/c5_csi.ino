@@ -16,12 +16,14 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include "esp_wifi.h"
 #include "ping/ping_sock.h"
 #include "lwip/ip_addr.h"
+#include "lwip/sockets.h"
 #include "arduino_secrets.h"
 
-#define NODE_VERSION  "0.1"
+#define NODE_VERSION  "0.3"
 #define HUB_NAME      "deckhub"
 #define CSI_PORT      5566
 #define CSI_PING_MS   10
@@ -32,11 +34,11 @@ static const int WIFI_COUNT = sizeof wifiList / sizeof wifiList[0];
 
 struct CsiItem { uint8_t mac[6]; wifi_pkt_rx_ctrl_t rx; uint16_t len; bool firstInvalid; int8_t buf[CSI_MAX_LEN]; };
 static QueueHandle_t csiQueue;
-static WiFiUDP udp;
 static IPAddress hub;
 static volatile uint32_t captured = 0, sent = 0, dropped = 0;
 static esp_ping_handle_t pinger = NULL;
 static int netIdx = -1;
+static Preferences prefs;                               // remembers deckhub's address per network
 
 // ---------------------------------------------------------------- capture (WiFi task: copy and hand over, never block)
 static void onCsi(void *, wifi_csi_info_t *info) {
@@ -77,15 +79,20 @@ static size_t formatLine(const CsiItem &it, char *out, size_t sz) {
   return pos + t;
 }
 
+// A plain lwIP socket, not WiFiUDP: WiFiUDP buffers at most 1460 bytes and silently cuts longer datagrams, and an HE20 CSI line is
+// about 2 KB - the host then (rightly) rejects the truncated line. sendto() lets IP fragment it.
 static void senderTask(void *) {
   static CsiItem it; static char line[4096];
+  int sock = -1;
   for (;;) {
     if (xQueueReceive(csiQueue, &it, portMAX_DELAY) != pdTRUE) continue;
     if (!hub || WiFi.status() != WL_CONNECTED) continue;
+    if (sock < 0) sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     size_t n = formatLine(it, line, sizeof line);
-    if (!n) { dropped++; continue; }
-    if (udp.beginPacket(hub, CSI_PORT) && udp.write((const uint8_t *)line, n) == n && udp.endPacket()) sent++;
-    else dropped++;
+    if (!n || sock < 0) { dropped++; continue; }
+    struct sockaddr_in to = {}; to.sin_family = AF_INET; to.sin_port = htons(CSI_PORT); to.sin_addr.s_addr = (uint32_t)hub;
+    if (sendto(sock, line, n, 0, (struct sockaddr *)&to, sizeof to) == (int)n) sent++;
+    else { dropped++; close(sock); sock = -1; }
   }
 }
 
@@ -131,10 +138,22 @@ static bool joinNext() {
   return false;
 }
 
+// mDNS over WiFi multicast is unreliable on some access points, so an address found once is kept per network (NVS) and used at
+// once after a restart; a failed lookup then no longer sends the node to another network.
+static String hubKey() { String k = "hub_" + WiFi.SSID(); k.replace(" ", "_"); return k.substring(0, 15); }
+static bool rememberedHub() {
+  String ip = prefs.getString(hubKey().c_str(), "");
+  IPAddress a;
+  if (ip.length() && a.fromString(ip)) { hub = a; Serial.printf("deckhub (remembered) is %s\n", ip.c_str()); return true; }
+  return false;
+}
 static bool findHub() {
   IPAddress ip = MDNS.queryHost(HUB_NAME, 2000);
   if (ip == IPAddress()) return false;
-  if (ip != hub) Serial.printf("deckhub is %s\n", ip.toString().c_str());
+  if (ip != hub) {
+    Serial.printf("deckhub is %s\n", ip.toString().c_str());
+    prefs.putString(hubKey().c_str(), ip.toString());
+  }
   hub = ip; return true;
 }
 
@@ -144,10 +163,10 @@ void setup() {
   Serial.println("c5_csi " NODE_VERSION " (deck mobile node, CSI to deckhub:5566)");
   csiQueue = xQueueCreate(32, sizeof(CsiItem));
   xTaskCreate(senderTask, "csi_send", 6144, NULL, 4, NULL);
+  prefs.begin("c5node", false);
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("deck-c5");
   MDNS.begin("deck-c5");
-  udp.begin(0);
 }
 
 void loop() {
@@ -156,6 +175,7 @@ void loop() {
     pingerStop(); hub = IPAddress();
     if (!joinNext()) { delay(2000); return; }
     joinedAt = millis(); lastFind = 0;
+    rememberedHub();
     csiStart(); pingerStart();
   }
   if (!hub && millis() - lastFind > 3000) {
