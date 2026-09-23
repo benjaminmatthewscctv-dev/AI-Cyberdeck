@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy the SSD system onto the SD card (bootable fallback)
+ConditionPathExists=/dev/mmcblk0p2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sd-backup.sh
+Nice=15
+IOSchedulingClass=idle

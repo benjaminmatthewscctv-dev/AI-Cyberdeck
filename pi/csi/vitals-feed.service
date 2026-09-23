@@ -1,0 +1,13 @@
+[Unit]
+Description=Presence, vitals and breathing waveform back to the C5 mobile node for its display (UDP 5567)
+After=csi-dashboard.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=techup-dev0
+ExecStart=/usr/bin/python3 /opt/vitals-feed/vitals_feed.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -30,16 +30,26 @@ def font(size, bold=False):
     return _fonts[key]
 
 
+STALE_S = 6.0                                   # the frame count has not moved for this long: the node has stopped sending
+_seen = {"frames": None, "changed": 0.0}
+
+
 def fetch(url, timeout=1.5):
-    """-> the dashboard's status dict, or None"""
+    """-> the dashboard's status dict (with "stale": True when no new CSI has arrived for STALE_S), or None.
+    The dashboard keeps reporting its last window, packet rate included, after the node stops - only the frame count shows it."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r: return json.load(r)
+        with urllib.request.urlopen(url, timeout=timeout) as r: status = json.load(r)
     except Exception:
         return None
+    frames = (status.get("stats") or {}).get("n_frames_total")
+    if frames != _seen["frames"]: _seen["frames"] = frames; _seen["changed"] = time.time()
+    status["stale"] = time.time() - _seen["changed"] > STALE_S
+    return status
 
 
 def is_live(status):
-    return bool(status) and status.get("status") == "ok" and (status.get("stats") or {}).get("packet_rate", 0) > 1
+    return (bool(status) and status.get("status") == "ok" and not status.get("stale")
+            and (status.get("stats") or {}).get("packet_rate", 0) > 1)
 
 
 def _card(d, box, title, color):

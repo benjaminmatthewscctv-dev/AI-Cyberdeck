@@ -29,3 +29,7 @@ docs/*.png
 docs/*.wav
 /backup/
 c5_node/build/
+
+# The camera board's WIFI.TXT holds the deck-cam password (generated, see arduino_secrets.h)
+c5_node/camera_sd/
+c5_node/build_probe/
