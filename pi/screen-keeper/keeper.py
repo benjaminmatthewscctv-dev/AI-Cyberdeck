@@ -19,7 +19,11 @@ Journal: journalctl -u screen-keeper -f
 import glob, os, re, subprocess, time
 
 POLL_S, REVIVE_GAP_S = 2.0, 5.0
-REG_POWERON, REG_PWM = 0x85, 0x86
+REG_PORTA, REG_POWERON, REG_PWM = 0x81, 0x85, 0x86
+# Panel scan direction (PORTA: LR = 0x04, UD = 0x08). It changes when the controller is reset, which turned the picture upside
+# down after one reboot. Held at this value, which gives the right picture with the DSI output at transform normal (kanshi)
+# and touch calibrated as a vertical flip (99-dsi-touch-rotate.rules). Set 2026-09-23 on deckhub.
+SCAN = 0x0c
 TOUCH_ADDR = "0038"
 
 
@@ -80,6 +84,7 @@ def attach_touch(bus, fresh=False):
 def revive(bus, bl):
     level = int(read_file(bl + "/brightness", "255") or 255)
     i2c_write(bus, REG_POWERON, 1); time.sleep(0.15)             # panel power first: backlight over an unpowered panel = white
+    i2c_write(bus, REG_PORTA, SCAN)                              # and the scan direction the desktop orientation assumes
     i2c_write(bus, REG_PWM, level)
     time.sleep(0.5)                                             # the touch chip comes out of reset with the panel
     attach_touch(bus, fresh=True)
@@ -88,7 +93,7 @@ def revive(bus, bl):
 
 def main():
     log("keeping the 7-inch screen alive")
-    bad, last_revive, last_touch_try = 0, 0.0, 0.0
+    bad, last_revive, last_touch_try, last_scan_logged = 0, 0.0, 0.0, None
     while True:
         bl, conn = backlight_dir(), dsi_connector()
         if bl and conn:
@@ -103,6 +108,12 @@ def main():
                     revive(bus, bl); last_revive = time.time(); bad = 0
             else:
                 bad = 0
+            scan = i2c_read(bus, REG_PORTA)
+            if wanted and scan is not None and scan != SCAN:
+                if scan != last_scan_logged:
+                    log("panel scan direction was 0x%02x - setting 0x%02x (keeps the picture the right way up)" % (scan, SCAN))
+                    last_scan_logged = scan
+                i2c_write(bus, REG_PORTA, SCAN)
             if time.time() - last_touch_try > 30:
                 last_touch_try = time.time(); attach_touch(bus)
         time.sleep(POLL_S)

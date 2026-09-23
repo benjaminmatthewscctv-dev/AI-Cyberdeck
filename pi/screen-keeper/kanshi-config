@@ -1,0 +1,9 @@
+profile {
+		output DSI-2 enable scale 1.000000 mode 800x480@60.029 position 0,0 transform normal
+}
+
+
+profile gauge {
+		output DSI-2 enable scale 1.000000 mode 800x480@60.029 position 0,0 transform normal
+		output GAUGE-1 enable position 800,0
+}
