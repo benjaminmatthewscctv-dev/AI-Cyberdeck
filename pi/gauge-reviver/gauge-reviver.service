@@ -1,0 +1,12 @@
+[Unit]
+Description=Bring the DiaGauge display back when it drops off USB
+After=multi-user.target
+
+[Service]
+# root: uhubctl switches USB port power
+ExecStart=/usr/bin/python3 /opt/gauge-reviver/reviver.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
