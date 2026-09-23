@@ -21,9 +21,10 @@ import glob, os, re, subprocess, time
 POLL_S, REVIVE_GAP_S = 2.0, 5.0
 REG_PORTA, REG_POWERON, REG_PWM = 0x81, 0x85, 0x86
 # Panel scan direction (PORTA: LR = 0x04, UD = 0x08). It changes when the controller is reset, which turned the picture upside
-# down after one reboot. Held at this value, which gives the right picture with the DSI output at transform normal (kanshi)
-# and touch calibrated as a vertical flip (99-dsi-touch-rotate.rules). Set 2026-09-23 on deckhub.
-SCAN = 0x0c
+# down (and later mirrored) after reboots. The lines act live; 0x08 (up/down only) was picked on the screen 2026-09-23 and gives the
+# right picture with the DSI output at transform normal (kanshi); touch is then flipped on both axes (99-dsi-touch-rotate.rules).
+# Confirmed on the screen 2026-09-23.
+SCAN = 0x08
 TOUCH_ADDR = "0038"
 
 
