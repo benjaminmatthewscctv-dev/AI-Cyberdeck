@@ -43,10 +43,11 @@
 #define CAM_RX        11                      // the camera board transmits on the pin labelled TX
 #define CAM_TX        12
 #define CAM_NET       192, 168, 77            // deck-cam; the camera gets .2 (first DHCP lease)
-// The node's display board hangs on GPIO23/24. deckhub (pi/csi/vitals_feed.py) sends presence, vitals and the breathing waveform
-// here as one "VIT1,..." text line on UDP 5567 twice a second; the line goes to the display unchanged, 115200 8N1, '\n'-terminated.
-// TX is open-drain like the camera's (only pulls low), so the wrong pin order cannot short anything - swap DISP_TX/DISP_RX if the
-// display hears nothing.
+// The wire relay to the display is OFF (DISP_RELAY 0): the display board (Waveshare ESP32-C5-LCD-1.47, c5_node/c5_display) gets
+// its vitals from deckhub over WiFi, and its GPIO23/24 are its LCD's CS/DC - wiring them to this board fought the screen (the
+// wires were removed 2026-09-23). UART0 is still parked on 23/24 only to get it off the camera's GPIO11/12 (see camStart).
+// With DISP_RELAY 1, "VIT1,..." lines received on UDP 5567 go out on DISP_TX (open-drain, 115200 8N1) to a display on free pins.
+#define DISP_RELAY    0
 #define DISP_TX       23
 #define DISP_RX       24
 #define VITALS_PORT   5567
@@ -193,10 +194,10 @@ static void dispPoll() {
   int n = vitalsUdp.parsePacket();
   if (n > 0) {
     n = vitalsUdp.read((uint8_t *)line, sizeof line - 2);
-    if (n > 5 && !memcmp(line, "VIT1,", 5)) { line[n++] = '\n'; Serial0.write((uint8_t *)line, n); vitalsLines++; vitalsAt = millis(); }
+    if (n > 5 && !memcmp(line, "VIT1,", 5)) { line[n++] = '\n'; if (DISP_RELAY) Serial0.write((uint8_t *)line, n); vitalsLines++; vitalsAt = millis(); }
   }
   static uint32_t lastNoLink = 0;                        // nothing from deckhub for 5 s: say so, the display shows it
-  if (millis() - vitalsAt > 5000 && millis() - lastNoLink > 2000) {
+  if (DISP_RELAY && millis() - vitalsAt > 5000 && millis() - lastNoLink > 2000) {
     lastNoLink = millis();
     Serial0.print(WiFi.status() == WL_CONNECTED ? "VIT1,0,0,no deckhub,0,-,0,-,0,0,0;\n" : "VIT1,0,0,no wifi,0,-,0,-,0,0,0;\n");
   }

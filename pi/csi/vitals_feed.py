@@ -2,8 +2,9 @@
 """vitals-feed - sends presence, vitals and the breathing waveform back to the mobile node for its own display.
 
 The CSI dashboard (csi-dash) works them out on deckhub from the C5's CSI, and only listens on the Tailscale address. Rather than
-opening it to the shared WiFi, this sends one short text line to the C5 (deck-c5.local, UDP 5567) twice a second; the C5 hands it
-to the display board on its GPIO23/24 link unchanged:
+opening it to the shared WiFi, this sends one short text line twice a second (UDP 5567) to the node's display board
+(deck-c5d.local, a Waveshare ESP32-C5-LCD-1.47 running c5_node/c5_display). VITALS_NODES can add more (the dev board, deck-c5.local,
+can relay the line over a wire when its DISP_RELAY is on):
 
   VIT1,<live 0/1>,<occupied 0/1>,<reason>,<activity ratio>,<breaths/min>,<conf 0-100>,<beats/min>,<conf 0-100>,<pkt/s>,<window s>;<w0>,<w1>,...
 
@@ -16,7 +17,7 @@ to the display board on its GPIO23/24 link unchanged:
 import json, os, socket, time, urllib.request
 
 STATUS_URL = os.environ.get("VITALS_URL", "http://100.100.233.56:8000/api/status")
-NODE = os.environ.get("VITALS_NODE", "deck-c5.local")
+NODES = os.environ.get("VITALS_NODES", "deck-c5d.local").split()
 PORT = int(os.environ.get("VITALS_PORT", "5567"))
 PERIOD_S, STALE_S, POINTS = 0.5, 6.0, 120
 
@@ -55,22 +56,26 @@ def line(status, live):
 
 
 def main():
-    print("vitals-feed: %s -> %s:%d every %.1f s" % (STATUS_URL, NODE, PORT, PERIOD_S), flush=True)
+    print("vitals-feed: %s -> %s port %d every %.1f s" % (STATUS_URL, ", ".join(NODES), PORT, PERIOD_S), flush=True)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    addr, resolved_at, frames, changed, said = None, 0.0, None, 0.0, None
+    addrs, resolved_at, frames, changed = {}, {}, None, 0.0
     while True:
         t0 = time.time()
-        if not addr or t0 - resolved_at > 60:
-            try: addr = socket.getaddrinfo(NODE, None, socket.AF_INET)[0][4][0]; resolved_at = t0
-            except OSError: addr = None
-            if addr != said: print("node: %s" % (addr or "not found"), flush=True); said = addr
+        for n in NODES:
+            if not addrs.get(n) or t0 - resolved_at.get(n, 0) > 60:
+                try: a = socket.getaddrinfo(n, None, socket.AF_INET)[0][4][0]
+                except OSError: a = None
+                if a != addrs.get(n, "?"): print("%s: %s" % (n, a or "not found"), flush=True)
+                addrs[n], resolved_at[n] = a, t0
         status = fetch()
-        n = ((status or {}).get("stats") or {}).get("n_frames_total")
-        if n != frames: frames, changed = n, t0
+        f = ((status or {}).get("stats") or {}).get("n_frames_total")
+        if f != frames: frames, changed = f, t0
         live = int(bool(status) and status.get("status") == "ok" and t0 - changed <= STALE_S)
-        if addr:
-            try: sock.sendto(line(status, live).encode(), (addr, PORT))
-            except OSError: addr = None
+        msg = line(status, live).encode()
+        for n, a in addrs.items():
+            if not a: continue
+            try: sock.sendto(msg, (a, PORT))
+            except OSError: addrs[n] = None
         time.sleep(max(0.05, PERIOD_S - (time.time() - t0)))
 
 
