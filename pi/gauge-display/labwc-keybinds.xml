@@ -1,0 +1,7 @@
+  <!-- gauge-display: the DiaGauge as the Pi's second screen. gauge-display.service presses these (with wtype) to create and remove
+       the virtual output GAUGE-1, 800x480 to the right of the 7" screen, and streams it to the gauge over USB. -->
+  <keyboard>
+    <default />
+    <keybind key="W-C-A-S-F11"><action name="VirtualOutputAdd" output_name="GAUGE-1" /></keybind>
+    <keybind key="W-C-A-S-F12"><action name="VirtualOutputRemove" output_name="GAUGE-1" /></keybind>
+  </keyboard>
