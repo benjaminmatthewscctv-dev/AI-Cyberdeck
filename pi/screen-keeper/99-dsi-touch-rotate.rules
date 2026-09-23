@@ -1,0 +1,3 @@
+# The 7" DSI screen is shown rotated 180 degrees (kanshi: DSI-2 transform 180); rotate its touch the same way.
+# Applied whenever the device appears, so it survives the touch re-attach screen-keeper does after a power dip.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="11-0038 generic ft5x06*", ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 -1 1"
