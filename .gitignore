@@ -27,3 +27,5 @@ tools/_tunnel.pid
 docs/*.jpg
 docs/*.png
 docs/*.wav
+/backup/
+c5_node/build/

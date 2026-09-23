@@ -1,0 +1,15 @@
+[Unit]
+Description=CSI sensing dashboard (Dev-tech csi-dash): CSI from the ESP32-C5 node on UDP 5566, web on the Tailscale address
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=techup-dev0
+WorkingDirectory=/home/techup-dev0/csi
+# Web only on the tailnet (vitals are personal); CSI ingest on every interface so the node can reach it on the local WiFi
+ExecStart=/home/techup-dev0/csi/venv/bin/csi-dash dashboard --udp-host 0.0.0.0 --udp-port 5566 --http-host 100.100.233.56 --http-port 8000 --captures-dir /home/techup-dev0/csi/captures
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
