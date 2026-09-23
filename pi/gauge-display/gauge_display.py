@@ -20,7 +20,16 @@ import glob, hashlib, io, json, os, re, socket, subprocess, sys, threading, time
 import serial
 from PIL import Image
 
-VERSION = "0.1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sensing_panel
+
+# What the gauge shows when no app has taken it: "auto" = room sensing while the ESP32-C5 node is reporting, the desktop otherwise;
+# "sensing" or "desktop" to pin one. Set with:  gauge_display.py mode auto|sensing|desktop
+MODE_FILE = os.path.expanduser("~/.config/gauge-display/mode")
+SENSING_URL = os.environ.get("GAUGE_SENSING_URL", "http://100.100.233.56:8000/api/status")
+SENSING_PERIOD_S = 0.5
+
+VERSION = "0.2"
 PORT = int(os.environ.get("GAUGE_DISPLAY_PORT", "47830"))
 OUTPUT = "GAUGE-1"
 MAX_FPS, KEEPALIVE_S, QUALITY = 8.0, 5.0, int(os.environ.get("GAUGE_DISPLAY_QUALITY", "70"))
@@ -223,12 +232,53 @@ def server():
 
 
 # ---------------------------------------------------------------- main loop: the desktop, when nobody has taken the gauge
+def write_state(mode, showing, desktop_frames, sensing_frames):
+    try:
+        with open(STATE_FILE + ".tmp", "w") as f:
+            json.dump({"version": VERSION, "mode": mode, "showing": showing, "remote": remote["addr"], "remote_frames": remote["frames"],
+                       "desktop_frames": desktop_frames, "sensing_frames": sensing_frames, "gauge_connected": gauge.s is not None,
+                       "gauge_frames": gauge.frames, "gauge_errors": gauge.errors}, f)
+        os.replace(STATE_FILE + ".tmp", STATE_FILE)
+    except OSError:
+        pass
+
+
+def read_mode():
+    try:
+        with open(MODE_FILE) as f:
+            m = f.read().strip()
+        return m if m in ("auto", "sensing", "desktop") else "auto"
+    except OSError:
+        return "auto"
+
+
 def main():
     threading.Thread(target=server, daemon=True).start()
     last_hash, last_sent, last_output_check, desktop_frames, errors = None, 0.0, 0.0, 0, 0
+    sensing_frames, last_fetch, status, showing = 0, 0.0, None, None
     env = None
     while True:
         t0 = time.time()
+        mode = read_mode()
+        if remote["client"] is None and mode != "desktop" and time.time() - last_fetch >= SENSING_PERIOD_S:
+            last_fetch = time.time(); status = sensing_panel.fetch(SENSING_URL)
+        use_sensing = remote["client"] is None and (mode == "sensing" or (mode == "auto" and sensing_panel.is_live(status)))
+        now_showing = "remote" if remote["client"] else ("sensing" if use_sensing else "desktop")
+        if now_showing != showing: log("gauge shows: %s (mode %s)" % (now_showing, mode)); showing = now_showing; last_hash = None
+        if use_sensing:
+            b = io.BytesIO()
+            sensing_panel.render(status).save(b, "JPEG", quality=80, subsampling=2, optimize=False, progressive=False)
+            jpeg = b.getvalue(); h = hashlib.md5(jpeg).digest()
+            if h != last_hash or time.time() - last_sent > KEEPALIVE_S:
+                err = gauge.frame(jpeg)
+                if err is None: last_hash, last_sent = h, time.time(); sensing_frames += 1
+                else:
+                    errors += 1
+                    if errors % 20 == 1: log("sensing frame not shown: %s" % err)
+                    time.sleep(1)
+            write_state(mode, showing, desktop_frames, sensing_frames)
+            time.sleep(max(0.0, SENSING_PERIOD_S - (time.time() - t0)))
+            continue
         if remote["client"] is None:
             env = env or wl_env()
             if not env:
@@ -247,17 +297,15 @@ def main():
                     errors += 1
                     if errors % 20 == 1: log("desktop frame not shown: %s" % err)
                     time.sleep(1)
-        try:
-            with open(STATE_FILE + ".tmp", "w") as f:
-                json.dump({"version": VERSION, "mode": "remote" if remote["client"] else "desktop", "remote": remote["addr"],
-                           "remote_frames": remote["frames"], "desktop_frames": desktop_frames, "gauge_connected": gauge.s is not None,
-                           "gauge_frames": gauge.frames, "gauge_errors": gauge.errors}, f)
-            os.replace(STATE_FILE + ".tmp", STATE_FILE)
-        except OSError:
-            pass
+        write_state(mode, showing, desktop_frames, sensing_frames)
         dt = time.time() - t0
         time.sleep(max(0.0, 1.0 / MAX_FPS - dt) if remote["client"] is None else 0.2)
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "mode" and sys.argv[2] in ("auto", "sensing", "desktop"):
+        os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
+        with open(MODE_FILE, "w") as f: f.write(sys.argv[2] + "\n")
+        print("gauge mode: %s" % sys.argv[2])
+    else:
+        main()
