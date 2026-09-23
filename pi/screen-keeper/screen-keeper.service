@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the 7" touchscreen alive through power dips (re-initialise panel, backlight and touch)
+After=multi-user.target
+
+[Service]
+# root: reads the display controller over I2C and re-binds the touch driver; the panel re-init runs as the desktop user
+ExecStart=/usr/bin/python3 /opt/screen-keeper/keeper.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target
