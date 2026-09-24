@@ -23,7 +23,7 @@
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define DISP_VERSION "0.2"
+#define DISP_VERSION "0.3"
 #define ROTATION  3            // landscape; 0.1 used 1 - turned 180 degrees to suit how the board is mounted (2026-09-23)
 #define PIN_CS    23
 #define PIN_DC    24
@@ -121,6 +121,16 @@ static void centered(const char *s, int y, int size, uint16_t c) {
   fb->setCursor((W - (int)strlen(s) * 6 * size) / 2, y); fb->print(s);
 }
 
+// A dip on the supply can reset the ST7789 without resetting the ESP32 (seen 2026-09-24 after a few power cycles: the picture came
+// up turned). The panel then runs on its defaults - no rotation, 18-bit colour, no inversion - while we keep drawing. So the settings
+// that matter go out again with every frame; each is a few bytes, and sending them to a panel that already has them changes nothing.
+static void panelSettings() {
+  uint8_t colmod = 0x55;                                    // 16-bit colour
+  tft.sendCommand(ST77XX_SLPOUT); tft.sendCommand(ST77XX_COLMOD, &colmod, 1);
+  tft.sendCommand(ST77XX_INVON); tft.sendCommand(ST77XX_NORON); tft.sendCommand(ST77XX_DISPON);
+  tft.setRotation(ROTATION);                                // MADCTL and the 172x320 panel's offsets
+}
+
 static void draw() {
   fb->fillScreen(BG);
   bool fresh = vit.have && millis() - vit.at < 5000;
@@ -168,6 +178,7 @@ static void draw() {
   const char *nm = "not a medical device";
   fb->setCursor(W - 4 - strlen(nm) * 6, 160); fb->print(nm);
 
+  panelSettings();
   tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H);
   rgbLedWrite(PIN_LED, 0, (live && vit.occupied) ? 12 : 0, 0);
 }
