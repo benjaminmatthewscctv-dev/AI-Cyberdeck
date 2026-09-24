@@ -27,7 +27,8 @@ PORT = int(os.environ.get("HEALTH_PORT", "8002"))
 BIND = os.environ.get("HEALTH_BIND", "100.100.233.56 127.0.0.1").split()
 TOKEN_FILE = os.path.expanduser(os.environ.get("HEALTH_TOKEN_FILE", "~/.config/health-ingest/token"))
 DATA_DIRS = {"captures": os.path.expanduser("~/csi/captures"), "dataset": os.path.expanduser("~/datasets/csi_health"),
-             "camera_labels": os.path.expanduser("~/datasets/camera_labels")}
+             "camera_labels": os.path.expanduser("~/datasets/camera_labels"),
+             "camera_rec": os.path.expanduser("~/camera/rec")}         # the SkyViper's 5-min .ts recordings (for camera vitals)
 MAX_BODY = 32 * 1024 * 1024
 
 lock = threading.Lock()

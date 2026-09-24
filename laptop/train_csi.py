@@ -11,7 +11,8 @@ wearable heart rate, steps, sleep, ...). Everything lands in %USERPROFILE%\\deck
 Per labelled window, features that carry the physics: how much the amplitudes vary over time (bodies move the multipath), how fast
 they change (motion), and how much of that variation sits in the breathing band (0.1-0.6 Hz) and the heart band (0.8-2.5 Hz) on the
 subcarriers that vary most, plus RSSI. One model per target (HistGradientBoosting):
-  presence (camera people > 0), people (count), moving (camera motion), heart_rate, respiratory_rate, steps (per minute)
+  presence (camera people > 0), people (count), moving (camera motion), heart_rate, respiratory_rate, steps (per minute),
+  resp_camera (breathing measured from the SkyViper video by camera_vitals.py, confident windows only)
 Scored by cross-validation grouped by chunk (a chunk is never in both training and test, so neighbouring seconds cannot leak), and
 always next to the trivial baseline (majority class / mean) - a model has to beat that to mean anything.
 Output: models\\csi_<target>.joblib, reports\\report_<time>.json, and the same summary printed.
@@ -76,8 +77,16 @@ def load():
     for r in idx.itertuples():
         if not os.path.exists(os.path.join(DATA, "captures", r.capture)): continue
         f = features(r.capture, int(r.frame_start), int(r.frame_end))
-        if f: f.update({"capture": r.capture, "label_type": r.label_type, "value": r.value}); rows.append(f)
+        if f: f.update({"capture": r.capture, "label_type": r.label_type, "value": r.value, "extra": r.extra}); rows.append(f)
     return pd.DataFrame(rows)
+
+
+def conf_of(extra):
+    try: return float(json.loads(extra or "{}").get("conf", 0))
+    except (ValueError, TypeError): return 0.0
+
+
+CAM_CONF = 0.5          # camera vitals below this confidence are not used as labels (camera_vitals.py's peak-power share)
 
 
 def targets(df):
@@ -91,6 +100,9 @@ def targets(df):
         "heart_rate": (df[df.label_type == "heart_rate"], df[df.label_type == "heart_rate"].value, "reg"),
         "respiratory_rate": (df[df.label_type == "respiratory_rate"], df[df.label_type == "respiratory_rate"].value, "reg"),
         "steps": (df[df.label_type == "steps"], df[df.label_type == "steps"].value, "reg"),
+        # breathing seen by the camera (chest motion), only the confident windows; the camera's heart rate is not trained on -
+        # at the SkyViper's distance it is ~15 bpm off the watch (camera_vitals reports keep checking it)
+        "resp_camera": (cr := df[(df.label_type == "camera_resp_rate") & (df.extra.map(conf_of) >= CAM_CONF)], cr.value, "reg"),
     }
 
 
@@ -159,7 +171,7 @@ def main():
     print("windows with features: %d  %s" % (len(df), df.label_type.value_counts().to_dict() if len(df) else {}))
     report = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "windows": len(df), "results": {}}
     if len(df):
-        feats = [c for c in df.columns if c not in ("capture", "label_type", "value")]
+        feats = [c for c in df.columns if c not in ("capture", "label_type", "value", "extra")]
         for name, (sub, y, kind) in targets(df).items():
             sub = sub.reset_index(drop=True); y = pd.Series(np.asarray(y))       # features and labels row-aligned
             r = evaluate(name, sub[feats], y, sub.capture.values, kind) if len(sub) else {"skipped": "no labels yet"}

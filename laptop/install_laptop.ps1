@@ -2,6 +2,7 @@
 #   * models\yolo11s.onnx  exported once from Ultralytics' YOLO11s (export_model.py)
 #   * firewall: port 8120 (person detector) from Tailscale addresses only
 #   * scheduled task "deckd-detector": starts person_detector.py at logon, restarts it if it stops
+#   * scheduled task "deckd-camvitals": hourly, camera_vitals.py on the newest SkyViper recordings
 #   * scheduled task "deckd-train": 04:30 every day, pulls deckhub's dataset and retrains (train_csi.py --cnn; reports\)
 $ErrorActionPreference = "Stop"
 $d = "$env:USERPROFILE\deckd-ml"; $py = "$d\venv\Scripts\python.exe"; $pyw = "$d\venv\Scripts\pythonw.exe"
@@ -29,4 +30,10 @@ $train = New-ScheduledTaskAction -Execute $pyw -Argument "train_csi.py --cnn" -W
 Register-ScheduledTask -TaskName "deckd-train" -Action $train -Trigger (New-ScheduledTaskTrigger -Daily -At 4:30am) `
     -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)) `
     -Description "deckd: pull the CSI + ground-truth dataset from deckhub and retrain" | Out-Null
-Write-Output "installed; detector: $((Get-ScheduledTask -TaskName deckd-detector).State), nightly training: $((Get-ScheduledTask -TaskName deckd-train).State)"
+Unregister-ScheduledTask -TaskName "deckd-camvitals" -Confirm:$false -ErrorAction SilentlyContinue
+$cv = New-ScheduledTaskAction -Execute $pyw -Argument "camera_vitals.py --hours 3" -WorkingDirectory $d
+Register-ScheduledTask -TaskName "deckd-camvitals" -Action $cv `
+    -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)) `
+    -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 50) -MultipleInstances IgnoreNew) `
+    -Description "deckd: breathing/heart rate from the SkyViper recordings, cross-checked with the watch" | Out-Null
+Write-Output "installed; detector: $((Get-ScheduledTask -TaskName deckd-detector).State), camera vitals: $((Get-ScheduledTask -TaskName deckd-camvitals).State), nightly training: $((Get-ScheduledTask -TaskName deckd-train).State)"

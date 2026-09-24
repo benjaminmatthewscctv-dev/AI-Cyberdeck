@@ -35,7 +35,8 @@ LABEL = "continuous"
 # Interval readings longer than this are summaries, not labels for a moment (Samsung Health writes whole-day step totals).
 MAX_SPAN_S = {"steps": 3600}
 TYPES = ("heart_rate", "resting_heart_rate", "respiratory_rate", "hrv_rmssd", "spo2", "body_temperature",
-         "sleep_stage", "steps", "exercise", "camera_people", "camera_motion", "room_people")
+         "sleep_stage", "steps", "exercise", "camera_people", "camera_motion", "room_people",
+         "camera_resp_rate", "camera_heart_rate")
 # Instant readings label the frames around them: WINDOW_S by default; the camera labels come every 10 s, so +-5 s each.
 WINDOW_BY_TYPE = {"camera_people": 10.0, "camera_motion": 10.0, "room_people": 10.0}
 
