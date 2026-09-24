@@ -21,15 +21,16 @@ import serial
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sensing_panel
+import sensing_panel, deck_panel
 
-# What the gauge shows when no app has taken it: "auto" = room sensing while the ESP32-C5 node is reporting, the desktop otherwise;
-# "sensing" or "desktop" to pin one. Set with:  gauge_display.py mode auto|sensing|desktop
+# What the gauge shows when no app has taken it: "dashboard" (= "auto", the default since 0.3) = the deck dashboard (system, GPS, CSI,
+# both cameras - deck_panel.py); "sensing" = the room-sensing page alone; "desktop" = the virtual second screen GAUGE-1.
+# Set with:  gauge_display.py mode dashboard|sensing|desktop|auto
 MODE_FILE = os.path.expanduser("~/.config/gauge-display/mode")
 SENSING_URL = os.environ.get("GAUGE_SENSING_URL", "http://100.100.233.56:8000/api/status")
 SENSING_PERIOD_S = 0.5
 
-VERSION = "0.2"
+VERSION = "0.3"
 PORT = int(os.environ.get("GAUGE_DISPLAY_PORT", "47830"))
 OUTPUT = "GAUGE-1"
 MAX_FPS, KEEPALIVE_S, QUALITY = 8.0, 5.0, int(os.environ.get("GAUGE_DISPLAY_QUALITY", "70"))
@@ -247,7 +248,7 @@ def read_mode():
     try:
         with open(MODE_FILE) as f:
             m = f.read().strip()
-        return m if m in ("auto", "sensing", "desktop") else "auto"
+        return m if m in ("auto", "dashboard", "sensing", "desktop") else "auto"
     except OSError:
         return "auto"
 
@@ -256,18 +257,21 @@ def main():
     threading.Thread(target=server, daemon=True).start()
     last_hash, last_sent, last_output_check, desktop_frames, errors = None, 0.0, 0.0, 0, 0
     sensing_frames, last_fetch, status, showing = 0, 0.0, None, None
+    col = deck_panel.Collector(deck_token); col.start()
     env = None
     while True:
         t0 = time.time()
         mode = read_mode()
         if remote["client"] is None and mode != "desktop" and time.time() - last_fetch >= SENSING_PERIOD_S:
             last_fetch = time.time(); status = sensing_panel.fetch(SENSING_URL)
-        use_sensing = remote["client"] is None and (mode == "sensing" or (mode == "auto" and sensing_panel.is_live(status)))
-        now_showing = "remote" if remote["client"] else ("sensing" if use_sensing else "desktop")
+        use_dash = remote["client"] is None and mode in ("auto", "dashboard")
+        use_sensing = remote["client"] is None and (mode == "sensing" or use_dash)
+        now_showing = "remote" if remote["client"] else ("dashboard" if use_dash else "sensing" if use_sensing else "desktop")
         if now_showing != showing: log("gauge shows: %s (mode %s)" % (now_showing, mode)); showing = now_showing; last_hash = None
         if use_sensing:
             b = io.BytesIO()
-            sensing_panel.render(status).save(b, "JPEG", quality=80, subsampling=2, optimize=False, progressive=False)
+            (deck_panel.render(status, col) if use_dash else sensing_panel.render(status)).save(
+                b, "JPEG", quality=80, subsampling=2, optimize=False, progressive=False)
             jpeg = b.getvalue(); h = hashlib.md5(jpeg).digest()
             if h != last_hash or time.time() - last_sent > KEEPALIVE_S:
                 err = gauge.frame(jpeg)
@@ -303,7 +307,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "mode" and sys.argv[2] in ("auto", "sensing", "desktop"):
+    if len(sys.argv) == 3 and sys.argv[1] == "mode" and sys.argv[2] in ("auto", "dashboard", "sensing", "desktop"):
         os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
         with open(MODE_FILE, "w") as f: f.write(sys.argv[2] + "\n")
         print("gauge mode: %s" % sys.argv[2])

@@ -14,3 +14,12 @@ Install (as the desktop user):
 2. Deck token (never in git): write it to `~/.config/gauge-display/token`, `chmod 600`.
 3. `gauge_display.py` to `~/gauge-display/`, the unit to `~/.config/systemd/user/`, then
    `systemctl --user enable --now gauge-display`. State: `$XDG_RUNTIME_DIR/gauge-display.json`.
+
+## Dashboard (0.3, the default)
+
+With no app holding the gauge it shows the deck dashboard (`deck_panel.py`, 2 frames/s): deckhub's CPU/GPU (V3D busy share from
+`gpu_stats`)/memory/temperature/SSD, the UNO Q's GPS (fix, satellites used/heard, strongest signal, position only with a fix,
+compass), the CSI node (packet rate, presence, breathing/heart with the same confidence rules as the sensing page - no rates for an
+empty room), live windows from the SkyViper (`/dev/shm/c5-camera`) and deckhub's NoIR camera (`/dev/shm/pi-camera`, service
+`pi/pi-camera`), the newest vision label, and a live/stale light per feed.
+`gauge_display.py mode dashboard|sensing|desktop|auto` (auto = dashboard).

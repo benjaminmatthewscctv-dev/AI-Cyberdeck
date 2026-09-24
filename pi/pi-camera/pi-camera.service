@@ -1,0 +1,11 @@
+[Unit]
+Description=deckhub's Pi camera (IMX219 NoIR) as a live snapshot in /dev/shm/pi-camera/latest.jpg
+
+[Service]
+User=techup-dev0
+ExecStart=/usr/bin/python3 /opt/pi-camera/pi_camera.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
