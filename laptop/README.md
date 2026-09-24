@@ -10,9 +10,11 @@ Everything lives in `C:\Users\benmr\deckd-ml`:
 |---|---|
 | `venv\` | Python 3.12 (torch-directml needs <= 3.12): torch 2.4.1 + torch-directml, onnxruntime-directml, ultralytics, scikit-learn, pyarrow, pandas |
 | `token` | the deck token (copied from deckhub, never printed) |
-| `person_detector.py` | YOLO11n (ONNX) on the Radeon via DirectML, ~15 ms per frame. `POST /detect` (JPEG) -> people + boxes, port 8120 on the Tailscale address + localhost, token required. Task **deckd-detector** starts it at logon and restarts it. Used by deckhub's `vision-labeler` every 10 s. |
+| `person_detector.py` | YOLO11s (ONNX, confidence cut-off 0.45; YOLO11n before 2026-09-24) on the Radeon via DirectML, ~12 ms per frame. `POST /detect` (JPEG) -> people + boxes, port 8120 on the Tailscale address + localhost, token required. Task **deckd-detector** starts it at logon and restarts it. Used by deckhub's `vision-labeler` every 10 s. |
 | `train_csi.py` | pulls deckhub's dataset (`pull_dataset.py` -> `%USERPROFILE%\deck-dataset`), computes per-window CSI features (amplitude variation, change rate, breathing/heart-band power, RSSI), trains presence / people / moving / heart rate / respiratory rate / steps models, scores them by chunk-grouped cross-validation next to a trivial baseline, and saves `models\csi_*.joblib` + `reports\report_*.json`. `--cnn` adds a small 1-D CNN on the Radeon. Task **deckd-train** runs it daily at 04:30. |
-| `install_laptop.ps1` | exports the model, firewall rule, both scheduled tasks. Re-runnable. |
+| `install_laptop.ps1` | exports the model (`export_model.py`), firewall rule, both scheduled tasks. Re-runnable. |
+| `export_model.py` | exports a YOLO model to ONNX and reinstalls onnxruntime-directml afterwards (see Gotcha) |
+| `compare_models.py` | two models side by side on a folder of frames: counts, scores, ms per frame |
 | `check_env.py`, `dml_check.py` | quick checks that DirectML sees the GPU (torch and onnxruntime) |
 
 Deploy from this repo (through the Pi): `scp laptop/<file> techup-dev0@deckhub:/tmp/` then on the Pi `scp /tmp/<file> laptop:deckd-ml/`.

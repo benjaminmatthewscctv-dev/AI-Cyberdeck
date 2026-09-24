@@ -1,5 +1,5 @@
 # install_laptop.ps1 - sets up the deck's ML side on the home PC (run over SSH from deckhub; the venv is made by the pip install).
-#   * models\yolo11n.onnx  exported once from Ultralytics' YOLO11n
+#   * models\yolo11s.onnx  exported once from Ultralytics' YOLO11s (export_model.py)
 #   * firewall: port 8120 (person detector) from Tailscale addresses only
 #   * scheduled task "deckd-detector": starts person_detector.py at logon, restarts it if it stops
 #   * scheduled task "deckd-train": 04:30 every day, pulls deckhub's dataset and retrains (train_csi.py --cnn; reports\)
@@ -8,13 +8,15 @@ $d = "$env:USERPROFILE\deckd-ml"; $py = "$d\venv\Scripts\python.exe"; $pyw = "$d
 Set-Location $d
 if (-not (Test-Path "$d\token")) { throw "deckd-ml\token missing (deckhub copies it)" }
 New-Item -ItemType Directory -Force "$d\models" | Out-Null
-if (-not (Test-Path "$d\models\yolo11n.onnx")) {
-    & $py -c "import os; os.chdir(r'$d\models'); from ultralytics import YOLO; p = YOLO('yolo11n.pt').export(format='onnx', imgsz=640, simplify=True); print(p)"
-}
-Write-Output ("model: " + (Get-Item "$d\models\yolo11n.onnx").Length + " bytes")
+& $py "$d\export_model.py" yolo11s          # exports once, then puts onnxruntime-directml back (Ultralytics swaps in the CPU one)
+Write-Output ("model: " + (Get-Item "$d\models\yolo11s.onnx").Length + " bytes")
 Remove-NetFirewallRule -Name "deckd-detector-tailscale" -ErrorAction SilentlyContinue
 New-NetFirewallRule -Name "deckd-detector-tailscale" -DisplayName "deckd person detector (Tailscale only)" -Direction Inbound -Protocol TCP `
     -LocalPort 8120 -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
+Stop-ScheduledTask -TaskName "deckd-detector" -ErrorAction SilentlyContinue
+# stopping the task does not always end its pythonw: free the port explicitly so the new code/model is what answers
+Get-NetTCPConnection -LocalPort 8120 -State Listen -ErrorAction SilentlyContinue | Select-Object -Expand OwningProcess -Unique |
+    ForEach-Object { Stop-Process -Id $_ -Force }
 Unregister-ScheduledTask -TaskName "deckd-detector" -Confirm:$false -ErrorAction SilentlyContinue
 $action = New-ScheduledTaskAction -Execute $pyw -Argument "person_detector.py" -WorkingDirectory $d
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

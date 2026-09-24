@@ -1,6 +1,6 @@
 """person_detector - counts people in a camera frame on the home PC's GPU, for deckhub's vision-labeler.
 
-YOLO11n (Ultralytics, COCO "person"), exported once to ONNX and run with onnxruntime-directml on the Radeon (DirectML), CPU if the
+YOLO11s (Ultralytics, COCO "person"; YOLO11n until 2026-09-24), exported to ONNX by export_model.py and run with onnxruntime-directml on the Radeon (DirectML), CPU if the
 GPU is not available. One HTTP endpoint, on the Tailscale address and localhost only, deck token required:
 
   POST /detect   body = one JPEG           -> {"people": 1, "boxes": [[x1, y1, x2, y2, score], ...], "ms": 7.9, "w": 360, "h": 640}
@@ -13,10 +13,12 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = os.path.join(HERE, "models", "yolo11n.onnx")
+# yolo11s over yolo11n (checked 2026-09-24 on the deck's frames): higher scores on real people and a person on the ultrawide that
+# 11n missed, ~12 ms vs ~10 ms per frame on the RX 9070 XT. CONF 0.45: its one false second "person" scored 0.37, real ones 0.55+.
+MODEL = os.path.join(HERE, "models", os.environ.get("DETECTOR_MODEL", "yolo11s") + ".onnx")
 TOKEN = open(os.path.join(HERE, "token")).read().strip()
 PORT = int(os.environ.get("DETECTOR_PORT", "8120"))
-CONF, IOU, SIZE = 0.35, 0.5, 640
+CONF, IOU, SIZE = float(os.environ.get("DETECTOR_CONF", "0.45")), 0.5, 640
 LOG = open(os.path.join(HERE, "detector.log"), "a", buffering=1)
 served = 0
 
@@ -24,15 +26,7 @@ served = 0
 def log(msg): LOG.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
 
 
-def ensure_model():
-    if os.path.exists(MODEL): return
-    from ultralytics import YOLO                                  # one-time export; the .pt downloads from Ultralytics' releases
-    os.makedirs(os.path.dirname(MODEL), exist_ok=True)
-    out = YOLO(os.path.join(os.path.dirname(MODEL), "yolo11n.pt")).export(format="onnx", imgsz=SIZE, dynamic=False, simplify=True)
-    os.replace(out, MODEL); log("exported %s" % MODEL)
-
-
-ensure_model()
+if not os.path.exists(MODEL): raise SystemExit("%s missing - run export_model.py first" % MODEL)
 import onnxruntime as ort
 sess = ort.InferenceSession(MODEL, providers=["DmlExecutionProvider", "CPUExecutionProvider"])
 INPUT = sess.get_inputs()[0].name
@@ -77,7 +71,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/health") and self._ok():
-            self._send(200, {"model": os.path.basename(MODEL), "provider": sess.get_providers()[0], "served": served})
+            self._send(200, {"model": os.path.basename(MODEL), "conf": CONF, "provider": sess.get_providers()[0], "served": served})
         elif self.path.startswith("/health"): pass
         else: self._send(404, {"error": "not found"})
 
