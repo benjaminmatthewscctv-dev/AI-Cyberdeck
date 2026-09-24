@@ -81,22 +81,25 @@ def ingest(body, phone_hint):
     return stored, deleted
 
 
+# Reads take the same lock as writes: the one connection is shared by the server's threads, and two reads at once on it gave
+# "sqlite3.InterfaceError: bad parameter or other API misuse" (the dashboards and the feeds poll constantly).
 def summary():
-    rows = conn.execute("""SELECT type, COUNT(*), MIN(t_start), MAX(t_start) FROM samples GROUP BY type ORDER BY type""").fetchall()
-    out = {}
-    for typ, n, t0, t1 in rows:
-        last = conn.execute("SELECT value, src, dev FROM samples WHERE type=? ORDER BY t_start DESC LIMIT 1", (typ,)).fetchone()
-        out[typ] = {"count": n, "first": t0, "last": t1, "latest": last[0], "src": last[1], "dev": last[2]}
+    with lock:
+        rows = conn.execute("""SELECT type, COUNT(*), MIN(t_start), MAX(t_start) FROM samples GROUP BY type ORDER BY type""").fetchall()
+        out = {}
+        for typ, n, t0, t1 in rows:
+            last = conn.execute("SELECT value, src, dev FROM samples WHERE type=? ORDER BY t_start DESC LIMIT 1", (typ,)).fetchone()
+            out[typ] = {"count": n, "first": t0, "last": t1, "latest": last[0], "src": last[1], "dev": last[2]}
     return out
 
 
 def samples(q):
     typ = q.get("type", [None])[0]
-    t0 = int(q.get("from", ["0"])[0]); t1 = int(q.get("to", [str(2**62)])[0])
+    t0 = int(float(q.get("from", ["0"])[0])); t1 = int(float(q.get("to", [str(2**62)])[0]))
     sql = "SELECT type, rid, t_start, t_end, value, extra, src, dev FROM samples WHERE t_start >= ? AND t_start <= ?"
     args = [t0, t1]
     if typ: sql += " AND type = ?"; args.append(typ)
-    return conn.execute(sql + " ORDER BY t_start", args).fetchall()
+    with lock: return conn.execute(sql + " ORDER BY t_start", args).fetchall()
 
 
 def dataset_files():

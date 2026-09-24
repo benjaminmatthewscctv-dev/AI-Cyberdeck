@@ -11,7 +11,7 @@ Every PERIOD_S (10 s):
   - motion, measured here: mean absolute difference of two frames 1 s apart (grey, 160x90). A fact about the pixels, not a guess:
     per camera, since the scenes differ: SkyViper ~1.5-2.8 with someone sitting at the bench (threshold 4), the ultrawide ~0.5 on a
     still scene (threshold 1.5), both measured 2026-09-24.
-  - people from the person detector on the home PC (laptop/person_detector.py: YOLO11n on the Radeon via DirectML, ~15 ms per
+  - people from the person detector on the home PC (laptop/person_detector.py: YOLO11s on the Radeon via DirectML, ~12 ms per
     frame, boxes + scores), and posture from a vision model there (Ollama, default qwen2.5vl:3b, ~0.4 s once loaded, JSON forced
     by a schema). The model's own count is kept next to the detector's as a cross-check; when the detector is down its count is
     used instead. A single frame cannot show motion, so neither is asked for it.
@@ -34,6 +34,14 @@ MODEL = os.environ.get("VISION_MODEL", "qwen2.5vl:3b")
 PERIOD_S = float(os.environ.get("VISION_PERIOD_S", "10"))
 INGEST = os.environ.get("VISION_INGEST", "http://127.0.0.1:8002")
 DETECTOR = os.environ.get("VISION_DETECTOR", "http://100.101.188.108:8120")
+# CSI presence baseline, measured when the cameras say the room is empty. csi-dash judges presence against an empty-room baseline it
+# otherwise guesses at start-up (2026-09-24 it read "occupied" all through 07:20-10:48 while nobody was there; the cameras had it
+# right). When both cameras have seen nobody and no motion for EMPTY_FOR_S, its /api/presence/calibrate is called (the last window
+# of CSI becomes the baseline) - at most every CALIBRATE_EVERY_S, and on the first empty stretch after this service starts
+# (the Pi restarting also restarts csi-dash, which loses its baseline).
+CSI_DASH = os.environ.get("VISION_CSI_DASH", "http://100.100.233.56:8000")
+EMPTY_FOR_S = float(os.environ.get("VISION_EMPTY_FOR_S", "600"))
+CALIBRATE_EVERY_S = float(os.environ.get("VISION_CALIBRATE_EVERY_S", "21600"))
 TOKEN_FILE = os.path.expanduser("~/.config/health-ingest/token")
 IMG_DIR = os.path.expanduser(os.environ.get("VISION_IMG_DIR", "~/datasets/camera_labels"))
 IMG_MAX = float(os.environ.get("LABEL_IMG_GB", "2")) * 1e9
@@ -128,6 +136,7 @@ def main():
     log("vision-labeler: every %.0f s, cameras %s; people from the detector at %s, posture from %s at %s"
         % (PERIOD_S, ", ".join("%s (motion > %.1f)" % (n, t) for n, _, t in CAMERAS), DETECTOR, MODEL, OLLAMA))
     said, n = None, 0
+    empty_since, last_cal = None, 0.0                   # last_cal 0: the first empty stretch after a start calibrates
     while True:
         t0 = time.time()
         m = motions()
@@ -147,6 +156,19 @@ def main():
                 items.append({"type": "room_people", "id": "room-%d" % t_ms, "t": t_ms, "v": max(counts.values()), "src": "cameras",
                               "dev": "+".join(sorted(counts)),
                               "x": {"per_camera": counts, "moving": any(m[c][0] > thr for c, _, thr in CAMERAS if c in m)}})
+            # empty-room CSI calibration: every camera answered, nobody, no motion - for EMPTY_FOR_S in a row
+            all_empty = len(counts) == len(CAMERAS) and max(counts.values()) == 0 and not any(m[c][0] > thr for c, _, thr in CAMERAS if c in m)
+            empty_since = (empty_since or time.time()) if all_empty else None
+            if empty_since and time.time() - empty_since >= EMPTY_FOR_S and time.time() - last_cal >= CALIBRATE_EVERY_S:
+                try:
+                    req = urllib.request.Request(CSI_DASH + "/api/presence/calibrate", data=b"", method="POST")
+                    with urllib.request.urlopen(req, timeout=10) as r: res = json.load(r)
+                    log("CSI empty-room baseline set from %d min of camera-confirmed empty room: %s" % ((time.time() - empty_since) / 60, res))
+                    last_cal = time.time()
+                    items.append({"type": "csi_calibration", "id": "cal-%d" % t_ms, "t": t_ms, "v": res.get("baseline"), "src": "vision-labeler",
+                                  "dev": "csi-dash", "x": {"empty_for_s": int(time.time() - empty_since)}})
+                except Exception as e:
+                    log("CSI calibration failed: %s" % e); last_cal = time.time() - CALIBRATE_EVERY_S + 600   # retry in 10 min
             missing = [c for c, _, _ in CAMERAS if c not in m]
             if counts:
                 state = "labelling %s" % "+".join(sorted(counts))
