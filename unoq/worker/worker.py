@@ -68,7 +68,10 @@ class Sensors(threading.Thread):
                 "knots": knots, "mph": knots * 1.15078, "kmh": knots * 1.852, "course": float(f[6]), "utc": f[7], "date": f[8],
                 "baud": int(f[9]), "proto": f[10], "frames": int(f[11]), "raw_bytes": int(f[12]),
                 "compass": f[13], "heading": float(f[14]), "mag": [float(f[15]), float(f[16]), float(f[17])], "i2c": f[18],
-                "source": "uno-q"}
+                "source": "uno-q",
+                # mcu_sensors 0.5+: satellites heard at all (-1 = no per-satellite report yet), strongest C/N0 (dB-Hz), NAV ids seen
+                "visible": int(f[19]) if len(f) > 21 else None, "best_cno": int(f[20]) if len(f) > 21 else None,
+                "nav_msgs": f[21] if len(f) > 21 else None}
 
     def run(self):
         r = Router(SOCKET); down_since = None

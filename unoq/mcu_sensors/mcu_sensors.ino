@@ -1,7 +1,8 @@
 // AI Cyberdeck - UNO Q microcontroller side. Reads the Modulino Thermo and Modulino Movement on the Qwiic connector, and (0.4) a
 // GPS module on the header, and serves them to Linux over the Arduino Bridge:
 //   read_sensors() -> "temperature,humidity,ax,ay,az,gx,gy,gz,flags"   flags: bit0 = thermo present, bit1 = movement present
-//   read_gps()     -> "fix,lat,lon,alt_m,sats,knots,course,hhmmss,ddmmyy,baud,proto,frames,raw,compass,heading,mx,my,mz,i2c"
+//   read_gps()     -> "fix,lat,lon,alt_m,sats,knots,course,hhmmss,ddmmyy,baud,proto,frames,raw,compass,heading,mx,my,mz,i2c,
+//                       visible,best_cno,msgs"   (0.5: satellites heard with a signal, the strongest C/N0 in dB-Hz, NAV ids seen)
 // deckworker (unoq/worker) polls both a few times per second and serves them over HTTP to deckd.
 //
 // GPS module wiring (2026-09-24):  GPS TX -> D0 (RX)   GPS RX -> D1 (TX)      = Serial1 (STM32 USART1, PB7/PB6), 3.3 V logic
@@ -14,7 +15,7 @@
 #include <Arduino_Modulino.h>
 #include <Wire.h>
 
-#define FW_VERSION "0.4"
+#define FW_VERSION "0.5"
 
 ModulinoThermo thermo;
 ModulinoMovement movement;
@@ -23,6 +24,10 @@ static float t = 0, rh = 0, ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0;
 
 // ---------------------------------------------------------------- GPS (Serial1)
 static struct { int fix; double lat, lon; float alt, knots, course; int sats; char hms[8], dmy[8]; uint32_t frames, lastMs; } gps;
+// 0.5: "sats" is satellites USED in a fix - 0 until the first fix, so it cannot tell "no sky" from "still acquiring". The per-
+// satellite reports (NAV-SAT on M8 and later, NAV-SVINFO on M7/M8) give how many are heard at all and how strongly (C/N0).
+// Modules often ship with those off, so read_gps asks for them once a second (UBX-CFG-MSG, RAM only - nothing saved on the GPS).
+static int svVisible = -1, svBestCno = 0; static uint32_t svMs = 0; static uint8_t navSeen[32];      // NAV ids seen (bitmap)
 static const uint32_t gpsBauds[] = { 115200, 9600, 38400, 57600, 230400 };
 static const int NB = sizeof gpsBauds / sizeof gpsBauds[0];
 static int gpsB = 0; static uint32_t gpsBMs = 0, gpsRaw = 0; static char gpsProto[6] = "-";
@@ -55,6 +60,17 @@ static int32_t ubxI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uin
 static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "UBX");
   if (cls != 0x01) return;
+  navSeen[id >> 3] |= 1 << (id & 7);
+  if (id == 0x35 && len >= 8) {                                   // NAV-SAT: numSvs at 5, 12-byte blocks from 8, cno at +2
+    int n = p[5], vis = 0, best = 0;
+    for (int i = 0; i < n && 8 + i * 12 + 2 < len; i++) { int c = p[8 + i * 12 + 2]; if (c > 0) vis++; if (c > best) best = c; }
+    svVisible = vis; svBestCno = best; svMs = millis(); return;
+  }
+  if (id == 0x30 && len >= 8) {                                   // NAV-SVINFO: numCh at 4, 12-byte blocks from 8, cno at +4
+    int n = p[4], vis = 0, best = 0;
+    for (int i = 0; i < n && 8 + i * 12 + 4 < len; i++) { int c = p[8 + i * 12 + 4]; if (c > 0) vis++; if (c > best) best = c; }
+    svVisible = vis; svBestCno = best; svMs = millis(); return;
+  }
   if (id == 0x02 && len >= 28) { gps.lon = ubxI4(p + 4) * 1e-7; gps.lat = ubxI4(p + 8) * 1e-7; gps.alt = ubxI4(p + 16) / 1000.0f; }
   else if (id == 0x06 && len >= 52) { gps.fix = (p[10] == 2 || p[10] == 3) && (p[11] & 1) ? 1 : 0; gps.sats = p[47]; }
   else if (id == 0x03 && len >= 16) { gps.fix = (p[4] == 2 || p[4] == 3) && (p[5] & 1) ? 1 : 0; }
@@ -68,7 +84,7 @@ static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   }
 }
 static void ubxByte(uint8_t c) {
-  static uint8_t st = 0, cls, id, ckA, ckB, buf[100]; static uint16_t len, n;
+  static uint8_t st = 0, cls, id, ckA, ckB, buf[500]; static uint16_t len, n;       // NAV-SAT: 8 + 12 per satellite
   switch (st) {
     case 0: if (c == 0xB5) st = 1; break;
     case 1: st = c == 0x62 ? 2 : (c == 0xB5 ? 1 : 0); break;
@@ -81,7 +97,21 @@ static void ubxByte(uint8_t c) {
     case 8: if (c == ckB) ubxFrame(cls, id, buf, len < sizeof buf ? len : sizeof buf); st = 0; break;
   }
 }
+static void ubxSend(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t n) {
+  uint8_t ckA = 0, ckB = 0, h[4] = { cls, id, (uint8_t)(n & 0xFF), (uint8_t)(n >> 8) };
+  for (int i = 0; i < 4; i++) { ckA += h[i]; ckB += ckA; }
+  for (int i = 0; i < n; i++) { ckA += p[i]; ckB += ckA; }
+  Serial1.write(0xB5); Serial1.write(0x62); Serial1.write(h, 4); if (n) Serial1.write(p, n); Serial1.write(ckA); Serial1.write(ckB);
+}
+static void askForSatellites() {                                  // CFG-MSG (class, id, rate on this port): once per navigation solution
+  static const uint8_t sat[] = { 0x01, 0x35, 0x01 }, svinfo[] = { 0x01, 0x30, 0x01 };
+  ubxSend(0x06, 0x01, sat, 3); ubxSend(0x06, 0x01, svinfo, 3);
+}
 static void gpsPoll() {
+  static uint32_t lastAsk = 0;                                    // until per-satellite reports arrive, ask every 20 s
+  if (gps.lastMs && millis() - gps.lastMs < 5000 && (!svMs || millis() - svMs > 30000) && millis() - lastAsk > 20000) {
+    lastAsk = millis(); askForSatellites();
+  }
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
   // no valid frames at this rate: try the next one (a rate that has worked before gets 30 s of patience)
   if (!alive && millis() - gpsBMs > (gps.frames ? 30000u : 3000u)) {
@@ -139,12 +169,14 @@ String read_sensors() {
   return String(b);
 }
 String read_gps() {
-  char b[256];
+  char b[360], ids[80] = ""; int o = 0;
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
-  snprintf(b, sizeof b, "%d,%.7f,%.7f,%.1f,%d,%.2f,%.1f,%s,%s,%lu,%s,%lu,%lu,%s,%.1f,%.0f,%.0f,%.0f,%s",
+  for (int i = 0; i < 256 && o < (int)sizeof ids - 4; i++) if (navSeen[i >> 3] & (1 << (i & 7))) o += snprintf(ids + o, sizeof ids - o, "%s%02X", o ? " " : "", i);
+  bool svFresh = svMs && millis() - svMs < 10000;
+  snprintf(b, sizeof b, "%d,%.7f,%.7f,%.1f,%d,%.2f,%.1f,%s,%s,%lu,%s,%lu,%lu,%s,%.1f,%.0f,%.0f,%.0f,%s,%d,%d,%s",
            alive ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy,
            (unsigned long)gpsBauds[gpsB], alive ? gpsProto : "-", (unsigned long)gps.frames, (unsigned long)gpsRaw,
-           magName, heading, mx, my, mz, i2cSeen[0] ? i2cSeen : "none");
+           magName, heading, mx, my, mz, i2cSeen[0] ? i2cSeen : "none", svFresh ? svVisible : -1, svFresh ? svBestCno : 0, ids[0] ? ids : "none");
   return String(b);
 }
 String mcu_version() { return String("mcu_sensors " FW_VERSION); }
