@@ -12,16 +12,19 @@
 //
 // BOOT button: brightness (4 steps, kept in NVS). RGB LED: dim green while someone is present.
 // Build/flash: tools/build_c5d.sh [COMx]   (WiFi list from the deck's shared arduino_secrets.h)
+// Over WiFi (0.2+): tools/build_c5d.sh ota   - ArduinoOTA on deck-c5d.local, password = the deck token (DECK_TOKEN)
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <ArduinoOTA.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define DISP_VERSION "0.1"
+#define DISP_VERSION "0.2"
+#define ROTATION  3            // landscape; 0.1 used 1 - turned 180 degrees to suit how the board is mounted (2026-09-23)
 #define PIN_CS    23
 #define PIN_DC    24
 #define PIN_RST   26
@@ -189,6 +192,12 @@ static void wifiTask(void *) {
     if (WiFi.status() == WL_CONNECTED) {
       Serial.printf("joined %s as %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
       MDNS.end(); MDNS.begin("deck-c5d");
+      static bool otaUp = false;
+      if (!otaUp) {                                             // updates over WiFi from then on (tools/build_c5d.sh ota)
+        ArduinoOTA.setHostname("deck-c5d"); ArduinoOTA.setPassword(DECK_TOKEN); ArduinoOTA.setMdnsEnabled(false);
+        ArduinoOTA.onStart([]() { fb->fillScreen(BG); centered("updating...", 70, 2, AMBER); tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H); });
+        ArduinoOTA.begin(); otaUp = true;
+      }
       udp.stop(); udp.begin(VITALS_PORT);
     } else vTaskDelay(pdMS_TO_TICKS(3000));
   }
@@ -203,7 +212,7 @@ void setup() {
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS);
   tft.init(172, 320);
   tft.setSPISpeed(40000000);
-  tft.setRotation(1);                                       // landscape 320x172
+  tft.setRotation(ROTATION);                                // landscape 320x172
   fb = new GFXcanvas16(W, H);
   Serial.println("c5_display " DISP_VERSION " (mobile node screen: presence, vitals, waveform)");
   WiFi.mode(WIFI_STA);
@@ -226,5 +235,6 @@ void loop() {
   }
   btnWas = btn;
   if (millis() - lastDraw > 1000) { lastDraw = millis(); draw(); }   // status screens, and "NO DATA" when the lines stop
+  ArduinoOTA.handle();
   delay(5);
 }
