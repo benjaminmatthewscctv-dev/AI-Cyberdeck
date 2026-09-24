@@ -1,5 +1,5 @@
 [Unit]
-Description=deckhub's Pi camera (IMX219 NoIR) as a live snapshot in /dev/shm/pi-camera/latest.jpg
+Description=deckhub's Pi camera (OV5647 5 MP ultrawide) as a live snapshot in /dev/shm/pi-camera/latest.jpg
 
 [Service]
 User=techup-dev0

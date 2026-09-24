@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""pi-camera - deckhub's own camera (Raspberry Pi Camera v2 NoIR, IMX219, on the Pi 5's CAM port) as a live snapshot.
+"""pi-camera - deckhub's own camera on the Pi 5's CAM port as a live snapshot.
+
+Camera (since 2026-09-24): a 5 MP ultrawide OV5647 module - found by camera_auto_detect, driven by libcamera's standard
+ov5647.json tuning (checked against ov5647_noir.json: this module has an IR filter, the standard file gives the natural colours).
+640x480 uses the sensor's full-field binned mode, so the whole ultrawide view is kept. Earlier: IMX219 NoIR (Camera v2).
 
 Keeps /dev/shm/pi-camera/latest.jpg fresh (640x480, twice a second; RAM, not the SSD) for the gauge dashboard and anything else
-that wants a look at the bench. NoIR = no infrared filter: colours look pinkish in daylight, and it sees under IR light at night.
-The camera is exclusive: while this runs, rpicam-* commands cannot open it (stop the service first).
+that wants a look at the bench. The camera is exclusive: while this runs, rpicam-* commands cannot open it (stop the service first).
   journalctl -u pi-camera -f
 """
 import os, time

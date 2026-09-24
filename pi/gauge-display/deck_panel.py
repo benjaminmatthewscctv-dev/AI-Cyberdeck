@@ -7,7 +7,7 @@ from both cameras - everything the deck knows on one page.
            fix), altitude, speed, compass heading
   CSI      from csi-dash (/api/status): packet rate, RSSI, channel, presence, breathing and heart rate with confidence (same honesty
            rules as the sensing page), the breathing waveform
-  CAMERAS  the SkyViper on the C5 node (/dev/shm/c5-camera) and deckhub's own NoIR camera (/dev/shm/pi-camera), with the newest
+  CAMERAS  the SkyViper on the C5 node (/dev/shm/c5-camera) and deckhub's own ultrawide camera (/dev/shm/pi-camera), with the newest
            vision label (people from the home PC's detector, motion)
 A Collector thread gathers the slow parts (network) once a second; render() only draws.
 """
@@ -203,7 +203,7 @@ def render(status, col, now=None):
 
     # CAMERAS (x 400..792)
     camera(img, d, (400, 42, 580, 360), SKYVIPER, "SKYVIPER · C5 node")
-    camera(img, d, (588, 42, 792, 208), PICAM, "PI 5 · NoIR")
+    camera(img, d, (588, 42, 792, 208), PICAM, "PI 5 · ultrawide")
     # vision label under the NoIR window
     card(d, (588, 216, 792, 360), "VISION  ·  home PC", GREEN)
     if lab and lab.get("t") and time.time() - lab["t"] < 30:
@@ -219,7 +219,7 @@ def render(status, col, now=None):
     # footer strip: what feeds what
     d.rounded_rectangle((400, 368, 792, 472), radius=10, fill=PANEL)
     d.text((414, 376), "FEEDS", font=font(13, True), fill=DIM)
-    lines = [("SkyViper", SKYVIPER, 5), ("Pi NoIR", PICAM, 5)]
+    lines = [("SkyViper", SKYVIPER, 5), ("Pi camera", PICAM, 5)]
     for i, (name, path, mx) in enumerate(lines):
         try: age = time.time() - os.path.getmtime(path); ok = age < mx
         except OSError: age, ok = None, False
