@@ -77,7 +77,8 @@ def load():
     for r in idx.itertuples():
         if not os.path.exists(os.path.join(DATA, "captures", r.capture)): continue
         f = features(r.capture, int(r.frame_start), int(r.frame_end))
-        if f: f.update({"capture": r.capture, "label_type": r.label_type, "value": r.value, "extra": r.extra}); rows.append(f)
+        if f: f.update({"capture": r.capture, "label_type": r.label_type, "value": r.value, "extra": r.extra,
+                        "in_room": getattr(r, "in_room", "") or ""}); rows.append(f)
     return pd.DataFrame(rows)
 
 
@@ -89,17 +90,21 @@ def conf_of(extra):
 CAM_CONF = 0.5          # camera vitals below this confidence are not used as labels (camera_vitals.py's peak-power share)
 
 
+IN_ROOM_ONLY = True      # wearable labels only where the cameras saw the wearer in the room (in_room "yes"; "unknown" = before the cameras)
+
+
 def targets(df):
     # people: the room label (the larger count of both cameras) where there is one, the single camera's before it existed
     cam = df[df.label_type == "room_people"] if (df.label_type == "room_people").any() else df[df.label_type == "camera_people"]
     mot = df[df.label_type == "camera_motion"]
+    wear = df[df.in_room == "yes"] if IN_ROOM_ONLY else df                  # vitals: only while the wearer was in the room
     return {
         "presence": (cam, (cam.value > 0).astype(int), "class"),
         "people": (cam, cam.value.astype(int), "class"),
         "moving": (mot, (mot.value > MOTION_T).astype(int), "class"),
-        "heart_rate": (df[df.label_type == "heart_rate"], df[df.label_type == "heart_rate"].value, "reg"),
-        "respiratory_rate": (df[df.label_type == "respiratory_rate"], df[df.label_type == "respiratory_rate"].value, "reg"),
-        "steps": (df[df.label_type == "steps"], df[df.label_type == "steps"].value, "reg"),
+        "heart_rate": (wear[wear.label_type == "heart_rate"], wear[wear.label_type == "heart_rate"].value, "reg"),
+        "respiratory_rate": (wear[wear.label_type == "respiratory_rate"], wear[wear.label_type == "respiratory_rate"].value, "reg"),
+        "steps": (wear[wear.label_type == "steps"], wear[wear.label_type == "steps"].value, "reg"),
         # breathing seen by the camera (chest motion), only the confident windows; the camera's heart rate is not trained on -
         # at the SkyViper's distance it is ~15 bpm off the watch (camera_vitals reports keep checking it)
         "resp_camera": (cr := df[(df.label_type == "camera_resp_rate") & (df.extra.map(conf_of) >= CAM_CONF)], cr.value, "reg"),
@@ -171,7 +176,7 @@ def main():
     print("windows with features: %d  %s" % (len(df), df.label_type.value_counts().to_dict() if len(df) else {}))
     report = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "windows": len(df), "results": {}}
     if len(df):
-        feats = [c for c in df.columns if c not in ("capture", "label_type", "value", "extra")]
+        feats = [c for c in df.columns if c not in ("capture", "label_type", "value", "extra", "in_room")]
         for name, (sub, y, kind) in targets(df).items():
             sub = sub.reset_index(drop=True); y = pd.Series(np.asarray(y))       # features and labels row-aligned
             r = evaluate(name, sub[feats], y, sub.capture.values, kind) if len(sub) else {"skipped": "no labels yet"}

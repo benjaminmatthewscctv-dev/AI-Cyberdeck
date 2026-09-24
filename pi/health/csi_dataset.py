@@ -39,6 +39,10 @@ TYPES = ("heart_rate", "resting_heart_rate", "respiratory_rate", "hrv_rmssd", "s
          "camera_resp_rate", "camera_heart_rate")                   # (csi_calibration events are not labels)
 # Instant readings label the frames around them: WINDOW_S by default; the camera labels come every 10 s, so +-5 s each.
 WINDOW_BY_TYPE = {"camera_people": 10.0, "camera_motion": 10.0, "room_people": 10.0}
+# Readings from the wearable describe its wearer - they label the room's CSI only while the cameras see someone there (2026-09-24:
+# heart rate kept coming from the watch while its wearer was out 07:20-10:48 and would have labelled empty-room CSI). Each such row
+# gets in_room = yes / unknown (no camera labels at the time); rows with the cameras seeing nobody are left out.
+WEARABLE = {"heart_rate", "resting_heart_rate", "respiratory_rate", "hrv_rmssd", "spo2", "body_temperature", "sleep_stage", "steps", "exercise"}
 
 
 def log(msg): print(msg, flush=True)
@@ -111,7 +115,7 @@ def build():
     os.makedirs(OUT, exist_ok=True)
     if not os.path.exists(HEALTH_DB): log("no health data yet (%s)" % HEALTH_DB); return
     db = sqlite3.connect("file:%s?mode=ro" % HEALTH_DB, uri=True)
-    rows = []
+    rows, skipped_away = [], 0
     for meta_path in sorted(glob.glob(os.path.join(CAPTURES, "*.meta.json"))):
         pq_path = meta_path[:-len(".meta.json")] + ".parquet"
         try:
@@ -130,6 +134,8 @@ def build():
             log("skipped %s: %s" % (os.path.basename(pq_path), e)); continue
         if not len(t_host): continue
         import numpy as np
+        # the cameras' room counts over this chunk: a wearable reading only describes the CSI when its wearer is in the room
+        room = [(t / 1000.0, (c or 0)) for typ_, t, _, c, *_ in hs if typ_ == "room_people"]
         for typ, ts, te, v, extra, src, dev in hs:
             if te and typ in MAX_SPAN_S and (te - ts) / 1000.0 > MAX_SPAN_S[typ]: continue
             if typ == "steps" and te and te > ts and v is not None:        # counts over different spans -> steps per minute
@@ -141,10 +147,15 @@ def build():
                 w = WINDOW_BY_TYPE.get(typ, WINDOW_S); lo, hi = mid - w / 2, mid + w / 2
             a, b = int(np.searchsorted(t_host, lo)), int(np.searchsorted(t_host, hi))
             if b - a < 10: continue
+            in_room = ""
+            if typ in WEARABLE:                                   # yes / no / unknown (no camera labels then, e.g. before 2026-09-24)
+                near = [c for t, c in room if lo - 15 <= t <= hi + 15]
+                in_room = ("yes" if max(near) >= 1 else "no") if near else "unknown"
+                if in_room == "no": skipped_away += 1; continue    # the wearer was elsewhere: this CSI is not about them
             rows.append({"capture": os.path.basename(pq_path), "label_type": typ, "value": v,
                          "extra": extra or "", "t_label": mid, "t_from": float(t_host[a]), "t_to": float(t_host[b - 1]),
                          "frame_start": a, "frame_end": b, "n_frames": b - a,
-                         "capture_label": meta.get("label", ""), "src": src or "", "dev": dev or ""})
+                         "capture_label": meta.get("label", ""), "src": src or "", "dev": dev or "", "in_room": in_room})
     table = pa.Table.from_pylist(rows) if rows else pa.table({"capture": pa.array([], pa.string())})
     tmp = os.path.join(OUT, "index.parquet.tmp")
     pq.write_table(table, tmp); os.replace(tmp, os.path.join(OUT, "index.parquet"))
@@ -155,7 +166,11 @@ def build():
     os.replace(os.path.join(OUT, "index.csv.tmp"), os.path.join(OUT, "index.csv"))
     by = {}
     for r in rows: by[r["label_type"]] = by.get(r["label_type"], 0) + 1
-    log("dataset: %d labelled windows %s -> %s" % (len(rows), json.dumps(by), OUT))
+    inr = {}
+    for r in rows:
+        if r["in_room"]: inr[r["in_room"]] = inr.get(r["in_room"], 0) + 1
+    log("dataset: %d labelled windows %s -> %s; wearable rows in the room: %s, %d left out (wearer away)"
+        % (len(rows), json.dumps(by), OUT, json.dumps(inr), skipped_away))
 
 
 if __name__ == "__main__":
