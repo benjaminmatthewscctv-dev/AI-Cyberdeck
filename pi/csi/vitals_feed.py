@@ -12,14 +12,48 @@ can relay the line over a wire when its DISP_RELAY is on):
   - live is 0 when the node has stopped sending (the dashboard keeps its last window, so the frame count is checked)
   - the waveform is the last <window s> of the breathing signal as 120 values 0..99 (empty when there is none)
 
+and (since 2026-09-24) a third part with the other references and the time, so the display can show and log them:
+  ;EXT,<unix time>,<utc offset s>,<watch bpm|->,<watch age s>,<cam breaths/min|->,<conf%>,<cam bpm|->,<conf%>,<cam age s>,<room people|->
+  - watch = the newest wearable heart rate (health-ingest), cam = camera_vitals.py's newest estimates from the SkyViper video
+    (produced hourly on the home PC, so they lag), room people = the newest camera count (both cameras)
+
   journalctl -u vitals-feed -f
 """
-import json, os, socket, time, urllib.request
+import json, os, socket, time, urllib.parse, urllib.request
 
 STATUS_URL = os.environ.get("VITALS_URL", "http://100.100.233.56:8000/api/status")
 NODES = os.environ.get("VITALS_NODES", "deck-c5d.local").split()
 PORT = int(os.environ.get("VITALS_PORT", "5567"))
 PERIOD_S, STALE_S, POINTS = 0.5, 6.0, 120
+INGEST = os.environ.get("VITALS_INGEST", "http://127.0.0.1:8002")
+TOKEN_FILE = os.path.expanduser("~/.config/health-ingest/token")
+_ext = {"at": 0.0, "text": ""}
+
+
+def newest(typ, hours):
+    """the newest health-ingest sample of a type within the last hours, or None"""
+    q = urllib.parse.urlencode({"type": typ, "from": int((time.time() - hours * 3600) * 1000)})
+    req = urllib.request.Request(INGEST + "/api/health/samples?" + q, headers={"X-Deck-Token": open(TOKEN_FILE).read().strip()})
+    with urllib.request.urlopen(req, timeout=2) as r: rows = json.load(r)
+    return rows[-1] if rows else None
+
+
+def ext():
+    """the EXT part, refreshed every 5 s (health-ingest is local, but no need to ask twice a second)"""
+    now = time.time()
+    if now - _ext["at"] >= 5:
+        _ext["at"] = now
+        try:
+            w, cr, ch, rp = newest("heart_rate", 1), newest("camera_resp_rate", 6), newest("camera_heart_rate", 6), newest("room_people", 0.05)
+            conf = lambda r: int(round(100 * float(json.loads(r["extra"] or "{}").get("conf", 0)))) if r else 0
+            age = lambda r: int(now - r["t_start"] / 1000) if r else 0
+            v = lambda r, fmt: fmt % r["value"] if r and r["value"] is not None else "-"
+            _ext["text"] = ";EXT,%d,%d,%s,%d,%s,%d,%s,%d,%d,%s" % (
+                now, -time.altzone if time.localtime().tm_isdst else -time.timezone, v(w, "%.0f"), age(w), v(cr, "%.1f"), conf(cr),
+                v(ch, "%.0f"), conf(ch), age(cr or ch), v(rp, "%.0f"))
+        except Exception:
+            _ext["text"] = ";EXT,%d,%d,-,0,-,0,-,0,0,-" % (now, -time.timezone)
+    return _ext["text"]
 
 
 def fetch():
@@ -71,7 +105,7 @@ def main():
         f = ((status or {}).get("stats") or {}).get("n_frames_total")
         if f != frames: frames, changed = f, t0
         live = int(bool(status) and status.get("status") == "ok" and t0 - changed <= STALE_S)
-        msg = line(status, live).encode()
+        msg = (line(status, live) + ext()).encode()
         for n, a in addrs.items():
             if not a: continue
             try: sock.sendto(msg, (a, PORT))

@@ -8,7 +8,8 @@ from both cameras - everything the deck knows on one page.
   CSI      from csi-dash (/api/status): packet rate, RSSI, channel, presence, breathing and heart rate with confidence (same honesty
            rules as the sensing page), the breathing waveform
   CAMERAS  the SkyViper on the C5 node (/dev/shm/c5-camera) and deckhub's own ultrawide camera (/dev/shm/pi-camera), with the newest
-           room label (people from both cameras via the home PC's detector, moving or still)
+           room label (people from both cameras via the home PC's detector, moving or still), the watch's heart rate and the
+           camera's own breathing/heart estimates (camera_vitals.py; dimmed below 50 % confidence)
 A Collector thread gathers the slow parts (network) once a second; render() only draws.
 """
 import glob, io, json, os, socket, threading, time, urllib.request
@@ -82,6 +83,17 @@ class Collector(threading.Thread):
                     self.data["label"] = {"people": lab[-1]["value"] if lab else None, "t": lab[-1]["t_start"] / 1000 if lab else None,
                                           "per_camera": x.get("per_camera") or {}, "moving": x.get("moving")}
                 except Exception: self.data["label"] = None
+                try:                                              # the watch, and the camera's own vitals (camera_vitals.py, hourly)
+                    def newest(typ, hours):
+                        r = self._get("%s/api/health/samples?type=%s&from=%d" % (INGEST, typ, int((time.time() - hours * 3600) * 1000)),
+                                      {"X-Deck-Token": self.token_fn()})
+                        return r[-1] if r else None
+                    w, cr, ch = newest("heart_rate", 2), newest("camera_resp_rate", 6), newest("camera_heart_rate", 6)
+                    conf = lambda r: float(json.loads(r["extra"] or "{}").get("conf", 0)) if r else 0.0
+                    self.data["refs"] = {"watch": w["value"] if w else None, "watch_t": w["t_start"] / 1000 if w else None,
+                                         "cam_rr": cr["value"] if cr else None, "cam_rr_conf": conf(cr), "cam_t": cr["t_start"] / 1000 if cr else None,
+                                         "cam_hr": ch["value"] if ch else None, "cam_hr_conf": conf(ch)}
+                except Exception: self.data["refs"] = None
             n += 1; time.sleep(1.0)
 
 
@@ -211,10 +223,20 @@ def render(status, col, now=None):
         mv = lab.get("moving")
         d.text((618, 352), "moving" if mv else "still" if mv is not None else "motion -", font=font(13, True),
                fill=AMBER if mv else DIM)
-        d.text((618, 400), "%d s ago" % (time.time() - lab["t"]), font=font(11), fill=FAINT)
+        d.text((618, 372), "%d s ago" % (time.time() - lab["t"]), font=font(11), fill=FAINT)
     else:
         d.text((618, 306), "no vision labels", font=font(15), fill=DIM)
         d.text((618, 330), "(home PC off?)", font=font(12), fill=FAINT)
+    # the other references: the watch, and the camera's own vitals (lag: camera_vitals runs hourly on the home PC)
+    refs = col.data.get("refs") or {}
+    ago = lambda t: "" if not t else " %dm" % ((time.time() - t) / 60) if time.time() - t < 5400 else " %dh" % ((time.time() - t) / 3600)
+    if refs.get("watch") is not None:
+        d.text((618, 388), "watch %.0f bpm%s" % (refs["watch"], ago(refs.get("watch_t"))), font=font(11),
+               fill=CORAL if time.time() - (refs.get("watch_t") or 0) < 600 else FAINT)
+    if refs.get("cam_rr") is not None:
+        d.text((618, 404), "cam br %.0f (%.0f%%)  hr %s (%.0f%%)" % (refs["cam_rr"], 100 * refs["cam_rr_conf"],
+               "-" if refs.get("cam_hr") is None else "%.0f" % refs["cam_hr"], 100 * refs.get("cam_hr_conf", 0)),
+               font=font(10), fill=TEAL if refs["cam_rr_conf"] >= 0.5 else FAINT)
     # feeds: one light each
     d.rounded_rectangle((400, 432, 792, 472), radius=10, fill=PANEL)
     feeds = []

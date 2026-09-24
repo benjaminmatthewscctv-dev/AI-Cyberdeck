@@ -10,6 +10,11 @@
 // Estimates are shown honestly: plain when confidence >= 30 %, dimmed and "uncertain" from 15 %, "--" below that or while moving.
 // WiFi sensing, not a medical device - the screen says so.
 //
+// 0.5: the line may end in ";EXT,<unix>,<utc offset s>,<watch bpm|->,<watch age s>,<cam breaths|->,<conf%>,<cam bpm|->,<conf%>,
+// <cam age s>,<room people|->" (vitals_feed.py): the watch's heart rate and the camera's estimates are shown under the waveform, and
+// every 10 s one CSV row goes to the microSD card (/deck/vitals_YYYYMMDD.csv, local date and time from deckhub's clock - no NTP
+// needed). The logs can be listed and downloaded over WiFi: http://deck-c5d.local/logs with the deck token (header X-Deck-Token or
+// ?token=). A card put in later is picked up within 30 s.
 // BOOT button: brightness (4 steps, kept in NVS). RGB LED: dim green while someone is present.
 // Build/flash: tools/build_c5d.sh [COMx]   (WiFi list from the deck's shared arduino_secrets.h)
 // Over WiFi (0.2+): tools/build_c5d.sh ota   - ArduinoOTA on deck-c5d.local, password = the deck token (DECK_TOKEN)
@@ -18,12 +23,14 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <ArduinoOTA.h>
+#include <SD.h>
+#include <WebServer.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define DISP_VERSION "0.4"
+#define DISP_VERSION "0.5"
 #define ROTATION  1            // landscape; confirmed on the mounted board 2026-09-24 (3 = upside down)
 #define PIN_CS    23
 #define PIN_DC    24
@@ -34,6 +41,7 @@
 #define PIN_BL    10
 #define PIN_LED   8
 #define PIN_BOOT  28
+#define PIN_SD_CS 4            // the TF slot shares CLK/MOSI/MISO with the LCD
 #define VITALS_PORT 5567
 #define W 320
 #define H 172
@@ -63,9 +71,39 @@ struct Vitals {
   uint32_t at = 0;
 } vit;
 
+struct Ext {                    // ";EXT" part: other references and deckhub's time
+  bool have = false; uint32_t unix = 0, at = 0; int32_t tzoff = 0;
+  int watch = -1, watchAge = 0, camHr = -1, camHrConf = 0, camAge = 0, room = -1; float camRr = -1; int camRrConf = 0;
+} ext;
+static bool sdOk = false; static uint32_t sdRows = 0, sdLastTry = 0; static char sdFile[40] = "";
+static WebServer web(80);
+
+static void parseExt(char *p) {  // p points after ";EXT,"
+  Ext e; char *save, *tok = strtok_r(p, ",", &save); int f = 0;
+  while (tok) {
+    bool dash = *tok == '-' && tok[1] == 0;
+    switch (f++) {
+      case 0: e.unix = strtoul(tok, 0, 10); break;
+      case 1: e.tzoff = atol(tok); break;
+      case 2: e.watch = dash ? -1 : atoi(tok); break;
+      case 3: e.watchAge = atoi(tok); break;
+      case 4: e.camRr = dash ? -1 : atof(tok); break;
+      case 5: e.camRrConf = atoi(tok); break;
+      case 6: e.camHr = dash ? -1 : atoi(tok); break;
+      case 7: e.camHrConf = atoi(tok); break;
+      case 8: e.camAge = atoi(tok); break;
+      case 9: e.room = dash ? -1 : atoi(tok); break;
+    }
+    tok = strtok_r(NULL, ",", &save);
+  }
+  if (f >= 10 && e.unix > 1600000000) { e.have = true; e.at = millis(); ext = e; }
+}
+
 static bool parseLine(char *s) {
   if (strncmp(s, "VIT1,", 5)) return false;
   char *semi = strchr(s, ';'); if (semi) *semi = 0;
+  char *ex = semi ? strstr(semi + 1, ";EXT,") : NULL;                 // split the EXT part off before reading the waveform
+  if (ex) { *ex = 0; parseExt(ex + 5); }
   Vitals v; char *save, *tok = strtok_r(s + 5, ",", &save); int f = 0;
   while (tok) {
     switch (f++) {
@@ -161,6 +199,13 @@ static void draw() {
     fb->fillRoundRect(4, 96, 312, 58, 8, PANEL);
     fb->setTextSize(1); fb->setTextColor(FAINT); fb->setCursor(10, 100);
     snprintf(buf, sizeof buf, "breathing, last %d s", vit.windowS); fb->print(buf);
+    if (ext.have && millis() - ext.at < 30000) {                  // the other references, right-aligned on the same row
+      char r[48] = "", w[20] = "", c[24] = "";
+      if (ext.watch >= 0) snprintf(w, sizeof w, ext.watchAge > 600 ? "watch %d (%dm)" : "watch %d bpm", ext.watch, ext.watchAge / 60);
+      if (ext.camRr >= 0) snprintf(c, sizeof c, "cam br %.0f (%d%%)", ext.camRr, ext.camRrConf);
+      snprintf(r, sizeof r, "%s%s%s", w, (w[0] && c[0]) ? "  " : "", c);
+      fb->setTextColor(ext.watchAge > 600 ? FAINT : CORAL); fb->setCursor(310 - strlen(r) * 6, 100); fb->print(r);
+    }
     if (vit.waveN > 2) {
       uint16_t wc = moving ? FAINT : TEAL;
       int x0 = 10, x1 = 310, yTop = 110, yBot = 150;
@@ -173,14 +218,69 @@ static void draw() {
   }
   // footer
   fb->setTextSize(1); fb->setTextColor(FAINT); fb->setCursor(4, 160);
-  if (live) { snprintf(buf, sizeof buf, "CSI %.0f pkt/s", vit.pktRate); fb->print(buf); }
-  else fb->print("deck mobile node");
-  const char *nm = "not a medical device";
+  if (live) { snprintf(buf, sizeof buf, "CSI %.0f/s", vit.pktRate); fb->print(buf); }
+  else fb->print("deck node");
+  fb->setCursor(70, 160); fb->setTextColor(sdOk ? GREEN : FAINT);
+  if (sdOk) { snprintf(buf, sizeof buf, "SD %lu rows", (unsigned long)sdRows); fb->print(buf); } else fb->print("no SD card");
+  fb->setTextColor(FAINT);
+  const char *nm = "not medical";
   fb->setCursor(W - 4 - strlen(nm) * 6, 160); fb->print(nm);
 
   panelSettings();
   tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H);
   rgbLedWrite(PIN_LED, 0, (live && vit.occupied) ? 12 : 0, 0);
+}
+
+// ---------------------------------------------------------------- microSD log
+static void sdMount() {
+  sdLastTry = millis();
+  SD.end();
+  sdOk = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 4);
+  if (sdOk && !SD.exists("/deck")) SD.mkdir("/deck");
+  Serial.printf("microSD: %s\n", sdOk ? "mounted" : "no card");
+}
+
+static void sdLog() {                                           // one row every 10 s while deckhub is talking to us
+  if (!sdOk) { if (millis() - sdLastTry > 30000) sdMount(); return; }
+  if (!vit.have || millis() - vit.at > 5000 || !ext.have) return;
+  time_t t = (time_t)(ext.unix + (millis() - ext.at) / 1000 + ext.tzoff); struct tm lt; gmtime_r(&t, &lt);
+  char name[40]; snprintf(name, sizeof name, "/deck/vitals_%04d%02d%02d.csv", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
+  bool fresh = !SD.exists(name);
+  File f = SD.open(name, FILE_APPEND);
+  if (!f) { sdOk = false; return; }                             // card pulled: stop, and look for one again every 30 s
+  if (fresh) {
+    f.println("local_time,unix,csi_live,occupied,reason,activity_ratio,csi_breaths_min,csi_breath_conf,csi_heart_bpm,csi_heart_conf,"
+              "csi_pkt_s,watch_bpm,watch_age_s,cam_breaths_min,cam_breath_conf,cam_heart_bpm,cam_heart_conf,cam_age_s,room_people");
+    sdRows = 0;
+  }
+  if (strcmp(name, sdFile)) { strlcpy(sdFile, name, sizeof sdFile); if (!fresh) sdRows = 0; }
+  f.printf("%04d-%02d-%02d %02d:%02d:%02d,%lu,%d,%d,%s,%.1f,%d,%d,%d,%d,%.0f,%d,%d,%.1f,%d,%d,%d,%d,%d\n",
+           lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, (unsigned long)(t - ext.tzoff),
+           vit.live, vit.occupied, vit.reason, vit.ratio, vit.rr, vit.rrConf, vit.hr, vit.hrConf, vit.pktRate,
+           ext.watch, ext.watchAge, ext.camRr, ext.camRrConf, ext.camHr, ext.camHrConf, ext.camAge, ext.room);
+  f.close(); sdRows++;
+}
+
+static bool webAuth() {
+  if (web.header("X-Deck-Token") == DECK_TOKEN || web.arg("token") == DECK_TOKEN) return true;
+  web.send(401, "text/plain", "deck token missing or wrong\n"); return false;
+}
+static void webLogs() {
+  if (!webAuth()) return;
+  if (!sdOk) { web.send(503, "text/plain", "no SD card\n"); return; }
+  String out = "";
+  File d = SD.open("/deck");
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) { out += f.name(); out += "  "; out += String((unsigned long)f.size()); out += "\n"; f.close(); }
+  d.close();
+  web.send(200, "text/plain", out.length() ? out : String("(no logs yet)\n"));
+}
+static void webLog() {                                          // /log?f=vitals_20260924.csv
+  if (!webAuth()) return;
+  String n = web.arg("f");
+  if (!sdOk || n.indexOf('/') >= 0 || n.indexOf("..") >= 0 || !n.endsWith(".csv")) { web.send(404, "text/plain", "no such log\n"); return; }
+  File f = SD.open("/deck/" + n);
+  if (!f) { web.send(404, "text/plain", "no such log\n"); return; }
+  web.streamFile(f, "text/csv"); f.close();
 }
 
 // ---------------------------------------------------------------- brightness
@@ -207,7 +307,7 @@ static void wifiTask(void *) {
       if (!otaUp) {                                             // updates over WiFi from then on (tools/build_c5d.sh ota)
         ArduinoOTA.setHostname("deck-c5d"); ArduinoOTA.setPassword(DECK_TOKEN); ArduinoOTA.setMdnsEnabled(false);
         ArduinoOTA.onStart([]() { fb->fillScreen(BG); centered("updating...", 70, 2, AMBER); tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H); });
-        ArduinoOTA.begin(); otaUp = true;
+        ArduinoOTA.begin(); web.begin(); otaUp = true;
       }
       udp.stop(); udp.begin(VITALS_PORT);
     } else vTaskDelay(pdMS_TO_TICKS(3000));
@@ -225,6 +325,10 @@ void setup() {
   tft.setSPISpeed(40000000);
   tft.setRotation(ROTATION);                                // landscape 320x172
   fb = new GFXcanvas16(W, H);
+  sdMount();
+  const char *hdrs[] = { "X-Deck-Token" }; web.collectHeaders(hdrs, 1);
+  web.on("/logs", webLogs); web.on("/log", webLog);
+  web.on("/", []() { web.send(200, "text/plain", "c5_display " DISP_VERSION "  /logs  /log?f=<name>  (deck token)\n"); });
   Serial.println("c5_display " DISP_VERSION " (mobile node screen: presence, vitals, waveform)");
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("deck-c5d");
@@ -234,7 +338,7 @@ void setup() {
 
 void loop() {
   static char line[1100];
-  static uint32_t lastDraw = 0, lastBtn = 0; static bool btnWas = true;
+  static uint32_t lastDraw = 0, lastBtn = 0, lastLog = 0; static bool btnWas = true;
   int n = udp.parsePacket();
   if (n > 0) {
     n = udp.read((uint8_t *)line, sizeof line - 1); line[max(n, 0)] = 0;
@@ -246,6 +350,7 @@ void loop() {
   }
   btnWas = btn;
   if (millis() - lastDraw > 1000) { lastDraw = millis(); draw(); }   // status screens, and "NO DATA" when the lines stop
-  ArduinoOTA.handle();
+  if (millis() - lastLog > 10000) { lastLog = millis(); sdLog(); }
+  ArduinoOTA.handle(); web.handleClient();
   delay(5);
 }
