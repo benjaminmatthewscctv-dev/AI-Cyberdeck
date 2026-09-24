@@ -29,8 +29,8 @@ import java.util.zip.GZIPOutputStream
 /** Settings and the last result, in one private SharedPreferences file. */
 class Prefs(context: Context) {
     val p: SharedPreferences = context.getSharedPreferences("healthlink", Context.MODE_PRIVATE)
-    var deckUrl: String get() = p.getString("deck_url", DEFAULT_DECK)!!; set(v) = p.edit().putString("deck_url", v.trim()).apply()
-    var pcUrl: String get() = p.getString("pc_url", "")!!; set(v) = p.edit().putString("pc_url", v.trim()).apply()
+    var deckUrl: String get() = normalize(p.getString("deck_url", DEFAULT_DECK)!!); set(v) = p.edit().putString("deck_url", normalize(v)).apply()
+    var pcUrl: String get() = normalize(p.getString("pc_url", "")!!); set(v) = p.edit().putString("pc_url", normalize(v)).apply()
     var token: String get() = p.getString("token", "")!!; set(v) = p.edit().putString("token", v.trim()).apply()
     var auto: Boolean get() = p.getBoolean("auto", true); set(v) = p.edit().putBoolean("auto", v).apply()
     var changesToken: String? get() = p.getString("changes_token", null); set(v) = p.edit().putString("changes_token", v).apply()
@@ -44,6 +44,16 @@ class Prefs(context: Context) {
 
     companion object {
         const val DEFAULT_DECK = "http://100.100.233.56:8002"     // deckhub's Tailscale address, health-ingest
+
+        /** "100.100.233.56" or "deckhub:8002/" -> "http://100.100.233.56:8002": a missing scheme made URL() throw MalformedURLException. */
+        fun normalize(raw: String): String {
+            var u = raw.trim().trimEnd('/')
+            if (u.isEmpty()) return ""
+            if (!u.contains("://")) u = "http://$u"
+            val hostPart = u.substringAfter("://").substringBefore('/')
+            if (!hostPart.contains(':')) u = u.replaceFirst(hostPart, "$hostPart:8002")
+            return u
+        }
         fun key(url: String): String = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
     }
 }
@@ -68,9 +78,13 @@ class Outbox(context: Context, private val prefs: Prefs) {
 
     fun read(f: File): JSONArray = JSONArray(GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() })
     fun pending(): Int = batches().size
+    /** Deletes what every destination has; what the deck has but an extra destination still lacks is kept a week at most, so a
+     *  second address that never answers cannot make the outbox grow without end. */
     fun dropAckedBy(urls: List<String>) {
         val low = urls.minOfOrNull { prefs.acked(it) } ?: return
-        batches().filter { it.first <= low }.forEach { it.second.delete() }
+        val deck = urls.firstOrNull()?.let { prefs.acked(it) } ?: 0
+        val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
+        batches().filter { it.first <= low || (it.first <= deck && it.second.lastModified() < weekAgo) }.forEach { it.second.delete() }
     }
 }
 

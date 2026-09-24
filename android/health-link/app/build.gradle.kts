@@ -20,8 +20,8 @@ android {
         applicationId = "com.cyberdeck.healthlink"
         minSdk = 28                      // Health Connect runs on Android 9+
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     signingConfigs {

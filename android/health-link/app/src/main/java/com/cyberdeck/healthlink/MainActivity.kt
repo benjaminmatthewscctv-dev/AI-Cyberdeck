@@ -127,13 +127,13 @@ class MainActivity : ComponentActivity() {
             Section("Where it goes") {
                 OutlinedTextField(deck, { deck = it }, label = { Text("Deckhub (health-ingest)") }, singleLine = true,
                                   modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(pc, { pc = it }, label = { Text("Home PC (optional, same service)") }, singleLine = true,
+                OutlinedTextField(pc, { pc = it }, label = { Text("Second address (optional - leave empty; the PC pulls from the deck)") }, singleLine = true,
                                   modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(token, { token = it }, label = { Text("Deck token") }, singleLine = true,
                                   visualTransformation = PasswordVisualTransformation(),
                                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                 Row {
-                    Button(onClick = { prefs.deckUrl = deck; prefs.pcUrl = pc; prefs.token = token; refresh++ }) { Text("Save") }
+                    Button(onClick = { prefs.deckUrl = deck; prefs.pcUrl = pc; prefs.token = token; deck = prefs.deckUrl; pc = prefs.pcUrl; refresh++ }) { Text("Save") }
                     Spacer(Modifier.width(12.dp))
                     Text("Over Tailscale - keep the Tailscale app connected.", color = Dim, fontSize = 13.sp,
                          modifier = Modifier.padding(top = 10.dp))
