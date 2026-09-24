@@ -31,7 +31,9 @@ LABEL = "continuous"
 # Interval readings longer than this are summaries, not labels for a moment (Samsung Health writes whole-day step totals).
 MAX_SPAN_S = {"steps": 3600}
 TYPES = ("heart_rate", "resting_heart_rate", "respiratory_rate", "hrv_rmssd", "spo2", "body_temperature",
-         "sleep_stage", "steps", "exercise")
+         "sleep_stage", "steps", "exercise", "camera_people", "camera_motion")
+# Instant readings label the frames around them: WINDOW_S by default; the camera labels come every 10 s, so +-5 s each.
+WINDOW_BY_TYPE = {"camera_people": 10.0, "camera_motion": 10.0}
 
 
 def log(msg): print(msg, flush=True)
@@ -128,7 +130,7 @@ def build():
             if te and te > ts:                                        # an interval label (steps, sleep stage, exercise): exactly its span
                 lo, hi = max(ts / 1000.0, t0), min(te / 1000.0, t1)
             else:
-                lo, hi = mid - WINDOW_S / 2, mid + WINDOW_S / 2
+                w = WINDOW_BY_TYPE.get(typ, WINDOW_S); lo, hi = mid - w / 2, mid + w / 2
             a, b = int(np.searchsorted(t_host, lo)), int(np.searchsorted(t_host, hi))
             if b - a < 10: continue
             rows.append({"capture": os.path.basename(pq_path), "label_type": typ, "value": v,

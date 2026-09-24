@@ -1,0 +1,14 @@
+[Unit]
+Description=Camera ground truth for the WiFi sensing: people (vision model on the home PC) and motion, every 10 s
+After=c5-camera.service health-ingest.service
+Wants=c5-camera.service health-ingest.service
+
+[Service]
+User=techup-dev0
+ExecStart=/usr/bin/python3 /opt/vision/vision_labeler.py
+Environment=VISION_MODEL=qwen2.5vl:3b VISION_PERIOD_S=10 VISION_MOTION_T=4.0
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
