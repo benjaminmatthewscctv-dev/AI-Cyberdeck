@@ -4,16 +4,15 @@ The C5 mobile node's CSI gives presence, breathing and heart rate *estimates*. T
 PC), they need reference readings with timestamps from a real wearable. This is that pipeline:
 
 ```
-wearable -> Samsung Health / Fitbit / ... -> Health Connect (phone) -> Health Link app --Tailscale--> health-ingest (deckhub)
+wearable -> Samsung Health / Fitbit / ... -> Health Connect (phone) -> DeckD Health Link --Tailscale--> health-ingest (deckhub)
 C5 CSI -> csi-dash (deckhub) -> csi-recorder: 5-min chunks while occupied -------------------------> ~/csi/captures
                                      csi-dataset (hourly): chunks x health samples by time -> ~/datasets/csi_health/index.parquet
 home PC: tools/pull_dataset.py --Tailscale--> ~/deck-dataset (captures + index + all health samples)
 ```
 
-## Phone: Health Link (android/health-link)
+## Phone: DeckD > Health Link (android/deckd)
 
-- Install from `http://100.100.233.56:8110/healthlink/HealthLink.apk` in the phone's browser (Tailscale on). Signed with the deck's
-  release key, like Gauge Link.
+- Part of the **DeckD** app (since 2026-09-24; the standalone Health Link app is frozen). DeckD updates itself from deckhub.
 - **Grant access** -> Health Connect asks for: heart rate, resting heart rate, HRV, respiratory rate, blood oxygen, body temperature,
   sleep, steps, exercise, plus "access data in the background" and "access past data". Read only.
 - Enter the **deck token** once (the same one Gauge Link uses) and Save.
@@ -25,8 +24,7 @@ home PC: tools/pull_dataset.py --Tailscale--> ~/deck-dataset (captures + index +
 - Unsent readings wait in the app's private outbox until the deck confirms them. A second destination (home PC running
   `health_ingest.py`) can be added; it gets readings from the time it was added.
 
-Build: `cd android/health-link && ./gradlew assembleRelease` (JAVA_HOME = Android Studio's jbr); publish by copying the APK to
-deckhub `~/www/healthlink/`.
+Build and publish: `cd android/deckd && bash release.sh "notes"` (see android/deckd/README.md).
 
 ## deckhub services
 
