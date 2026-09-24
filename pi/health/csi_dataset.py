@@ -28,6 +28,8 @@ WINDOW_S = float(os.environ.get("DATASET_WINDOW_S", "30"))
 ALWAYS = os.environ.get("CSI_RECORD_ALWAYS", "0") == "1"      # record even when the room reads empty
 EMPTY_HOLD_S = float(os.environ.get("CSI_EMPTY_HOLD_S", "60"))  # presence flickers: stop only after it has read empty this long
 LABEL = "continuous"
+# Interval readings longer than this are summaries, not labels for a moment (Samsung Health writes whole-day step totals).
+MAX_SPAN_S = {"steps": 3600}
 TYPES = ("heart_rate", "resting_heart_rate", "respiratory_rate", "hrv_rmssd", "spo2", "body_temperature",
          "sleep_stage", "steps", "exercise")
 
@@ -111,10 +113,17 @@ def build():
                         "AND type IN (%s) ORDER BY t_start" % ",".join("?" * len(TYPES)),
                         [int(t1 * 1000), int(t0 * 1000)] + list(TYPES)).fetchall()
         if not hs: continue
-        t_host = pq.read_table(pq_path, columns=["t_host"]).column(0).to_numpy()
+        try:                                                    # a chunk stopped with no frames is an empty table without t_host
+            if "t_host" not in pq.read_schema(pq_path).names: continue
+            t_host = pq.read_table(pq_path, columns=["t_host"]).column(0).to_numpy()
+        except Exception as e:
+            log("skipped %s: %s" % (os.path.basename(pq_path), e)); continue
         if not len(t_host): continue
         import numpy as np
         for typ, ts, te, v, extra, src, dev in hs:
+            if te and typ in MAX_SPAN_S and (te - ts) / 1000.0 > MAX_SPAN_S[typ]: continue
+            if typ == "steps" and te and te > ts and v is not None:        # counts over different spans -> steps per minute
+                extra = json.dumps({"count": v, "minutes": round((te - ts) / 60000.0, 2)}); v = round(v / ((te - ts) / 60000.0), 1)
             mid = (ts + te) / 2000.0 if te and te != ts else ts / 1000.0
             if te and te - ts > WINDOW_S * 1000:                      # an interval label (sleep stage, steps): the overlap
                 lo, hi = max(ts / 1000.0, t0), min(te / 1000.0, t1)
