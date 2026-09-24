@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome notification icon for the mirroring service: a screen with an arrow into it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M3,5h18v11h-18zM5,7v7h14v-7zM9,19h6v2h-6zM11,16h2v3h-2zM8,10.5l3,-2v1.5h5v1h-5v1.5z" />
+</vector>

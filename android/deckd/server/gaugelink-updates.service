@@ -1,0 +1,17 @@
+# Serves Gauge Link updates from deckhub (the Pi 5), on the tailnet only.
+# Install on the Pi:  cp gaugelink-updates.service ~/.config/systemd/user/ && systemctl --user enable --now gaugelink-updates
+#
+# Bound to the Pi's Tailscale address rather than every interface, so it is reachable from your devices over Tailscale and from
+# nowhere else. Tailscale may still be coming up at boot, so it waits for an address and systemd retries if it is not there yet.
+[Unit]
+Description=Gauge Link update server (tailnet only)
+After=network-online.target
+
+[Service]
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 30); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1'
+ExecStart=/bin/bash -c 'exec python3 -m http.server 8110 --bind "$(tailscale ip -4 | head -1)" --directory "$HOME/www"'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
