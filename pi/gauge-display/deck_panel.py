@@ -8,7 +8,7 @@ from both cameras - everything the deck knows on one page.
   CSI      from csi-dash (/api/status): packet rate, RSSI, channel, presence, breathing and heart rate with confidence (same honesty
            rules as the sensing page), the breathing waveform
   CAMERAS  the SkyViper on the C5 node (/dev/shm/c5-camera) and deckhub's own ultrawide camera (/dev/shm/pi-camera), with the newest
-           vision label (people from the home PC's detector, motion)
+           room label (people from both cameras via the home PC's detector, moving or still)
 A Collector thread gathers the slow parts (network) once a second; render() only draws.
 """
 import glob, io, json, os, socket, threading, time, urllib.request
@@ -77,11 +77,10 @@ class Collector(threading.Thread):
                 except Exception as e: self.data["gps_err"] = "UNO Q not reachable"
                 try:
                     since = int((time.time() - 30) * 1000)
-                    lab = self._get("%s/api/health/samples?type=camera_people&from=%d" % (INGEST, since), {"X-Deck-Token": self.token_fn()})
-                    mot = self._get("%s/api/health/samples?type=camera_motion&from=%d" % (INGEST, since), {"X-Deck-Token": self.token_fn()})
+                    lab = self._get("%s/api/health/samples?type=room_people&from=%d" % (INGEST, since), {"X-Deck-Token": self.token_fn()})
+                    x = json.loads(lab[-1]["extra"] or "{}") if lab else {}
                     self.data["label"] = {"people": lab[-1]["value"] if lab else None, "t": lab[-1]["t_start"] / 1000 if lab else None,
-                                          "src": lab[-1]["src"] if lab else "", "motion": mot[-1]["value"] if mot else None,
-                                          "posture": (json.loads(lab[-1]["extra"] or "{}").get("posture") if lab else None)}
+                                          "per_camera": x.get("per_camera") or {}, "moving": x.get("moving")}
                 except Exception: self.data["label"] = None
             n += 1; time.sleep(1.0)
 
@@ -201,36 +200,33 @@ def render(status, col, now=None):
             pts = [(24 + i * (352 / (len(vals) - 1)), 466 - (v - lo) / sp * 14) for i, v in enumerate(vals)]
             d.line(pts, fill=TEAL if not moving else FAINT, width=1)
 
-    # CAMERAS (x 400..792)
-    camera(img, d, (400, 42, 580, 360), SKYVIPER, "SKYVIPER · C5 node")
-    camera(img, d, (588, 42, 792, 208), PICAM, "PI 5 · ultrawide")
-    # vision label under the NoIR window
-    card(d, (588, 216, 792, 360), "VISION  ·  home PC", GREEN)
+    # CAMERAS (x 400..792): the SkyViper is landscape since 2026-09-24 (turned so the ceiling is out of view)
+    camera(img, d, (400, 42, 792, 272), SKYVIPER, "SKYVIPER · C5 node")
+    camera(img, d, (400, 280, 596, 424), PICAM, "PI 5 · ultrawide")
+    card(d, (604, 280, 792, 424), "VISION  ·  home PC", GREEN)
     if lab and lab.get("t") and time.time() - lab["t"] < 30:
-        p = lab.get("people")
-        d.text((604, 240), "%d %s" % (p, "person" if p == 1 else "people"), font=font(22, True), fill=GREEN if p else DIM)
-        d.text((604, 270), "posture: %s" % (lab.get("posture") or "-"), font=font(12), fill=DIM)
-        m = lab.get("motion")
-        d.text((604, 288), "motion %s%s" % ("-" if m is None else "%.1f" % m, "  (moving)" if m is not None and m > 4 else ""), font=font(12), fill=DIM)
-        d.text((604, 306), "from %s, %d s ago" % (lab.get("src") or "?", time.time() - lab["t"]), font=font(11), fill=FAINT)
+        p = int(lab.get("people") or 0); pc = lab.get("per_camera") or {}
+        d.text((618, 302), "%d %s" % (p, "person" if p == 1 else "people"), font=font(22, True), fill=GREEN if p else DIM)
+        d.text((618, 332), "SkyViper %s  ·  ultrawide %s" % (pc.get("skyviper", "-"), pc.get("pi-ultrawide", "-")), font=font(11), fill=DIM)
+        mv = lab.get("moving")
+        d.text((618, 352), "moving" if mv else "still" if mv is not None else "motion -", font=font(13, True),
+               fill=AMBER if mv else DIM)
+        d.text((618, 400), "%d s ago" % (time.time() - lab["t"]), font=font(11), fill=FAINT)
     else:
-        d.text((604, 246), "no vision labels", font=font(15), fill=DIM)
-        d.text((604, 270), "(home PC off?)", font=font(12), fill=FAINT)
-    # footer strip: what feeds what
-    d.rounded_rectangle((400, 368, 792, 472), radius=10, fill=PANEL)
-    d.text((414, 376), "FEEDS", font=font(13, True), fill=DIM)
-    lines = [("SkyViper", SKYVIPER, 5), ("Pi camera", PICAM, 5)]
-    for i, (name, path, mx) in enumerate(lines):
-        try: age = time.time() - os.path.getmtime(path); ok = age < mx
-        except OSError: age, ok = None, False
-        d.ellipse((414, 400 + i * 20, 424, 410 + i * 20), fill=GREEN if ok else RED)
-        d.text((432, 398 + i * 20), "%s  %s" % (name, "live" if ok else "stale" if age else "missing"), font=font(12), fill=TEXT)
-    d.ellipse((414, 440, 424, 450), fill=GREEN if live else RED)
-    d.text((432, 438), "CSI node  %s" % ("live" if live else "silent"), font=font(12), fill=TEXT)
-    d.ellipse((604, 400, 614, 410), fill=GREEN if g else RED)
-    d.text((622, 398), "UNO Q / GPS  %s" % ("up" if g else "down"), font=font(12), fill=TEXT)
+        d.text((618, 306), "no vision labels", font=font(15), fill=DIM)
+        d.text((618, 330), "(home PC off?)", font=font(12), fill=FAINT)
+    # feeds: one light each
+    d.rounded_rectangle((400, 432, 792, 472), radius=10, fill=PANEL)
+    feeds = []
+    for name, path in (("SkyViper", SKYVIPER), ("Pi cam", PICAM)):
+        try: ok = time.time() - os.path.getmtime(path) < 5
+        except OSError: ok = False
+        feeds.append((name, GREEN if ok else RED))
     ok_v = bool(lab and lab.get("t") and time.time() - lab["t"] < 30)
-    d.ellipse((604, 420, 614, 430), fill=GREEN if ok_v else AMBER)
-    d.text((622, 418), "vision labels  %s" % ("flowing" if ok_v else "paused"), font=font(12), fill=TEXT)
-    d.text((W - 14, 460), "WiFi sensing estimates - not medical", font=font(10), fill=FAINT, anchor="ra")
+    feeds += [("CSI", GREEN if live else RED), ("GPS", GREEN if g else RED), ("vision", GREEN if ok_v else AMBER)]
+    x = 412
+    for name, c in feeds:
+        d.ellipse((x, 446, x + 10, 456), fill=c); d.text((x + 15, 444), name, font=font(12), fill=TEXT)
+        x += 22 + int(d.textlength(name, font=font(12))) + 14
+    d.text((W - 14, 474), "WiFi sensing estimates - not medical", font=font(9), fill=FAINT, anchor="rs")
     return img

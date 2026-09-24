@@ -6,7 +6,8 @@ Wants=network-online.target
 [Service]
 User=techup-dev0
 ExecStart=/usr/bin/python3 /opt/c5-camera/c5_camera.py
-Environment=CAMERA_MAX_GB=20 CAMERA_FPS=4 CAMERA_PORT=8001
+# CAMERA_ROTATE (live view only): 0 since 2026-09-24 - the SkyViper was turned to landscape so the ceiling is out of view
+Environment=CAMERA_MAX_GB=20 CAMERA_FPS=4 CAMERA_PORT=8001 CAMERA_ROTATE=0
 # the route to 192.168.77.0/24 via the C5 - nothing else needs root
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN
