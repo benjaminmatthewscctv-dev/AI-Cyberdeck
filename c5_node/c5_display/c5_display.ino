@@ -23,8 +23,8 @@
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define DISP_VERSION "0.3"
-#define ROTATION  3            // landscape; 0.1 used 1 - turned 180 degrees to suit how the board is mounted (2026-09-23)
+#define DISP_VERSION "0.4"
+#define ROTATION  1            // landscape; confirmed on the mounted board 2026-09-24 (3 = upside down)
 #define PIN_CS    23
 #define PIN_DC    24
 #define PIN_RST   26
