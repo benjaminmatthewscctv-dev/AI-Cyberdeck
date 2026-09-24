@@ -34,3 +34,10 @@ c5_node/build/
 c5_node/camera_sd/
 c5_node/build_probe/
 c5_node/build_display/
+
+# Health Link Android app: machine-specific and signing files, build output
+android/health-link/local.properties
+android/health-link/keystore.properties
+android/health-link/.gradle/
+android/health-link/app/build/
+android/health-link/release/*.apk

@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep the CSI dashboard recording in 5-minute chunks while the room is occupied (for wearable ground truth)
+After=csi-dashboard.service
+Wants=csi-dashboard.service
+
+[Service]
+User=techup-dev0
+ExecStart=/home/techup-dev0/csi/venv/bin/python /opt/health/csi_dataset.py record
+Environment=CSI_CHUNK_S=300 CSI_MAX_GB=60
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Wearable health data from the Health Link app (ground truth for the WiFi CSI), port 8002 on Tailscale
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=techup-dev0
+ExecStart=/usr/bin/python3 /opt/health/health_ingest.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
