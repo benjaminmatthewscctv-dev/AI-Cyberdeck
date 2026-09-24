@@ -34,7 +34,7 @@ deckhub `~/www/healthlink/`.
 |---|---|
 | `health-ingest` | `/opt/health/health_ingest.py`, port 8002 on the Tailscale address + localhost only, deck token required (`~/.config/health-ingest/token`, same token as the gauge). SQLite `~/health/health.db` on the SSD: one row per reading, UTC ms, record id, source app, device. `/api/health/summary`, `/api/health/samples?type=&from=&to=&format=csv`, `/api/dataset/list`, `/api/dataset/file?path=`. |
 | `csi-recorder` | keeps the dashboard recording (`/api/record/start|stop`) in 5-minute chunks while the room reads occupied (60 s hold against flicker); label `continuous`; oldest continuous chunks deleted above 60 GB (`CSI_MAX_GB`). Never touches a recording started by hand. ~50 MB per 5 minutes. |
-| `csi-dataset.timer` | hourly: for every chunk, every health reading inside it -> a row with the chunk file and the frame range of the 30 s around it (interval labels such as sleep stages: the overlap). `~/datasets/csi_health/index.parquet` + `index.csv`. |
+| `csi-dataset.timer` | hourly: for every chunk, every health reading inside it -> a row with the chunk file and a frame range: the 30 s around an instant reading (heart rate, SpO2, HRV, ...), exactly the record's own span for an interval reading (steps - as steps/min, sleep stage, exercise). `~/datasets/csi_health/index.parquet` + `index.csv`. |
 
 ```
 journalctl -u health-ingest -u csi-recorder -u csi-dataset -f
@@ -53,3 +53,7 @@ Timestamps are UTC on both sides (the Pi and the phone are NTP-synced; wearables
 is usually one reading per 1-10 minutes (continuous mode: about one per minute; during workouts, per second), respiratory rate often
 only during sleep, SpO2 at night. These are window labels for the 30 s around each reading - good for training presence, rate
 estimates and sleep/motion state, not a beat-by-beat reference.
+
+## Checked (2026-09-24)
+
+Samsung Health's newest heart rate (7:05 PM CDT, Sep 23) is stored as 00:05:00 UTC = 7:05:00 PM CDT; the Pi's clock is NTP-synced (offset ~27 ms) and matches this PC to the second; every dataset row's frames lie inside its record's time span (0.2 s tolerance). Frame times are arrival times at the Pi (a few ms after capture on the C5).

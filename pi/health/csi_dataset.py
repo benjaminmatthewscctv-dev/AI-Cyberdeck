@@ -125,7 +125,7 @@ def build():
             if typ == "steps" and te and te > ts and v is not None:        # counts over different spans -> steps per minute
                 extra = json.dumps({"count": v, "minutes": round((te - ts) / 60000.0, 2)}); v = round(v / ((te - ts) / 60000.0), 1)
             mid = (ts + te) / 2000.0 if te and te != ts else ts / 1000.0
-            if te and te - ts > WINDOW_S * 1000:                      # an interval label (sleep stage, steps): the overlap
+            if te and te > ts:                                        # an interval label (steps, sleep stage, exercise): exactly its span
                 lo, hi = max(ts / 1000.0, t0), min(te / 1000.0, t1)
             else:
                 lo, hi = mid - WINDOW_S / 2, mid + WINDOW_S / 2
