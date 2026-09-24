@@ -1,0 +1,30 @@
+# install_laptop.ps1 - sets up the deck's ML side on the home PC (run over SSH from deckhub; the venv is made by the pip install).
+#   * models\yolo11n.onnx  exported once from Ultralytics' YOLO11n
+#   * firewall: port 8120 (person detector) from Tailscale addresses only
+#   * scheduled task "deckd-detector": starts person_detector.py at logon, restarts it if it stops
+#   * scheduled task "deckd-train": 04:30 every day, pulls deckhub's dataset and retrains (train_csi.py --cnn; reports\)
+$ErrorActionPreference = "Stop"
+$d = "$env:USERPROFILE\deckd-ml"; $py = "$d\venv\Scripts\python.exe"; $pyw = "$d\venv\Scripts\pythonw.exe"
+Set-Location $d
+if (-not (Test-Path "$d\token")) { throw "deckd-ml\token missing (deckhub copies it)" }
+New-Item -ItemType Directory -Force "$d\models" | Out-Null
+if (-not (Test-Path "$d\models\yolo11n.onnx")) {
+    & $py -c "import os; os.chdir(r'$d\models'); from ultralytics import YOLO; p = YOLO('yolo11n.pt').export(format='onnx', imgsz=640, simplify=True); print(p)"
+}
+Write-Output ("model: " + (Get-Item "$d\models\yolo11n.onnx").Length + " bytes")
+Remove-NetFirewallRule -Name "deckd-detector-tailscale" -ErrorAction SilentlyContinue
+New-NetFirewallRule -Name "deckd-detector-tailscale" -DisplayName "deckd person detector (Tailscale only)" -Direction Inbound -Protocol TCP `
+    -LocalPort 8120 -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
+Unregister-ScheduledTask -TaskName "deckd-detector" -Confirm:$false -ErrorAction SilentlyContinue
+$action = New-ScheduledTaskAction -Execute $pyw -Argument "person_detector.py" -WorkingDirectory $d
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "deckd-detector" -Action $action -Trigger $trigger -Settings $settings -Description "deckd person detector for deckhub (port 8120, Tailscale only)" | Out-Null
+Start-ScheduledTask -TaskName "deckd-detector"
+Unregister-ScheduledTask -TaskName "deckd-train" -Confirm:$false -ErrorAction SilentlyContinue
+$train = New-ScheduledTaskAction -Execute $pyw -Argument "train_csi.py --cnn" -WorkingDirectory $d
+Register-ScheduledTask -TaskName "deckd-train" -Action $train -Trigger (New-ScheduledTaskTrigger -Daily -At 4:30am) `
+    -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)) `
+    -Description "deckd: pull the CSI + ground-truth dataset from deckhub and retrain" | Out-Null
+Write-Output "installed; detector: $((Get-ScheduledTask -TaskName deckd-detector).State), nightly training: $((Get-ScheduledTask -TaskName deckd-train).State)"

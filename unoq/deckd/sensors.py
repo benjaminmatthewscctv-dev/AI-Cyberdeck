@@ -26,6 +26,7 @@ class Sensors(threading.Thread):
                 if d.get("ok"):
                     if d.get("thermo"): self.state.update("thermo", d["thermo"])
                     if d.get("move"): self.state.update("move", d["move"])
+                    if d.get("gps"): self.state.update("gps", d["gps"])         # the GPS module on the UNO Q's D0/D1 (+ its compass)
                     self.state.set("links.mcu", True); self.state.set("links.mcu_error", None)
                 else:
                     self.state.set("links.mcu", False); self.state.set("links.mcu_error", d.get("error"))

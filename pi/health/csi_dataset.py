@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """csi_dataset - CSI recordings lined up with wearable ground truth, for training on deckhub and the home PC.
 
-  record   (service csi-recorder) keeps the CSI dashboard recording in 5-minute chunks while the room is occupied
+  record   (service csi-recorder) keeps the CSI dashboard recording in 5-minute chunks while the room is occupied,
+           plus one chunk in every CSI_EMPTY_EVERY while it is empty (negative examples for presence),
            (~/csi/captures/YYYYmmdd_HHMMSS_continuous.parquet + .meta.json, every frame with its t_host). Chunks are the
            dashboard's own capture format; recording stops while nobody is there, and the oldest "continuous" chunks are deleted
            above CSI_MAX_GB. A recording someone started by hand is never touched.
@@ -27,6 +28,9 @@ MAX_BYTES = float(os.environ.get("CSI_MAX_GB", "60")) * 1e9
 WINDOW_S = float(os.environ.get("DATASET_WINDOW_S", "30"))
 ALWAYS = os.environ.get("CSI_RECORD_ALWAYS", "0") == "1"      # record even when the room reads empty
 EMPTY_HOLD_S = float(os.environ.get("CSI_EMPTY_HOLD_S", "60"))  # presence flickers: stop only after it has read empty this long
+# Empty-room CSI is needed too (a presence model has to see "nobody"): while the room reads empty, one chunk in every
+# CSI_EMPTY_EVERY is still recorded (4 -> a quarter of the empty time, 5 min in every 20).
+EMPTY_EVERY = int(os.environ.get("CSI_EMPTY_EVERY", "4"))
 LABEL = "continuous"
 # Interval readings longer than this are summaries, not labels for a moment (Samsung Health writes whole-day step totals).
 MAX_SPAN_S = {"steps": 3600}
@@ -81,13 +85,16 @@ def record():
         code, st = api("/api/status", timeout=5)
         if bool(((st or {}).get("presence") or {}).get("occupied")): seen = time.time()
         live = code == 200 and ((st or {}).get("stats") or {}).get("packet_rate", 0) > 1
-        want = live and (ALWAYS or time.time() - seen < EMPTY_HOLD_S)
+        occupied_now = time.time() - seen < EMPTY_HOLD_S
+        empty_turn = EMPTY_EVERY > 0 and int(time.time() // CHUNK_S) % EMPTY_EVERY == 0
+        want = live and (ALWAYS or occupied_now or empty_turn)
         if mine and (not want or time.time() - started >= CHUNK_S):
             code, r = api("/api/record/stop", {})
             saved = (r.get("saved") or {}).get("parquet") if code == 200 else None
             log("chunk saved: %s" % (os.path.basename(saved) if saved else "(nothing: %s)" % r)); mine = False
             prune()
-        state = "no CSI from the node" if not live else "room empty - not recording" if not want else "recording"
+        state = ("no CSI from the node" if not live else "room empty - not recording" if not want else
+                 "recording" if occupied_now or ALWAYS else "recording an empty-room chunk")
         if want and not mine:
             code, r = api("/api/record/start", {"label": LABEL, "tags": ["auto", "health-ground-truth"],
                                                 "notes": "csi-recorder: continuous chunk for wearable ground truth"})

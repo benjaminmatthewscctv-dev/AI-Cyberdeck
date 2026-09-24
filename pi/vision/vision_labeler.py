@@ -6,8 +6,10 @@ Every PERIOD_S (10 s):
   - the newest frame from c5-camera (/dev/shm/c5-camera/latest.jpg, 640 px long side, upright; skipped when older than 5 s - no stale labels)
   - motion, measured here: mean absolute difference of two frames 1 s apart (grey, 160x90). A fact about the pixels, not a guess:
     ~1.5 with someone sitting at the bench making small movements (measured 2026-09-24); walking reads far higher.
-  - people and posture from a vision model on the home PC (Ollama over Tailscale, default qwen2.5vl:3b, ~0.4 s per frame once
-    loaded), as JSON forced by a schema. A single frame cannot show motion, so the model is not asked for it.
+  - people from the person detector on the home PC (laptop/person_detector.py: YOLO11n on the Radeon via DirectML, ~15 ms per
+    frame, boxes + scores), and posture from a vision model there (Ollama, default qwen2.5vl:3b, ~0.4 s once loaded, JSON forced
+    by a schema). The model's own count is kept next to the detector's as a cross-check; when the detector is down its count is
+    used instead. A single frame cannot show motion, so neither is asked for it.
   - both go into health-ingest (the same ground-truth store as the wearable readings) as "camera_people" and "camera_motion"
     items, so csi_dataset.py lines them up with the CSI chunks like any other label.
   - a small copy of the frame is kept per label in ~/datasets/camera_labels/YYYYmmdd/HHMMSS_<n>p.jpg so any label can be checked
@@ -24,6 +26,7 @@ MODEL = os.environ.get("VISION_MODEL", "qwen2.5vl:3b")
 PERIOD_S = float(os.environ.get("VISION_PERIOD_S", "10"))
 MOTION_T = float(os.environ.get("VISION_MOTION_T", "4.0"))
 INGEST = os.environ.get("VISION_INGEST", "http://127.0.0.1:8002")
+DETECTOR = os.environ.get("VISION_DETECTOR", "http://100.101.188.108:8120")
 TOKEN_FILE = os.path.expanduser("~/.config/health-ingest/token")
 IMG_DIR = os.path.expanduser(os.environ.get("VISION_IMG_DIR", "~/datasets/camera_labels"))
 IMG_MAX = float(os.environ.get("LABEL_IMG_GB", "2")) * 1e9
@@ -62,9 +65,17 @@ def ask_model(jpeg):
     with urllib.request.urlopen(req, timeout=60) as r: return json.loads(json.load(r)["response"])
 
 
+def detect(jpeg):
+    req = urllib.request.Request(DETECTOR + "/detect", data=jpeg, headers={"Content-Type": "image/jpeg", "X-Deck-Token": token()})
+    with urllib.request.urlopen(req, timeout=10) as r: return json.load(r)
+
+
+def token(): return open(TOKEN_FILE).read().strip()
+
+
 def post(items):
     req = urllib.request.Request(INGEST + "/api/health/ingest", data=json.dumps({"phone": "vision-labeler", "items": items}).encode(),
-                                 headers={"Content-Type": "application/json", "X-Deck-Token": open(TOKEN_FILE).read().strip()})
+                                 headers={"Content-Type": "application/json", "X-Deck-Token": token()})
     with urllib.request.urlopen(req, timeout=10) as r: return json.load(r)
 
 
@@ -84,7 +95,8 @@ def prune_images():
 
 
 def main():
-    log("vision-labeler: every %.0f s, people from %s at %s, motion threshold %.1f" % (PERIOD_S, MODEL, OLLAMA, MOTION_T))
+    log("vision-labeler: every %.0f s, people from the detector at %s, posture from %s at %s, motion threshold %.1f"
+        % (PERIOD_S, DETECTOR, MODEL, OLLAMA, MOTION_T))
     said, n = None, 0
     while True:
         t0 = time.time()
@@ -95,14 +107,18 @@ def main():
             t_ms = int(time.time() * 1000); jpeg, im = cur
             items = [{"type": "camera_motion", "id": "cam-%d" % t_ms, "t": t_ms, "v": score, "src": "frame-diff", "dev": "skyviper",
                       "x": {"moving": score > MOTION_T}}]
-            people = None
-            try:
-                ans = ask_model(jpeg); people = int(ans.get("people", 0))
-                items.append({"type": "camera_people", "id": "cam-%d" % t_ms, "t": t_ms, "v": people, "src": "vision:" + MODEL,
-                              "dev": "skyviper", "x": {"posture": ans.get("posture"), "confidence": ans.get("confidence")}})
-                state = "labelling"
-            except Exception as e:
-                state = "home PC vision model not reachable (%s) - motion only" % e.__class__.__name__
+            people, det, ans, why = None, None, None, []
+            try: det = detect(jpeg)
+            except Exception as e: why.append("detector %s" % e.__class__.__name__)
+            try: ans = ask_model(jpeg)
+            except Exception as e: why.append("vision model %s" % e.__class__.__name__)
+            if det is not None or ans is not None:
+                people = det["people"] if det is not None else int(ans.get("people", 0))
+                x = {"posture": "none" if people == 0 else (ans or {}).get("posture"), "vlm_people": (ans or {}).get("people"), "vlm_confidence": (ans or {}).get("confidence")}
+                if det is not None: x.update({"scores": [b[4] for b in det["boxes"]], "boxes": [b[:4] for b in det["boxes"]], "frame": [det["w"], det["h"]]})
+                items.append({"type": "camera_people", "id": "cam-%d" % t_ms, "t": t_ms, "v": people, "dev": "skyviper", "x": x,
+                              "src": "yolo11n" if det is not None else "vision:" + MODEL})
+            state = "labelling" + (" (%s unavailable)" % ", ".join(why) if why else "") if people is not None else                     "home PC not reachable (%s) - motion only" % ", ".join(why)
             try:
                 post(items); keep_image(im, t_ms / 1000.0, people); n += 1
                 if n % 360 == 0: prune_images(); log("%d labels so far; last: %s people, motion %.2f" % (n, people, score))

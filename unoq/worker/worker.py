@@ -5,7 +5,7 @@ The UNO Q keeps the hardware that is physically bolted to it: the Modulino Therm
 through this board's arduino-router socket. This service owns that link and serves it over HTTP, so whatever runs the deck - deckd on
 this board today, deckd on the Pi 5 tomorrow - reads sensors the same way.
 
-  GET  /sensors   the latest reading (metric and US units, plus roll/pitch/g)
+  GET  /sensors   the latest reading (metric and US units, plus roll/pitch/g; "gps" from the module on D0/D1 with mcu_sensors 0.4+)
   GET  /health    bridge state, microcontroller firmware, how many resets it has needed
   POST /reset     reset the microcontroller
   POST /reflash   rebuild and upload its sketch
@@ -57,6 +57,19 @@ class Sensors(threading.Thread):
         try: return self._run(REFLASH_CMD, 480)
         finally: self.busy = ""; self.op.release()
 
+    @staticmethod
+    def _gps(r):
+        """the GPS module on D0/D1 + its compass on SDA/SCL (mcu_sensors 0.4+); None with an older sketch"""
+        try: f = str(r.call("read_gps")).split(",")
+        except Exception: return None
+        if len(f) < 19: return None
+        knots = float(f[5]); alt = float(f[3])
+        return {"fix": int(f[0]), "lat": float(f[1]), "lon": float(f[2]), "alt": alt, "alt_ft": alt * 3.28084, "sats": int(f[4]),
+                "knots": knots, "mph": knots * 1.15078, "kmh": knots * 1.852, "course": float(f[6]), "utc": f[7], "date": f[8],
+                "baud": int(f[9]), "proto": f[10], "frames": int(f[11]), "raw_bytes": int(f[12]),
+                "compass": f[13], "heading": float(f[14]), "mag": [float(f[15]), float(f[16]), float(f[17])], "i2c": f[18],
+                "source": "uno-q"}
+
     def run(self):
         r = Router(SOCKET); down_since = None
         while True:
@@ -72,6 +85,8 @@ class Sensors(threading.Thread):
                                    "roll": math.degrees(math.atan2(ay, az)),
                                    "pitch": math.degrees(math.atan2(-ax, math.hypot(ay, az))),
                                    "g": math.sqrt(ax * ax + ay * ay + az * az)}
+                gps = self._gps(r)
+                if gps: out["gps"] = gps
                 if self.mcu_version is None:
                     try: self.mcu_version = str(r.call("mcu_version"))
                     except Exception: pass
