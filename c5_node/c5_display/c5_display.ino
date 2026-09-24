@@ -15,6 +15,20 @@
 // every 10 s one CSV row goes to the microSD card (/deck/vitals_YYYYMMDD.csv, local date and time from deckhub's clock - no NTP
 // needed). The logs can be listed and downloaded over WiFi: http://deck-c5d.local/logs with the deck token (header X-Deck-Token or
 // ?token=). A card put in later is picked up within 30 s.
+// 0.6: 0.5's /log (WebServer::streamFile) froze the board for good on the first download - no crash, no reboot. The file now goes
+// out in 1 KB pieces with a time limit per piece, and a 20 s task watchdog restarts the board if the loop ever hangs again.
+// 0.7: the pieces go through WebServer's own chunked sendContent (0.6's raw client writes never reached curl); an update over WiFi
+// feeds the watchdog from its progress callback (the upload blocks loop() for longer than 20 s) and reports why it failed - on USB
+// serial and on the screen.
+// 0.8: WiFi power save off. With the default modem sleep the display answered small packets but lost every frame of ~1000 bytes
+// and up (ping -s 1000: 100 % loss; the dev board and UNO Q on the same WiFi: fine), which is why /log downloads and WiFi updates
+// stalled. "/" now also reports the WiFi link (AP, channel, signal).
+// 0.9: that link report showed the real cause - joined at -94 dBm on a 2.4 GHz AP (ch 1) while far stronger ones were in range
+// (the Pi sees -45 dBm on 5 GHz): by default the ESP32 takes the FIRST AP it finds with the SSID. Now it scans every channel and
+// joins the strongest (now -40 dBm on 5 GHz). But large frames were still lost at full signal: with only ~17 KB of internal RAM
+// free, WiFi could not get buffers for them (0.4 had no web server/SD and worked). PSRAM was tried and broke networking outright
+// (the WiFi/lwIP buffers moved there), so instead the frame buffer is 8-bit: a palette index per pixel (55 KB instead of 110 KB),
+// turned into RGB565 one line at a time on the way to the panel.
 // BOOT button: brightness (4 steps, kept in NVS). RGB LED: dim green while someone is present.
 // Build/flash: tools/build_c5d.sh [COMx]   (WiFi list from the deck's shared arduino_secrets.h)
 // Over WiFi (0.2+): tools/build_c5d.sh ota   - ArduinoOTA on deck-c5d.local, password = the deck token (DECK_TOKEN)
@@ -25,12 +39,13 @@
 #include <ArduinoOTA.h>
 #include <SD.h>
 #include <WebServer.h>
+#include "esp_task_wdt.h"
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "arduino_secrets.h"
 
-#define DISP_VERSION "0.5"
+#define DISP_VERSION "0.9"
 #define ROTATION  1            // landscape; confirmed on the mounted board 2026-09-24 (3 = upside down)
 #define PIN_CS    23
 #define PIN_DC    24
@@ -50,16 +65,24 @@ static const char *const wifiList[][2] = { WIFI_NETWORKS };
 static const int WIFI_COUNT = sizeof wifiList / sizeof wifiList[0];
 
 static Adafruit_ST7789 tft(&SPI, PIN_CS, PIN_DC, PIN_RST);
-static GFXcanvas16 *fb;
+static GFXcanvas8 *fb;                                           // palette indices; see pal[] and push()
 static WiFiUDP udp;
 static Preferences prefs;
 
 // ---------------------------------------------------------------- colours (RGB565)
-static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3); }
-static const uint16_t BG = rgb(10, 14, 20), PANEL = rgb(21, 28, 38), LINE = rgb(42, 52, 66);
-static const uint16_t TEXT = rgb(232, 238, 244), DIM = rgb(122, 138, 154), FAINT = rgb(70, 82, 96);
-static const uint16_t TEAL = rgb(60, 200, 190), CORAL = rgb(240, 120, 90), GREEN = rgb(70, 210, 110), AMBER = rgb(240, 180, 50);
-static uint16_t dimmed(uint16_t c) { return ((c >> 1) & 0x7BEF); }
+// Colours are palette indices (col_t) into pal[] (RGB565); the page uses a dozen or two.
+typedef uint8_t col_t;
+static uint16_t pal[64]; static uint8_t npal = 0;
+static col_t rgb(uint8_t r, uint8_t g, uint8_t b) { pal[npal] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3); return npal++; }
+static const col_t BG = rgb(10, 14, 20), PANEL = rgb(21, 28, 38), LINE = rgb(42, 52, 66);
+static const col_t TEXT = rgb(232, 238, 244), DIM = rgb(122, 138, 154), FAINT = rgb(70, 82, 96);
+static const col_t TEAL = rgb(60, 200, 190), CORAL = rgb(240, 120, 90), GREEN = rgb(70, 210, 110), AMBER = rgb(240, 180, 50);
+static col_t dimmed(col_t c) {                                     // the half-bright version, added to the palette the first time
+  uint16_t d = (pal[c] >> 1) & 0x7BEF;
+  for (int i = 0; i < npal; i++) if (pal[i] == d) return i;
+  if (npal >= sizeof pal / sizeof pal[0]) return c;
+  pal[npal] = d; return npal++;
+}
 
 // ---------------------------------------------------------------- the latest line from deckhub
 struct Vitals {
@@ -132,16 +155,16 @@ static bool parseLine(char *s) {
 }
 
 // ---------------------------------------------------------------- drawing
-static void confBar(int x, int y, int w, int conf, uint16_t c) {
+static void confBar(int x, int y, int w, int conf, col_t c) {
   fb->fillRoundRect(x, y, w, 5, 2, LINE);
   if (conf > 0) fb->fillRoundRect(x, y, max(5, w * min(conf, 100) / 100), 5, 2, c);
 }
 
-static void vitalCard(int x, int y, int w, int h, const char *title, const char *unit, int rate, int conf, uint16_t c, bool moving) {
+static void vitalCard(int x, int y, int w, int h, const char *title, const char *unit, int rate, int conf, col_t c, bool moving) {
   fb->fillRoundRect(x, y, w, h, 8, PANEL);
   fb->fillRect(x, y + 8, 3, h - 16, c);
   fb->setTextSize(1); fb->setTextColor(DIM); fb->setCursor(x + 10, y + 7); fb->print(title);
-  char buf[12]; const char *note = ""; uint16_t vc = c;
+  char buf[12]; const char *note = ""; col_t vc = c;
   if (moving) { strcpy(buf, "--"); note = "moving"; vc = FAINT; }
   else if (rate < 0 || conf < 15) { strcpy(buf, "--"); note = "no signal"; vc = FAINT; }
   else { snprintf(buf, sizeof buf, "%d", rate); if (conf < 30) { note = "uncertain"; vc = dimmed(c); } }
@@ -154,7 +177,7 @@ static void vitalCard(int x, int y, int w, int h, const char *title, const char 
   confBar(x + 10, y + h - 10, w - 20, conf, c);
 }
 
-static void centered(const char *s, int y, int size, uint16_t c) {
+static void centered(const char *s, int y, int size, col_t c) {
   fb->setTextSize(size); fb->setTextColor(c);
   fb->setCursor((W - (int)strlen(s) * 6 * size) / 2, y); fb->print(s);
 }
@@ -169,13 +192,26 @@ static void panelSettings() {
   tft.setRotation(ROTATION);                                // MADCTL and the 172x320 panel's offsets
 }
 
+// The 8-bit frame buffer to the panel: one line of RGB565 at a time through the palette (640 bytes of RAM instead of 110 KB).
+static void push() {
+  static uint16_t line[W];
+  const uint8_t *b = fb->getBuffer();
+  tft.startWrite(); tft.setAddrWindow(0, 0, W, H);
+  for (int y = 0; y < H; y++) {
+    const uint8_t *r = b + y * W;
+    for (int x = 0; x < W; x++) line[x] = pal[r[x]];
+    tft.writePixels(line, W);
+  }
+  tft.endWrite();
+}
+
 static void draw() {
   fb->fillScreen(BG);
   bool fresh = vit.have && millis() - vit.at < 5000;
   bool live = fresh && vit.live;
 
   // header: presence
-  uint16_t pc = (live && vit.occupied) ? GREEN : FAINT;
+  col_t pc = (live && vit.occupied) ? GREEN : FAINT;
   fb->fillCircle(12, 12, 6, pc);
   if (live && vit.occupied) fb->drawCircle(12, 12, 9, pc);
   fb->setTextSize(2); fb->setTextColor(live && vit.occupied ? TEXT : DIM); fb->setCursor(28, 5);
@@ -207,7 +243,7 @@ static void draw() {
       fb->setTextColor(ext.watchAge > 600 ? FAINT : CORAL); fb->setCursor(310 - strlen(r) * 6, 100); fb->print(r);
     }
     if (vit.waveN > 2) {
-      uint16_t wc = moving ? FAINT : TEAL;
+      col_t wc = moving ? FAINT : TEAL;
       int x0 = 10, x1 = 310, yTop = 110, yBot = 150;
       for (int i = 1; i < vit.waveN; i++) {
         int xa = x0 + (i - 1) * (x1 - x0) / (vit.waveN - 1), xb = x0 + i * (x1 - x0) / (vit.waveN - 1);
@@ -227,7 +263,7 @@ static void draw() {
   fb->setCursor(W - 4 - strlen(nm) * 6, 160); fb->print(nm);
 
   panelSettings();
-  tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H);
+  push();
   rgbLedWrite(PIN_LED, 0, (live && vit.occupied) ? 12 : 0, 0);
 }
 
@@ -280,7 +316,18 @@ static void webLog() {                                          // /log?f=vitals
   if (!sdOk || n.indexOf('/') >= 0 || n.indexOf("..") >= 0 || !n.endsWith(".csv")) { web.send(404, "text/plain", "no such log\n"); return; }
   File f = SD.open("/deck/" + n);
   if (!f) { web.send(404, "text/plain", "no such log\n"); return; }
-  web.streamFile(f, "text/csv"); f.close();
+  web.setContentLength(CONTENT_LENGTH_UNKNOWN);                     // chunked: WebServer frames each piece itself
+  web.send(200, "text/csv", "");
+  static char buf[1024];
+  uint32_t t0 = millis();
+  while (web.client().connected() && millis() - t0 < 60000) {
+    int got = f.read((uint8_t *)buf, sizeof buf);
+    if (got <= 0) break;
+    web.sendContent(buf, got);
+    esp_task_wdt_reset();
+  }
+  web.sendContent("");                                              // the terminating empty chunk
+  f.close();
 }
 
 // ---------------------------------------------------------------- brightness
@@ -301,12 +348,29 @@ static void wifiTask(void *) {
       for (int t = 0; t < 60 && WiFi.status() != WL_CONNECTED; t++) vTaskDelay(pdMS_TO_TICKS(250));
     }
     if (WiFi.status() == WL_CONNECTED) {
-      Serial.printf("joined %s as %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+      WiFi.setSleep(false);                                     // see 0.8 above: power save lost the larger frames
+      Serial.printf("joined %s as %s (ch %d, %d dBm)\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.RSSI());
       MDNS.end(); MDNS.begin("deck-c5d");
       static bool otaUp = false;
       if (!otaUp) {                                             // updates over WiFi from then on (tools/build_c5d.sh ota)
         ArduinoOTA.setHostname("deck-c5d"); ArduinoOTA.setPassword(DECK_TOKEN); ArduinoOTA.setMdnsEnabled(false);
-        ArduinoOTA.onStart([]() { fb->fillScreen(BG); centered("updating...", 70, 2, AMBER); tft.drawRGBBitmap(0, 0, fb->getBuffer(), W, H); });
+        ArduinoOTA.onStart([]() {
+          Serial.printf("OTA start, free heap %u, largest block %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+          fb->fillScreen(BG); centered("updating...", 70, 2, AMBER); push();
+        });
+        ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+          esp_task_wdt_reset();                                   // the upload holds loop() for well over the 20 s watchdog
+          static unsigned last = 0; unsigned pct = total ? done * 100 / total : 0;
+          if (pct / 10 != last / 10) { last = pct; Serial.printf("OTA %u%%\n", pct); }
+        });
+        ArduinoOTA.onError([](ota_error_t e) {
+          static const char *const why[] = { "auth failed", "begin failed", "connect failed", "receive failed", "end failed" };
+          const char *w = (int)e < 5 ? why[(int)e] : "?";
+          Serial.printf("OTA error %d: %s (Update: %s), free heap %u\n", (int)e, w, Update.errorString(), (unsigned)ESP.getFreeHeap());
+          char msg[48]; snprintf(msg, sizeof msg, "update failed: %s", w);
+          fb->fillScreen(BG); centered(msg, 70, 1, CORAL); push();
+        });
+        ArduinoOTA.onEnd([]() { Serial.println("OTA done, restarting"); });
         ArduinoOTA.begin(); web.begin(); otaUp = true;
       }
       udp.stop(); udp.begin(VITALS_PORT);
@@ -324,19 +388,33 @@ void setup() {
   tft.init(172, 320);
   tft.setSPISpeed(40000000);
   tft.setRotation(ROTATION);                                // landscape 320x172
-  fb = new GFXcanvas16(W, H);
+  fb = new GFXcanvas8(W, H);
   sdMount();
   const char *hdrs[] = { "X-Deck-Token" }; web.collectHeaders(hdrs, 1);
   web.on("/logs", webLogs); web.on("/log", webLog);
-  web.on("/", []() { web.send(200, "text/plain", "c5_display " DISP_VERSION "  /logs  /log?f=<name>  (deck token)\n"); });
+  web.on("/", []() {
+    char b[200];
+    snprintf(b, sizeof b, "c5_display " DISP_VERSION "  /logs  /log?f=<name>  (deck token)\nwifi %s ch %d %d dBm ap %s, internal heap %u, psram %u\n",
+             WiFi.SSID().c_str(), WiFi.channel(), WiFi.RSSI(), WiFi.BSSIDstr().c_str(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)ESP.getFreePsram());
+    web.send(200, "text/plain", b);
+  });
   Serial.println("c5_display " DISP_VERSION " (mobile node screen: presence, vitals, waveform)");
+  Serial.printf("PSRAM %s, %u bytes; free internal heap %u\n", psramFound() ? "found" : "none", (unsigned)ESP.getPsramSize(),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   WiFi.mode(WIFI_STA);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);                      // look at every AP with our SSID, both bands...
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);                  // ...and join the strongest, not the first found
   WiFi.setHostname("deck-c5d");
   xTaskCreate(wifiTask, "wifi", 4096, NULL, 2, NULL);
   draw();
+  esp_task_wdt_config_t wdt = { .timeout_ms = 20000, .idle_core_mask = 0, .trigger_panic = true };   // a hung loop restarts the board
+  if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) esp_task_wdt_init(&wdt);
+  esp_task_wdt_add(NULL);
 }
 
 void loop() {
+  esp_task_wdt_reset();
   static char line[1100];
   static uint32_t lastDraw = 0, lastBtn = 0, lastLog = 0; static bool btnWas = true;
   int n = udp.parsePacket();
