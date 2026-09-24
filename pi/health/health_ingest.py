@@ -127,7 +127,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         got = self.headers.get("X-Deck-Token", "")
         try: ok = bool(got) and hmac.compare_digest(got.encode(), token().encode())
         except OSError: ok = False
-        if not ok: self._send(401, {"error": "deck token missing or wrong"})
+        if not ok:
+            log("refused %s %s from %s: deck token %s" % (self.command, self.path.split("?")[0], self.client_address[0], "wrong" if got else "missing"))
+            self._send(401, {"error": "deck token missing or wrong"})
         return ok
 
     def do_POST(self):
