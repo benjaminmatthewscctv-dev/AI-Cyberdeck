@@ -81,7 +81,9 @@ def load():
 
 
 def targets(df):
-    cam = df[df.label_type == "camera_people"]; mot = df[df.label_type == "camera_motion"]
+    # people: the room label (the larger count of both cameras) where there is one, the single camera's before it existed
+    cam = df[df.label_type == "room_people"] if (df.label_type == "room_people").any() else df[df.label_type == "camera_people"]
+    mot = df[df.label_type == "camera_motion"]
     return {
         "presence": (cam, (cam.value > 0).astype(int), "class"),
         "people": (cam, cam.value.astype(int), "class"),
@@ -120,9 +122,10 @@ def cnn_presence(df):
     """a small 1-D CNN on the raw amplitude windows, on the Radeon through DirectML - a check that the GPU path works end to end"""
     import torch, torch.nn as nn, torch_directml
     from sklearn.model_selection import GroupShuffleSplit
-    cam = df[df.label_type == "camera_people"]
+    kind = "room_people" if (df.label_type == "room_people").any() else "camera_people"
+    cam = df[df.label_type == kind]
     if len(cam) < 50 or cam.value.gt(0).nunique() < 2: return {"skipped": "needs 50+ camera labels with both empty and occupied"}
-    idx = pd.read_parquet(os.path.join(DATA, "dataset", "index.parquet")); idx = idx[idx.label_type == "camera_people"]
+    idx = pd.read_parquet(os.path.join(DATA, "dataset", "index.parquet")); idx = idx[idx.label_type == kind]
     xs, ys, gs = [], [], []
     for r in idx.itertuples():
         if not os.path.exists(os.path.join(DATA, "captures", r.capture)): continue
