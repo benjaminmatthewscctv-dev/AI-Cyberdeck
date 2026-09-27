@@ -11,7 +11,7 @@ backends:
     enabled: true
 
   home:                                     # the home PC over Tailscale - big models, reached only when the Pi would struggle
-    endpoint: "http://laptop-r4uvue36:11434"
+    endpoint: "http://100.101.188.108:11434"   # laptop-r4uvue36 by its Tailscale address: deckhub has Tailscale DNS off, the name does not resolve on every network
     model: "qwen2.5-coder:14b"              # `ollama list` on that PC also has devstral:24b, gpt-oss:20b, qwen3:14b, llama3.2-vision
     no_think: true                          # qwen3 spends its whole token budget on hidden reasoning without this; harmless for other models
     timeout: 900

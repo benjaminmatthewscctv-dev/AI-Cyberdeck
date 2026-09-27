@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Deck Admin
+Comment=The deck's web panels: DeckD on the UNO Q, CSI sensing, SkyViper camera, AI router
+Exec=sh -c 'exec python3 "$HOME/deck-window/deck_window.py" admin'
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;
+StartupWMClass=deck-admin

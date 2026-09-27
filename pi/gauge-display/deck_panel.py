@@ -3,7 +3,7 @@ from both cameras - everything the deck knows on one page.
 
   SYSTEM   CPU (all cores, from /proc/stat), GPU (the Pi 5's V3D: busiest queue's share of time, from gpu_stats), memory, CPU
            temperature, SSD use, load
-  GPS      from the UNO Q's worker (Pansie.local:8090/sensors): fix, satellites used/heard, strongest signal, position (only with a
+  GPS      from the UNO Q's worker (pansie :8090/sensors, over Tailscale): fix, satellites used/heard, strongest signal, position (only with a
            fix), altitude, speed, compass heading
   CSI      from csi-dash (/api/status): packet rate, RSSI, channel, presence, breathing and heart rate with confidence (same honesty
            rules as the sensing page), the breathing waveform
@@ -19,7 +19,8 @@ import sensing_panel
 from sensing_panel import font, BG, PANEL, LINE, TEXT, DIM, FAINT, TEAL, CORAL, GREEN, AMBER, SOLID, WEAK
 
 W, H = 800, 480
-WORKER = os.environ.get("GAUGE_GPS_URL", "http://Pansie.local:8090/sensors")
+# pansie by its Tailscale address: Pansie.local (mDNS) does not resolve on every network the deck joins (2026-09-27)
+WORKER = os.environ.get("GAUGE_GPS_URL", "http://100.124.191.33:8090/sensors")
 INGEST = "http://127.0.0.1:8002"
 SKYVIPER = "/dev/shm/c5-camera/latest.jpg"
 PICAM = "/dev/shm/pi-camera/latest.jpg"

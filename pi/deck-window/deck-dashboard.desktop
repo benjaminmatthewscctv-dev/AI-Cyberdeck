@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Deck Dashboard
+Comment=The deck dashboard (system, GPS, CSI, cameras) in a window; Gauge button puts it on the DiaGauge
+Exec=sh -c 'exec python3 "$HOME/deck-window/deck_window.py"'
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;
+StartupWMClass=com.cyberdeck.DeckDashboard
