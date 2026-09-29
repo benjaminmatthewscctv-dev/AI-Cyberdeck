@@ -100,7 +100,13 @@ class Renderer:
     def w_gps(self, d, box, o):
         x, y, w, h = box; c = self.theme(); self.panel(d, box, "gps"); g = self.state.get("gps", {}); fix = g.get("fix", -1)
         if fix is None or fix < 0: d.text((x + 12, y + 32), "no GPS data", font=font(16), fill=c["dim"]); return
-        if fix == 0: d.text((x + 12, y + 32), "searching  ·  %d sats" % g.get("sats", 0), font=font(16), fill=c["warn"]); return
+        if fix == 0:
+            vis = g.get("visible"); lk = g.get("lock") or {}; ago = lk.get("since_fix_s")
+            d.text((x + 12, y + 28), "searching  ·  %d used / %s heard" % (g.get("sats", 0), "-" if vis is None or vis < 0 else vis),
+                   font=font(16), fill=c["warn"])
+            d.text((x + 12, y + 54), "best signal %s dB-Hz  ·  last fix %s" % (g.get("best_cno") or "-", "never" if ago is None else
+                   "%.0f min ago" % (ago / 60) if ago < 5400 else "%.1f h ago" % (ago / 3600)), font=font(14), fill=c["dim"])
+            return
         d.text((x + 12, y + 28), "%.5f, %.5f" % (g.get("lat", 0), g.get("lon", 0)), font=font(18, True), fill=c["text"])
         line = "%d sats  ·  %.0f ft  ·  %.1f mph" % (g.get("sats", 0), g.get("alt_ft", 0), g.get("mph", 0)) if self.us else "%d sats  ·  %.0f m  ·  %.1f km/h" % (g.get("sats", 0), g.get("alt", 0), g.get("kmh", 0))
         d.text((x + 12, y + 54), line, font=font(14), fill=c["dim"])
@@ -149,8 +155,26 @@ class Renderer:
         d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=c["dim"], width=2)
         for i, n in enumerate("NESW"):
             a = math.radians(i * 90); d.text((cx + math.sin(a) * (r + 14) - 6, cy - math.cos(a) * (r + 14) - 9), n, font=font(16, True), fill=c["dim"])
-        a = math.radians(g.get("course", 0) or 0); d.line([cx, cy, cx + math.sin(a) * r * 0.85, cy - math.cos(a) * r * 0.85], fill=c["accent"], width=5)
+        hd = g.get("heading_true", g.get("heading", -1))
+        if hd is not None and hd >= 0:
+            a = math.radians(hd)
+            d.line([cx, cy, cx + math.sin(a) * r * 0.85, cy - math.cos(a) * r * 0.85], fill=c["accent"], width=5)
+            d.line([cx, cy, cx - math.sin(a) * r * 0.45, cy + math.cos(a) * r * 0.45], fill=c["dim"], width=3)
+            d.text((W - 24, 190), "%.0f°  %s" % (hd, g.get("cardinal", "")), font=font(28, True), fill=c["text"], anchor="ra")
+            d.text((W - 24, 228), ("true (declination incl.)" if g.get("heading_cal") else "uncalibrated - needs one full turn (worker /compass/calibrate)")
+                   if "heading_true" in g else "magnetic, uncalibrated", font=font(13), fill=c["dim"] if g.get("heading_cal") else c["warn"], anchor="ra")
+        else:
+            d.text((cx, cy), "no compass", font=font(16), fill=c["dim"], anchor="mm")
+        moving = g.get("fix", 0) == 1 and (g.get("knots") or 0) > 2
+        if moving:
+            a = math.radians(g.get("course") or 0)
+            d.line([cx, cy, cx + math.sin(a) * r, cy - math.cos(a) * r], fill=c["warn"], width=2)
+            d.text((W - 24, 250), "course %.0f°" % (g.get("course") or 0), font=font(15), fill=c["warn"], anchor="ra")
         d.text((24, 190), "UTC %s   %s" % (g.get("utc", ""), g.get("date", "")), font=font(15), fill=c["dim"])
+        lk = g.get("lock") or {}
+        if lk:
+            d.text((24, 214), "fix %s %% of the last %.0f min  ·  lost %d×" % (lk.get("fix_pct_1h", 0), (lk.get("window_s") or 0) / 60,
+                   lk.get("lost", 0)), font=font(14), fill=c["dim"])
 
     def page_system(self, d):
         c = self.theme(); self.header(d, "SYSTEM"); s = self.state.get("sys", {}); links = self.state.get("links", {})

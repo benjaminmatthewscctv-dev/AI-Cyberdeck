@@ -180,10 +180,14 @@ def render(status, col, now=None):
             d.text((24, 274), "%.0f ft  ·  %.1f mph  ·  course %.0f°" % (g.get("alt_ft", 0), g.get("mph", 0), g.get("course", 0)),
                    font=font(13), fill=DIM)
         else:
-            d.text((24, 256), "position appears with a fix", font=font(13), fill=FAINT)
-        hd = g.get("heading", -1)
-        d.text((24, 296), "compass %s  %s" % (g.get("compass", "-"), "--" if hd is None or hd < 0 else "%.0f° (uncalibrated)" % hd),
-               font=font(12), fill=FAINT)
+            lk = g.get("lock") or {}; ago = lk.get("since_fix_s")
+            d.text((24, 256), "position appears with a fix" if not lk else "no fix yet since the worker started" if ago is None else
+                   "last fix %s ago  ·  fix %.0f %% of the last hour" % ("%.0f min" % (ago / 60) if ago < 5400 else "%.1f h" % (ago / 3600),
+                                                                      lk.get("fix_pct_1h", 0)), font=font(13), fill=FAINT)
+        hd = g.get("heading_true", g.get("heading", -1))            # deckworker 0.2+: calibrated, declination added, cardinal
+        cal = "true" if g.get("heading_cal") else "uncalibrated"
+        d.text((24, 296), "compass %s  %s" % (g.get("compass", "-"), "--" if hd is None or hd < 0 else
+               "%.0f° %s (%s)" % (hd, g.get("cardinal", ""), cal)), font=font(12), fill=TEXT if g.get("heading_cal") else FAINT)
 
     # CSI (x 8..392, y 326..472)
     card(d, (8, 326, 392, 472), "CSI  ·  ESP32-C5", CORAL)

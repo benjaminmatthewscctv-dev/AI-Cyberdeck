@@ -3,6 +3,8 @@
 //   read_sensors() -> "temperature,humidity,ax,ay,az,gx,gy,gz,flags"   flags: bit0 = thermo present, bit1 = movement present
 //   read_gps()     -> "fix,lat,lon,alt_m,sats,knots,course,hhmmss,ddmmyy,baud,proto,frames,raw,compass,heading,mx,my,mz,i2c,
 //                       visible,best_cno,msgs"   (0.5: satellites heard with a signal, the strongest C/N0 in dB-Hz, NAV ids seen)
+//   gps_detail()   -> "ver=<sw>/<hw>;gnss=GPS+GAL+...;sats=G12:34:45 E3:28:60 ..." (0.6: module version, enabled constellations,
+//                       each satellite heard as <system><number>:<C/N0 dB-Hz>:<elevation deg>, from the newest NAV-SAT)
 // deckworker (unoq/worker) polls both a few times per second and serves them over HTTP to deckd.
 //
 // GPS module wiring (2026-09-24):  GPS TX -> D0 (RX)   GPS RX -> D1 (TX)      = Serial1 (STM32 USART1, PB7/PB6), 3.3 V logic
@@ -11,11 +13,16 @@
 // is the GIGA console's, where this module used to sit). SDA/SCL on a GPS module is its compass: QMC5883L (0x0D), HMC5883L (0x1E) or
 // IST8310 (0x0E/0x0C) are recognised; the heading is magnetic and uncalibrated. "i2c" lists every address that answered on Wire.
 // Serial1 is also Zephyr's boot console: the GPS sees a few boot messages at power-up, which it ignores.
+// 0.7: Galileo on. The module (u-blox M8, ROM CORE 3.01) ships tracking GPS+QZSS+GLONASS; Galileo adds a third full constellation,
+// which matters most where the sky is partly blocked (2026-09-29: 3 satellites heard indoors). The first CFG-GNSS answer after a
+// power-up is sent back with Galileo enabled (and BeiDou off - an M8 runs at most three major systems at once), followed by a GNSS-
+// only restart that keeps what the receiver knows (hot). RAM only, like the rest: nothing is saved on the module, so this repeats
+// at every power-up.
 #include <Arduino_RouterBridge.h>
 #include <Arduino_Modulino.h>
 #include <Wire.h>
 
-#define FW_VERSION "0.5"
+#define FW_VERSION "0.7"
 
 ModulinoThermo thermo;
 ModulinoMovement movement;
@@ -28,6 +35,7 @@ static struct { int fix; double lat, lon; float alt, knots, course; int sats; ch
 // satellite reports (NAV-SAT on M8 and later, NAV-SVINFO on M7/M8) give how many are heard at all and how strongly (C/N0).
 // Modules often ship with those off, so read_gps asks for them once a second (UBX-CFG-MSG, RAM only - nothing saved on the GPS).
 static int svVisible = -1, svBestCno = 0; static uint32_t svMs = 0; static uint8_t navSeen[32];      // NAV ids seen (bitmap)
+static char svList[400] = "", gnssCfg[60] = "?", monVer[48] = "?";
 static const uint32_t gpsBauds[] = { 115200, 9600, 38400, 57600, 230400 };
 static const int NB = sizeof gpsBauds / sizeof gpsBauds[0];
 static int gpsB = 0; static uint32_t gpsBMs = 0, gpsRaw = 0; static char gpsProto[6] = "-";
@@ -56,14 +64,51 @@ static void gpsSentence(char *s) {
     strncpy(gps.hms, f[1], 6); gps.hms[6] = 0; strncpy(gps.dmy, f[9], 6); gps.dmy[6] = 0;
   }
 }
+static void ubxSend(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t n);
+static bool galTried = false;
+static bool enableGalileo(const uint8_t *p, uint16_t len) {       // p = a CFG-GNSS answer: 4-byte header + 8 bytes per system
+  uint8_t cfg[4 + 8 * 8]; if (len > sizeof cfg) return false;
+  memcpy(cfg, p, len); bool change = false; int reserved = 0;
+  for (int i = 0; i < cfg[3] && 4 + i * 8 + 7 < len; i++) {
+    uint8_t *b = cfg + 4 + i * 8;
+    if (b[0] == 2 && !(b[4] & 1)) { b[4] |= 1; if (!b[6]) b[6] = 0x01; change = true; }    // Galileo on, E1 signal
+    if (b[0] == 3 && (b[4] & 1)) { b[4] &= ~1; change = true; }                             // BeiDou off (three majors at most)
+  }
+  for (int i = 0; i < cfg[3] && 4 + i * 8 + 7 < len; i++) if (cfg[4 + i * 8 + 4] & 1) reserved += cfg[4 + i * 8 + 1];
+  if (!change || reserved > cfg[2]) return false;                        // tracking channels reserved must fit numTrkChUse
+  ubxSend(0x06, 0x3E, cfg, len);
+  static const uint8_t rst[] = { 0x00, 0x00, 0x02, 0x00 };         // CFG-RST: keep all data (hot), controlled GNSS-only restart
+  ubxSend(0x06, 0x04, rst, 4);
+  return true;                                                     // the next poll's answer shows what took effect
+}
+static void ubxOther(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
+  if (cls == 0x06 && id == 0x3E && len >= 4) {                    // CFG-GNSS: which constellations are enabled
+    if (!galTried) { galTried = true; if (enableGalileo(p, len)) return; }   // gnssCfg stays '?': polled again
+    static const char *const nm[] = { "GPS", "SBAS", "GAL", "BDS", "IMES", "QZSS", "GLO" }; int o = 0; gnssCfg[0] = 0;
+    for (int i = 0; i < p[3] && 4 + i * 8 + 7 < len; i++) {
+      const uint8_t *b = p + 4 + i * 8;
+      if ((b[4] & 1) && b[0] < 7 && o < (int)sizeof gnssCfg - 6) o += snprintf(gnssCfg + o, sizeof gnssCfg - o, "%s%s", o ? "+" : "", nm[b[0]]);
+    }
+    if (!o) strcpy(gnssCfg, "none");
+  } else if (cls == 0x0A && id == 0x04 && len >= 40) {             // MON-VER: software (30 chars) and hardware (10) version
+    char sw[31], hw[11]; memcpy(sw, p, 30); sw[30] = 0; memcpy(hw, p + 30, 10); hw[10] = 0;
+    snprintf(monVer, sizeof monVer, "%s/%s", sw, hw);
+    for (char *c = monVer; *c; c++) if (*c == ',' || *c == ';') *c = ' ';
+  }
+}
 static int32_t ubxI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); }
 static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "UBX");
-  if (cls != 0x01) return;
+  if (cls != 0x01) { ubxOther(cls, id, p, len); return; }
   navSeen[id >> 3] |= 1 << (id & 7);
   if (id == 0x35 && len >= 8) {                                   // NAV-SAT: numSvs at 5, 12-byte blocks from 8, cno at +2
-    int n = p[5], vis = 0, best = 0;
-    for (int i = 0; i < n && 8 + i * 12 + 2 < len; i++) { int c = p[8 + i * 12 + 2]; if (c > 0) vis++; if (c > best) best = c; }
+    int n = p[5], vis = 0, best = 0, o = 0; svList[0] = 0;
+    static const char sys[] = "GSEBIQR";                          // gnssId 0 GPS, 1 SBAS, 2 Galileo, 3 BeiDou, 4 IMES, 5 QZSS, 6 GLONASS
+    for (int i = 0; i < n && 8 + i * 12 + 5 < len; i++) {
+      const uint8_t *b = p + 8 + i * 12; int c = b[2];
+      if (c > 0) { vis++; if (o < (int)sizeof svList - 16) o += snprintf(svList + o, sizeof svList - o, "%s%c%d:%d:%d", o ? " " : "", b[0] < 7 ? sys[b[0]] : '?', b[1], c, (int8_t)b[3]); }
+      if (c > best) best = c;
+    }
     svVisible = vis; svBestCno = best; svMs = millis(); return;
   }
   if (id == 0x30 && len >= 8) {                                   // NAV-SVINFO: numCh at 4, 12-byte blocks from 8, cno at +4
@@ -106,10 +151,12 @@ static void ubxSend(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t n) {
 static void askForSatellites() {                                  // CFG-MSG (class, id, rate on this port): once per navigation solution
   static const uint8_t sat[] = { 0x01, 0x35, 0x01 }, svinfo[] = { 0x01, 0x30, 0x01 };
   ubxSend(0x06, 0x01, sat, 3); ubxSend(0x06, 0x01, svinfo, 3);
+  ubxSend(0x06, 0x3E, 0, 0); ubxSend(0x0A, 0x04, 0, 0);            // polls: CFG-GNSS and MON-VER (answers go to ubxOther)
 }
 static void gpsPoll() {
   static uint32_t lastAsk = 0;                                    // until per-satellite reports arrive, ask every 20 s
-  if (gps.lastMs && millis() - gps.lastMs < 5000 && (!svMs || millis() - svMs > 30000) && millis() - lastAsk > 20000) {
+  if (gps.lastMs && millis() - gps.lastMs < 5000 && (!svMs || millis() - svMs > 30000 || monVer[0] == '?' || gnssCfg[0] == '?')
+      && millis() - lastAsk > 20000) {
     lastAsk = millis(); askForSatellites();
   }
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
@@ -179,6 +226,9 @@ String read_gps() {
            magName, heading, mx, my, mz, i2cSeen[0] ? i2cSeen : "none", svFresh ? svVisible : -1, svFresh ? svBestCno : 0, ids[0] ? ids : "none");
   return String(b);
 }
+String gps_detail() {
+  String r = "ver="; r += monVer; r += ";gnss="; r += gnssCfg; r += ";sats="; r += svList[0] ? svList : "none"; return r;
+}
 String mcu_version() { return String("mcu_sensors " FW_VERSION); }
 bool set_led(bool on) { if (on) { pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); } else pinMode(LED_BUILTIN, INPUT); return on; }   // the pin is left floating (LED dark) unless asked
 
@@ -196,17 +246,18 @@ void setup() {
 
 // The microcontroller is running long before Linux and its router are up: each method is offered every 3 s until the router accepts it,
 // and never again after that (binding a name twice makes the router drop it).
-static bool regSensors = false, regVersion = false, regLed = false, regGps = false;
+static bool regSensors = false, regVersion = false, regLed = false, regGps = false, regDetail = false;
 static void registerMethods() {
   if (!regSensors) regSensors = Bridge.provide("read_sensors", read_sensors);
   if (!regVersion) regVersion = Bridge.provide("mcu_version", mcu_version);
   if (!regLed) regLed = Bridge.provide("set_led", set_led);
   if (!regGps) regGps = Bridge.provide("read_gps", read_gps);
+  if (!regDetail) regDetail = Bridge.provide("gps_detail", gps_detail);
 }
 
 void loop() {
   static uint32_t lastThermo = 0, lastProbe = 0, lastReg = 0, lastMag = 0;
-  if (!(regSensors && regVersion && regLed && regGps) && millis() - lastReg > 3000) { lastReg = millis(); registerMethods(); }
+  if (!(regSensors && regVersion && regLed && regGps && regDetail) && millis() - lastReg > 3000) { lastReg = millis(); registerMethods(); }
   gpsPoll();
   if (haveMove && movement.update()) {
     ax = movement.getX(); ay = movement.getY(); az = movement.getZ();
