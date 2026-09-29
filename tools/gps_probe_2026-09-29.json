@@ -1,0 +1,60 @@
+{
+ "mon_ver": {
+  "sw": "ROM CORE 3.01 (107888)",
+  "hw": "00080000",
+  "ext": [
+   "FWVER=SPG 3.01",
+   "PROTVER=18.00",
+   "GPS;GLO;BDS",
+   "QZSS"
+  ]
+ },
+ "unique_id": "fada1643b9",
+ "gnss_support": {
+  "supported": "GPS+GLONASS+BeiDou",
+  "default": "GPS+BeiDou",
+  "enabled": "GPS+GLONASS",
+  "max_concurrent": 2
+ },
+ "hw": {
+  "antenna": "SHORT",
+  "antenna_power": "off",
+  "noise_per_ms": 87,
+  "agc": 2496,
+  "agc_pct": 30.5,
+  "jamming": "unknown",
+  "jam_ind": 44,
+  "rtc_calibrated": true
+ },
+ "nav5": {
+  "dyn_model": "airborne <1g",
+  "fix_mode": "3D only",
+  "min_elev_deg": 3,
+  "pdop_mask": 25.0,
+  "pacc_mask_m": 15,
+  "cno_thresh_sats": 5,
+  "cno_thresh_dbhz": 25
+ },
+ "rate": {
+  "meas_ms": 200,
+  "nav_per_meas": 1,
+  "time_ref": 1
+ },
+ "uart1": {
+  "baud": 38400,
+  "in": "UBX",
+  "out": "UBX"
+ },
+ "compass": {
+  "registers": {
+   "W0D0D": "ff",
+   "W0D09": "1d0001"
+  },
+  "chip": [
+   "QMC5883L at 0x0D (chip ID 0xFF)"
+  ]
+ },
+ "missing": [
+  "063E"
+ ]
+}

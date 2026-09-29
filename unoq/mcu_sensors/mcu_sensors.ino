@@ -7,6 +7,13 @@
 //                       (0.6: module version, enabled constellations, each satellite heard as <system><number>:<C/N0 dB-Hz>:
 //                       <elevation deg>, from the newest NAV-SAT; 0.7.1: how enabling Galileo went, and the module's CFG-GNSS
 //                       blocks as gnssId:reserved channels/max channels/enabled, plus "use N" = numTrkChUse)
+//   gps_probe()    -> (0.8) the module's identity, one piece per call: "<n>/<total>:<text>", then "END" (and round again).
+//                       Text = "KKKK:<hex payload>;" per UBX answer (KKKK = class/id: 0A04 MON-VER, 2703 SEC-UNIQID, 0A28
+//                       MON-GNSS, 0A09 MON-HW, 0624 CFG-NAV5, 0608 CFG-RATE, 0600 CFG-PRT UART1, 063E CFG-GNSS; "-" = no
+//                       answer) and "W<addr><reg>:<hex>;" for the compass chip's ID registers. The loop asks once, 15 s after
+//                       the GPS starts talking; tools/gps_probe.py decodes it. (A first 0.8 with ubx_poll(clsid, arg) methods
+//                       stopped the Bridge answering at all: provided methods run on the Bridge's own thread with a 500-byte
+//                       stack, so everything that touches Serial1 or Wire stays in the loop here.)
 // deckworker (unoq/worker) polls both a few times per second and serves them over HTTP to deckd.
 //
 // GPS module wiring (2026-09-24):  GPS TX -> D0 (RX)   GPS RX -> D1 (TX)      = Serial1 (STM32 USART1, PB7/PB6), 3.3 V logic
@@ -25,7 +32,7 @@
 #include <Arduino_Modulino.h>
 #include <Wire.h>
 
-#define FW_VERSION "0.7.1"
+#define FW_VERSION "0.8"
 
 ModulinoThermo thermo;
 ModulinoMovement movement;
@@ -113,8 +120,12 @@ static void ubxOther(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   }
 }
 static int32_t ubxI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); }
+static struct { uint8_t cls, id; bool want, have; uint16_t len; uint8_t data[260]; } cap;      // 0.8: the probe's answer
 static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "UBX");
+  if (cap.want && cls == cap.cls && id == cap.id) {
+    cap.len = len < sizeof cap.data ? len : sizeof cap.data; memcpy(cap.data, p, cap.len); cap.want = false; cap.have = true;
+  }
   if (cls != 0x01) { ubxOther(cls, id, p, len); return; }
   navSeen[id >> 3] |= 1 << (id & 7);
   if (id == 0x35 && len >= 8) {                                   // NAV-SAT: numSvs at 5, 12-byte blocks from 8, cno at +2
@@ -231,6 +242,49 @@ String read_sensors() {
   snprintf(b, sizeof b, "%.2f,%.1f,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f,%d", t, rh, ax, ay, az, gx, gy, gz, (haveThermo ? 1 : 0) | (haveMove ? 2 : 0));
   return String(b);
 }
+// ---------------------------------------------------------------- 0.8: identify the module (runs in the loop, once per boot)
+static char probeBuf[1800] = ""; static int probeLen = 0, probeCur = 0; static bool probeDone = false;
+static void probeAdd(const char *t) { int n = strlen(t); if (probeLen + n < (int)sizeof probeBuf - 1) { memcpy(probeBuf + probeLen, t, n); probeLen += n; probeBuf[probeLen] = 0; } }
+static void probeHex(const char *key, const uint8_t *b, int n) {
+  static const char hx[] = "0123456789abcdef"; char t[4]; probeAdd(key); probeAdd(":");
+  for (int i = 0; i < n; i++) { t[0] = hx[b[i] >> 4]; t[1] = hx[b[i] & 15]; t[2] = 0; probeAdd(t); }
+  probeAdd(";");
+}
+static void probeStep() {
+  static const struct { uint8_t cls, id; int arg; } P[] = { {0x0A,0x04,-1}, {0x27,0x03,-1}, {0x0A,0x28,-1}, {0x0A,0x09,-1},
+                                                            {0x06,0x24,-1}, {0x06,0x08,-1}, {0x06,0x00,1}, {0x06,0x3E,-1} };
+  static const int NP = sizeof P / sizeof P[0]; static int i = -1; static uint32_t sentMs = 0, aliveMs = 0;
+  if (probeDone) return;
+  bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
+  if (!alive) { aliveMs = 0; return; }
+  if (!aliveMs) aliveMs = millis();
+  if (i < 0) { if (millis() - aliveMs < 15000) return; i = 0; cap.want = cap.have = false; }
+  char key[8];
+  if (i < NP) {
+    snprintf(key, sizeof key, "%02X%02X", P[i].cls, P[i].id);
+    if (!cap.want && !cap.have) {
+      uint8_t b = (uint8_t)P[i].arg; cap.cls = P[i].cls; cap.id = P[i].id; cap.want = true; sentMs = millis();
+      ubxSend(P[i].cls, P[i].id, P[i].arg < 0 ? 0 : &b, P[i].arg < 0 ? 0 : 1);
+    } else if (cap.have) { probeHex(key, cap.data, cap.len); cap.have = false; i++; }
+    else if (millis() - sentMs > 2500) { probeAdd(key); probeAdd(":-;"); cap.want = false; i++; }
+    return;
+  }
+  static const uint8_t W[][3] = { {0x0D, 0x0D, 1}, {0x0D, 0x09, 3}, {0x1E, 0x0A, 3}, {0x0E, 0x00, 1}, {0x0C, 0x00, 1} };
+  for (auto &w : W) {                                             // the compass chip's ID / config registers
+    uint8_t b[4]; snprintf(key, sizeof key, "W%02X%02X", w[0], w[1]);
+    if (rd(w[0], w[1], b, w[2])) probeHex(key, b, w[2]); else { probeAdd(key); probeAdd(":-;"); }
+  }
+  probeDone = true;
+}
+String gps_probe() {                                              // one piece of at most 200 characters per call
+  if (!probeDone) return String("pending");
+  const int CH = 200; int total = (probeLen + CH - 1) / CH;
+  if (probeCur >= total) { probeCur = 0; return String("END"); }
+  static char t[CH + 1]; int n = probeLen - probeCur * CH; if (n > CH) n = CH;    // static: Bridge thread, small stack
+  memcpy(t, probeBuf + probeCur * CH, n); t[n] = 0;
+  String r = String(probeCur + 1) + "/" + String(total) + ":" + t; probeCur++; return r;
+}
+
 String read_gps() {
   char b[360], ids[80] = ""; int o = 0;
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
@@ -263,19 +317,20 @@ void setup() {
 
 // The microcontroller is running long before Linux and its router are up: each method is offered every 3 s until the router accepts it,
 // and never again after that (binding a name twice makes the router drop it).
-static bool regSensors = false, regVersion = false, regLed = false, regGps = false, regDetail = false;
+static bool regSensors = false, regVersion = false, regLed = false, regGps = false, regDetail = false, regProbe = false;
 static void registerMethods() {
   if (!regSensors) regSensors = Bridge.provide("read_sensors", read_sensors);
   if (!regVersion) regVersion = Bridge.provide("mcu_version", mcu_version);
   if (!regLed) regLed = Bridge.provide("set_led", set_led);
   if (!regGps) regGps = Bridge.provide("read_gps", read_gps);
   if (!regDetail) regDetail = Bridge.provide("gps_detail", gps_detail);
+  if (!regProbe) regProbe = Bridge.provide("gps_probe", gps_probe);
 }
 
 void loop() {
   static uint32_t lastThermo = 0, lastProbe = 0, lastReg = 0, lastMag = 0;
-  if (!(regSensors && regVersion && regLed && regGps && regDetail) && millis() - lastReg > 3000) { lastReg = millis(); registerMethods(); }
-  gpsPoll();
+  if (!(regSensors && regVersion && regLed && regGps && regDetail && regProbe) && millis() - lastReg > 3000) { lastReg = millis(); registerMethods(); }
+  gpsPoll(); probeStep();
   if (haveMove && movement.update()) {
     ax = movement.getX(); ay = movement.getY(); az = movement.getZ();
     gx = movement.getRoll(); gy = movement.getPitch(); gz = movement.getYaw();          // gyro rates, deg/s
