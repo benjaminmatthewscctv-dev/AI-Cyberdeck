@@ -7,12 +7,15 @@ from both cameras - everything the deck knows on one page.
            fix), altitude, speed, compass heading
   CSI      from csi-dash (/api/status): packet rate, RSSI, channel, presence, breathing and heart rate with confidence (same honesty
            rules as the sensing page), the breathing waveform
-  CAMERAS  the SkyViper on the C5 node (/dev/shm/c5-camera) and deckhub's own ultrawide camera (/dev/shm/pi-camera), with the newest
+  SPECTRUM (2026-09-29, in place of the SkyViper window) the WiFi channel as the CSI node sees it: the newest amplitude of every
+           subcarrier as bars with a slowly falling peak line, and a waterfall of the last ~60 spectra underneath (newest on top).
+           People and motion show up as ripples across the subcarriers; an empty room is a steady picture.
+  CAMERAS  deckhub's own ultrawide camera (/dev/shm/pi-camera; the SkyViper is no longer shown here), with the newest
            room label (people from both cameras via the home PC's detector, moving or still), the watch's heart rate and the
            camera's own breathing/heart estimates (camera_vitals.py; dimmed below 50 % confidence)
 A Collector thread gathers the slow parts (network) once a second; render() only draws.
 """
-import glob, io, json, os, socket, threading, time, urllib.request
+import collections, glob, io, json, os, socket, threading, time, urllib.request
 from PIL import Image, ImageDraw, ImageStat
 
 import sensing_panel
@@ -141,6 +144,62 @@ def camera(img, d, box, path, title, max_age=5.0):
         d.text(((x0 + x1) // 2, y1 - 13), note, font=font(11), fill=AMBER, anchor="mm")
 
 
+# the spectrum's history: one row per new CSI window (the dashboard's frame count moves), shared by every render in this process
+_spec = {"rows": collections.deque(maxlen=60), "frames": None, "peak": None, "scale": 1.0}
+# waterfall colours: dark -> teal -> amber -> white
+_STOPS = [(0.0, (14, 18, 24)), (0.35, (20, 110, 120)), (0.65, (46, 196, 182)), (0.85, (240, 170, 60)), (1.0, (255, 250, 235))]
+_PAL = []
+for _i in range(256):
+    _f = _i / 255.0
+    for (_a, _ca), (_b, _cb) in zip(_STOPS, _STOPS[1:]):
+        if _f <= _b:
+            _k = (_f - _a) / ((_b - _a) or 1); _PAL.append(tuple(int(_ca[j] + (_cb[j] - _ca[j]) * _k) for j in range(3))); break
+
+
+def spectrum(img, d, box, status, live):
+    """the CSI node's subcarrier amplitudes: bars + peak hold on top, waterfall below"""
+    x0, y0, x1, y1 = box
+    st = (status or {}).get("stats") or {}
+    card(d, box, "SPECTRUM  ·  WiFi CSI%s" % ("  ch %s" % st["channel"] if live and st.get("channel") else ""), CORAL)
+    amp = [float(a) for a in ((status or {}).get("amp") or [])] if live else []
+    sp = _spec
+    if amp:
+        frames = st.get("n_frames_total")
+        if frames != sp["frames"] or not sp["rows"]:
+            sp["frames"] = frames
+            if sp["rows"] and len(sp["rows"][0]) != len(amp): sp["rows"].clear(); sp["peak"] = None
+            sp["rows"].appendleft(amp)
+            top = sorted(a for r in sp["rows"] for a in r)
+            sp["scale"] = max(1e-6, top[int(0.98 * (len(top) - 1))])        # 98th percentile: a few spikes do not flatten the rest
+            sp["peak"] = amp[:] if sp["peak"] is None else [max(a, pk - sp["scale"] * 0.02) for a, pk in zip(amp, sp["peak"])]
+    if not amp or not sp["rows"]:
+        d.text(((x0 + x1) // 2, (y0 + y1) // 2 - 8), "no CSI from the node" if status else "CSI dashboard not reachable",
+               font=font(15), fill=DIM, anchor="mm")
+        d.text(((x0 + x1) // 2, (y0 + y1) // 2 + 14), "the spectrum appears when the C5 sends CSI", font=font(11), fill=FAINT, anchor="mm")
+        return
+    n, sc = len(amp), sp["scale"]
+    gx0, gx1 = x0 + 14, x1 - 10
+    # bars (y0+26 .. y0+120) with the peak line
+    by0, by1 = y0 + 28, y0 + 118
+    d.line((gx0, by1, gx1, by1), fill=LINE)
+    bw = (gx1 - gx0) / n
+    for i, a in enumerate(amp):
+        f = min(1.0, a / sc); bx = gx0 + i * bw
+        if f > 0.01: d.rectangle((bx, by1 - f * (by1 - by0), bx + max(1.0, bw - 1), by1), fill=_PAL[int(60 + f * 195)])
+    pk = sp["peak"] or amp
+    d.line([(gx0 + (i + 0.5) * bw, by1 - min(1.0, a / sc) * (by1 - by0)) for i, a in enumerate(pk)], fill=TEXT, width=1)
+    # waterfall (newest row on top)
+    wy0, wy1 = by1 + 6, y1 - 20
+    rows = list(sp["rows"])
+    wf = Image.new("P", (n, len(rows))); wf.putpalette([c for rgb in _PAL for c in rgb])
+    wf.putdata([min(255, int(255 * min(1.0, a / sc))) for r in rows for a in r])
+    img.paste(wf.convert("RGB").resize((int(gx1 - gx0), wy1 - wy0), Image.NEAREST), (gx0, wy0))
+    d.text((gx0, y1 - 16), "subcarrier 1", font=font(10), fill=FAINT)
+    d.text(((gx0 + gx1) // 2, y1 - 16), "%d subcarriers  ·  %d windows  ·  %.0f dBm" % (n, len(rows), st.get("rssi", 0)),
+           font=font(10), fill=FAINT, anchor="ma")
+    d.text((gx1, y1 - 16), str(n), font=font(10), fill=FAINT, anchor="ra")
+
+
 def render(status, col, now=None):
     img = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(img)
     now = now or time.localtime(); s = col.data.get("sys") or {}; g = col.data.get("gps"); lab = col.data.get("label")
@@ -217,14 +276,14 @@ def render(status, col, now=None):
             pts = [(24 + i * (352 / (len(vals) - 1)), 466 - (v - lo) / sp * 14) for i, v in enumerate(vals)]
             d.line(pts, fill=TEAL if not moving else FAINT, width=1)
 
-    # CAMERAS (x 400..792): the SkyViper is landscape since 2026-09-24 (turned so the ceiling is out of view)
-    camera(img, d, (400, 42, 792, 272), SKYVIPER, "SKYVIPER · C5 node")
+    # SPECTRUM (x 400..792, y 42..272) - where the SkyViper window was until 2026-09-29
+    spectrum(img, d, (400, 42, 792, 272), status, live)
     camera(img, d, (400, 280, 596, 424), PICAM, "PI 5 · ultrawide")
     card(d, (604, 280, 792, 424), "VISION  ·  home PC", GREEN)
     if lab and lab.get("t") and time.time() - lab["t"] < 30:
         p = int(lab.get("people") or 0); pc = lab.get("per_camera") or {}
         d.text((618, 302), "%d %s" % (p, "person" if p == 1 else "people"), font=font(22, True), fill=GREEN if p else DIM)
-        d.text((618, 332), "SkyViper %s  ·  ultrawide %s" % (pc.get("skyviper", "-"), pc.get("pi-ultrawide", "-")), font=font(11), fill=DIM)
+        d.text((618, 332), "ultrawide %s" % pc.get("pi-ultrawide", "-"), font=font(11), fill=DIM)
         mv = lab.get("moving")
         d.text((618, 352), "moving" if mv else "still" if mv is not None else "motion -", font=font(13, True),
                fill=AMBER if mv else DIM)
@@ -245,7 +304,7 @@ def render(status, col, now=None):
     # feeds: one light each
     d.rounded_rectangle((400, 432, 792, 472), radius=10, fill=PANEL)
     feeds = []
-    for name, path in (("SkyViper", SKYVIPER), ("Pi cam", PICAM)):
+    for name, path in (("Pi cam", PICAM),):
         try: ok = time.time() - os.path.getmtime(path) < 5
         except OSError: ok = False
         feeds.append((name, GREEN if ok else RED))
