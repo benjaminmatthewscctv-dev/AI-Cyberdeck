@@ -3,8 +3,10 @@
 //   read_sensors() -> "temperature,humidity,ax,ay,az,gx,gy,gz,flags"   flags: bit0 = thermo present, bit1 = movement present
 //   read_gps()     -> "fix,lat,lon,alt_m,sats,knots,course,hhmmss,ddmmyy,baud,proto,frames,raw,compass,heading,mx,my,mz,i2c,
 //                       visible,best_cno,msgs"   (0.5: satellites heard with a signal, the strongest C/N0 in dB-Hz, NAV ids seen)
-//   gps_detail()   -> "ver=<sw>/<hw>;gnss=GPS+GAL+...;sats=G12:34:45 E3:28:60 ..." (0.6: module version, enabled constellations,
-//                       each satellite heard as <system><number>:<C/N0 dB-Hz>:<elevation deg>, from the newest NAV-SAT)
+//   gps_detail()   -> "ver=<sw>/<hw>;gnss=GPS+GAL+...;sats=G12:34:45 E3:28:60 ...;gal=<step>;cfg=<id:res/max/on ...>"
+//                       (0.6: module version, enabled constellations, each satellite heard as <system><number>:<C/N0 dB-Hz>:
+//                       <elevation deg>, from the newest NAV-SAT; 0.7.1: how enabling Galileo went, and the module's CFG-GNSS
+//                       blocks as gnssId:reserved channels/max channels/enabled, plus "use N" = numTrkChUse)
 // deckworker (unoq/worker) polls both a few times per second and serves them over HTTP to deckd.
 //
 // GPS module wiring (2026-09-24):  GPS TX -> D0 (RX)   GPS RX -> D1 (TX)      = Serial1 (STM32 USART1, PB7/PB6), 3.3 V logic
@@ -15,14 +17,15 @@
 // Serial1 is also Zephyr's boot console: the GPS sees a few boot messages at power-up, which it ignores.
 // 0.7: Galileo on. The module (u-blox M8, ROM CORE 3.01) ships tracking GPS+QZSS+GLONASS; Galileo adds a third full constellation,
 // which matters most where the sky is partly blocked (2026-09-29: 3 satellites heard indoors). The first CFG-GNSS answer after a
-// power-up is sent back with Galileo enabled (and BeiDou off - an M8 runs at most three major systems at once), followed by a GNSS-
-// only restart that keeps what the receiver knows (hot). RAM only, like the rest: nothing is saved on the module, so this repeats
-// at every power-up.
+// power-up is sent back with Galileo enabled (and BeiDou off - an M8 runs at most three major systems at once); only if the module
+// ACKs does a GNSS-only restart follow (hot: keeps what the receiver knows). RAM only, like the rest: nothing is saved on the module,
+// so this repeats at every power-up. 2026-09-29: the deck's module NAKs it (reserved channels 20 of 32, so not a channel limit - the
+// module does not take Galileo); since 0.7.1 a NAK ends the attempt without touching the receiver.
 #include <Arduino_RouterBridge.h>
 #include <Arduino_Modulino.h>
 #include <Wire.h>
 
-#define FW_VERSION "0.7"
+#define FW_VERSION "0.7.1"
 
 ModulinoThermo thermo;
 ModulinoMovement movement;
@@ -65,31 +68,44 @@ static void gpsSentence(char *s) {
   }
 }
 static void ubxSend(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t n);
-static bool galTried = false;
+// 0.7.1: up to 3 attempts (each CFG-GNSS answer that still shows Galileo off is one), and every step is reported in gps_detail
+// "gal=": sent N / ACK / NAK / no Galileo block / channels R>U / on / gave up.
+static int galTries = 0; static char galNote[32] = "not yet", gnssRaw[120] = "?";
 static bool enableGalileo(const uint8_t *p, uint16_t len) {       // p = a CFG-GNSS answer: 4-byte header + 8 bytes per system
-  uint8_t cfg[4 + 8 * 8]; if (len > sizeof cfg) return false;
-  memcpy(cfg, p, len); bool change = false; int reserved = 0;
+  uint8_t cfg[4 + 8 * 10]; if (len > sizeof cfg) { strcpy(galNote, "answer too long"); return false; }
+  memcpy(cfg, p, len); bool change = false, hasGal = false; int reserved = 0;
   for (int i = 0; i < cfg[3] && 4 + i * 8 + 7 < len; i++) {
     uint8_t *b = cfg + 4 + i * 8;
+    if (b[0] == 2) hasGal = true;
     if (b[0] == 2 && !(b[4] & 1)) { b[4] |= 1; if (!b[6]) b[6] = 0x01; change = true; }    // Galileo on, E1 signal
     if (b[0] == 3 && (b[4] & 1)) { b[4] &= ~1; change = true; }                             // BeiDou off (three majors at most)
   }
   for (int i = 0; i < cfg[3] && 4 + i * 8 + 7 < len; i++) if (cfg[4 + i * 8 + 4] & 1) reserved += cfg[4 + i * 8 + 1];
-  if (!change || reserved > cfg[2]) return false;                        // tracking channels reserved must fit numTrkChUse
-  ubxSend(0x06, 0x3E, cfg, len);
-  static const uint8_t rst[] = { 0x00, 0x00, 0x02, 0x00 };         // CFG-RST: keep all data (hot), controlled GNSS-only restart
-  ubxSend(0x06, 0x04, rst, 4);
+  if (!hasGal) { strcpy(galNote, "no Galileo block"); return false; }
+  if (!change) { strcpy(galNote, "on"); return false; }
+  if (reserved > cfg[2]) { snprintf(galNote, sizeof galNote, "channels %d>%d", reserved, cfg[2]); return false; }   // must fit numTrkChUse
+  ubxSend(0x06, 0x3E, cfg, len); galTries++; snprintf(galNote, sizeof galNote, "sent %d", galTries);   // restart only on ACK
   return true;                                                     // the next poll's answer shows what took effect
 }
 static void ubxOther(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   if (cls == 0x06 && id == 0x3E && len >= 4) {                    // CFG-GNSS: which constellations are enabled
-    if (!galTried) { galTried = true; if (enableGalileo(p, len)) return; }   // gnssCfg stays '?': polled again
+    { int o = snprintf(gnssRaw, sizeof gnssRaw, "use %d", p[2]);      // the raw blocks, for gps_detail "cfg="
+      for (int i = 0; i < p[3] && 4 + i * 8 + 7 < len && o < (int)sizeof gnssRaw - 14; i++) {
+        const uint8_t *b = p + 4 + i * 8; o += snprintf(gnssRaw + o, sizeof gnssRaw - o, " %d:%d/%d/%d", b[0], b[1], b[2], b[4] & 1);
+      } }
+    if (galTries < 3) { if (enableGalileo(p, len)) return; }          // gnssCfg stays '?': polled again
+    else if (strncmp(galNote, "on", 2) && strncmp(galNote, "NAK", 3)) strcpy(galNote, "gave up after 3");
     static const char *const nm[] = { "GPS", "SBAS", "GAL", "BDS", "IMES", "QZSS", "GLO" }; int o = 0; gnssCfg[0] = 0;
     for (int i = 0; i < p[3] && 4 + i * 8 + 7 < len; i++) {
       const uint8_t *b = p + 4 + i * 8;
       if ((b[4] & 1) && b[0] < 7 && o < (int)sizeof gnssCfg - 6) o += snprintf(gnssCfg + o, sizeof gnssCfg - o, "%s%s", o ? "+" : "", nm[b[0]]);
     }
     if (!o) strcpy(gnssCfg, "none");
+  } else if (cls == 0x05 && len >= 2 && p[0] == 0x06 && p[1] == 0x3E) {   // ACK-ACK / ACK-NAK for our CFG-GNSS
+    snprintf(galNote, sizeof galNote, "%s (try %d)", id == 0x01 ? "ACK" : "NAK", galTries);
+    if (id == 0x01) {                                              // accepted: GNSS-only restart (hot, keeps what it knows)
+      static const uint8_t rst[] = { 0x00, 0x00, 0x02, 0x00 }; ubxSend(0x06, 0x04, rst, 4);
+    } else galTries = 3;   // refused (2026-09-29: this module NAKs Galileo): leave it as it is, no retries, no restarts
   } else if (cls == 0x0A && id == 0x04 && len >= 40) {             // MON-VER: software (30 chars) and hardware (10) version
     char sw[31], hw[11]; memcpy(sw, p, 30); sw[30] = 0; memcpy(hw, p + 30, 10); hw[10] = 0;
     snprintf(monVer, sizeof monVer, "%s/%s", sw, hw);
@@ -227,7 +243,8 @@ String read_gps() {
   return String(b);
 }
 String gps_detail() {
-  String r = "ver="; r += monVer; r += ";gnss="; r += gnssCfg; r += ";sats="; r += svList[0] ? svList : "none"; return r;
+  String r = "ver="; r += monVer; r += ";gnss="; r += gnssCfg; r += ";sats="; r += svList[0] ? svList : "none";
+  r += ";gal="; r += galNote; r += ";cfg="; r += gnssRaw; return r;
 }
 String mcu_version() { return String("mcu_sensors " FW_VERSION); }
 bool set_led(bool on) { if (on) { pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); } else pinMode(LED_BUILTIN, INPUT); return on; }   // the pin is left floating (LED dark) unless asked

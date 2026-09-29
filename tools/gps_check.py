@@ -45,7 +45,7 @@ def main():
             t0 = time.time(); row = {"t": round(t0, 1), "ok": 0}
             try:
                 d = get(a.url); g = d.get("gps") or {}; m = d.get("move") or {}
-                sats = (g.get("detail") or "").split("sats=")[-1].split()
+                sats = (g.get("detail") or "").split("sats=")[-1].split(";")[0].split()
                 row.update(ok=1, fix=g.get("fix"), sats=g.get("sats"), visible=g.get("visible"), best_cno=g.get("best_cno"),
                            no_elev=sum(1 for s in sats if s.endswith(":-91")), lat=g.get("lat"), lon=g.get("lon"), alt=g.get("alt"),
                            knots=g.get("knots"), course=g.get("course"), heading=g.get("heading"),
@@ -60,7 +60,7 @@ def main():
 
 
 def report(rows, a):
-    ok = [r for r in rows if r["ok"]]
+    ok = [r for r in rows if r["ok"] and r.get("fix") is not None]      # (no gps block: the sketch was being flashed)
     span = (rows[-1]["t"] - rows[0]["t"]) / 60 if len(rows) > 1 else 0
     print("GPS check: %d samples over %.1f min (%d unanswered)" % (len(rows), span, len(rows) - len(ok)))
     if not ok: return

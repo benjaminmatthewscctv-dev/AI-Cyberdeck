@@ -32,7 +32,10 @@ VERSION = "0.2"
 SOCKET = os.environ.get("DECK_ROUTER_SOCKET", "/var/run/arduino-router.sock")
 RESET_CMD = os.environ.get("DECK_MCU_RESET", "/opt/openocd/bin/arduino-reset.sh")
 # A reset alone often does not bring the sketch's Bridge methods back after a cold boot; reflashing always has. So the watchdog
-# escalates rather than resetting forever. Set DECK_MCU_REFLASH empty to disable.
+# escalates rather than resetting forever. Set DECK_MCU_REFLASH empty to disable (the reset step still runs).
+# Compiling on the board is heavy: on 2026-09-29 the UNO Q browned out mid-build and rebooted into a reflash loop. Since then Pansie
+# runs with an upload-only command instead (drop-in deckworker.service.d/reflash-prebuilt.conf): the sketch is built on a PC
+# (arduino-cli compile --output-dir) and the binaries copied to ~/mcu_build, so a reflash is just the ~20 s upload.
 REFLASH_CMD = os.environ.get("DECK_MCU_REFLASH", "cd ~/cyberdeck-src && arduino-cli compile --upload -b arduino:zephyr:unoq mcu_sensors")
 PORT = int(os.environ.get("DECK_WORKER_PORT", "8090"))
 POLL_HZ = float(os.environ.get("DECK_WORKER_POLL_HZ", "5"))
@@ -197,7 +200,7 @@ class Sensors(threading.Thread):
                 # After a cold power-up the sketch's registration sometimes never lands. Reset first, reflash if that did not take.
                 down_since = down_since or time.time(); down_for = time.time() - down_since
                 if "not available" in str(e):
-                    if down_for > 90 and time.time() - self.last_reflash > 900: self.reflash_mcu("still missing after a reset")
+                    if down_for > 90 and REFLASH_CMD and time.time() - self.last_reflash > 900: self.reflash_mcu("still missing after a reset")
                     elif down_for > 25 and time.time() - self.last_reset > 90: self.reset_mcu("methods missing")
 
 
