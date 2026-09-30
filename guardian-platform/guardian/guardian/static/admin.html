@@ -521,6 +521,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       const models = n.models || [];
       const modelSel = el("select", {}, ...(models.length ? models : [n.model]).map(m => el("option", { value: m, selected: m === n.model ? "" : null }, m)));
       if (!models.includes(n.model)) modelSel.prepend(el("option", { value: n.model, selected: "" }, n.model));
+      modelSel.value = n.model;
       const urlIn = el("input", { value: n.base_url });
       return el("div", { class: `node${on ? " active" : ""}` },
         el("div", { class: "title" }, el("b", {}, n.label), el("span", { class: `pill ${n.alive ? "ok" : n.alive === false ? "bad" : ""}` }, n.alive ? "reachable" : n.alive === false ? `unreachable (${n.detail || ""})` : "unknown")),
