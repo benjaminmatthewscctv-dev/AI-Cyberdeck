@@ -120,5 +120,7 @@ learn. The home PC is also the analysis environment (the private key lives in
    `:8080`), judges through deckrouter on `:8100`, and seals to the home PC's analysis key.
 3. **Make them peers**: on each node's `/admin` -> Peers, mint a token for the other and add the other
    as a peer (`http://100.101.188.108:8080` <-> `http://deckhub:8081`). The home PC's token for the Pi is
-   already in `%LOCALAPPDATA%\guardian-sentinel\peer-token-for-pi5.txt`. "Sync now" on either side.
+   already in `%LOCALAPPDATA%\guardian-sentinel\peer-token-for-pi5.txt`; `deploy/pi/pair.sh` does the Pi's
+   half in one command. After that every node pulls from its peers every `PEER_SYNC_HOURS` (default 6)
+   on its own; "Sync now" is for impatience.
 4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.

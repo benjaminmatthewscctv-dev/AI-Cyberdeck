@@ -37,6 +37,7 @@ Routes
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -83,6 +84,7 @@ _HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[
 _HEX64 = re.compile(r"^[a-f0-9]{64}$")
 JOB_LOG_LINES = 400
 MAX_JOBS = 40
+PEER_SYNC_HOURS = float(os.environ.get("PEER_SYNC_HOURS", "6") or 0)   # 0 turns the automatic sync off
 FEED_NAMES = ("phishtank", "openphish", "urlhaus", "tranco")
 
 # Built-in AI nodes: any OpenAI-compatible server. Base URLs and models can be changed from the page.
@@ -841,12 +843,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             raise HTTPException(404, "No such token")
         return {"ok": True}
 
-    @adm.post("/peers/{peer_id}/sync")
-    async def sync_peer(peer_id: int):
-        row = conn.execute("SELECT name, url, token FROM peers WHERE id=?", (peer_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "No such peer")
-        name, url, token = row
+    async def do_sync(peer_id: int, name: str, url: str, token: str, actor: str = "dashboard") -> dict:
         http = getattr(ctx.detector, "api_client", None)
         if http is None:
             raise HTTPException(503, "no HTTP client")
@@ -867,8 +864,36 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
         conn.commit()
         clusters = getattr(app.state, "clusters", None)
         if clusters is not None:
-            clusters.audit("dashboard", "peer_sync", f"{name}: {result[:150]}")
+            clusters.audit(actor, "peer_sync", f"{name}: {result[:150]}")
         return {"ok": True, "peer": name, "result": res}
+
+    @adm.post("/peers/{peer_id}/sync")
+    async def sync_peer(peer_id: int):
+        row = conn.execute("SELECT name, url, token FROM peers WHERE id=?", (peer_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "No such peer")
+        return await do_sync(peer_id, *row)
+
+    async def _peer_sync_loop():
+        """Pull from every peer on a schedule, so both nodes learn from each other's labels and deep
+        verdicts without anyone pressing a button. Failures are recorded on the peer row, not raised."""
+        while True:
+            await asyncio.sleep(PEER_SYNC_HOURS * 3600)
+            for pid, name, url, token in conn.execute("SELECT id, name, url, token FROM peers").fetchall():
+                try:
+                    await do_sync(pid, name, url, token, actor="scheduler")
+                except HTTPException as exc:
+                    log.warning("peer sync %s failed: %s", name, exc.detail)
+                except Exception:   # pragma: no cover
+                    log.exception("peer sync %s failed", name)
+
+    if PEER_SYNC_HOURS > 0:
+        @app.on_event("startup")
+        async def _start_peer_sync():
+            try:
+                asyncio.get_running_loop().create_task(_peer_sync_loop())
+            except RuntimeError:   # pragma: no cover
+                pass
 
     @adm.post("/import")
     def import_export(body: ImportBody):
