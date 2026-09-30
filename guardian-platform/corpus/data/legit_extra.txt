@@ -1,0 +1,21 @@
+# Sites the target users actually visit. Add your own bank, credit union, utility, pharmacy.
+https://mail.google.com/
+https://outlook.live.com/
+https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go
+https://weather.com/
+https://www.aarp.org/
+https://www.amazon.com/
+https://www.att.com/
+https://www.chase.com/
+https://www.cvs.com/
+https://www.facebook.com/
+https://www.huntsvilleal.gov/
+https://www.huntsvilleutilities.com/
+https://www.irs.gov/
+https://www.medicare.gov/
+https://www.redstonefcu.org/
+https://www.regions.com/
+https://www.ssa.gov/myaccount/
+https://www.usps.com/
+https://www.walgreens.com/
+https://www.xfinity.com/

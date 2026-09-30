@@ -1,0 +1,164 @@
+import { call, settings, registeredDomain } from "./api.js";
+
+// ---------------------------------------------------------------- cache
+// Verdicts are cached per *host*, not per registered domain: on shared apexes (github.io, pages.dev,
+// sites.google.com…) every sibling is a different site. Policy overrides from the household are
+// per registered domain, which is what the dashboard edits. Allowed hosts cache long, blocks short
+// (so an approval from the trusted contact takes effect quickly).
+const TTL = { allow: 6 * 3600e3, warn: 3600e3, block: 300e3, hold: 60e3 };
+const cache = new Map();          // host -> {verdict, exp}
+let policy = { allow: [], block: [], exp: 0 };
+
+async function refreshPolicy() {
+  try {
+    const p = await call("/api/ext/policy");
+    policy = { allow: Array.isArray(p.allow) ? p.allow : [], block: Array.isArray(p.block) ? p.block : [],
+               exp: Date.now() + (Number(p.ttl) || 900) * 1000 };
+  } catch (_) { /* keep the old one */ }
+}
+
+function skipHost(host) {
+  return !host || host === "localhost" || /^(\d+\.){3}\d+$/.test(host) || host.startsWith("[") || host.endsWith(".local");
+}
+
+async function verdictFor(url) {
+  let host;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
+  if (skipHost(host)) return null;
+  const dom = registeredDomain(host);
+  if (policy.exp < Date.now()) await refreshPolicy();
+  if (policy.allow.includes(dom)) return { action: "allow", score: 0, category: "override" };
+  if (policy.block.includes(dom)) return { action: "block", score: 100, category: "override",
+    page: { headline: "This site was blocked by your trusted contact", reasons: [], advice: "Ask them if you think this is a mistake." } };
+
+  const hit = cache.get(host);
+  if (hit && hit.exp > Date.now()) return hit.verdict;
+  try {
+    const v = await call("/api/ext/check", { url, context: "navigation" });
+    if (cache.size > 2000) cache.clear();
+    cache.set(host, { verdict: v, exp: Date.now() + (TTL[v.action] || TTL.allow) });
+    return v;
+  } catch (e) {
+    return null;      // fail open: DNS filtering is still underneath us
+  }
+}
+
+// ---------------------------------------------------------------- local agent feed
+// If the desktop sentinel is running, tell it what the browser sees: site (origin + path, never the
+// query), search, download, field *type*. Loopback only, authenticated with the per-install secret
+// from `python -m sentinel hook`; silently absent when the agent isn't installed.
+const SEARCH = /^(?:www\.)?(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.yahoo\.com)$/i;
+async function agent(ev) {
+  const { agentEnabled, agentPort, agentSecret } = await chrome.storage.local.get({ agentEnabled: false, agentPort: 8377, agentSecret: "" });
+  if (!agentEnabled || !agentSecret) return;
+  try {
+    await fetch(`http://127.0.0.1:${agentPort}/event`, { method: "POST",
+      headers: { "content-type": "application/json", "x-guardian-hook": agentSecret },
+      body: JSON.stringify(ev), signal: AbortSignal.timeout(800) });
+  } catch (_) {}
+}
+function feedNavigation(url, verdict) {
+  let u; try { u = new URL(url); } catch (_) { return; }
+  if (SEARCH.test(u.hostname)) {
+    const q = u.searchParams.get("q") || u.searchParams.get("p") || "";
+    if (q) return agent({ kind: "search", query: q.slice(0, 200) });
+  }
+  agent({ kind: "nav", url: u.origin + u.pathname, verdict: verdict?.action || null });
+}
+
+function blockPage(data) {
+  return chrome.runtime.getURL("blocked.html") + "#" + encodeURIComponent(JSON.stringify(data));
+}
+
+// ---------------------------------------------------------------- navigation
+// Top-level navigations and sub-frames are both checked: a scam kit iframed into an allowed page is
+// still a scam kit. Only the top frame feeds the local agent.
+chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
+  const { enabled } = await settings();
+  if (!enabled) return;
+  const v = await verdictFor(d.url);
+  if (d.frameId === 0) feedNavigation(d.url, v);
+  if (!v) return;
+  if (d.frameId === 0) setBadge(d.tabId, v);
+  if (v.action === "block" || v.action === "hold") {
+    let dom = "";
+    try { dom = registeredDomain(new URL(d.url).hostname); } catch (_) {}
+    chrome.tabs.update(d.tabId, { url: blockPage({
+      headline: v.page?.headline, reasons: v.page?.reasons || v.reasons || [], advice: v.page?.advice,
+      action: v.action, domain: dom, frame: d.frameId !== 0 }) });
+  }
+}, { url: [{ schemes: ["http", "https"] }] });
+
+function setBadge(tabId, v) {
+  const map = { allow: ["", "#2f7d4f"], warn: ["!", "#b8860b"], block: ["✕", "#a3231f"], hold: ["…", "#a3231f"] };
+  const [text, color] = map[v.action] || ["", "#2f7d4f"];
+  chrome.action.setBadgeText({ tabId, text });
+  chrome.action.setBadgeBackgroundColor({ tabId, color });
+}
+
+// ---------------------------------------------------------------- messages from content.js and our own pages
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "dom-signals" && sender.tab) {
+    call("/api/ext/report", { url: sender.tab.url, signals: msg.signals, title: msg.title })
+      .then((r) => {
+        if (r.held) {
+          try { cache.delete(new URL(sender.tab.url).hostname.toLowerCase()); } catch (_) {}
+          let dom = ""; try { dom = registeredDomain(new URL(sender.tab.url).hostname); } catch (_) {}
+          chrome.tabs.update(sender.tab.id, { url: blockPage({ headline: "This page was held for review", reasons: msg.labels,
+            advice: "Your trusted contact has been told. They can allow it if it's genuine.", action: "hold", domain: dom }) });
+        }
+        reply(r);
+      })
+      .catch(() => reply({ ok: false }));
+    return true;
+  }
+  if (msg.type === "status") {
+    settings().then((s) => reply({ linked: !!(s.server && s.token), enabled: s.enabled, server: s.server }));
+    return true;
+  }
+  if (msg.type === "field-focus" && sender.tab) agent({ kind: "field_focus", field: String(msg.field || "").slice(0, 20) });
+  if (msg.type === "alert-page" && sender.tab) agent({ kind: "alert_page", title: String(msg.title || "").slice(0, 160) });
+});
+
+// ---------------------------------------------------------------- downloads
+// Remote-control installers are the single most damaging thing a scam page can hand someone. Pause
+// them, always, and let the trusted contact decide. The file name is usually unknown at onCreated
+// (it arrives in onDeterminingFilename on Chrome / onChanged elsewhere), so both are watched.
+const RC = /(anydesk|teamviewer|ultraviewer|logmein|supremo|rustdesk|screenconnect|connectwise|gotoassist|splashtop|zoho ?assist|quicksupport)/i;
+const seen = new Set();
+async function stopRemoteTool(item, name) {
+  if (seen.has(item.id)) return;
+  seen.add(item.id);
+  if (seen.size > 500) seen.clear();
+  try { await chrome.downloads.cancel(item.id); } catch (_) {}
+  try { await chrome.downloads.erase({ id: item.id }); } catch (_) {}
+  try { await call("/api/ext/report", { url: item.referrer || item.url, signals: ["remote_control_download"], title: name }); } catch (_) {}
+  chrome.tabs.create({ url: blockPage({
+    headline: "A remote-control program was stopped from downloading",
+    reasons: ["Programs like this let a caller take over your computer", "No bank or tech company needs this"],
+    advice: "If someone on the phone asked you to do this, hang up. Your trusted contact has been told.",
+    action: "block", domain: "" }) });
+}
+function baseName(s) { return (s || "").split(/[\\/]/).pop().split("?")[0].slice(0, 120).toLowerCase(); }
+async function inspectDownload(item, filename) {
+  const { enabled } = await settings();
+  if (!enabled) return;
+  const name = baseName(filename || item.filename) || baseName(item.url);
+  if (name) agent({ kind: "download", name });
+  if (RC.test(name) || RC.test(baseName(item.url))) stopRemoteTool(item, name);
+}
+chrome.downloads.onCreated.addListener((item) => inspectDownload(item));
+if (chrome.downloads.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => { inspectDownload(item, item.filename); suggest(); });
+} else {
+  chrome.downloads.onChanged.addListener(async (delta) => {
+    if (!delta.filename?.current) return;
+    const [item] = await chrome.downloads.search({ id: delta.id });
+    if (item) inspectDownload(item, delta.filename.current);
+  });
+}
+
+chrome.alarms.create("policy", { periodInMinutes: 15 });
+chrome.alarms.onAlarm.addListener((a) => a.name === "policy" && refreshPolicy());
+chrome.runtime.onInstalled.addListener(() => refreshPolicy());

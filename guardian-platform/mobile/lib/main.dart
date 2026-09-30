@@ -1,0 +1,271 @@
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'api.dart';
+import 'caller_id.dart';
+import 'cues.dart';
+import 'listen_along.dart';
+
+void main() => runApp(const SecurityCenterApp());
+
+class SecurityCenterApp extends StatelessWidget {
+  const SecurityCenterApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Security Center',
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF16233A), useMaterial3: true,
+        textTheme: Typography.blackMountainView.apply(fontSizeFactor: 1.12)),
+    darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF16233A), brightness: Brightness.dark, useMaterial3: true,
+        textTheme: Typography.whiteMountainView.apply(fontSizeFactor: 1.12)),
+    home: const Home());
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  final api = Api();
+  late final CallerId callerId = CallerId(api);
+  bool ready = false;
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    api.load().then((_) => setState(() => ready = true));
+    CallerId.bind(_onIncoming);
+  }
+
+  /// Android: decide on an incoming number in <1 s.
+  Future<Map<String, dynamic>> _onIncoming(String number) async {
+    try {
+      final r = await api.lookup(number).timeout(const Duration(milliseconds: 900));
+      final cat = r['category'] as String;
+      final conf = (r['confidence'] as num).toInt();
+      return {'action': cat == 'scam' && conf >= 70 ? 'reject' : (cat == 'spam' || cat == 'robocall') ? 'silence' : 'allow',
+              'label': cat == 'unknown' ? '' : 'Security Center: reported $cat'};
+    } catch (_) { return {'action': 'allow', 'label': ''}; }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final pages = [_HomeTab(api: api, callerId: callerId), _CheckTab(api: api), _SettingsTab(api: api, onSaved: () => setState(() {}))];
+    return Scaffold(
+      body: pages[_tab],
+      bottomNavigationBar: NavigationBar(selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: 'Protect'),
+          NavigationDestination(icon: Icon(Icons.search), label: 'Check a site'),
+          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
+        ]),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ Protect tab
+class _HomeTab extends StatelessWidget {
+  final Api api; final CallerId callerId;
+  const _HomeTab({required this.api, required this.callerId});
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Security Center', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      Text(api.linked ? 'Linked and protecting this phone' : 'Not linked yet. Open Settings to link.',
+          style: t.bodyLarge?.copyWith(color: api.linked ? const Color(0xFF2F7D4F) : const Color(0xFF8A5F00))),
+      const SizedBox(height: 28),
+      _BigAction(
+        icon: Icons.hearing, title: 'Listen along to a call',
+        body: 'On a call you are not sure about? Tap here, put the call on speaker, and I will warn you the moment it sounds like a scam.',
+        label: 'Start listening',
+        onTap: () async {
+          final result = await Navigator.of(context).push<CallState>(MaterialPageRoute(builder: (_) => ListenAlongScreen(api: api)));
+          if (result != null && context.mounted) _afterCall(context, result);
+        }),
+      const SizedBox(height: 16),
+      _BigAction(
+        icon: Icons.phone_disabled, title: 'Caller warnings',
+        body: CallerId.isAndroid
+          ? 'Scam numbers reported by other members are rejected before your phone rings.'
+          : 'Numbers reported as scams show a warning label on the call screen.',
+        label: CallerId.isAndroid ? 'Turn on call screening' : 'Turn on in Settings',
+        onTap: () => callerId.requestRole()),
+      const SizedBox(height: 16),
+      _BigAction(
+        icon: Icons.language, title: 'Safe browsing',
+        body: 'Filters scam websites in every app on this phone. One-time setup, no extra app.',
+        label: 'Set up filtering',
+        onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
+      const SizedBox(height: 28),
+      Text('The family safe word', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Text('Agree on one word with your family. If anyone calls saying a relative is in trouble, ask for the word. '
+           'Scammers who clone voices cannot know it.', style: t.bodyLarge),
+    ]));
+  }
+
+  void _afterCall(BuildContext context, CallState s) {
+    if (s.score < 25) return;
+    showDialog(context: context, builder: (_) => AlertDialog(
+      title: const Text('Report that call?'),
+      content: Text('This call scored ${s.score}. Reporting the number warns other members. No recording is sent.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Not now')),
+        FilledButton(onPressed: () async {
+          final n = await _askNumber(context);
+          if (n != null && n.isNotEmpty) { try { await api.report(n, s.score >= 75 ? 'scam' : 'spam', s.score); } catch (_) {} }
+          if (context.mounted) Navigator.pop(context);
+        }, child: const Text('Report number')),
+      ]));
+  }
+
+  Future<String?> _askNumber(BuildContext context) async {
+    final c = TextEditingController();
+    return showDialog<String>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Which number called?'),
+      content: TextField(controller: c, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: '(256) 555-0100')),
+      actions: [FilledButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('Done'))]));
+  }
+}
+
+class _BigAction extends StatelessWidget {
+  final IconData icon; final String title, body, label; final VoidCallback onTap;
+  const _BigAction({required this.icon, required this.title, required this.body, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, size: 28), const SizedBox(width: 10), Expanded(child: Text(title, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)))]),
+      const SizedBox(height: 8), Text(body, style: t.bodyLarge),
+      const SizedBox(height: 14),
+      FilledButton(onPressed: onTap, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: Text(label, style: const TextStyle(fontSize: 17))),
+    ])));
+  }
+}
+
+class _DnsDialog extends StatelessWidget {
+  final String server, token;
+  const _DnsDialog({required this.server, required this.token});
+  @override
+  Widget build(BuildContext context) {
+    final host = Uri.tryParse(server)?.host ?? server;
+    final doh = '$server/dns-query/$token';
+    return AlertDialog(
+      title: const Text('Safe browsing setup'),
+      content: SingleChildScrollView(child: Text(CallerId.isAndroid
+        ? 'Android: Settings → Network & internet → Private DNS → "Private DNS provider hostname" and enter:\n\n$host\n\n'
+          'That covers every app. For per-device holds and approvals, install the WireGuard profile from the Security Center dashboard instead.'
+        : 'iPhone: install the DNS profile from the Security Center dashboard (Devices → this phone → "Install profile"). '
+          'It points Safari and every app at:\n\n$doh\n\nNothing else needs configuring.')),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it'))]);
+  }
+}
+
+// ------------------------------------------------------------------ Check tab
+class _CheckTab extends StatefulWidget {
+  final Api api;
+  const _CheckTab({required this.api});
+  @override
+  State<_CheckTab> createState() => _CheckTabState();
+}
+
+class _CheckTabState extends State<_CheckTab> {
+  final c = TextEditingController();
+  Map<String, dynamic>? r; String? err; bool busy = false;
+  Future<void> _go() async {
+    setState(() { busy = true; err = null; r = null; });
+    try { r = await widget.api.check(c.text.trim().startsWith('http') ? c.text.trim() : 'https://${c.text.trim()}'); }
+    catch (e) { err = e.toString(); }
+    setState(() => busy = false);
+  }
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final action = r?['action'] as String?;
+    final color = switch (action) { 'block' || 'hold' => const Color(0xFFA3231F), 'warn' => const Color(0xFF8A5F00), 'allow' => const Color(0xFF2F7D4F), _ => null };
+    return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Check a site or link', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text('Someone sent you a link? Paste it here before you open it.', style: t.bodyLarge),
+      const SizedBox(height: 16),
+      TextField(controller: c, keyboardType: TextInputType.url, decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'paste the link'), onSubmitted: (_) => _go()),
+      const SizedBox(height: 12),
+      FilledButton(onPressed: busy || !widget.api.linked ? null : _go, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+        child: Text(busy ? 'Checking…' : widget.api.linked ? 'Check it' : 'Link this phone first')),
+      const SizedBox(height: 20),
+      if (err != null) Text(err!, style: t.bodyLarge?.copyWith(color: const Color(0xFFA3231F))),
+      if (r != null) Card(color: color?.withValues(alpha: .12), child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(switch (action) { 'block' || 'hold' => 'Do not open this', 'warn' => 'Be careful with this', _ => 'Looks fine' },
+             style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: color)),
+        for (final reason in (r!['reasons'] as List? ?? [])) Padding(padding: const EdgeInsets.only(top: 6), child: Text('• $reason', style: t.bodyLarge)),
+      ]))),
+    ]));
+  }
+}
+
+// ------------------------------------------------------------------ Settings tab
+class _SettingsTab extends StatefulWidget {
+  final Api api; final VoidCallback onSaved;
+  const _SettingsTab({required this.api, required this.onSaved});
+  @override
+  State<_SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<_SettingsTab> {
+  late final s = TextEditingController(text: widget.api.server);
+  late final k = TextEditingController(text: widget.api.token);
+  String status = '';
+  Future<void> _save() async {
+    await widget.api.save(s.text, k.text);
+    setState(() => status = 'Testing…');
+    try { await widget.api.test(); setState(() => status = 'Linked'); } catch (e) { setState(() => status = e.toString()); }
+    widget.onSaved();
+  }
+  Future<void> _scan() async {
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanScreen()));
+    if (code == null) return;
+    // QR payload from the dashboard: {"server": "...", "token": "gd_..."}
+    final m = RegExp(r'"server"\s*:\s*"([^"]+)".*"token"\s*:\s*"([^"]+)"', dotAll: true).firstMatch(code);
+    if (m != null) { s.text = m.group(1)!; k.text = m.group(2)!; await _save(); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Link this phone', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text('In Security Center, open Devices and choose "Link a phone". Scan the code it shows, or type it in.', style: t.bodyLarge),
+      const SizedBox(height: 16),
+      FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan link code'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))),
+      const SizedBox(height: 24),
+      TextField(controller: s, decoration: const InputDecoration(labelText: 'Security Center address', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: k, obscureText: true, decoration: const InputDecoration(labelText: 'Link code', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      OutlinedButton(onPressed: _save, child: const Text('Save and test')),
+      const SizedBox(height: 8), Text(status, style: t.bodyLarge),
+      const SizedBox(height: 32),
+      Text('Privacy', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Text('Listen-along uses your phone\'s own speech recognition. Call audio is never recorded or uploaded. '
+           'If a call looks like a scam, only a short description reaches your trusted contact, never the recording or the number.\n\n'
+           'Some US states require both people on a call to consent to recording. Listen-along does not record, '
+           'but if you are unsure, tell the caller you are using a scam-check tool.', style: t.bodyLarge),
+    ]));
+  }
+}
+
+class _ScanScreen extends StatelessWidget {
+  const _ScanScreen();
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan the link code')),
+    body: MobileScanner(onDetect: (cap) {
+      final v = cap.barcodes.firstOrNull?.rawValue;
+      if (v != null) Navigator.of(context).pop(v);
+    }));
+}

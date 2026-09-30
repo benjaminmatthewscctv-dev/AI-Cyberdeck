@@ -1,0 +1,16 @@
+# Hand-written examples of the shapes you expect. Real feeds replace these; keep for regression.
+http://203.0.113.7/wellsfargo/login
+http://apple.com@203.0.113.9/id
+https://amazon-refund-center-claim.site/
+https://anydesk-download-support.xyz/
+https://att-billing-suspend.support/
+https://chase-secure-alert.online/verify
+https://docs.google.com/forms/d/e/1FAIpQLSd/viewform?login=chase
+https://irs-tax-refund-portal.com/claim
+https://medicare-benefits-update.live/
+https://microsoft-helpdesk-247.top/
+https://norton-renewal-invoice.click/
+https://paypal.com.account-verify.xyz/login
+https://regions-bank-alerts.weebly.com/
+https://secure-paypal-login-verify.com/
+https://xn--pypal-4ve.com/

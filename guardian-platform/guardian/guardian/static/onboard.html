@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Security Center — Set up</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root { --ground: #EEF2F5; --surface: #FFFFFF; --ink: #16202C; --muted: #5D6A7A; --line: #D3DAE2; --hold: #D99A1E; --hold-tint: #FBEFD3;
+  --stop: #B42318; --clear: #2F7A4B; --clear-tint: #DDF1E3; --focus: #2462C7;
+  --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0;
+  --line: #2A3642; --hold-tint: #3A2E12; --stop: #F07166; --clear: #6CC08E; --clear-tint: #14301E; --focus: #7EA8F0; } }
+:root[data-theme="dark"] { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642; --hold-tint: #3A2E12;
+  --stop: #F07166; --clear: #6CC08E; --clear-tint: #14301E; --focus: #7EA8F0; }
+*, *::before, *::after { box-sizing: inherit; } [hidden] { display: none !important; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 400 17px/1.55 var(--font); -webkit-text-size-adjust: 100%; }
+main { max-width: 640px; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 8px; }
+h2 { font-size: 1.125rem; font-weight: 800; margin: 28px 0 8px; }
+p { margin: 0 0 12px; } .muted { color: var(--muted); } .small { font-size: .9rem; }
+label { display: block; font-weight: 600; margin: 14px 0 6px; }
+input, select { font: inherit; color: inherit; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 1.05rem; }
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; padding: 12px 18px; font-weight: 700; border: 1px solid var(--line); background: var(--surface); font-size: 1.05rem; }
+button.primary { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+button.small { padding: 6px 12px; font-size: .9rem; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 18px; }
+.err { color: var(--stop); font-weight: 600; margin-top: 10px; min-height: 1.4em; }
+
+/* progress: a plain sentence list, the current step is the only bold one */
+.progress { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 28px; padding: 0; list-style: none; color: var(--muted); }
+.progress li.done::before { content: "✓ "; color: var(--clear); }
+.progress li.now { color: var(--ink); font-weight: 800; }
+
+.plans { display: grid; gap: 12px; margin-top: 8px; }
+.plan { border: 2px solid var(--line); border-radius: 12px; padding: 16px; display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; cursor: pointer; background: var(--surface); }
+.plan.chosen { border-color: var(--ink); }
+.plan .price { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; grid-row: span 2; align-self: center; }
+.plan .name { font-weight: 800; }
+.tabs { display: flex; gap: 6px; margin-bottom: 18px; }
+.tabs button { flex: 1; } .tabs button[aria-selected="true"] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 1.15rem; word-break: break-all; }
+.dev { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); gap: 10px; }
+.qr { width: 180px; height: 180px; image-rendering: pixelated; border-radius: 8px; background: #fff; }
+.ok { background: var(--clear-tint); color: var(--clear); padding: 12px 14px; border-radius: 10px; font-weight: 600; }
+details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; } summary { font-weight: 700; cursor: pointer; }
+ol { padding-left: 1.2em; } ol li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <ol class="progress" id="progress"></ol>
+  <section id="s-account" hidden>
+    <h1>Protect your family from scams</h1>
+    <p class="muted">One account for the whole household. The person who sets this up approves anything suspicious — usually the adult child, not the parent.</p>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="signup">Create account</button>
+      <button role="tab" aria-selected="false" data-tab="login">Sign in</button>
+      <button role="tab" aria-selected="false" data-tab="accept">I have an invite</button>
+    </div>
+    <form id="f-signup">
+      <label for="hn">Household name</label><input id="hn" placeholder="The Matthews" required maxlength="60">
+      <label for="su-name">Your name</label><input id="su-name" placeholder="Ben" maxlength="60">
+      <label for="su-email">Email</label><input id="su-email" type="email" required autocomplete="email">
+      <label for="su-pw">Password (10+ characters)</label><input id="su-pw" type="password" required minlength="10" autocomplete="new-password">
+      <div class="row"><button class="primary">Create account</button></div><div class="err"></div>
+    </form>
+    <form id="f-login" hidden>
+      <label for="li-email">Email</label><input id="li-email" type="email" required autocomplete="email">
+      <label for="li-pw">Password</label><input id="li-pw" type="password" required autocomplete="current-password">
+      <div class="row"><button class="primary">Sign in</button></div><div class="err"></div>
+    </form>
+    <form id="f-accept" hidden>
+      <label for="ac-code">Invite code</label><input id="ac-code" required placeholder="from the person who set this up">
+      <label for="ac-email">Your email</label><input id="ac-email" type="email" required autocomplete="email">
+      <label for="ac-pw">Choose a password (10+ characters)</label><input id="ac-pw" type="password" required minlength="10" autocomplete="new-password">
+      <div class="row"><button class="primary">Join household</button></div><div class="err"></div>
+    </form>
+  </section>
+
+  <section id="s-plan" hidden>
+    <h1>Choose a plan</h1>
+    <p class="muted">Change or cancel any time. Free stays free.</p>
+    <div class="plans" id="plans"></div>
+    <div class="row"><button class="primary" id="plan-go">Continue</button></div><div class="err"></div>
+  </section>
+
+  <section id="s-contact" hidden>
+    <h1>Who should be told?</h1>
+    <p class="muted">When a site or call looks like a scam, this person gets a notification that names the device and the kind of threat — never the site or number — and can allow or block it.</p>
+    <form id="f-contact">
+      <label for="c-name">Trusted contact's name</label><input id="c-name" required maxlength="60" placeholder="Ben">
+      <label for="c-topic">Notification topic (the ntfy app on their phone subscribes to this)</label><input id="c-topic" maxlength="80" placeholder="e.g. matthews-guardian">
+      <div class="row"><button class="primary">Save contact</button><button type="button" id="c-invite">Invite them by code instead</button></div><div class="err"></div>
+    </form>
+    <div id="c-invite-out" hidden><p>Send this code. It lets them sign in and approve holds; it expires in 7 days.</p><div class="code" id="c-code"></div></div>
+    <div class="row"><button id="c-skip">Skip for now</button></div>
+  </section>
+
+  <section id="s-devices" hidden>
+    <h1>Link the devices to protect</h1>
+    <p class="muted">Each phone or browser gets its own link code. Scan the QR with the Security Center app, or paste the code into the browser extension's settings.</p>
+    <form id="f-device" class="row">
+      <input id="d-name" placeholder="Mom's iPhone" maxlength="60" required style="flex:1 1 200px">
+      <select id="d-kind" style="width:auto"><option value="phone">Phone app</option><option value="extension">Browser extension</option><option value="agent">Desktop sentinel</option></select>
+      <button class="primary">Make link code</button>
+    </form>
+    <div class="err" id="d-err"></div>
+    <div id="d-new" hidden><div class="row"><img class="qr" id="d-qr" alt="link code QR"><div style="flex:1"><div class="code" id="d-code"></div><p class="small muted" style="margin-top:8px">Shown once. Make a new one if it's lost.</p></div></div></div>
+    <div id="d-list"></div>
+    <p class="small muted" id="d-limit"></p>
+    <div class="row"><button class="primary" id="d-go">Continue</button></div>
+  </section>
+
+  <section id="s-dns" hidden>
+    <h1>Turn on protection</h1>
+    <p class="muted">Protection works at the network level, so it covers every app — not just the browser. Pick each device's type.</p>
+    <details open><summary>Android phone or tablet</summary><ol>
+      <li>Settings → Network &amp; internet → Private DNS</li><li>Choose <em>Private DNS provider hostname</em></li><li>Enter <span class="code" id="dns-host"></span></li></ol></details>
+    <details><summary>iPhone or iPad</summary><ol><li>Open <a id="dns-ios" href="#">this profile link</a> in Safari and install it</li><li>Settings → General → VPN &amp; Device Management → install</li></ol>
+      <p class="small muted">Or use the WireGuard option in the Security Center app for full coverage away from home.</p></details>
+    <details><summary>Windows or Mac with the browser extension</summary><ol><li>Install the extension and paste the link code</li><li>Optional: Settings → Network → DNS → <em>Encrypted (DNS over HTTPS)</em> → template <span class="code" id="dns-doh"></span></li></ol></details>
+    <details><summary>Whole home (router)</summary><p>Point the router's DHCP DNS at the box's WireGuard or LAN address from the household dashboard. Every device on the Wi-Fi is then covered without touching it.</p></details>
+    <div class="row"><button class="primary" id="dns-go">Done — I've set it up</button><button id="dns-skip">I'll do this later</button></div>
+  </section>
+
+  <section id="s-done" hidden>
+    <h1>You're set up</h1>
+    <div class="ok" id="done-summary"></div>
+    <h2>What happens now</h2>
+    <p>Known scam sites are blocked instantly. Suspicious ones are held and your trusted contact is asked. Allowed sites are never logged.</p>
+    <div class="row"><a href="/"><button class="primary">Open the household dashboard</button></a><button id="done-invite">Invite a family member</button><button id="done-portal" hidden>Manage billing</button></div>
+    <div id="done-code" hidden style="margin-top:14px"><div class="code" id="done-code-val"></div></div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail?.[0]?.msg || j.detail || r.statusText);
+  return j;
+}
+const LABELS = { account: 'Account', plan: 'Plan', contact: 'Trusted contact', devices: 'Devices', dns: 'Protection on', done: 'Done' };
+let me = null, chosenPlan = 'family';
+
+function show(step) {
+  document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== 's-' + step);
+  const steps = Object.keys(LABELS), i = steps.indexOf(step);
+  $('#progress').innerHTML = steps.map((s, j) => `<li class="${j < i ? 'done' : j === i ? 'now' : ''}">${LABELS[s]}</li>`).join('');
+  window.scrollTo(0, 0);
+}
+function withErr(form, fn) {
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); const err = form.querySelector('.err') || $('#d-err'); err.textContent = '';
+    const b = form.querySelector('button.primary'); b.disabled = true;
+    try { await fn(); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
+  });
+}
+document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => {
+  document.querySelectorAll('[role=tab]').forEach(x => x.setAttribute('aria-selected', x === t));
+  ['signup', 'login', 'accept'].forEach(k => $('#f-' + k).hidden = k !== t.dataset.tab);
+});
+
+async function load() {
+  const inv = new URLSearchParams(location.search).get('invite');
+  try { me = await api('/api/accounts/me'); } catch { me = null; }
+  if (!me) {
+    show('account');
+    if (inv) { document.querySelector('[data-tab=accept]').click(); $('#ac-code').value = inv; }
+    return;
+  }
+  const step = me.household.step === 'done' ? 'done' : me.household.step;
+  // step names mark the LAST completed step; the page shows the next one
+  const next = { plan: 'plan', contact: 'devices', devices: 'dns', dns: 'done', done: 'done', account: 'plan' }[step] || 'plan';
+  if (step === 'plan' && me.household.plan === 'free' && !new URLSearchParams(location.search).get('paid') && me.contacts.length === 0) { renderPlans(); show('plan'); return; }
+  if (next === 'plan') { renderPlans(); show('plan'); }
+  else if (me.contacts.length === 0 && next !== 'done') { show('contact'); }
+  else if (next === 'devices') { await renderDevices(); show('devices'); }
+  else if (next === 'dns') { renderDns(); show('dns'); }
+  else { renderDone(); show('done'); }
+}
+
+withErr($('#f-signup'), async () => {
+  await api('/api/accounts/signup', { household_name: $('#hn').value, name: $('#su-name').value, email: $('#su-email').value, password: $('#su-pw').value });
+  load();
+});
+withErr($('#f-login'), async () => { await api('/api/accounts/login', { email: $('#li-email').value, password: $('#li-pw').value }); load(); });
+withErr($('#f-accept'), async () => {
+  await api('/api/accounts/accept', { code: $('#ac-code').value.trim(), email: $('#ac-email').value, password: $('#ac-pw').value }); load();
+});
+
+async function renderPlans() {
+  const { plans } = await api('/api/billing/plans');
+  chosenPlan = me?.household.plan && me.household.plan !== 'free' ? me.household.plan : 'family';
+  $('#plans').innerHTML = Object.entries(plans).map(([k, p]) => `<div class="plan ${k === chosenPlan ? 'chosen' : ''}" data-plan="${k}" role="button" tabindex="0">
+      <div class="name">${esc(p.label)}</div><div class="price">${p.price_month ? '$' + p.price_month + '<span class="small muted">/mo</span>' : '$0'}</div>
+      <div class="small muted">${esc(p.blurb)} Up to ${p.devices} device${p.devices === 1 ? '' : 's'}.</div></div>`).join('');
+  document.querySelectorAll('.plan').forEach(el => { const pick = () => { chosenPlan = el.dataset.plan; document.querySelectorAll('.plan').forEach(x => x.classList.toggle('chosen', x === el)); };
+    el.onclick = pick; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }; });
+}
+$('#plan-go').onclick = async () => {
+  const err = $('#s-plan .err'); err.textContent = '';
+  try { const r = await api('/api/billing/checkout', { plan: chosenPlan }); if (r.url) { location.href = r.url; return; } me = await api('/api/accounts/me'); show('contact'); }
+  catch (x) { err.textContent = x.message; }
+};
+
+withErr($('#f-contact'), async () => {
+  await api('/api/accounts/contact', { name: $('#c-name').value, ntfy_topic: $('#c-topic').value.trim() || null });
+  me = await api('/api/accounts/me'); await renderDevices(); show('devices');
+});
+$('#c-invite').onclick = async () => {
+  const err = $('#f-contact .err'); err.textContent = '';
+  try { const r = await api('/api/accounts/invite', { role: 'contact', name: $('#c-name').value || 'Trusted contact' });
+    $('#c-invite-out').hidden = false; $('#c-code').textContent = r.url; } catch (x) { err.textContent = x.message; }
+};
+$('#c-skip').onclick = async () => { await api('/api/accounts/step', { step: 'contact' }); me = await api('/api/accounts/me'); await renderDevices(); show('devices'); };
+
+async function renderDevices() {
+  const devices = await api('/api/devices/tokens');
+  const used = me.limits.devices_used, max = me.limits.devices;
+  $('#d-list').innerHTML = devices.map(d => `<div class="dev"><span>${esc(d.name)} <span class="small muted">· ${esc(d.kind)}</span></span><span class="small muted">${d.last_seen ? 'seen recently' : 'not linked yet'}</span></div>`).join('');
+  $('#d-limit').textContent = `${used} of ${max} device${max === 1 ? '' : 's'} on the ${me.plan.label} plan.`;
+  $('#f-device button').disabled = used >= max;
+}
+withErr($('#f-device'), async () => {
+  const r = await api('/api/devices/tokens', { name: $('#d-name').value, kind: $('#d-kind').value });
+  const payload = JSON.stringify({ server: me.base_url || location.origin, token: r.token });
+  $('#d-code').textContent = r.token; $('#d-qr').src = '/api/qr?data=' + encodeURIComponent(payload); $('#d-new').hidden = false;
+  $('#d-name').value = ''; me = await api('/api/accounts/me'); await renderDevices();
+});
+$('#d-go').onclick = async () => { await api('/api/accounts/step', { step: 'devices' }); renderDns(); show('dns'); };
+
+function renderDns() {
+  const host = (me.base_url || location.origin).replace(/^https?:\/\//, '');
+  $('#dns-host').textContent = host; $('#dns-doh').textContent = `https://${host}/dns-query`; $('#dns-ios').href = `https://${host}/api/profile/ios`;
+}
+$('#dns-go').onclick = async () => { await api('/api/accounts/step', { step: 'done' }); me = await api('/api/accounts/me'); renderDone(); show('done'); };
+$('#dns-skip').onclick = async () => { await api('/api/accounts/step', { step: 'dns' }); me = await api('/api/accounts/me'); renderDone(); show('done'); };
+
+function renderDone() {
+  const c = me.contacts[0];
+  $('#done-summary').textContent = `${me.household.name} · ${me.plan.label} plan · ${me.limits.devices_used} device${me.limits.devices_used === 1 ? '' : 's'} linked` + (c ? ` · ${c.name} is the trusted contact` : ' · no trusted contact yet');
+  $('#done-portal').hidden = !(me.billing.stripe && me.billing.portal);
+}
+$('#done-invite').onclick = async () => { const r = await api('/api/accounts/invite', { role: 'member', name: 'Family member' }); $('#done-code').hidden = false; $('#done-code-val').textContent = r.url; };
+$('#done-portal').onclick = async () => { const r = await api('/api/billing/portal', {}); if (r.url) location.href = r.url; };
+load();
+</script>
+</body>
+</html>

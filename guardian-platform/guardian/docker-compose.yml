@@ -1,0 +1,22 @@
+services:
+  guardian:
+    build: .
+    container_name: guardian
+    restart: unless-stopped
+    env_file: .env
+    cap_add:
+      - NET_ADMIN            # WireGuard interface + firewall rules
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+    ports:
+      # The ONLY port to forward on your router:
+      - "51820:51820/udp"
+      # LAN only. Never forward these. Set LAN_BIND_IP in .env to this computer's LAN address.
+      - "${LAN_BIND_IP:-0.0.0.0}:53:53/udp"
+      - "${LAN_BIND_IP:-0.0.0.0}:53:53/tcp"
+      - "${LAN_BIND_IP:-0.0.0.0}:8080:8080/tcp"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach a local LLM server on the host
+    volumes:
+      - ./data:/data

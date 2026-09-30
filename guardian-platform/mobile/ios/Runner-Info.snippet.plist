@@ -1,0 +1,7 @@
+<!-- Merge into ios/Runner/Info.plist -->
+<key>NSMicrophoneUsageDescription</key>
+<string>Listen-along uses the microphone to warn you about scam calls. Nothing is recorded.</string>
+<key>NSSpeechRecognitionUsageDescription</key>
+<string>Speech is turned into text on your phone so scam patterns can be spotted while you are on the call.</string>
+<key>NSCameraUsageDescription</key>
+<string>To scan the link code from Security Center.</string>

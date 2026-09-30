@@ -1,0 +1,186 @@
+"""Glue between the add-on routers and the real Guardian app objects.
+
+Called from guardian.api.create_app when ADDONS is not "0".
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import socket
+import time
+from typing import Callable
+
+import httpx
+from fastapi import FastAPI, Request, Response
+
+from .api import mount_addons
+from .ingest import mount_ingest
+from .accounts import mount_accounts
+from .partner import mount_partner
+from .shadow import ShadowStore, mount_shadow, shadow_enabled
+
+log = logging.getLogger("guardian.addons")
+
+
+def install(app: FastAPI, ctx, require_auth: Callable) -> None:
+    from .. import domains   # guardian.domains
+    s = ctx.settings
+    shadow = ShadowStore(ctx.db.conn, ctx.db)
+    if shadow_enabled():
+        shadow.install(ctx.detector)          # resolver scores but never blocks
+        log.warning("SHADOW MODE: nothing will be blocked; would-be blocks land in Security Center")
+
+    async def check_site(url: str) -> dict:
+        v = await _check_site(url)
+        if shadow.active and v["action"] != "allow" and v.get("category") != "override":
+            host = domains.normalize(url.strip().split("://")[-1].split("/")[0].split(":")[0])
+            shadow.record(host=host, registered=domains.registered_domain(host) or host, would=v["action"],
+                          score=v["score"], category=v.get("category"), reasons=v.get("reasons", []),
+                          source="extension")
+            return {**v, "action": "allow", "shadow_would": v["action"]}
+        return v
+
+    async def _check_site(url: str) -> dict:
+        raw = url.strip()
+        host = domains.normalize(raw.split("://")[-1].split("/")[0].split(":")[0])
+        if domains.should_skip(host):
+            return {"score": 0, "action": "allow", "category": "", "reasons": []}
+        reg = domains.registered_domain(host)
+        override = ctx.db.override_for(domains.parents(host, reg), None)
+        if override:
+            return {"score": 100 if override == "block" else 0, "action": override, "category": "override",
+                    "reasons": ["On your block list"] if override == "block" else []}
+        known = app.state.clusters.domain_in_cluster(reg) if getattr(app.state, "clusters", None) else None
+        if known:
+            return {"score": 100, "action": "hold", "category": "known_threat",
+                    "reasons": [f"Part of a scam operation already seen: {known['label']}"], "cluster": known["cluster_id"]}
+        a = await ctx.detector.assess(host, reg, budget=6)
+        if a.score >= s.block_threshold:
+            action = "hold" if a.category in _escalate() else "block"
+        elif a.score >= s.strict_threshold:
+            action = "warn"
+        else:
+            action = "allow"
+        return {"score": a.score, "action": action, "category": a.category or "", "reasons": list(a.reasons or [])}
+
+    def notify(title: str, message: str) -> None:
+        n = ctx.notifier
+        if not getattr(n, "enabled", False):
+            return
+        params = {"title": title, "priority": "high", "tags": "warning"}
+        if s.dashboard_url:
+            params["click"] = s.dashboard_url
+        headers = {"Authorization": f"Bearer {s.ntfy_token}"} if getattr(s, "ntfy_token", None) else {}
+
+        async def _send():
+            try:
+                await n.client.post(s.ntfy_url, content=message.encode(), params=params, headers=headers, timeout=5)
+            except httpx.HTTPError as exc:
+                log.warning("Notification failed: %s", exc)
+        try:
+            asyncio.get_running_loop().create_task(_send())
+        except RuntimeError:
+            pass
+
+    mount_addons(app, ctx, require_auth=require_auth, check_site=check_site, notify=notify, conn=ctx.db.conn)
+    stores = mount_ingest(app, conn=ctx.db.conn, require_auth=require_auth, notify=notify,
+                          http=getattr(ctx.detector, "api_client", None) or getattr(ctx.notifier, "client", None),
+                          household_key=s.session_secret)
+    app.state.clusters = stores["clusters"]
+    app.state.ingest = stores["ingest"]
+    mount_shadow(app, shadow, require_auth)
+    acct = mount_accounts(app, conn=ctx.db.conn, session_secret=s.session_secret,
+                          base_url=s.dashboard_url or (f"https://{s.public_host}" if s.public_host else ""),
+                          http=getattr(ctx.detector, "api_client", None), notify=notify, require_admin=require_auth)
+    app.state.accounts = acct["accounts"]
+    app.state.partner = mount_partner(app, conn=ctx.db.conn, feeds=ctx.feeds, clusters=stores["clusters"], require_auth=require_auth,
+                                      block_threshold=s.block_threshold, public_host=s.public_host,
+                                      ingest_store=stores["ingest"], corpus_getter=lambda: stores["ingest"].blob_get("corpus"))
+    _mount_doh(app, s)
+    from .admin import mount_admin
+    mount_admin(app, ctx, require_auth)
+
+
+def _escalate() -> set[str]:
+    try:
+        from ..pipeline import ESCALATE
+        return set(ESCALATE)
+    except Exception:
+        return {"credential_harvest", "remote_control", "tech_support", "impersonation"}
+
+
+def _mount_doh(app: FastAPI, s) -> None:
+    """DNS-over-HTTPS (RFC 8484) at /dns-query. Never an open resolver:
+
+    * /dns-query/<device token>   any network; the query runs as that linked device
+    * /dns-query                  only for clients inside ALLOWED_CLIENT_NETS (the real client IP,
+                                  forwarded by the proxy), same rule as UDP/53
+
+    Answers come from the in-process DNSHandler (same code path as port 53). If the app was built
+    without one (tests), it falls back to the UDP socket, still gated by the client-network check."""
+    from ..pipeline import Device as _Device
+    from .tokens import TokenStore
+    target = (s.dns_bind if s.dns_bind not in ("0.0.0.0", "") else "127.0.0.1", s.dns_port)
+    sem = asyncio.Semaphore(64)
+
+    def forward(msg: bytes) -> bytes:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(3)
+            sock.sendto(msg, target)
+            data, _ = sock.recvfrom(4096)
+        return data
+
+    def client_allowed(ip: str) -> bool:
+        try:
+            import ipaddress
+            addr = ipaddress.ip_address(ip.split("%")[0])
+        except ValueError:
+            return False
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        return any(addr in net for net in s.allowed_client_nets)
+
+    def device_for(token: str | None):
+        if not token:
+            return None
+        tokens: TokenStore | None = (getattr(app.state, "addons", None) or {}).get("tokens")
+        d = tokens.lookup(token) if tokens else None
+        return _Device(None, d.name, s.default_device_mode) if d else None
+
+    async def respond(request: Request, raw: bytes, token: str | None) -> Response:
+        if not raw or len(raw) > 4096:
+            return Response(status_code=400)
+        client_ip = request.client.host if request.client else "0.0.0.0"
+        device = device_for(token)
+        if token and device is None:
+            return Response(status_code=401)
+        if device is None and not client_allowed(client_ip):
+            return Response(status_code=403)
+        handler = getattr(app.state, "dns_handler", None)
+        async with sem:
+            try:
+                if handler is not None:
+                    data = await asyncio.wait_for(handler.handle(raw, client_ip, device=device), 6)
+                else:
+                    data = await asyncio.get_running_loop().run_in_executor(None, forward, raw)
+            except (socket.timeout, OSError, asyncio.TimeoutError):
+                return Response(status_code=502)
+        if not data:
+            return Response(status_code=400)
+        return Response(bytes(data), media_type="application/dns-message", headers={"cache-control": "max-age=30"})
+
+    @app.get("/dns-query")
+    @app.get("/dns-query/{token}")
+    async def doh_get(request: Request, token: str | None = None):
+        q = request.query_params.get("dns", "")
+        try:
+            raw = base64.urlsafe_b64decode(q + "=" * (-len(q) % 4))
+        except Exception:
+            return Response(status_code=400)
+        return await respond(request, raw, token)
+
+    @app.post("/dns-query")
+    @app.post("/dns-query/{token}")
+    async def doh_post(request: Request, token: str | None = None):
+        return await respond(request, await request.body(), token)

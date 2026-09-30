@@ -1,0 +1,72 @@
+# Privacy Policy — Guardian Security Center (draft)
+
+> **Draft for counsel review.** This describes what the software actually does, so a lawyer can turn
+> it into a policy for your jurisdiction. Do not publish as-is. Nothing here is legal advice.
+
+_Last updated: [date]. Operated by [legal entity], Huntsville, Alabama._
+
+## The short version
+- We block scam websites and warn about scam calls. To do that we look at **where** your devices
+  connect, not **what** you do there.
+- Sites we allow are **counted, never logged**. Only blocked or held sites are recorded, with the
+  device name and the reason.
+- Your trusted contact is told the device and the kind of threat — **never the site or the number**.
+- Call listening happens **on your phone**. No audio is recorded or uploaded, ever.
+- If you choose to send a scam record, personal details are **removed on your device first**, and the
+  record is **sealed so our servers cannot read it**.
+- We do not sell data, show ads, or share your information with advertisers.
+
+## What we collect and why
+| Data | Why | Where it lives | How long |
+|---|---|---|---|
+| Account email, password hash, household name | to sign you in and bill you | our server | until you delete the account |
+| Device names and link codes (hashed) | to know which device asked | our server | until you unlink |
+| **Blocked or held** site addresses, with device and reason | so your trusted contact can decide, and so you can see what was stopped | our server | 90 days, or until you delete them |
+| **Allowed** site addresses | — | **not stored** | — |
+| Daily counts of lookups and blocks | to show you a summary | our server | 1 year |
+| Caller reputation reports (phone numbers, **salted and hashed**) | to warn everyone about numbers hitting many people | our server | 30-day decay |
+| Scam records you choose to send (see below) | to improve detection and report scam operations | sealed envelope on our server; opened only on an offline analysis machine | envelope deleted after 7 days; derived patterns (counts only) kept |
+| Desktop sentinel telemetry (program names, signers, window titles with details removed) | to spot remote-control scams in progress | your PC; sent only inside a sealed scam record | see above |
+
+## Scam records
+When a call or a desktop session looks like a scam, the app may ask whether to send a record. Before
+anything leaves the device, we remove: names, Social Security numbers, card and account numbers,
+routing numbers, one-time codes, gift card codes, dates of birth, street addresses, and any long
+number. Dollar amounts and the caller's own callback numbers, email addresses and cryptocurrency
+addresses are kept because they identify the **scammer**, not you. The record is then encrypted to a
+key that exists only on an offline machine. Our internet-facing server stores a blob it cannot open.
+Declining sends nothing. You can turn the prompt off in Settings.
+
+## What we share, and with whom
+- **Your trusted contact:** device name, kind of threat, time. Not the site or number.
+- **Payment processor (Stripe):** email and plan, if you pay. We never see your card number.
+- **Law enforcement and anti-fraud organisations (IC3, APWG, registrars, hosting providers):**
+  attacker infrastructure only — scam domains, hosting addresses, callback numbers, payout wallets,
+  tools used. These reports contain no victim data. We do not identify individuals.
+- **Partners (carriers, credit unions) who license our feed:** the same attacker-infrastructure list,
+  and aggregate accuracy statistics. Never household data.
+- We do not sell personal information and do not use it for advertising.
+
+## Call recording and consent
+Listen-along transcribes on your phone; nothing is recorded. Some US states require every party's
+consent to record a call. Transcription for your own real-time warning is generally treated
+differently from recording, but **you are responsible for compliance where you live**, and the app
+shows a notice before listening starts. [Counsel: confirm treatment of on-device transcription in
+two-party-consent states; list them.]
+
+## Children
+Not directed at children under 13. [Counsel: COPPA language.]
+
+## Your choices
+Delete a device, a held record, a household member, or the whole account from the dashboard. Deleting
+the account removes everything except records already sent to law-enforcement or partner feeds, which
+contain no personal information. Export your data from Settings.
+
+## Security
+Encryption in transit (TLS), device certificates for capture uploads, encryption at rest for scam
+records, no shared administrator logins, and an audit log of every export. We will notify you of a
+breach affecting your data within [72 hours / statutory period]. [Counsel: state breach-notification
+obligations; Alabama Data Breach Notification Act 2018.]
+
+## Contact
+[email] · [postal address]

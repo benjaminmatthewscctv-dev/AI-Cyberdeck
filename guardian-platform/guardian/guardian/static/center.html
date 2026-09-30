@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Security Center — Operations</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ground: #EEF2F5; --surface: #FFFFFF; --ink: #16202C; --muted: #5D6A7A; --line: #D3DAE2; --bar: #16202C;
+  --hold: #D99A1E; --hold-tint: #FBEFD3; --stop: #B42318; --stop-tint: #FBE3E0; --clear: #2F7A4B; --clear-tint: #DDF1E3;
+  --focus: #2462C7;
+  --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642;
+    --bar: #E6ECF2; --hold-tint: #3A2E12; --stop: #F07166; --stop-tint: #3B1A17; --clear: #6CC08E; --clear-tint: #14301E; --focus: #7EA8F0; }
+}
+:root[data-theme="dark"] { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642;
+    --bar: #E6ECF2; --hold-tint: #3A2E12; --stop: #F07166; --stop-tint: #3B1A17; --clear: #6CC08E; --clear-tint: #14301E; --focus: #7EA8F0; }
+*, *::before, *::after { box-sizing: inherit; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--font);
+             font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+a { color: inherit; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 72px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+header nav a { color: var(--muted); text-decoration: none; font-weight: 600; margin-left: 16px; }
+header nav a:hover { color: var(--ink); }
+h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
+h2 { font-size: 1.125rem; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.01em; }
+p { margin: 0; }
+.lede { font-size: clamp(1.6rem, 3.6vw, 2.6rem); line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; margin: 24px 0 8px; max-width: 24ch; }
+.lede .n { border-bottom: 3px solid var(--hold); }
+.sub { color: var(--muted); max-width: 60ch; margin-bottom: 32px; }
+.muted { color: var(--muted); } .small { font-size: 0.875rem; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 8px; padding: 8px 12px; font-weight: 600; border: 1px solid var(--line); background: var(--surface); }
+button.primary { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+button.small { padding: 4px 9px; font-size: 0.8125rem; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; width: 100%; }
+
+.grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 40px; align-items: start; }
+.grid > * { min-width: 0; }
+aside { position: sticky; top: 16px; display: grid; gap: 22px; }
+aside dl { margin: 0; display: grid; gap: 4px; }
+aside dt { color: var(--muted); font-size: 0.875rem; }
+aside dd { margin: 0 0 8px; font-weight: 600; }
+aside .big { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+.rule { border-top: 1px solid var(--line); }
+section { margin-bottom: 44px; }
+section > .sub { margin-bottom: 16px; }
+
+/* the attack-shape ledger: the one memorable thing on the page */
+.ledger { display: grid; gap: 6px; }
+.ledger .row { display: grid; grid-template-columns: minmax(220px, 42%) 1fr 48px; gap: 12px; align-items: center; }
+.ledger .lbl { font-size: 0.9375rem; line-height: 1.25; }
+.ledger .bar { height: 14px; background: var(--bar); border-radius: 2px; min-width: 2px; transition: width .4s ease; }
+.ledger .n { text-align: right; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .ledger .bar { transition: none; } }
+
+.seq { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.seq .chain { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.seq .g { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--ground); font-size: .75rem; font-weight: 800; }
+.seq .arrow { color: var(--muted); }
+.seq .cnt { margin-left: 6px; color: var(--muted); font-size: .875rem; }
+.legend { color: var(--muted); font-size: .875rem; margin-top: 10px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 10px 8px 0; border-bottom: 1px solid var(--line); }
+td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.op { min-width: 220px; } td.op a { text-decoration: none; border-bottom: 1px solid var(--line); } td.op a:hover { border-color: var(--ink); }
+td.nowrap, th.nowrap { white-space: nowrap; }
+td.actions { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 0; }
+td.actions + td, tr:has(td.actions) td { border-bottom: 1px solid var(--line); }
+.status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8125rem; font-weight: 600; }
+.status.open { background: var(--hold-tint); } .status.reported { background: var(--clear-tint); }
+.status.takedown { background: var(--clear-tint); color: var(--clear); } .status.ignored { color: var(--muted); border: 1px solid var(--line); }
+.wrap { overflow-x: auto; }
+details { border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 600; }
+.inds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 20px; margin: 10px 0 4px; font-size: .9rem; }
+.inds .k { color: var(--muted); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .875rem; word-break: break-all; }
+pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; white-space: pre-wrap; font-size: .875rem; }
+
+.check { display: grid; gap: 12px; max-width: 720px; }
+.check form { display: flex; gap: 8px; }
+.verdict { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.verdict .score { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; }
+.sigs { display: grid; gap: 6px; }
+.sigs .s { display: grid; grid-template-columns: 44px 1fr; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.sigs .pts { font-weight: 800; }
+.level { padding: 2px 8px; border-radius: 999px; font-weight: 600; font-size: .875rem; }
+.level.allow { background: var(--clear-tint); color: var(--clear); } .level.warn { background: var(--hold-tint); }
+.level.block, .level.hold { background: var(--stop-tint); color: var(--stop); }
+
+.empty { color: var(--muted); padding: 18px 0; border-top: 1px solid var(--line); }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+         background: var(--ink); color: var(--ground); padding: 10px 16px; border-radius: 10px; font-weight: 600; display: none; }
+.login { max-width: 380px; margin: 80px auto; display: grid; gap: 12px; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; gap: 28px; } aside { position: static; gap: 16px; } header nav { display: flex; flex-wrap: wrap; gap: 8px 16px; } header nav a { margin: 0; }
+  .ledger .row { grid-template-columns: 1fr 44px; } .ledger .bar { grid-column: 1 / -1; grid-row: 2; height: 10px; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1>Security Center</h1>
+    <nav><a href="/">Household</a><a href="#clusters">Operations</a><a href="#check">Check an address</a><button class="small" id="logout" hidden>Sign out</button></nav>
+  </header>
+  <div id="login" class="login" hidden>
+    <p class="lede" style="font-size:1.6rem">Sign in to the operations view</p>
+    <form id="loginForm"><input type="password" id="pw" placeholder="Admin password" autocomplete="current-password" required><button class="primary" style="margin-top:8px">Sign in</button></form>
+    <p id="loginErr" class="small" style="color:var(--stop)"></p>
+  </div>
+
+  <div id="ops" hidden>
+    <p class="lede" id="lede">Loading the last 30 days…</p>
+    <p class="sub" id="ledeSub"></p>
+
+    <div class="grid">
+      <aside>
+        <div>
+          <p class="muted small">Detection accuracy</p>
+          <dl id="corpus"></dl>
+        </div>
+        <div class="rule"></div>
+        <div>
+          <p class="muted small">Corpus</p>
+          <dl id="corpusStore"></dl>
+        </div>
+        <div class="rule"></div>
+        <div>
+          <p class="muted small">Operations</p>
+          <dl id="clusterSummary"></dl>
+        </div>
+      </aside>
+
+      <div>
+        <section>
+          <h2>What scammers did</h2>
+          <p class="sub">Every recorded session is reduced to the moves the caller made. Nothing the victim said is stored.</p>
+          <div class="ledger" id="ledger"></div>
+        </section>
+
+        <section>
+          <h2>How sessions unfold</h2>
+          <p class="sub">The order of moves on the victim's screen, most common first.</p>
+          <div class="seq" id="seq"></div>
+          <p class="legend">S search · C call · D download · P program started · R remote session · N site opened · F sign-in field · K clipboard · W window</p>
+        </section>
+
+        <section id="clusters">
+          <h2>Operations to report</h2>
+          <p class="sub">Indicators that were seen together across households form one operation. Export a package and send it on.</p>
+          <div class="wrap"><table>
+            <thead><tr><th>Operation</th><th>Indicators</th><th>Sightings</th><th class="nowrap">Last seen</th><th>Status</th><th></th></tr></thead>
+            <tbody id="clusterRows"></tbody>
+          </table></div>
+          <div id="clusterEmpty" class="empty" hidden>No operations yet. They appear once two sessions share a domain, tool, wallet or callback number.</div>
+          <div id="clusterDetail"></div>
+        </section>
+
+        <section id="check">
+          <h2>Check an address</h2>
+          <p class="sub">The same address-only signals the corpus harness measures, with the points each one carries.</p>
+          <div class="check">
+            <form id="checkForm"><input id="url" placeholder="paste a link or a domain" inputmode="url" spellcheck="false"><button class="primary">Check</button></form>
+            <div id="checkOut"></div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Who exported what</h2>
+          <div class="wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th></tr></thead><tbody id="auditRows"></tbody></table></div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const fmtAgo = (ts) => { if (!ts) return '—'; const d = (Date.now()/1000 - ts); if (d < 3600) return Math.max(1, Math.round(d/60)) + ' min ago';
+  if (d < 86400) return Math.round(d/3600) + ' h ago'; return Math.round(d/86400) + ' d ago'; };
+const pct = (x) => (x == null ? '—' : (x*100).toFixed(x < 0.01 ? 2 : 1) + '%');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT; const toast = (m) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 2600); };
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
+  if (r.status === 401) { showLogin(); throw new Error('auth'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : r.text();
+}
+function showLogin() { $('#login').hidden = false; $('#ops').hidden = true; $('#logout').hidden = true; }
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try { await api('/api/login', { method: 'POST', body: JSON.stringify({ password: $('#pw').value }) }); $('#pw').value = ''; load(); }
+  catch (err) { $('#loginErr').textContent = err.message === 'auth' ? "That password doesn't match" : err.message; }
+});
+$('#logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); showLogin(); });
+
+function clusterSummary(cl) {
+  $('#clusterSummary').innerHTML = `<dt>Open</dt><dd class="big">${cl.open}</dd><dt>Reported</dt><dd>${cl.reported}</dd><dt>Taken down</dt><dd>${cl.takedown}</dd>`;
+}
+
+async function load() {
+  let ov;
+  try { ov = await api('/api/center/overview'); } catch { return; }
+  $('#login').hidden = true; $('#ops').hidden = false; $('#logout').hidden = false;
+  const n = ov.sessions, h = ov.households;
+  $('#lede').innerHTML = n ? `<span class="n">${n}</span> scam session${n === 1 ? '' : 's'} recorded from ${h} household${h === 1 ? '' : 's'}`
+                           : 'No scam sessions recorded yet';
+  $('#ledeSub').textContent = n ? `${ov.envelopes_held} sealed envelope${ov.envelopes_held === 1 ? '' : 's'} waiting for the analysis machine; they are dropped after ${ov.retention_days} days. ${ov.devices} device${ov.devices === 1 ? '' : 's'} linked.`
+                                : 'Sessions arrive when a linked agent or phone reports one. Link a device from the household page first.';
+  const c = ov.corpus;
+  $('#corpus').innerHTML = c ? `
+    <dt>Missed scams</dt><dd class="big">${pct(1 - (c.metrics.recall ?? c.metrics.detection_rate ?? 0))}</dd>
+    <dt>Legitimate sites wrongly flagged</dt><dd class="big">${pct(c.metrics.fpr ?? c.metrics.false_positive_rate)}</dd>
+    <dt>Run</dt><dd>${esc(c.run_id)} · ${fmtAgo(c.ts)}</dd>`
+    : `<dd class="muted">No harness run uploaded. Run <span class="mono">python -m corpus report --upload</span> to see accuracy here.</dd>`;
+  $('#corpusStore').innerHTML = `
+    <dt>Sealed to key</dt><dd class="mono">${ov.analysis_key || 'not set'}</dd>
+    <dt>Derived patterns</dt><dd>${ov.patterns ? esc(ov.patterns.derived_at) : 'none yet'}</dd>
+    <dt>Sessions by source</dt><dd>${Object.entries(ov.kinds || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || '—'}</dd>`;
+  clusterSummary(ov.clusters);
+  const tags = ov.tags || [], max = Math.max(1, ...tags.map(t => t.n));
+  $('#ledger').innerHTML = tags.length ? tags.map(t => `<div class="row"><div class="lbl" title="${esc(t.tag)}">${esc(t.label)}</div>
+      <div class="bar" style="width:${(t.n / max * 100).toFixed(1)}%"></div><div class="n">${t.n}</div></div>`).join('')
+    : `<div class="empty">Nothing recorded in the last 30 days.</div>`;
+  $('#seq').innerHTML = (ov.sequences || []).length ? ov.sequences.map(s => `<span class="chain">${s.sequence.split('>').map(g => `<span class="g">${esc(g)}</span>`).join('<span class="arrow">›</span>')}<span class="cnt">×${s.n}</span></span>`).join('')
+    : `<div class="empty">Sequences appear once desktop sessions are recorded.</div>`;
+  await loadClusters(); await loadAudit();
+}
+
+async function loadClusters() {
+  const { clusters } = await api('/api/clusters');
+  $('#clusterEmpty').hidden = clusters.length > 0;
+  $('#clusterRows').innerHTML = clusters.map(c => `<tr>
+    <td class="op"><a href="#" data-open="${c.id}">${esc(c.label)}</a></td>
+    <td>${Object.entries(c.kinds).map(([k, v]) => `${v} ${k}${v === 1 ? '' : 's'}`).join(', ')}</td>
+    <td>${c.hits}</td><td class="nowrap">${fmtAgo(c.last_seen)}</td>
+    <td><span class="status ${c.status}">${c.status}</span></td>
+    <td class="actions"><button class="small" data-rep="${c.id}" data-fmt="ic3">IC3</button> <button class="small" data-rep="${c.id}" data-fmt="apwg">APWG</button>
+        <button class="small" data-rep="${c.id}" data-fmt="abuse">Abuse email</button>
+        ${c.status === 'open' ? `<button class="small" data-status="${c.id}" data-to="reported">Mark reported</button>` :
+          c.status === 'reported' ? `<button class="small" data-status="${c.id}" data-to="takedown">Mark taken down</button>` : ''}
+        ${c.status !== 'ignored' ? `<button class="small" data-status="${c.id}" data-to="ignored">Ignore</button>` : `<button class="small" data-status="${c.id}" data-to="open">Reopen</button>`}</td></tr>`).join('');
+}
+async function loadAudit() {
+  const { audit } = await api('/api/audit?limit=25');
+  $('#auditRows').innerHTML = audit.length ? audit.map(a => `<tr><td>${fmtAgo(a.ts)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td class="mono">${esc(a.target)}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="muted">No exports yet.</td></tr>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button, a'); if (!b) return;
+  if (b.dataset.open) { e.preventDefault(); return openCluster(+b.dataset.open); }
+  if (b.dataset.rep) {
+    const fmt = b.dataset.fmt; const out = await api(`/api/clusters/${b.dataset.rep}/report?format=${fmt}`);
+    const text = typeof out === 'string' ? out : JSON.stringify(out, null, 2);
+    $('#clusterDetail').innerHTML = `<details open><summary>${fmt.toUpperCase()} package for operation ${b.dataset.rep}</summary>
+      <p class="small muted" style="margin:8px 0">Copy this into ${fmt === 'ic3' ? 'the ic3.gov complaint form' : fmt === 'apwg' ? 'your APWG eCX submission' : "the registrar or host's abuse form"}.</p>
+      <pre id="pkg">${esc(text)}</pre><button class="small" id="copyPkg">Copy package</button></details>`;
+    $('#copyPkg').onclick = () => navigator.clipboard.writeText(text).then(() => toast('Package copied'));
+    loadAudit(); return;
+  }
+  if (b.dataset.status) {
+    await api(`/api/clusters/${b.dataset.status}/status`, { method: 'POST', body: JSON.stringify({ status: b.dataset.to }) });
+    toast(`Marked ${b.dataset.to}`); loadClusters(); loadAudit();
+    const ov = await api('/api/center/overview'); clusterSummary(ov.clusters);
+  }
+});
+async function openCluster(id) {
+  const c = await api(`/api/clusters/${id}`);
+  $('#clusterDetail').innerHTML = `<details open><summary>${esc(c.label)}</summary>
+    <div class="inds">${c.indicators.map(i => `<div><span class="k">${esc(i.kind)}</span> <span class="mono">${esc(i.value)}</span> <span class="muted small">· ${i.households} household${i.households === 1 ? '' : 's'}, ${fmtAgo(i.last_seen)}</span></div>`).join('')}</div>
+    ${c.notes ? `<p class="small muted">Notes: ${esc(c.notes)}</p>` : ''}</details>`;
+  $('#clusterDetail').scrollIntoView({ block: 'nearest' });
+}
+$('#checkForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); const u = $('#url').value.trim(); if (!u) return;
+  $('#checkOut').innerHTML = '<p class="muted">Checking…</p>';
+  try {
+    const r = await api(`/api/center/signals?url=${encodeURIComponent(u)}`);
+    const lvl = r.score >= 70 ? 'block' : r.score >= 50 ? 'warn' : 'allow';
+    const word = { block: 'Would be blocked', warn: 'Would be warned', allow: 'Address looks ordinary' }[lvl];
+    $('#checkOut').innerHTML = `<div class="verdict"><span class="score">${r.score}</span><span class="level ${lvl}">${word}</span>
+        <span class="muted small">${r.age_days != null ? `registered ${r.age_days} d ago` : 'age unknown'}${r.cert_age_days != null ? ` · certificate ${r.cert_age_days} d old` : ''}</span></div>
+      <div class="sigs">${r.signals.length ? r.signals.map(s => `<div class="s"><span class="pts">+${s.points}</span><span>${esc(s.reason)} <span class="muted small">(${esc(s.name)})</span></span></div>`).join('')
+        : '<p class="muted">No address-level signals. The full check also looks at threat feeds and the page itself.</p>'}</div>`;
+  } catch (err) { $('#checkOut').innerHTML = `<p style="color:var(--stop)">${esc(err.message)}</p>`; }
+});
+load();
+</script>
+</body>
+</html>

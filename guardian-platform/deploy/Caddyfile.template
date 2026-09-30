@@ -1,0 +1,74 @@
+{
+	email ${EMAIL}
+}
+
+${DOMAIN} {
+	encode zstd gzip
+	tls {
+		client_auth {
+			mode verify_if_given
+			trust_pool file {
+				pem_file /etc/caddy/guardian-ca.crt
+			}
+		}
+	}
+
+	# DNS-over-HTTPS for phones and browsers that can't run WireGuard
+	handle /dns-query* {
+		reverse_proxy guardian:8080
+	}
+
+	# Push-only ingest: sealed capture sessions from agents and phones.
+	# Client certificates from deploy/pki are REQUIRED here and only here; nothing else on the
+	# site needs one. Requests without a valid device cert never reach the app.
+	# client_auth is per-site, so "verify_if_given" above admits cert-less connections; this matcher
+	# turns them away on the ingest path before they reach the app.
+	@ingest_nocert {
+		path /api/ingest/*
+		expression `{http.request.tls.client.subject} == ""`
+	}
+	handle @ingest_nocert {
+		respond "A device certificate is required" 403
+	}
+	@ingest path /api/ingest/*
+	handle @ingest {
+		reverse_proxy guardian:8080 {
+			header_up X-Client-Cert-CN {http.request.tls.client.subject}
+		}
+	}
+
+	# self-hosted alerts (the ntfy app subscribes here)
+	handle_path /ntfy/* {
+		reverse_proxy ntfy:80
+	}
+
+	# API + dashboard
+	handle {
+		reverse_proxy guardian:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+		# never log the query string (DoH GET carries the DNS question) nor a token in the DoH path
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete dns
+				}
+				request>uri replace `/dns-query/[^/?]+` `/dns-query/[token]`
+			}
+		}
+	}
+}
