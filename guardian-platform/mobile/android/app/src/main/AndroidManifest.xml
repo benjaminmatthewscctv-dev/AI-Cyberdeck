@@ -5,7 +5,9 @@
     <application
         android:label="Security Center"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- home nodes speak plain HTTP on the LAN / Tailscale (Tailscale encrypts the wire); a public box must be https -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

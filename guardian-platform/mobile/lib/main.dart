@@ -157,8 +157,14 @@ class _DnsDialog extends StatelessWidget {
     return AlertDialog(
       title: const Text('Safe browsing setup'),
       content: SingleChildScrollView(child: Text(CallerId.isAndroid
-        ? 'Android: Settings → Network & internet → Private DNS → "Private DNS provider hostname" and enter:\n\n$host\n\n'
-          'That covers every app. For per-device holds and approvals, install the WireGuard profile from the Security Center dashboard instead.'
+        ? 'Android: on your home Wi-Fi, Settings → Wi-Fi → your network → IP settings "Static" → DNS 1:
+
+$host
+
+'
+          '(or set that address as the DNS server in your router, which covers every device at once). '
+          'Away from home, install the WireGuard profile from the Security Center dashboard; Android "Private DNS" '
+          'needs a DNS-over-TLS name, which a home node does not serve.'
         : 'iPhone: install the DNS profile from the Security Center dashboard (Devices → this phone → "Install profile"). '
           'It points Safari and every app at:\n\n$doh\n\nNothing else needs configuring.')),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it'))]);
