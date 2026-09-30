@@ -7,6 +7,7 @@ import 'caller_id.dart';
 import 'cues.dart';
 import 'listen_along.dart';
 import 'updater.dart';
+import 'calls.dart';
 import 'testing_phase.dart';
 import 'dart:async';
 
@@ -30,10 +31,11 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   final api = Api();
   late final CallerId callerId = CallerId(api);
   late final Updater updater = Updater(api);
+  final calls = CallStore();
   bool ready = false;
   int _tab = 0;
   UpdateInfo? update;
@@ -44,11 +46,40 @@ class _HomeState extends State<Home> {
     super.initState();
     api.load().then((_) { setState(() => ready = true); _checkUpdate(); });
     CallerId.bind(_onIncoming);
+    WidgetsBinding.instance.addObserver(this);
+    calls.load().then((_) async {
+      final id = await CallStore.bindOpen(_openCall);          // launched from a "Transcribe" notification
+      if (id != null) _openCall(id);
+      if (await Permission.notification.isDenied) await Permission.notification.request();
+    });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
   }
 
   @override
-  void dispose() { _updateTimer?.cancel(); super.dispose(); }
+  void dispose() { _updateTimer?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) calls.sync(); }
+
+  /// A suspect call's notification was tapped: show the Calls tab and start transcribing that call.
+  Future<void> _openCall(String id) async {
+    await calls.sync();
+    final c = calls.byId(id);
+    if (!mounted || c == null) return;
+    setState(() => _tab = 3);
+    await _transcribe(c);
+  }
+
+  /// Listen along for one call and keep the redacted transcript with it in the Calls list.
+  Future<CallState?> _transcribe(SuspectCall c) async {
+    final started = DateTime.now();
+    final r = await Navigator.of(context).push<CallState>(MaterialPageRoute(builder: (_) => ListenAlongScreen(api: api, number: c.number)));
+    if (r != null) {
+      await calls.attach(c, transcript: List.of(r.transcript), score: r.score,
+          cues: r.cues.map((x) => x.label).toSet().toList(), listenedSec: DateTime.now().difference(started).inSeconds);
+    }
+    return r;
+  }
 
   Future<void> _checkUpdate() async {
     final u = await updater.check();
@@ -68,15 +99,17 @@ class _HomeState extends State<Home> {
       final cat = r['category'] as String;
       final conf = (r['confidence'] as num).toInt();
       return {'action': cat == 'scam' && conf >= 70 ? 'reject' : (cat == 'spam' || cat == 'robocall') ? 'silence' : 'allow',
-              'label': cat == 'unknown' ? '' : 'Security Center: reported $cat'};
-    } catch (_) { return {'action': 'allow', 'label': ''}; }
+              'label': cat == 'unknown' ? '' : 'Security Center: reported $cat', 'category': cat};
+    } catch (_) { return {'action': 'allow', 'label': '', 'category': 'unknown'}; }
   }
 
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final pages = [_HomeTab(api: api, callerId: callerId, update: update, onUpdate: () => _showUpdate(update!)),
-                   _CheckTab(api: api), _SettingsTab(api: api, updater: updater, onSaved: () { setState(() {}); _checkUpdate(); }, onCheck: _checkUpdate)];
+    final pages = [_HomeTab(api: api, callerId: callerId, update: update, onUpdate: () => _showUpdate(update!),
+                       onListen: () => _transcribe(calls.manual(''))),
+                   _CheckTab(api: api), _SettingsTab(api: api, updater: updater, onSaved: () { setState(() {}); _checkUpdate(); }, onCheck: _checkUpdate),
+                   CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c))];
     return Scaffold(
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i),
@@ -84,6 +117,7 @@ class _HomeState extends State<Home> {
           NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: 'Protect'),
           NavigationDestination(icon: Icon(Icons.search), label: 'Check a site'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
+          NavigationDestination(icon: Icon(Icons.phone_in_talk_outlined), selectedIcon: Icon(Icons.phone_in_talk), label: 'Calls'),
         ]),
     );
   }
@@ -92,7 +126,8 @@ class _HomeState extends State<Home> {
 // ------------------------------------------------------------------ Protect tab
 class _HomeTab extends StatelessWidget {
   final Api api; final CallerId callerId; final UpdateInfo? update; final VoidCallback onUpdate;
-  const _HomeTab({required this.api, required this.callerId, required this.update, required this.onUpdate});
+  final Future<CallState?> Function() onListen;
+  const _HomeTab({required this.api, required this.callerId, required this.update, required this.onUpdate, required this.onListen});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
@@ -114,7 +149,7 @@ class _HomeTab extends StatelessWidget {
         body: 'On a call you are not sure about? Tap here, put the call on speaker, and I will warn you the moment it sounds like a scam.',
         label: 'Start listening',
         onTap: () async {
-          final result = await Navigator.of(context).push<CallState>(MaterialPageRoute(builder: (_) => ListenAlongScreen(api: api)));
+          final result = await onListen();                      // kept in the Calls list with its transcript
           if (result != null && context.mounted) _afterCall(context, result);
         }),
       const SizedBox(height: 16),

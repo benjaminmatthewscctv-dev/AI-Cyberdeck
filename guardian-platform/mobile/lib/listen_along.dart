@@ -27,6 +27,8 @@ class _ListenAlongState extends State<ListenAlongScreen> {
   String _partial = '';
   String? _error;
   Timer? _keepAlive;
+  Timer? _silence;
+  bool _heardAnything = false, _silentWarning = false;
 
   @override
   void initState() { super.initState(); _init(); }
@@ -41,9 +43,13 @@ class _ListenAlongState extends State<ListenAlongScreen> {
 
   Future<void> _start() async {
     setState(() => _listening = true);
+    // Android 10+ usually gives other apps silence while a phone call holds the microphone. If nothing at
+    // all is recognised for a while, say so instead of looking like a quiet, safe call.
+    _silence ??= Timer(const Duration(seconds: 25), () { if (mounted && !_heardAnything) setState(() => _silentWarning = true); });
     await _speech.listen(
       onResult: (r) {
         final text = r.recognizedWords;
+        if (text.isNotEmpty && !_heardAnything) setState(() { _heardAnything = true; _silentWarning = false; });
         if (r.finalResult) { _ingest(text); setState(() => _partial = ''); }
         else { setState(() => _partial = text); }
       },
@@ -110,7 +116,7 @@ class _ListenAlongState extends State<ListenAlongScreen> {
   }
 
   @override
-  void dispose() { _speech.cancel(); _keepAlive?.cancel(); super.dispose(); }
+  void dispose() { _speech.cancel(); _keepAlive?.cancel(); _silence?.cancel(); super.dispose(); }
 
   Color _levelColor(BuildContext c) => switch (_state.level) {
     'danger' => const Color(0xFFA3231F), 'warning' => const Color(0xFFB4471C),
@@ -135,6 +141,10 @@ class _ListenAlongState extends State<ListenAlongScreen> {
               child: Text('Your trusted contact has been told.', style: t.bodyMedium?.copyWith(color: Colors.white70))),
           ]),
         ),
+        if (_silentWarning) Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 0), child: Text(
+            'Nothing has been heard yet. On many Android phones the call keeps the microphone to itself, even on speaker. '
+            'If this stays empty, run listen-along on a second device (a tablet) next to the phone on speaker.',
+            style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.error))),
         if (!_available) Padding(padding: const EdgeInsets.all(20),
           child: Text(_error ?? 'Speech recognition is not available on this phone.', style: t.bodyLarge)),
         Expanded(

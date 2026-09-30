@@ -50,6 +50,22 @@ Store submission notes
   that listen-along does not record. Include the two-party-consent notice (it's
   already in Settings → Privacy).
 
+## Suspect calls
+Android hands every call from a number that is **not in the contacts** to the screening service
+(`ScreeningService.kt`). `SuspectCalls.kt` records it as suspect when the node's reputation says scam,
+spam or robocall, or (setting "Treat unknown numbers as suspect", on by default) simply because it is
+unknown, and raises a notification with a **Transcribe** action. Tapping it opens listen-along for that
+call; the redacted transcript, score and cues are kept with the call in the **Calls** tab
+(`lib/calls.dart`), which lists number, time and duration. Duration comes from the call log when the
+person allows it (only the flagged numbers are looked up), otherwise from how long listen-along ran.
+Per call: delete the transcript, mark a **false detection** (removes it, never flags that number on this
+phone again, reports it to the node as safe), or remove it. Everything stays on the phone.
+
+Platform limits, stated plainly: an app cannot start the microphone silently from the background, so
+transcription starts with one tap on the notification; and on Android 10+ the phone call usually keeps
+the microphone to itself, so listen-along may hear silence even on speaker. The screen warns after 25 s
+of silence; the reliable setup is listen-along on a second device (a tablet) beside the phone on speaker.
+
 ## Self-update
 The app updates itself from the node it is linked to: `lib/updater.dart` asks `/api/app/latest?abi=`,
 compares (version, build) with the installed package, downloads over the phone's own bearer token,

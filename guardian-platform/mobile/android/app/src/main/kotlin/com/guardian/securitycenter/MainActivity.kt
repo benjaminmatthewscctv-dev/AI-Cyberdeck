@@ -8,6 +8,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var calls: MethodChannel? = null
+    private var launchedFor: String? = null
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         UpdateInstaller.register(this, MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/update"))
@@ -26,6 +29,29 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Suspect calls: the screening service queues them; Flutter keeps the list, durations and transcripts.
+        val sc = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/calls")
+        calls = sc
+        launchedFor = intent?.getStringExtra(SuspectCalls.EXTRA_ID)
+        sc.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "drain" -> result.success(SuspectCalls.drain(this))
+                "launchedFor" -> { result.success(launchedFor); launchedFor = null }
+                "unknownIsSuspect" -> result.success(SuspectCalls.unknownIsSuspect(this))
+                "setUnknownIsSuspect" -> { SuspectCalls.setUnknownIsSuspect(this, call.argument<Boolean>("on") ?: true); result.success(null) }
+                "trust" -> { SuspectCalls.trust(this, call.argument<String>("number") ?: ""); result.success(null) }
+                "duration" -> result.success(SuspectCalls.callLogDuration(this, call.argument<String>("number") ?: "",
+                    (call.argument<Number>("at") ?: 0).toLong()))
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** A "Transcribe" tap while the app is already running. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(SuspectCalls.EXTRA_ID)?.let { calls?.invokeMethod("open", it) }
     }
 
     private fun hasRole(): Boolean {

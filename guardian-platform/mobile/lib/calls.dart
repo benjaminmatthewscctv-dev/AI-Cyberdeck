@@ -1,0 +1,249 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
+
+/// One suspect call, kept only on this phone. The transcript is the *redacted* text listen-along heard
+/// (numbers, names, codes and account details already removed); there is never any audio.
+class SuspectCall {
+  final String id, number, action, category, reason;
+  final int at;                 // ms since epoch, when the call rang
+  int? durationSec;             // from the call log (if allowed), else the transcription length
+  bool durationFromLog;
+  List<String> transcript;
+  int score;
+  List<String> cues;
+  SuspectCall({required this.id, required this.number, required this.at, required this.action, required this.category,
+      this.reason = '', this.durationSec, this.durationFromLog = false, List<String>? transcript, this.score = 0, List<String>? cues})
+      : transcript = transcript ?? [], cues = cues ?? [];
+
+  bool get hasTranscript => transcript.isNotEmpty;
+  String get level => score >= 75 ? 'danger' : score >= 50 ? 'warning' : score >= 25 ? 'caution' : 'clear';
+
+  Map<String, dynamic> toJson() => {'id': id, 'number': number, 'at': at, 'action': action, 'category': category, 'reason': reason,
+      'duration': durationSec, 'fromLog': durationFromLog, 'transcript': transcript, 'score': score, 'cues': cues};
+  factory SuspectCall.fromJson(Map<String, dynamic> j) => SuspectCall(
+      id: j['id'] as String, number: (j['number'] ?? '') as String, at: (j['at'] as num).toInt(), action: (j['action'] ?? 'allow') as String,
+      category: (j['category'] ?? 'unknown') as String, reason: (j['reason'] ?? '') as String, durationSec: (j['duration'] as num?)?.toInt(),
+      durationFromLog: j['fromLog'] == true, transcript: ((j['transcript'] as List?) ?? []).map((e) => e.toString()).toList(),
+      score: ((j['score'] as num?) ?? 0).toInt(), cues: ((j['cues'] as List?) ?? []).map((e) => e.toString()).toList());
+}
+
+class CallStore extends ChangeNotifier {
+  static const _ch = MethodChannel('securitycenter/calls');
+  static const _key = 'suspect_calls';
+  List<SuspectCall> calls = [];
+
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    calls = ((jsonDecode(p.getString(_key) ?? '[]') as List).cast<Map<String, dynamic>>()).map(SuspectCall.fromJson).toList();
+    await sync();
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_key, jsonEncode(calls.map((c) => c.toJson()).toList()));
+    notifyListeners();
+  }
+
+  /// Pull calls the screening service recorded while the app was closed, and fill in durations.
+  Future<void> sync() async {
+    try {
+      final raw = await _ch.invokeMethod<String>('drain') ?? '[]';
+      for (final j in (jsonDecode(raw) as List).cast<Map<String, dynamic>>()) {
+        final c = SuspectCall.fromJson(j);
+        if (!calls.any((x) => x.id == c.id)) calls.insert(0, c);
+      }
+      for (final c in calls.where((c) => !c.durationFromLog && DateTime.now().millisecondsSinceEpoch - c.at > 30000)) {
+        final d = await _ch.invokeMethod<int>('duration', {'number': c.number, 'at': c.at});
+        if (d != null) { c.durationSec = d; c.durationFromLog = true; }
+      }
+      calls.sort((a, b) => b.at.compareTo(a.at));
+      if (calls.length > 300) calls = calls.sublist(0, 300);
+    } on MissingPluginException { /* tests / non-Android */ } on PlatformException { /* keep what we have */ }
+    await _save();
+  }
+
+  SuspectCall? byId(String id) { for (final c in calls) { if (c.id == id) return c; } return null; }
+
+  /// A call the person started transcribing by hand, with no screening record (e.g. a contact, or iOS).
+  SuspectCall manual(String number) {
+    final c = SuspectCall(id: 'm${DateTime.now().millisecondsSinceEpoch}', number: number.isEmpty ? 'Unknown number' : number,
+        at: DateTime.now().millisecondsSinceEpoch, action: 'allow', category: 'manual');
+    calls.insert(0, c);
+    return c;
+  }
+
+  Future<void> attach(SuspectCall c, {required List<String> transcript, required int score, required List<String> cues, required int listenedSec}) async {
+    c.transcript = transcript; c.score = score; c.cues = cues;
+    if (!c.durationFromLog) c.durationSec = listenedSec;
+    await _save();
+  }
+
+  Future<void> deleteTranscript(SuspectCall c) async { c.transcript = []; c.cues = []; c.score = 0; await _save(); }
+
+  /// "This was fine": forget the call, never flag this number again on this phone, and tell the node.
+  Future<void> falseDetection(SuspectCall c, Api api) async {
+    calls.remove(c);
+    try { await _ch.invokeMethod('trust', {'number': c.number}); } catch (_) {}
+    if (api.linked && c.number.isNotEmpty && c.category != 'manual') { try { await api.report(c.number, 'safe', 0); } catch (_) {} }
+    await _save();
+  }
+
+  Future<void> remove(SuspectCall c) async { calls.remove(c); await _save(); }
+
+  static Future<bool> unknownIsSuspect() async { try { return await _ch.invokeMethod<bool>('unknownIsSuspect') ?? true; } catch (_) { return true; } }
+  static Future<void> setUnknownIsSuspect(bool on) async { try { await _ch.invokeMethod('setUnknownIsSuspect', {'on': on}); } catch (_) {} }
+
+  /// Wire notification taps ("Transcribe") to the app. Returns the call id the app was launched for, if any.
+  static Future<String?> bindOpen(void Function(String id) onOpen) async {
+    _ch.setMethodCallHandler((call) async { if (call.method == 'open') onOpen(call.arguments as String); return null; });
+    try { return await _ch.invokeMethod<String>('launchedFor'); } catch (_) { return null; }
+  }
+}
+
+String formatDuration(int? s) {
+  if (s == null) return 'duration unknown';
+  if (s < 60) return '${s}s';
+  return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
+}
+
+String formatWhen(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  final hm = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  if (d.year == now.year && d.month == now.month && d.day == now.day) return 'Today $hm';
+  return '${d.day}/${d.month} $hm';
+}
+
+// ------------------------------------------------------------------ Calls tab
+class CallsTab extends StatefulWidget {
+  final CallStore store; final Api api; final void Function(SuspectCall) onTranscribe;
+  const CallsTab({super.key, required this.store, required this.api, required this.onTranscribe});
+  @override
+  State<CallsTab> createState() => _CallsTabState();
+}
+
+class _CallsTabState extends State<CallsTab> {
+  bool? unknownOn;
+  bool logAllowed = false, notifyAllowed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_changed);
+    _perm();
+    CallStore.unknownIsSuspect().then((v) => setState(() => unknownOn = v));
+    widget.store.sync();
+  }
+  @override
+  void dispose() { widget.store.removeListener(_changed); super.dispose(); }
+  void _changed() { if (mounted) setState(() {}); }
+
+  Future<void> _perm() async {
+    // permission_handler's "phone" group requests what the manifest declares: here only READ_CALL_LOG
+    final l = await Permission.phone.status;
+    final n = await Permission.notification.status;
+    if (mounted) setState(() { logAllowed = l.isGranted; notifyAllowed = n.isGranted; });
+  }
+
+  Color _color(BuildContext c, SuspectCall s) => switch (s.hasTranscript ? s.level : (s.action == 'reject' ? 'danger' : 'none')) {
+    'danger' => const Color(0xFFA3231F), 'warning' => const Color(0xFFB4471C), 'caution' => const Color(0xFF8A5F00),
+    'clear' => const Color(0xFF2F7D4F), _ => Theme.of(c).colorScheme.outline };
+
+  String _status(SuspectCall s) {
+    if (s.action == 'reject') return 'Rejected before it rang';
+    if (s.hasTranscript) return '${s.level == 'clear' ? 'Transcribed, nothing suspicious' : 'Transcribed: ${s.level}'} (score ${s.score})';
+    return s.category == 'unknown' ? 'Unknown number, not transcribed' : 'Reported ${s.category}, not transcribed';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final calls = widget.store.calls;
+    return SafeArea(child: RefreshIndicator(onRefresh: widget.store.sync, child: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Suspect calls', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      Text('Calls from reported numbers${unknownOn == true ? ' and from numbers not in your contacts' : ''} land here automatically. '
+          'Transcripts stay on this phone, with numbers, names and codes already removed.', style: t.bodyMedium),
+      const SizedBox(height: 8),
+      SwitchListTile(contentPadding: EdgeInsets.zero, value: unknownOn ?? true, title: const Text('Treat unknown numbers as suspect'),
+          subtitle: const Text('Off: only numbers reported as scam, spam or robocall'),
+          onChanged: (v) async { await CallStore.setUnknownIsSuspect(v); setState(() => unknownOn = v); }),
+      if (!notifyAllowed) _Hint(icon: Icons.notifications_off_outlined, text: 'Allow notifications so a suspect call can offer "Transcribe" while it rings.',
+          action: 'Allow', onTap: () async { await Permission.notification.request(); _perm(); }),
+      if (!logAllowed) _Hint(icon: Icons.timer_outlined, text: 'Allow access to the call log to show how long each suspect call lasted. Only these calls are looked up.',
+          action: 'Allow', onTap: () async { await [Permission.phone].request(); await _perm(); await widget.store.sync(); }),
+      const SizedBox(height: 8),
+      if (calls.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 32), child: Text(
+          'No suspect calls yet. Make sure call screening is on (Protect tab).', style: t.bodyLarge, textAlign: TextAlign.center)),
+      for (final s in calls) Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+        leading: CircleAvatar(backgroundColor: _color(context, s), child: Icon(s.hasTranscript ? Icons.description_outlined : Icons.phone_callback, color: Colors.white)),
+        title: Text(s.number, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text('${formatWhen(s.at)} · ${formatDuration(s.durationSec)}${s.durationSec != null && !s.durationFromLog ? ' listened' : ''}\n${_status(s)}'),
+        isThreeLine: true,
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CallDetail(store: widget.store, api: widget.api, call: s, onTranscribe: widget.onTranscribe))),
+      )),
+    ])));
+  }
+}
+
+class _Hint extends StatelessWidget {
+  final IconData icon; final String text, action; final VoidCallback onTap;
+  const _Hint({required this.icon, required this.text, required this.action, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Card(child: ListTile(leading: Icon(icon), title: Text(text), trailing: TextButton(onPressed: onTap, child: Text(action))));
+}
+
+class CallDetail extends StatefulWidget {
+  final CallStore store; final Api api; final SuspectCall call; final void Function(SuspectCall) onTranscribe;
+  const CallDetail({super.key, required this.store, required this.api, required this.call, required this.onTranscribe});
+  @override
+  State<CallDetail> createState() => _CallDetailState();
+}
+
+class _CallDetailState extends State<CallDetail> {
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.call; final t = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(s.number)),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        Text('${formatWhen(s.at)} · ${formatDuration(s.durationSec)}${s.durationFromLog ? '' : (s.durationSec != null ? ' listened' : '')}', style: t.titleMedium),
+        if (s.reason.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(s.reason, style: t.bodyMedium)),
+        const SizedBox(height: 16),
+        if (s.cues.isNotEmpty) ...[
+          Text('What sounded wrong (score ${s.score})', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          for (final c in s.cues) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $c', style: t.bodyLarge)),
+          const SizedBox(height: 16),
+        ],
+        Text('Transcript', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        if (!s.hasTranscript) Text(s.action == 'reject' ? 'This call was rejected before it rang, so there is nothing to transcribe.'
+            : 'Not transcribed.', style: t.bodyLarge)
+        else Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor), borderRadius: BorderRadius.circular(8)),
+            child: SelectableText(s.transcript.join('\n'), style: t.bodyLarge)),
+        const SizedBox(height: 24),
+        if (!s.hasTranscript && s.action != 'reject') FilledButton.icon(icon: const Icon(Icons.hearing), label: const Text('Transcribe this call now'),
+            onPressed: () { Navigator.pop(context); widget.onTranscribe(s); }),
+        if (s.hasTranscript) OutlinedButton.icon(icon: const Icon(Icons.delete_outline), label: const Text('Delete transcript'),
+            onPressed: () async { await widget.store.deleteTranscript(s); if (mounted) setState(() {}); }),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(icon: const Icon(Icons.verified_outlined), label: const Text('False detection: this caller is fine'),
+            onPressed: () async {
+              final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+                title: const Text('Mark as a false detection?'),
+                content: const Text('The call and its transcript are deleted, this number is never flagged on this phone again, '
+                    'and Security Center is told it is safe.'),
+                actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mark as fine'))]));
+              if (ok == true) { await widget.store.falseDetection(s, widget.api); if (context.mounted) Navigator.pop(context); }
+            }),
+        TextButton.icon(icon: const Icon(Icons.delete_forever_outlined), label: const Text('Remove from list'),
+            onPressed: () async { await widget.store.remove(s); if (context.mounted) Navigator.pop(context); }),
+      ]));
+  }
+}

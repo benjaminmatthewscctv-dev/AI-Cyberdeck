@@ -18,10 +18,18 @@ class ScreeningService : CallScreeningService() {
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respond(details, allow()); return }
         val number = details.handle?.schemeSpecificPart ?: run { respond(details, allow()); return }
         val cached = LocalCache.category(this, number)
-        if (cached != null) { respond(details, decide(cached)); return }
+        if (cached != null) {
+            respond(details, decide(cached))
+            SuspectCalls.record(this, number, cached, cached, "Marked on this phone")
+            return
+        }
         scope.launch {
             val verdict = withTimeoutOrNull(900) { CallerBridge.ask(number) }
-            respond(details, decide(verdict?.get("action") ?: "allow"))
+            val action = verdict?.get("action") ?: "allow"
+            respond(details, decide(action))
+            // Every call reaching a screening app is from a number not in the contacts; record the suspect ones
+            // for the Calls list and offer "Transcribe" (see SuspectCalls). Never blocks the answer above.
+            SuspectCalls.record(this@ScreeningService, number, action, verdict?.get("category"), verdict?.get("label"))
         }
     }
 
