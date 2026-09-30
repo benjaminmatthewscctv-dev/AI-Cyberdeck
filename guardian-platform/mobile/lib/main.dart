@@ -157,11 +157,7 @@ class _DnsDialog extends StatelessWidget {
     return AlertDialog(
       title: const Text('Safe browsing setup'),
       content: SingleChildScrollView(child: Text(CallerId.isAndroid
-        ? 'Android: on your home Wi-Fi, Settings → Wi-Fi → your network → IP settings "Static" → DNS 1:
-
-$host
-
-'
+        ? 'Android: on your home Wi-Fi, Settings → Wi-Fi → your network → IP settings "Static" → DNS 1:\n\n$host\n\n'
           '(or set that address as the DNS server in your router, which covers every device at once). '
           'Away from home, install the WireGuard profile from the Security Center dashboard; Android "Private DNS" '
           'needs a DNS-over-TLS name, which a home node does not serve.'
