@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'api.dart';
 import 'caller_id.dart';
 import 'cues.dart';
@@ -228,6 +229,17 @@ class _SettingsTabState extends State<_SettingsTab> {
     widget.onSaved();
   }
   Future<void> _scan() async {
+    // The scanner needs the camera; Android only grants it when asked at runtime.
+    final perm = await Permission.camera.request();
+    if (!perm.isGranted) {
+      if (!mounted) return;
+      setState(() => status = perm.isPermanentlyDenied
+          ? 'Camera permission is off for this app. Allow it in the phone settings, or type the address and link code below.'
+          : 'Camera permission was not granted, so the code cannot be scanned. Type the address and link code below instead.');
+      if (perm.isPermanentlyDenied) openAppSettings();
+      return;
+    }
+    if (!mounted) return;
     final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanScreen()));
     if (code == null) return;
     // QR payload from the dashboard: {"server": "...", "token": "gd_..."}
@@ -266,8 +278,21 @@ class _ScanScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Scan the link code')),
-    body: MobileScanner(onDetect: (cap) {
-      final v = cap.barcodes.firstOrNull?.rawValue;
-      if (v != null) Navigator.of(context).pop(v);
-    }));
+    body: MobileScanner(
+      onDetect: (cap) {
+        final v = cap.barcodes.firstOrNull?.rawValue;
+        if (v != null) Navigator.of(context).pop(v);
+      },
+      errorBuilder: (context, error, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.no_photography_outlined, size: 48),
+        const SizedBox(height: 12),
+        Text(switch (error.errorCode) {
+          MobileScannerErrorCode.permissionDenied => 'The app is not allowed to use the camera. Allow it in the phone settings, or type the address and link code in Settings.',
+          MobileScannerErrorCode.unsupported => 'This phone has no usable camera for scanning. Type the address and link code in Settings.',
+          _ => 'The camera could not be started (${error.errorDetails?.message ?? error.errorCode.name}). Type the address and link code in Settings.',
+        }, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height: 16),
+        if (error.errorCode == MobileScannerErrorCode.permissionDenied) FilledButton(onPressed: openAppSettings, child: const Text('Open app settings')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back')),
+      ])))));
 }
