@@ -11,9 +11,13 @@ from pathlib import Path
 log = logging.getLogger("guardian.config")
 
 PRIVATE_NETS = (
-    "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,"
+    "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,"
     "127.0.0.0/8,::1/128,fc00::/7,fe80::/10"
 )
+# [TESTING-PHASE] The Tailscale range. During the testing phase the deck (Pi 5) and the home PC run over
+# Tailscale from remote networks, so tailnet clients count as "inside the house". Production packaging
+# drops this: remote devices come in through WireGuard or DNS-over-HTTPS with a device token instead.
+TAILSCALE_NET = "100.64.0.0/10"
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -111,6 +115,11 @@ class Settings:
     ntfy_url: str = ""
     ntfy_token: str = ""
 
+    # [TESTING-PHASE] One switch for the off-site allowances (TESTING_PHASE=1): Tailscale clients on the
+    # resolver, http:// peers and app links, and a banner in the admin panel. Off by default; the
+    # packaging check (tools/testing_phase.py --check) refuses to ship with it on.
+    testing_phase: bool = False
+
     @property
     def wg_server_ip(self) -> str:
         net = ipaddress.ip_network(self.wg_subnet, strict=False)
@@ -137,7 +146,10 @@ def load_settings() -> Settings:
     s.upstream_dns = parse_upstreams(_env("UPSTREAM_DNS", "1.1.1.1,9.9.9.9"))
     s.block_ipv4 = _env("BLOCK_IPV4", s.block_ipv4)
     s.block_ipv6 = _env("BLOCK_IPV6", s.block_ipv6)
+    s.testing_phase = _bool("TESTING_PHASE", False)
     s.allowed_client_nets = parse_nets(_env("ALLOWED_CLIENT_NETS", PRIVATE_NETS))
+    if s.testing_phase:   # [TESTING-PHASE] tailnet devices may use the resolver directly
+        s.allowed_client_nets = s.allowed_client_nets + parse_nets(TAILSCALE_NET)
 
     s.api_bind = _env("API_BIND", s.api_bind)
     s.api_port = _int("API_PORT", s.api_port)

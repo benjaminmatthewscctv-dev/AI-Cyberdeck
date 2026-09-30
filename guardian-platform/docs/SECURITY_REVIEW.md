@@ -43,6 +43,12 @@ Items under "Still open" are documented risks to close before a second household
 - Mobile: household label from the CSPRNG (server-derived anyway now).
 - Housekeeping loop: expired verdicts and overrides are purged hourly, not only at start.
 
+## Testing-phase allowances (deliberate, marked, removable)
+While the deck and the home PC run over Tailscale from remote networks, the tree permits tailnet DNS
+clients, `http://` peers and phone links, and cleartext HTTP in the app. Each spot is tagged
+`[TESTING-PHASE]`, gated by one switch per component, listed by `tools/testing_phase.py`, and
+`sign-release.sh` refuses to package while a shipped default is on. See the README section of the same name.
+
 ## Still open (documented, not fixed here)
 - **Mobile app**: bearer token in `SharedPreferences` (use secure storage), no certificate pinning and the mTLS claim in `mobile/README.md` is not implemented, the analysis public key is trusted on first fetch from the same server (add an out-of-band fingerprint check like the sentinel's), the QR link flow accepts any scanned server, iOS Call Directory sync is never invoked, `READ_PHONE_STATE` is unused, offline screening cache is never populated. Transcript chunks reach `/api/calls/analyze` in the clear (redacted) — say so in the privacy text.
 - **Caller hashing**: one global `CALLER_SALT`, 10^10 number space: brute-forceable from a DB + env leak. `/api/calls/hot` hashes are unusable by phones without the salt. `caller_reports` is never pruned.

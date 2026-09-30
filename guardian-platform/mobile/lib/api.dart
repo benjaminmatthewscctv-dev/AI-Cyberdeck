@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'testing_phase.dart';
 
 /// Client for the Security Center add-on API. Bearer token minted from the dashboard.
 class Api {
@@ -16,6 +17,9 @@ class Api {
   }
 
   Future<void> save(String s, String t) async {
+    final u = Uri.tryParse(s.trim());
+    if (u == null || !(u.scheme == 'http' || u.scheme == 'https') || u.host.isEmpty) throw ApiError('Enter the full address, like https://guard.example.com');
+    if (!serverAllowed(u)) throw ApiError('This build only links to https:// nodes.');   // [TESTING-PHASE] see testing_phase.dart
     server = s.trim().replaceAll(RegExp(r'/$'), '');
     token = t.trim();
     final p = await SharedPreferences.getInstance();

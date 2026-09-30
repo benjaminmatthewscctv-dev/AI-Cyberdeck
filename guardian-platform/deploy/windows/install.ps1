@@ -51,6 +51,9 @@ ALLOWED_CLIENT_NETS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.
 WG_ENABLED=false
 # shadow first: score everything, block nothing, label the would-be blocks on /admin for two weeks
 SHADOW=1
+# [TESTING-PHASE] the deck and this PC run over Tailscale from remote networks: tailnet clients on the
+# resolver, http:// peers and phone links. Set to 0 (and use https) when this leaves the testing phase.
+TESTING_PHASE=1
 LLM_PROVIDER=openai
 LLM_BASE_URL=http://127.0.0.1:11434/v1
 LLM_MODEL=$Model
@@ -94,7 +97,7 @@ if (-not $ok) { Write-Warning "server did not answer on :8080; see $Install\logs
 $pw = (Get-Content "$Install\data\admin_password.txt" -Raw).Trim()
 Push-Location "$repo\agent"
 $env:GUARDIAN_SRC = "$repo\guardian"
-& $py -m sentinel link --server http://127.0.0.1:8080 --password $pw --name $NodeName | Out-Null
+& $py -m sentinel link --server http://127.0.0.1:8080 --password $pw --name $NodeName --testing-phase | Out-Null   # [TESTING-PHASE]
 & $py -m sentinel hook | Out-File -Encoding ascii "$Install\extension-hook-secret.txt"
 Pop-Location
 $s = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web

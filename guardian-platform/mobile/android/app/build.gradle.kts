@@ -27,6 +27,9 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // [TESTING-PHASE] cleartext HTTP to LAN / Tailscale nodes. build.ps1 passes TESTING_PHASE=true while
+        // testing and false for -Production; the shipped default here must be "false" (tools/testing_phase.py --check).
+        manifestPlaceholders["cleartextTraffic"] = (project.findProperty("TESTING_PHASE") ?: "false").toString()
     }
 
     buildTypes {

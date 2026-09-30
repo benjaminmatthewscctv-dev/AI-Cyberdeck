@@ -7,7 +7,7 @@
 # Toolchain: Flutter SDK in E:\tools\flutter, Android Studio's JDK 21, the Android SDK in %LOCALAPPDATA%.
 # Signing: the debug keystore (~\.android\debug.keystore, backed up to %LOCALAPPDATA%\guardian-sentinel).
 # Every build must use the same key or Android refuses the update; add a real keystore before Play.
-param([switch]$Install, [switch]$Publish, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
+param([switch]$Install, [switch]$Publish, [switch]$Production, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
       [string]$Flutter = "E:\tools\flutter", [string]$Node = "http://127.0.0.1:8080",
       [string]$PasswordFile = "$env:LOCALAPPDATA\guardian-sentinel\data\admin_password.txt")
 $ErrorActionPreference = "Stop"
@@ -31,11 +31,17 @@ Copy-Item "$env:USERPROFILE\.android\debug.keystore" "$env:LOCALAPPDATA\guardian
 # PowerShell 5.1 treats a native command's stderr as an error under "Stop"; check exit codes instead
 $ErrorActionPreference = "Continue"
 function Run([string]$what) { Write-Output "> $what"; cmd /c "$what 2>&1"; if ($LASTEXITCODE -ne 0) { $ErrorActionPreference = "Stop"; throw "failed: $what" } }
+# [TESTING-PHASE] testing builds allow plain http to LAN / Tailscale nodes; -Production turns that off
+# (Dart const via --dart-define, manifest cleartext via the gradle property) and runs the packaging check.
+$tp = if ($Production) { "false" } else { "true" }
+$env:ORG_GRADLE_PROJECT_TESTING_PHASE = $tp
+$define = "--dart-define=TESTING_PHASE=$tp"
+if ($Production) { Run "python ..\tools\testing_phase.py --check" } else { Write-Output "testing-phase build (plain http to home nodes allowed)" }
 Run "flutter pub get"
 Run "flutter analyze --no-fatal-infos --no-fatal-warnings"
 Run "flutter test"
-Run "flutter build apk --release --split-per-abi"
-Run "flutter build apk --release"
+Run "flutter build apk --release --split-per-abi $define"
+Run "flutter build apk --release $define"
 $ErrorActionPreference = "Stop"
 $arm = "$env:USERPROFILE\Downloads\SecurityCenter-$ver-arm64.apk"; $all = "$env:USERPROFILE\Downloads\SecurityCenter-$ver.apk"
 Copy-Item build\app\outputs\flutter-apk\app-arm64-v8a-release.apk $arm -Force

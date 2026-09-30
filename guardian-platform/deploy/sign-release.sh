@@ -6,6 +6,8 @@
 set -euo pipefail
 REL="${1:?release id}"; KEYS="${2:?key dir}"; OUT="${3:?output dir}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+# [TESTING-PHASE] never package with an off-site testing allowance switched on
+python3 "$HERE/tools/testing_phase.py" --check || { echo "refusing to package: testing-phase allowances are still on"; exit 1; }
 mkdir -p "$OUT"
 tar --exclude='__pycache__' --exclude='.pytest_cache' --exclude='tests' -czf "$OUT/guardian-$REL.tar.gz" -C "$HERE" guardian
 openssl pkeyutl -sign -inkey "$KEYS/release.key" -rawin -in "$OUT/guardian-$REL.tar.gz" -out "$OUT/guardian-$REL.tar.gz.sig"

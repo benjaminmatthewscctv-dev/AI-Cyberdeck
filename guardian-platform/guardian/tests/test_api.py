@@ -18,7 +18,7 @@ from guardian.wireguard import WireGuardManager
 def client(tmp_path):
     s = Settings(data_dir=Path(tmp_path), offline=True, admin_password="correct horse",
                  session_secret="x" * 64, public_host="home.example.net", lan_subnets="192.168.1.0/24",
-                 wg_enabled=False)
+                 wg_enabled=False, testing_phase=True)   # the suite exercises the testing-phase (http peers)
     db = DB(":memory:")
     http = httpx.AsyncClient()
     feeds = FeedStore(s)

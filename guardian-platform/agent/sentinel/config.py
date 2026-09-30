@@ -40,6 +40,9 @@ class Config:
     poll_s: float = 1.0
     analysis_public_key: str = ""
     analysis_key_fp: str = ""
+    # [TESTING-PHASE] set by `sentinel link --testing-phase`: allows a plain http:// server (LAN / Tailscale).
+    # Production links are https with the pinned CA; the flag and this field go away at packaging.
+    testing_phase: bool = False
 
     @classmethod
     def load(cls, path: Path = HOME / "config.json") -> "Config":

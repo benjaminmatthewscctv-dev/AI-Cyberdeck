@@ -381,6 +381,8 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       ", ", `${v.cached.toLocaleString()} cached verdicts`, " and ", `${labelled} human labels`, ".");
     $("#ledeSub").textContent = `Node "${status.node}". Block at ${status.thresholds.block}, strict at ${status.thresholds.strict}, deep check from ${status.thresholds.deep}. ` +
       (ai.enabled ? `AI judge on: ${ai.model} via ${ai.node || ai.provider}.` : "AI judge off.");
+    // [TESTING-PHASE] banner: off-site allowances are on (Tailscale clients, http:// peers and phones)
+    if (status.testing_phase) $("#ledeSub").append(" ", el("span", { class: "pill warn", title: "TESTING_PHASE=1: Tailscale clients, http:// peers and phone links are allowed. Remove before packaging (tools/testing_phase.py --check)." }, "testing phase: off-site access on"));
     dl($("#kFeeds"), [["Known-bad hosts", f.known_bad.toLocaleString(), true], ["Popular sites", f.popular.toLocaleString()], ["Custom block / allow", `${f.custom_block} / ${f.custom_allow}`], ["Refreshed", f.offline ? "offline mode" : ago(f.updated_at)]]);
     dl($("#kVerdicts"), [["Cached", v.cached.toLocaleString(), true], ["Deep-checked", v.deep], ["From peers", v.from_peers], ["Above block", v.above_block], ["Overrides", status.overrides]]);
     dl($("#kShadow"), sh ? [["Would block", sh.would_block, true], ["Fine / correct", `${sh.fine} / ${sh.correct}`], ["False-positive rate", sh.false_positive_rate == null ? "–" : pct(sh.false_positive_rate)], ["Ready to enforce", sh.ready_to_enforce ? "yes" : "not yet"]] : [["Shadow mode", "off"]]);

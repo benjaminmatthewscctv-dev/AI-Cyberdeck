@@ -8,7 +8,12 @@ $("agentEnabled").onchange = () => chrome.storage.local.set({ agentEnabled: $("a
 $("agentPort").onchange = () => chrome.storage.local.set({ agentPort: Number($("agentPort").value) || 8377 });
 $("agentSecret").onchange = () => chrome.storage.local.set({ agentSecret: $("agentSecret").value.trim() });
 
-const privateHost = (h) => h === "localhost" || h === "127.0.0.1" || h.endsWith(".local") || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+// [TESTING-PHASE] While the deck and the home PC run over Tailscale, the extension may link to a node over
+// plain http:// on a LAN or tailnet address (the tailnet encrypts the wire). Set to false for packaging:
+// then only https:// (or localhost) is accepted. tools/testing_phase.py --check verifies it.
+const TESTING_PHASE = true;
+const privateHost = (h) => h === "localhost" || h === "127.0.0.1"
+  || (TESTING_PHASE && (h.endsWith(".local") || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)));
 $("save").onclick = async () => {
   const server = $("server").value.trim().replace(/\/$/, ""), token = $("token").value.trim();
   const r = $("result");

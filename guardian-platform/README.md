@@ -125,3 +125,23 @@ learn. The home PC is also the analysis environment (the private key lives in
    half in one command. After that every node pulls from its peers every `PEER_SYNC_HOURS` (default 6)
    on its own; "Sync now" is for impatience.
 4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.
+
+## Testing-phase allowances (remove before packaging)
+
+The deck and the home PC run over Tailscale from remote networks during testing, so the tree currently
+permits things the privacy design does not: tailnet clients on the resolver, peers and phones linking
+over plain `http://`, cleartext HTTP in the Android app. Every such spot carries the literal marker
+`[TESTING-PHASE]` in a comment and hangs off one switch per component:
+
+| Component | Switch | What it allows |
+|---|---|---|
+| server | `TESTING_PHASE=1` in the env file | 100.64.0.0/10 clients on DNS, `http://` peers, a banner on `/admin` and in the log |
+| sentinel | `sentinel link --testing-phase` | a plain `http://` server |
+| extension | `const TESTING_PHASE` in `options.js` | `http://` nodes on LAN / Tailscale addresses |
+| app | `build.ps1` (`-Production` turns it off) | cleartext HTTP, `http://` link codes |
+
+`python tools/testing_phase.py` lists every marker; `--check` exits non-zero while a shipped default is
+still on, and `deploy/sign-release.sh` runs it, so nothing can be packaged in testing mode by accident.
+Leaving the testing phase means flipping those switches (or deleting the marked blocks) and moving
+remote devices onto WireGuard or DNS-over-HTTPS with a device token, as the design intends.
+

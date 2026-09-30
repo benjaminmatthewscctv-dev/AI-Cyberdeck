@@ -6,6 +6,7 @@ import 'caller_id.dart';
 import 'cues.dart';
 import 'listen_along.dart';
 import 'updater.dart';
+import 'testing_phase.dart';
 import 'dart:async';
 
 void main() => runApp(const SecurityCenterApp());
@@ -293,7 +294,7 @@ class _SettingsTabState extends State<_SettingsTab> {
       const SizedBox(height: 32),
       Text('App updates', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
-      FutureBuilder<String>(future: Updater.installedLabel(), builder: (_, s) => Text('Installed: ${s.data ?? '…'}. New builds come from your Security Center node; the phone checks on start and every six hours.', style: t.bodyLarge)),
+      FutureBuilder<String>(future: Updater.installedLabel(), builder: (_, s) => Text('Installed: ${s.data ?? '…'}${testingPhase ? ' (testing-phase build: plain http to home nodes allowed)' : ''}. New builds come from your Security Center node; the phone checks on start and every six hours.', style: t.bodyLarge)),
       const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: () async { await widget.onCheck(); if (mounted) setState(() => status = 'Checked for updates.'); }, icon: const Icon(Icons.refresh), label: const Text('Check for updates now')),
       const SizedBox(height: 32),

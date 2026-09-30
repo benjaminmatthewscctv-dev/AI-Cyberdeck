@@ -569,6 +569,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "sentinel": _sentinel_status(),
             "node": os.environ.get("GUARDIAN_NODE_NAME", "guardian"),
             "app": {"latest": releases.latest("arm64-v8a"), "releases": len(releases.list())},
+            "testing_phase": bool(getattr(s, "testing_phase", False)),   # [TESTING-PHASE] shown as a banner
         }
 
     # ---- lists
@@ -819,7 +820,10 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     def add_peer(body: PeerBody):
         url = body.url.strip().rstrip("/")
         if not re.match(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$", url):
-            raise HTTPException(400, "url must be like http://deckhub:8080")
+            raise HTTPException(400, "url must be like https://guard.example.com")
+        # [TESTING-PHASE] peers over plain http:// (the tailnet encrypts the wire) only while testing
+        if url.startswith("http://") and not getattr(s, "testing_phase", False):
+            raise HTTPException(400, "Peers must use https:// (plain http is a testing-phase allowance)")
         cur = conn.execute("INSERT INTO peers(name, url, token, created_at) VALUES (?,?,?,?)",
                            (body.name.strip(), url, body.token.strip(), time.time()))
         conn.commit()

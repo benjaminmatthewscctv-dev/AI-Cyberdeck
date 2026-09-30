@@ -116,6 +116,8 @@ class Agent:
         if self.cfg.enforce and not self.cfg.analysis_public_key:
             self.submitter.refresh_key()
         log.info("sentinel running in %s mode; baseline %s", self.cfg.mode, self.baseline.summary())
+        if self.cfg.testing_phase:   # [TESTING-PHASE]
+            log.warning("TESTING PHASE: linked over plain http (%s); not for production", self.cfg.server)
         try:
             while True:
                 self.tick()
@@ -134,6 +136,9 @@ def cmd_link(a):
     import httpx
     cfg = Config.load()
     cfg.server = a.server.rstrip("/")
+    cfg.testing_phase = bool(getattr(a, "testing_phase", False))
+    if cfg.server.startswith("http://") and not cfg.testing_phase:   # [TESTING-PHASE]
+        raise SystemExit("plain http:// servers are a testing-phase allowance: add --testing-phase, or use https")
     # re-linking is the explicit act of trusting the server's analysis key again (after a rotation)
     cfg.analysis_public_key, cfg.analysis_key_fp = "", ""
     for k in ("client_cert", "client_key", "ca_cert"):
@@ -219,6 +224,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("link"); p.add_argument("--server", required=True); p.add_argument("--password", required=True)
     p.add_argument("--name", default="This PC"); p.add_argument("--client-cert"); p.add_argument("--client-key"); p.add_argument("--ca-cert")
+    p.add_argument("--testing-phase", action="store_true", help="[TESTING-PHASE] allow a plain http:// server (LAN / Tailscale)")
     p.set_defaults(fn=cmd_link)
     sub.add_parser("run").set_defaults(fn=cmd_run)
     sub.add_parser("status").set_defaults(fn=cmd_status)

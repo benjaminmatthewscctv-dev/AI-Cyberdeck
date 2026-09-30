@@ -36,6 +36,8 @@ API_PORT=8081
 ALLOWED_CLIENT_NETS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.0/8,::1/128,fc00::/7,fe80::/10
 WG_ENABLED=false
 SHADOW=1
+# [TESTING-PHASE] the deck runs over Tailscale from remote networks; see tools/testing_phase.py
+TESTING_PHASE=1
 # deckrouter: small requests answered by the Pi's own model, large ones by the home PC over Tailscale
 LLM_PROVIDER=openai
 LLM_BASE_URL=http://127.0.0.1:8100/v1
