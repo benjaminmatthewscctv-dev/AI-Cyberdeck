@@ -50,6 +50,19 @@ Store submission notes
   that listen-along does not record. Include the two-party-consent notice (it's
   already in Settings → Privacy).
 
+## Self-update
+The app updates itself from the node it is linked to: `lib/updater.dart` asks `/api/app/latest?abi=`,
+compares (version, build) with the installed package, downloads over the phone's own bearer token,
+verifies the node's SHA-256 and hands the APK to Android's installer through `UpdateInstaller.kt`
+(FileProvider on the app cache, `REQUEST_INSTALL_PACKAGES`; Android asks once to allow installs from
+this app and always shows its own confirmation). Checks run on start and every six hours in the
+foreground, plus "Check for updates now" in Settings. A release marked *mandatory* shows a dialog
+that cannot be dismissed. Publish with `powershell -File build.ps1 -Publish -Notes "..."`: it bumps the
+build number in `pubspec.yaml`, builds the arm64 and universal APKs, and uploads both to this PC's node;
+the Pi gets them on the next peer sync. Every build must be signed with the same key (currently the
+debug keystore, backed up to `%LOCALAPPDATA%\guardian-sentinelndroid-debug.keystore`) or Android
+refuses the update. There is no push channel: a true push needs FCM, which this app avoids.
+
 ## Call records (Security Center capture)
 `lib/redact.dart` is generated from the server's `redact.py` (`python tools/gen_redact_dart.py`) so the phone
 strips exactly what the server strips: SSNs, card and routing numbers, one-time codes, gift codes, names,

@@ -65,6 +65,11 @@ class Api {
     return h;
   }
   Future<Map<String, dynamic>> ingestPubkey() => _get('/api/ingest/pubkey');
+
+  // Self-update
+  Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
+  /// A bare request with the bearer header, for streamed downloads.
+  http.Request request(String method, String path) => http.Request(method, Uri.parse('$server$path'))..headers.addAll(_h);
   Future<Map<String, dynamic>> ingestSession(Map<String, dynamic> body) => _post('/api/ingest/session', body);
 }
 

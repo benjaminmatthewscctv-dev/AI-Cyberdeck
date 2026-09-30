@@ -46,8 +46,17 @@ async def run() -> None:
     await wg.setup()
 
     handler = DNSHandler(s, detector, registry, db)
+    bound = 0
     for bind in (s.dns_binds or [s.dns_bind]):    # several addresses when something else owns 0.0.0.0:53 (Windows ICS)
-        await start_dns(handler, bind, s.dns_port)
+        try:
+            await start_dns(handler, bind, s.dns_port)
+            bound += 1
+        except OSError as exc:
+            # an address that is not up yet (Tailscale still connecting, DHCP lease changed): keep serving
+            # the others; systemd/Task Scheduler restarts us if nothing could bind at all
+            log.warning("DNS bind %s:%d failed: %s", bind, s.dns_port, exc)
+    if not bound:
+        raise SystemExit("no DNS address could be bound")
 
     log.info("AI review: %s", f"{s.llm_provider} / {s.llm_model}" if judge.enabled else "off")
     log.info("Alerts: %s", "on" if notifier.enabled else "off (set NTFY_URL)")

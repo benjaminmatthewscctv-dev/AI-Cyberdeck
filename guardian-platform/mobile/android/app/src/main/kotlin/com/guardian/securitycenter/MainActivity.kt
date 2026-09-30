@@ -10,6 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        UpdateInstaller.register(this, MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/update"))
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/callerid")
         CallerBridge.channel = ch
         ch.setMethodCallHandler { call, result ->

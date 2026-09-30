@@ -1,8 +1,7 @@
-name: security_center
-description: Security Center — scam protection for phones. Caller warnings, listen-along, and filtered browsing.
+﻿name: security_center
+description: Security Center â€” scam protection for phones. Caller warnings, listen-along, and filtered browsing.
 publish_to: none
-version: 0.1.0+1
-
+version: 0.1.0+2
 environment:
   sdk: ">=3.6.0 <4.0.0"
 
@@ -16,6 +15,9 @@ dependencies:
   permission_handler: ^11.3.0
   uuid: ^4.4.0
   cryptography: ^2.7.0        # X25519 + HKDF + ChaCha20-Poly1305 for sealed call records (matches sealed.py)
+  package_info_plus: ^10.2.1
+  path_provider: ^2.1.6
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:

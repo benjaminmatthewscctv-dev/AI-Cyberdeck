@@ -5,6 +5,8 @@ import 'api.dart';
 import 'caller_id.dart';
 import 'cues.dart';
 import 'listen_along.dart';
+import 'updater.dart';
+import 'dart:async';
 
 void main() => runApp(const SecurityCenterApp());
 
@@ -29,14 +31,32 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   final api = Api();
   late final CallerId callerId = CallerId(api);
+  late final Updater updater = Updater(api);
   bool ready = false;
   int _tab = 0;
+  UpdateInfo? update;
+  Timer? _updateTimer;
 
   @override
   void initState() {
     super.initState();
-    api.load().then((_) => setState(() => ready = true));
+    api.load().then((_) { setState(() => ready = true); _checkUpdate(); });
     CallerId.bind(_onIncoming);
+    _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
+  }
+
+  @override
+  void dispose() { _updateTimer?.cancel(); super.dispose(); }
+
+  Future<void> _checkUpdate() async {
+    final u = await updater.check();
+    if (!mounted) return;
+    setState(() => update = u);
+    if (u != null && u.mandatory) _showUpdate(u, force: true);
+  }
+
+  void _showUpdate(UpdateInfo u, {bool force = false}) {
+    showDialog(context: context, barrierDismissible: !force, builder: (_) => _UpdateDialog(updater: updater, info: u, force: force));
   }
 
   /// Android: decide on an incoming number in <1 s.
@@ -53,7 +73,8 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final pages = [_HomeTab(api: api, callerId: callerId), _CheckTab(api: api), _SettingsTab(api: api, onSaved: () => setState(() {}))];
+    final pages = [_HomeTab(api: api, callerId: callerId, update: update, onUpdate: () => _showUpdate(update!)),
+                   _CheckTab(api: api), _SettingsTab(api: api, updater: updater, onSaved: () { setState(() {}); _checkUpdate(); }, onCheck: _checkUpdate)];
     return Scaffold(
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i),
@@ -68,8 +89,8 @@ class _HomeState extends State<Home> {
 
 // ------------------------------------------------------------------ Protect tab
 class _HomeTab extends StatelessWidget {
-  final Api api; final CallerId callerId;
-  const _HomeTab({required this.api, required this.callerId});
+  final Api api; final CallerId callerId; final UpdateInfo? update; final VoidCallback onUpdate;
+  const _HomeTab({required this.api, required this.callerId, required this.update, required this.onUpdate});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
@@ -78,6 +99,13 @@ class _HomeTab extends StatelessWidget {
       const SizedBox(height: 4),
       Text(api.linked ? 'Linked and protecting this phone' : 'Not linked yet. Open Settings to link.',
           style: t.bodyLarge?.copyWith(color: api.linked ? const Color(0xFF2F7D4F) : const Color(0xFF8A5F00))),
+      if (update != null) ...[
+        const SizedBox(height: 16),
+        Card(color: Theme.of(context).colorScheme.primaryContainer, child: ListTile(
+          leading: const Icon(Icons.system_update), title: Text('Update available: ${update!.label}'),
+          subtitle: update!.notes.isNotEmpty ? Text(update!.notes, maxLines: 2, overflow: TextOverflow.ellipsis) : null,
+          trailing: FilledButton(onPressed: onUpdate, child: const Text('Install')))),
+      ],
       const SizedBox(height: 28),
       _BigAction(
         icon: Icons.hearing, title: 'Listen along to a call',
@@ -212,8 +240,8 @@ class _CheckTabState extends State<_CheckTab> {
 
 // ------------------------------------------------------------------ Settings tab
 class _SettingsTab extends StatefulWidget {
-  final Api api; final VoidCallback onSaved;
-  const _SettingsTab({required this.api, required this.onSaved});
+  final Api api; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
+  const _SettingsTab({required this.api, required this.onSaved, required this.updater, required this.onCheck});
   @override
   State<_SettingsTab> createState() => _SettingsTabState();
 }
@@ -263,6 +291,12 @@ class _SettingsTabState extends State<_SettingsTab> {
       OutlinedButton(onPressed: _save, child: const Text('Save and test')),
       const SizedBox(height: 8), Text(status, style: t.bodyLarge),
       const SizedBox(height: 32),
+      Text('App updates', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      FutureBuilder<String>(future: Updater.installedLabel(), builder: (_, s) => Text('Installed: ${s.data ?? '…'}. New builds come from your Security Center node; the phone checks on start and every six hours.', style: t.bodyLarge)),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () async { await widget.onCheck(); if (mounted) setState(() => status = 'Checked for updates.'); }, icon: const Icon(Icons.refresh), label: const Text('Check for updates now')),
+      const SizedBox(height: 32),
       Text('Privacy', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
       Text('Listen-along uses your phone\'s own speech recognition. Call audio is never recorded or uploaded. '
@@ -295,4 +329,49 @@ class _ScanScreen extends StatelessWidget {
         if (error.errorCode == MobileScannerErrorCode.permissionDenied) FilledButton(onPressed: openAppSettings, child: const Text('Open app settings')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back')),
       ])))));
+}
+
+// ------------------------------------------------------------------ self-update
+class _UpdateDialog extends StatefulWidget {
+  final Updater updater; final UpdateInfo info; final bool force;
+  const _UpdateDialog({required this.updater, required this.info, required this.force});
+  @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  double? progress; String? error; String? path;
+
+  Future<void> _go() async {
+    setState(() { error = null; progress = 0; });
+    try {
+      if (!await widget.updater.canInstall()) {
+        setState(() { error = 'Android needs a one-time permission to let Security Center install its own updates. Allow it, then tap Install again.'; progress = null; });
+        await widget.updater.openInstallSettings();
+        return;
+      }
+      final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); });
+      path = p;
+      await widget.updater.install(p);
+      if (mounted) setState(() => progress = null);
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); progress = null; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Update to ${widget.info.label}'),
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on your Security Center node.'),
+      const SizedBox(height: 8),
+      Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. The file is checked against the node\'s checksum before Android installs it.',
+           style: Theme.of(context).textTheme.bodySmall),
+      if (progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: progress), const SizedBox(height: 4), Text('Downloading ${(progress! * 100).round()}%')],
+      if (error != null) ...[const SizedBox(height: 12), Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
+    ]),
+    actions: [
+      if (!widget.force) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
+      FilledButton(onPressed: progress == null ? _go : null, child: Text(path == null ? 'Install' : 'Install again')),
+    ]);
 }

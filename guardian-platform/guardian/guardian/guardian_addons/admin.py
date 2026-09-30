@@ -424,6 +424,9 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             raise HTTPException(401, "Sign in, or present a peer token")
         return "dashboard"
 
+    from .appupdate import mount_appupdate
+    releases = mount_appupdate(app, conn=conn, data_dir=Path(s.data_dir), require_auth=require_auth, session_or_peer=session_or_peer)
+
     # ---- knowledge export / import
     def export_knowledge() -> dict:
         now = time.time()
@@ -443,6 +446,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "caller_salt_fp": hashlib.sha256((callers.salt if callers else "").encode()).hexdigest()[:12],
             "indicators": [{"kind": r[0], "value": r[1], "first_seen": r[2], "last_seen": r[3], "hits": r[4],
                             "sources": json.loads(r[5])} for r in inds],
+            "app_releases": releases.export_meta(),
         }
 
     def import_knowledge(exp: dict, source: str) -> dict:
@@ -564,6 +568,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "devices": [t.__dict__ for t in tokens.list()] if tokens else [],
             "sentinel": _sentinel_status(),
             "node": os.environ.get("GUARDIAN_NODE_NAME", "guardian"),
+            "app": {"latest": releases.latest("arm64-v8a"), "releases": len(releases.list())},
         }
 
     # ---- lists
@@ -854,6 +859,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             if not isinstance(exp, dict):
                 raise ValueError("export is not an object")
             res = import_knowledge(exp, f"peer:{name}")
+            res["app_releases"] = await releases.pull_from_peer(http, url, token, exp.get("app_releases") or [], f"peer:{name}")
         except (httpx.HTTPError, ValueError) as exc:
             result = f"failed: {type(exc).__name__}: {str(exc)[:120]}"
             conn.execute("UPDATE peers SET last_sync=?, last_result=? WHERE id=?", (time.time(), result, peer_id))

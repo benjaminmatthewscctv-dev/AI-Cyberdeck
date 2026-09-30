@@ -1,21 +1,54 @@
-# build.ps1 - build the Security Center Android APK on the home PC (re-runnable).
-#   powershell -File build.ps1            release APK -> Downloads\SecurityCenter-<version>.apk
-#   powershell -File build.ps1 -Install   also installs it on the USB-attached phone (adb)
+﻿# build.ps1 - build (and publish) the Security Center Android APK on the home PC (re-runnable).
+#   powershell -File build.ps1                       release APKs -> Downloads\SecurityCenter-<version>[-arm64].apk
+#   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node
+#                                                    (phones update themselves; the Pi gets it on the next peer sync)
+#   powershell -File build.ps1 -Publish -Version 0.2.0   new version number instead of a build bump
+#   powershell -File build.ps1 -Install              also adb-install on the USB-attached phone
 # Toolchain: Flutter SDK in E:\tools\flutter, Android Studio's JDK 21, the Android SDK in %LOCALAPPDATA%.
-# The APK is signed with the debug key (fine for sideloading on your own phones); add a keystore to
-# android/app/build.gradle.kts before a Play upload.
-param([switch]$Install, [string]$Flutter = "E:\tools\flutter")
+# Signing: the debug keystore (~\.android\debug.keystore, backed up to %LOCALAPPDATA%\guardian-sentinel).
+# Every build must use the same key or Android refuses the update; add a real keystore before Play.
+param([switch]$Install, [switch]$Publish, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
+      [string]$Flutter = "E:\tools\flutter", [string]$Node = "http://127.0.0.1:8080",
+      [string]$PasswordFile = "$env:LOCALAPPDATA\guardian-sentinel\data\admin_password.txt")
 $ErrorActionPreference = "Stop"
 $env:PATH = "$Flutter\bin;$env:PATH"
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 Set-Location $PSScriptRoot
-flutter pub get | Out-Null
-flutter analyze
-flutter test
-flutter build apk --release
-$ver = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)').Matches[0].Groups[1].Value -replace '\+.*', ''
-$out = "$env:USERPROFILE\Downloads\SecurityCenter-$ver.apk"
-Copy-Item build\app\outputs\flutter-apk\app-release.apk $out -Force
-Write-Output "APK: $out"
-if ($Install) { & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r $out }
+
+# ---- version: pubspec "version: X.Y.Z+N"; -Publish bumps N (or sets X.Y.Z and resets N to 1)
+$pub = Get-Content pubspec.yaml -Raw
+$m = [regex]::Match($pub, '(?m)^version:\s*(\S+?)\+(\d+)\s*$')
+$ver = $m.Groups[1].Value; $build = [int]$m.Groups[2].Value
+if ($Publish) {
+    if ($Version) { $ver = $Version; $build = 1 } else { $build += 1 }
+    $pub = [regex]::Replace($pub, '(?m)^version:\s*\S+\s*$', "version: $ver+$build")
+    Set-Content pubspec.yaml $pub -Encoding utf8 -NoNewline
+    Write-Output "version $ver build $build"
+}
+Copy-Item "$env:USERPROFILE\.android\debug.keystore" "$env:LOCALAPPDATA\guardian-sentinel\android-debug.keystore" -Force -ErrorAction SilentlyContinue
+
+# PowerShell 5.1 treats a native command's stderr as an error under "Stop"; check exit codes instead
+$ErrorActionPreference = "Continue"
+function Run([string]$what) { Write-Output "> $what"; cmd /c "$what 2>&1"; if ($LASTEXITCODE -ne 0) { $ErrorActionPreference = "Stop"; throw "failed: $what" } }
+Run "flutter pub get"
+Run "flutter analyze --no-fatal-infos --no-fatal-warnings"
+Run "flutter test"
+Run "flutter build apk --release --split-per-abi"
+Run "flutter build apk --release"
+$ErrorActionPreference = "Stop"
+$arm = "$env:USERPROFILE\Downloads\SecurityCenter-$ver-arm64.apk"; $all = "$env:USERPROFILE\Downloads\SecurityCenter-$ver.apk"
+Copy-Item build\app\outputs\flutter-apk\app-arm64-v8a-release.apk $arm -Force
+Copy-Item build\app\outputs\flutter-apk\app-release.apk $all -Force
+Write-Output "APK: $arm"; Write-Output "APK: $all"
+if ($Install) { & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r $arm }
+
+if ($Publish) {
+    $pw = (Get-Content $PasswordFile -Raw).Trim()
+    Invoke-RestMethod -Uri "$Node/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web | Out-Null
+    foreach ($x in @(@{f=$arm; abi="arm64-v8a"}, @{f=$all; abi="universal"})) {
+        $q = "version=$ver&build=$build&abi=$($x.abi)&mandatory=$([int]$Mandatory.IsPresent)&notes=$([uri]::EscapeDataString($Notes))"
+        $r = Invoke-RestMethod -Uri "$Node/api/admin/app/releases?$q" -Method Put -ContentType "application/octet-stream" -InFile $x.f -WebSession $web
+        Write-Output ("published " + $r.release.version + " build " + $r.release.build + " " + $r.release.abi + " (" + [math]::Round($r.release.size/1MB,1) + " MB)")
+    }
+}
