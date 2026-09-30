@@ -430,6 +430,12 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     from .appupdate import mount_appupdate
     releases = mount_appupdate(app, conn=conn, data_dir=Path(s.data_dir), require_auth=require_auth, session_or_peer=session_or_peer)
 
+    from .intel import mount_intel
+    from .tactics import mount_tactics
+    intel = mount_intel(app, conn=conn, settings=s, feeds=ctx.feeds, detector=ctx.detector, callers=callers, db=db,
+                        require_auth=require_auth)
+    tactics = mount_tactics(app, conn=conn, settings=s, require_auth=require_auth, tokens=tokens)
+
     from .replication import Replicator
     node_name = os.environ.get("GUARDIAN_NODE_NAME", "guardian")
     repl = Replicator(conn, node_name, {
@@ -457,6 +463,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "indicators": [{"kind": r[0], "value": r[1], "first_seen": r[2], "last_seen": r[3], "hits": r[4],
                             "sources": json.loads(r[5])} for r in inds],
             "app_releases": releases.export_meta(),
+            "tactic_patterns": tactics.export(),
             **repl.export(),
         }
 
@@ -466,6 +473,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             raise ValueError("unknown export version")
         salt_ok = bool(callers) and exp.get("caller_salt_fp") == hashlib.sha256(callers.salt.encode()).hexdigest()[:12]
         rep = repl.import_(exp, salt_ok)
+        rep["tactic_patterns"] = tactics.import_(exp.get("tactic_patterns") or [])
         res["skipped"] += rep.pop("skipped", [])
         res["replicated"] = rep
         if rep.get("lists_changed"):
@@ -589,6 +597,8 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "app": {"latest": releases.latest("arm64-v8a"), "releases": len(releases.list())},
             "testing_phase": bool(getattr(s, "testing_phase", False)),   # [TESTING-PHASE] shown as a banner
             "sync_minutes": round(PEER_SYNC_HOURS * 60, 1),
+            "intel": intel.counts(),
+            "tactics": dict(conn.execute("SELECT status, COUNT(*) FROM tactic_patterns GROUP BY status").fetchall()),
         }
 
     # ---- lists

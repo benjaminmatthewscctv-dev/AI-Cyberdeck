@@ -33,6 +33,7 @@ class CallerStore:
     def __init__(self, conn: sqlite3.Connection, salt: str):
         self.conn = conn
         self.salt = salt
+        self.intel = None          # guardian_addons.intel.IntelStore, set when threat intel is mounted
         conn.execute("""CREATE TABLE IF NOT EXISTS caller_reports (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nhash TEXT NOT NULL,
@@ -74,7 +75,8 @@ class CallerStore:
             "SELECT category, score, created_at FROM caller_reports WHERE nhash=? AND created_at>?",
             (nh, since)).fetchall()
         if not rows:
-            return {"category": "unknown", "confidence": 0, "reports": 0, "reason": "No reports"}
+            gov = self.intel.lookup_hash(nh) if self.intel is not None else None
+            return gov or {"category": "unknown", "confidence": 0, "reports": 0, "reason": "No reports"}
         tally: dict[str, float] = {}
         now = time.time()
         for cat, score, ts in rows:

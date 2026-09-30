@@ -12,6 +12,10 @@ class Cue {
   Map<String, dynamic> toJson() => {'key': key, 'label': label, 'advice': advice, 'evidence': evidence, 'weight': weight};
 }
 
+/// Patterns learned by tactics training and approved on the node (GET /api/calls/cues). Filled at runtime by
+/// lib/learned_cues.dart; they add evidence to an existing signal and never change its weight or cap.
+final Map<String, List<RegExp>> extraPatterns = {};
+
 final List<Signal> signals = [
   Signal("gov_impersonation", "Claims to be a government agency", "The IRS, Social Security and Medicare do not call to demand payment or threaten arrest.", 25, 25, [RegExp(r"\b(irs|internal revenue)\b", caseSensitive: false), RegExp(r"\bsocial security (administration|office|number)\b", caseSensitive: false), RegExp(r"\bmedicare\b", caseSensitive: false), RegExp(r"\b(federal|state) (agent|marshal|court)\b", caseSensitive: false), RegExp(r"\bwarrant\b", caseSensitive: false), RegExp(r"\bimmigration\b", caseSensitive: false), RegExp(r"\bdea\b", caseSensitive: false), RegExp(r"\bhomeland security\b", caseSensitive: false)]),
   Signal("bank_impersonation", "Says it is your bank or card company", "Hang up and call the number on the back of your card. A real bank never asks you to move money to keep it safe.", 20, 20, [RegExp(r"\bfraud (department|team|alert)\b", caseSensitive: false), RegExp(r"\bsuspicious (activity|transaction|charge)\b", caseSensitive: false), RegExp(r"\byour (account|card) (has been|was|is) (compromised|hacked|locked|suspended|frozen)\b", caseSensitive: false), RegExp(r"\bsafe account\b", caseSensitive: false), RegExp(r"\bsecure your (funds|money|account)\b", caseSensitive: false)]),
@@ -67,7 +71,7 @@ class CallState {
     transcript.add(text);
     final fresh = <Cue>[];
     for (final s in signals) {
-      for (final re in s.patterns) {
+      for (final re in [...s.patterns, ...?extraPatterns[s.key]]) {
         final m = re.firstMatch(text);
         if (m == null) continue;
         final ev = m.group(0)!.toLowerCase();

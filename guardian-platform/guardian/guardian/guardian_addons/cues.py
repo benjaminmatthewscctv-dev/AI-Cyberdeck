@@ -179,7 +179,7 @@ class CallState:
         self.transcript.append(text)
         new: list[Cue] = []
         for sig, regs in COMPILED:
-            for reg in regs:
+            for reg in (*regs, *EXTRA.get(sig.key, ())):
                 m = reg.search(text)
                 if not m:
                     continue
@@ -210,6 +210,25 @@ class CallState:
         return {"score": self.score, "level": self.level, "summary": self.summary,
                 "cues": [c.as_dict() for c in self.cues],
                 "signals": sorted(self.hits)}
+
+
+# Patterns learned by tactics training and approved by a person (guardian_addons/tactics.py). They only add
+# evidence to an existing signal (same label, weight and cap), so they can never outweigh the reviewed table.
+EXTRA: dict[str, list] = {}
+
+
+def set_extra(patterns) -> None:
+    """patterns: iterable of (signal_key, regex). Unknown signals and bad regexes are ignored."""
+    keys = {s.key for s in SIGNALS}
+    fresh: dict[str, list] = {}
+    for key, pat in patterns:
+        if key in keys:
+            try:
+                fresh.setdefault(key, []).append(re.compile(pat, re.I))
+            except re.error:
+                continue
+    EXTRA.clear()
+    EXTRA.update(fresh)
 
 
 def level_for(score: int) -> str:

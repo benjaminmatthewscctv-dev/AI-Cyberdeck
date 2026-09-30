@@ -8,6 +8,7 @@ import 'cues.dart';
 import 'listen_along.dart';
 import 'updater.dart';
 import 'calls.dart';
+import 'learned_cues.dart';
 import 'testing_phase.dart';
 import 'dart:async';
 
@@ -47,6 +48,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     api.load().then((_) { setState(() => ready = true); _checkUpdate(); });
     CallerId.bind(_onIncoming);
     WidgetsBinding.instance.addObserver(this);
+    LearnedCues.loadCached();
     calls.load().then((_) async {
       final id = await CallStore.bindOpen(_openCall);          // launched from a "Transcribe" notification
       if (id != null) _openCall(id);
@@ -82,6 +84,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> _checkUpdate() async {
+    LearnedCues.refresh(api);                                   // approved scam phrases from the node
     final u = await updater.check();
     if (!mounted) return;
     setState(() => update = u);

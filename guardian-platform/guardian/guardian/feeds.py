@@ -51,6 +51,7 @@ class FeedStore:
         self.popular: set[str] = set(FALLBACK_POPULAR)
         self.custom_allow: set[str] = set()
         self.updated_at: float = 0.0
+        self.guarded = 0                  # feed entries dropped because they would block a popular site
 
     # -- lookups --------------------------------------------------------
     def known_bad(self, host: str, registered: str) -> str | None:
@@ -93,15 +94,39 @@ class FeedStore:
                 out.add(domains.normalize(host))
         return out
 
+    def _guarded(self, host: str) -> bool:
+        """True when a downloaded feed must not block this host: its registered domain is a popular site
+        (phishing pages on sites.google.com or docs.google.com are path-level; a DNS block would take down
+        every Google Site). Shared-hosting domains are exempt: there each subdomain is a different customer."""
+        reg = domains.registered_domain(host)
+        return reg in self.popular and reg not in domains.SHARED_HOSTING
+
     def _load_threats(self) -> None:
         bad, source = set(), {}
+        self.guarded = 0
         for name in THREAT_FEEDS:
             path = self.dir / f"{name}.txt"
             if path.exists():
                 text = path.read_text(errors="replace")
                 hosts = self.parse_urls(text) if name == "openphish" else self.parse_hosts(text)
-                bad |= hosts
-                source.update({h: name for h in hosts})
+                for h in hosts:
+                    if self._guarded(h):
+                        self.guarded += 1
+                        continue
+                    bad.add(h)
+                    source[h] = name
+        # threat-intel domain lists (guardian_addons/intel.py). A feed mistake must never block a popular
+        # site: entries whose registered domain is on the popular list are dropped (shared hosting excepted,
+        # where every subdomain is a different customer).
+        for path in sorted(self.dir.glob("intel_*.txt")):
+            label = path.stem[6:].replace("_", " ")
+            for h in self.parse_hosts(path.read_text(errors="replace")):
+                if self._guarded(h):
+                    self.guarded += 1
+                    continue
+                if h not in bad:
+                    bad.add(h)
+                    source[h] = label
         custom = self.dir / "custom_block.txt"
         if custom.exists():
             hosts = self.parse_hosts(custom.read_text(errors="replace"))
@@ -119,8 +144,8 @@ class FeedStore:
         self.custom_allow = self.parse_hosts(allow.read_text()) if allow.exists() else set()
 
     def load_local(self) -> None:
-        self._load_threats()
         self._load_popular()
+        self._load_threats()
         log.info("Feeds loaded: %d known-bad hosts, %d popular domains", len(self.bad_hosts), len(self.popular))
 
     # -- downloading ----------------------------------------------------

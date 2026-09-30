@@ -119,7 +119,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       <a href="/">Household</a><a href="/center">Operations</a>
       <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
-      <a href="#peers" data-sec>Peers</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
+      <a href="#peers" data-sec>Peers</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
     </nav>
   </header>
@@ -300,6 +300,39 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
               <div class="wrap" style="margin-top:10px"><table id="peerTokenTable"><thead><tr><th>Name</th><th>Minted</th><th>Last used</th><th></th></tr></thead><tbody></tbody></table></div>
             </div>
           </div>
+        </section>
+
+        <!-- ======================================================= THREAT INTEL -->
+        <section id="intel">
+          <h2>Threat intel</h2>
+          <p class="sub">Public spam-call and scam-site databases this node pulls on its own schedule; the other node does the same, so detection keeps learning while either is away. Numbers are stored only as salted hashes. A domain feed can never block a popular site.</p>
+          <div id="intelCounts" class="small muted" style="margin-bottom:8px"></div>
+          <div class="wrap"><table id="intelTable"><thead><tr><th>Source</th><th>Kind</th><th>Every</th><th>Last run</th><th>Result</th><th>On</th><th></th></tr></thead><tbody></tbody></table></div>
+          <form id="intelLookup" class="row" style="margin-top:12px">
+            <label style="flex:2 1 220px"><span>Check a phone number against everything this node knows</span><input id="intelNumber" placeholder="(256) 555-0100" required></label>
+            <button class="primary">Check</button>
+          </form>
+          <p class="small" id="intelOut" style="margin-top:6px"></p>
+        </section>
+
+        <!-- ======================================================= TACTICS -->
+        <section id="tactics">
+          <h2>Tactics training</h2>
+          <p class="sub">The AI reads public FTC scam guidance and proposes phrases scammers say. Each is tested against sample scam calls (should match) and ordinary calls (must not). Nothing counts until you approve it; approved phrases reach both nodes and the phones without an app update.</p>
+          <div class="cards">
+            <div class="card"><h3 style="margin-top:0">Detector on the test calls</h3><div id="tacticsEval" class="small">Loading…</div></div>
+            <div class="card"><h3 style="margin-top:0">Collect and propose</h3><p class="small muted" id="tacticsMeta"></p>
+              <div class="row" style="margin-top:8px"><button class="primary" id="tacticsRun">Read new FTC articles now</button></div>
+              <p class="small" id="tacticsRunOut" style="margin-top:6px"></p></div>
+          </div>
+          <form id="tacticsManual" class="row card" style="margin-top:12px">
+            <label style="flex:1 1 200px"><span>Signal</span><select id="tacticsSignal"></select></label>
+            <label style="flex:3 1 260px"><span>Add a phrase you heard a scammer say</span><input id="tacticsPhrase" placeholder="you need to buy gift cards" required></label>
+            <button>Add for review</button>
+          </form>
+          <div class="tabs" id="tacticsTabs" style="margin-top:12px"><button data-s="proposed" class="on">Waiting for review</button><button data-s="approved">Approved</button><button data-s="rejected">Rejected</button></div>
+          <div class="wrap"><table id="tacticsTable"><thead><tr><th>Phrase</th><th>Signal</th><th>Test calls</th><th>Source</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="tacticsEmpty" hidden>Nothing here.</p>
         </section>
 
         <!-- ======================================================= PHONE APP -->
@@ -592,6 +625,60 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#peerTokenName").value = ""; await loadPeers();
   }));
 
+  // ------------------------------------------------------------- threat intel
+  async function loadIntel() {
+    const d = await api("/api/admin/intel");
+    const c = d.counts;
+    $("#intelCounts").textContent = `${c.numbers.toLocaleString()} reported numbers (${c.scam} scam, ${c.robocall} robocall, ${c.spam} spam) · ` +
+      Object.entries(c.domains).map(([k, v]) => `${k}: ${v.toLocaleString()} domains`).join(" · ") + (d.offline ? " · this node is OFFLINE=1, nothing is fetched" : "");
+    $("#intelTable tbody").replaceChildren(...d.sources.map(s => el("tr", {},
+      el("td", {}, el("b", {}, s.label), s.source === "ftc_dnc" && !s.keyed ? el("div", { class: "small muted" }, "DEMO_KEY: ~10 requests/hour. Set FTC_API_KEY for more.") : null),
+      el("td", {}, s.kind), el("td", { class: "nowrap" }, s.every_min >= 60 ? `${s.every_min / 60} h` : `${s.every_min} min`),
+      el("td", { class: "nowrap small muted" }, s.running ? "running…" : ago(s.last_run)),
+      el("td", { class: "small" }, s.result ? (s.ok ? el("span", {}, `+${s.result.added ?? 0}` + (s.result.total ? ` of ${s.result.total.toLocaleString()}` : "") + (s.result.note ? ` · ${s.result.note}` : "")) : el("span", { class: "pill bad" }, (s.result.error || "failed").slice(0, 80))) : ""),
+      el("td", {}, el("input", { type: "checkbox", style: "width:auto", ...(s.enabled ? { checked: "" } : {}), onchange: guard(async e => { await api(`/api/admin/intel/${s.source}/toggle`, { method: "POST", body: { enabled: e.target.checked } }); }) })),
+      el("td", { class: "acts" }, el("button", { class: "small", onclick: guard(async e => { e.target.disabled = true; toast(`Fetching ${s.label}…`); const r = await api(`/api/admin/intel/${s.source}/run`, { method: "POST" }); toast(r.ok ? `+${r.added ?? 0} from ${s.label}` : (r.error || r.note)); await Promise.all([loadIntel(), loadStatus()]); }) }, "Run now")))));
+  }
+  $("#intelLookup").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    const r = await api("/api/admin/intel/lookup", { method: "POST", body: { number: $("#intelNumber").value } });
+    const c = r.combined;
+    $("#intelOut").replaceChildren(el("b", {}, r.number), ": ", el("span", { class: `pill ${c.category === "scam" ? "bad" : c.category === "unknown" ? "" : "warn"}` }, `${c.category} ${c.confidence}%`), " ", c.reason,
+      c.category !== "unknown" ? el("span", { class: "muted" }, c.confidence >= 70 && c.category === "scam" ? " · phones reject this call" : (c.category !== "safe" ? " · phones silence this call" : "")) : "");
+  }));
+
+  // ------------------------------------------------------------- tactics training
+  let tacticsStatus = "proposed";
+  async function loadTactics() {
+    const d = await api(`/api/admin/tactics?status=${tacticsStatus}`);
+    const sel = $("#tacticsSignal"); if (!sel.options.length) sel.replaceChildren(...d.signals.map(s => el("option", { value: s.key }, s.label)));
+    $("#tacticsMeta").textContent = `${d.docs.fetched} articles read, ${d.docs.proposals} phrases proposed. ` + (d.miner ? `This node mines daily with ${d.judge.model || "no model"}.` : "Mining runs on the home PC; approvals made here sync to it.") +
+      (d.last_run && d.last_run.at ? ` Last run ${ago(d.last_run.at)}.` : "");
+    for (const b of $("#tacticsTabs").querySelectorAll("button")) b.textContent = { proposed: "Waiting for review", approved: "Approved", rejected: "Rejected" }[b.dataset.s] + ` (${d.counts[b.dataset.s] || 0})`;
+    $("#tacticsEmpty").hidden = d.patterns.length > 0;
+    const act = (p, status, label, cls = "small") => el("button", { class: cls, onclick: guard(async () => { await api(`/api/admin/tactics/${p.id}`, { method: "POST", body: { status } }); await Promise.all([loadTactics(), loadEval()]); }) }, label);
+    $("#tacticsTable tbody").replaceChildren(...d.patterns.map(p => el("tr", {},
+      el("td", {}, el("b", {}, `“${p.phrase}”`), p.covered ? el("div", { class: "small muted" }, "the built-in rules already catch this") : null),
+      el("td", { class: "small" }, p.label),
+      el("td", { class: "small nowrap" }, `scam ${p.scam_hits}`, " · ", el("span", { class: p.benign_hits ? "pill bad" : "" }, `ordinary ${p.benign_hits}`),
+        p.benign_hits ? el("div", { class: "small muted", title: p.benign_examples.join("
+") }, `e.g. “${p.benign_examples[0]}”`) : null),
+      el("td", { class: "small" }, /^https?:/.test(p.source) ? el("a", { href: p.source, target: "_blank", rel: "noopener" }, p.source.replace(/^https?:\/\/[^/]+/, "").slice(0, 48)) : p.source),
+      el("td", { class: "acts" }, p.status !== "approved" ? act(p, "approved", "Approve", "small primary") : null, p.status !== "rejected" ? act(p, "rejected", "Reject") : null, p.status !== "proposed" ? act(p, "proposed", "Back to review") : null))));
+  }
+  async function loadEval() {
+    const e = await api("/api/admin/tactics/eval");
+    const row = (name, r) => el("tr", {}, el("td", {}, name), el("td", {}, `${r.scam_caught}/${r.scam_total} (${pct(r.scam_rate)})`), el("td", {}, `${r.benign_flagged}/${r.benign_total} (${pct(r.false_alarm_rate)})`));
+    $("#tacticsEval").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "scam calls caught"), el("th", {}, "ordinary calls flagged"))),
+      el("tbody", {}, row("Built-in rules", e.built_in), row("With approved phrases", e.with_approved))),
+      e.missed_with_approved.length ? el("details", { style: "margin-top:8px" }, el("summary", {}, `${e.missed_with_approved.length} scam lines still missed`), el("ul", {}, ...e.missed_with_approved.map(m => el("li", {}, m)))) : el("p", { class: "muted" }, "Every test scam line is caught."));
+  }
+  for (const b of $("#tacticsTabs").querySelectorAll("button")) b.addEventListener("click", () => { for (const o of $("#tacticsTabs").querySelectorAll("button")) o.classList.toggle("on", o === b); tacticsStatus = b.dataset.s; loadTactics(); });
+  $("#tacticsRun").addEventListener("click", guard(async () => { $("#tacticsRun").disabled = true; $("#tacticsRunOut").textContent = "Reading articles and asking the AI (a few minutes)…";
+    try { const r = await api("/api/admin/tactics/run", { method: "POST" }); $("#tacticsRunOut").textContent = r.ok ? `${r.articles} articles read, ${r.proposed} phrases proposed` + (r.errors && r.errors.length ? ` (${r.errors.length} errors)` : "") : (r.note || r.error); await loadTactics(); }
+    finally { $("#tacticsRun").disabled = false; } }));
+  $("#tacticsManual").addEventListener("submit", guard(async e => { e.preventDefault(); await api("/api/admin/tactics/manual", { method: "POST", body: { signal: $("#tacticsSignal").value, phrase: $("#tacticsPhrase").value } }); $("#tacticsPhrase").value = ""; toast("Added for review"); tacticsStatus = "proposed"; await loadTactics(); }));
+
   // ------------------------------------------------------------- phone app releases
   async function loadApp() {
     const d = await api("/api/admin/app/releases");
@@ -637,7 +724,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp()]);
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();
