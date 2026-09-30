@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stopped by Security Center</title><link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; }
+  .card { background: var(--card); border-top: 12px solid var(--stop); padding: 2rem; max-width: 40rem; width: 100%; border-radius: .75rem; }
+  .card.hold { border-top-color: var(--caution); }
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+  .domain { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95rem; color: var(--muted); word-break: break-all; }
+</style></head>
+<body>
+  <main class="card" id="card">
+    <h1 id="headline">This site was stopped</h1>
+    <ul class="reasons" id="reasons"></ul>
+    <p id="advice"></p>
+    <p class="domain" id="domain"></p>
+    <div class="actions">
+      <button id="back">Go back to safety</button>
+      <button class="secondary" id="ask">Ask my trusted contact</button>
+    </div>
+    <p class="note" id="note" hidden>Your trusted contact has been sent a message. If they allow this site, it will open the next time you try.</p>
+  </main>
+<script type="module" src="blocked.js"></script>
+</body></html>

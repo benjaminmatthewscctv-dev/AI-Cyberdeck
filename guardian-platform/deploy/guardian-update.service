@@ -1,0 +1,6 @@
+[Unit]
+Description=Guardian health-gated update
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/guardian/deploy/auto-update.sh

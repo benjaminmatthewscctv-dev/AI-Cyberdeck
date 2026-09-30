@@ -117,6 +117,21 @@ built without breaking what already runs:
 Routing is decided by measurable properties - prompt size, requested output, whether an image is attached - never by guessing intent, and
 any caller can force a backend with `model: "home:devstral:24b"` or `{"deck_route": "home"}`. See `pi/deckrouter/router.yaml`.
 
+## Guardian: scam protection on the home PC and the Pi 5 - `guardian-platform/`
+
+The Security Center platform (filtering DNS, browser extension, desktop sentinel, phone app, capture
+ingest, takedown clustering, accuracy harness) lives in `guardian-platform/` after its security review
+(`guardian-platform/docs/SECURITY_REVIEW.md`, 2026-09-30). Two nodes run it:
+
+| Node | Runs | AI judge | Admin panel |
+|---|---|---|---|
+| home PC (`laptop-r4uvue36`) | `deploy/windows/install.ps1`: logon tasks `guardian-server` + `guardian-sentinel`, DNS on the LAN + Tailscale addresses, analysis keypair | Ollama on this PC (`/admin` -> AI nodes) | http://127.0.0.1:8080/admin |
+| Pi 5 (`deckhub`) | `deploy/pi/install.sh`: `guardian.service`, DNS on the Pi's addresses, API on `:8081` | deckrouter `:8100` (the Pi's model for small requests, this PC's over Tailscale for big ones) | http://deckhub:8081/admin |
+
+They are **peers**: each pulls the other's custom lists, deep and labelled verdicts, caller overrides
+and cluster indicators from `/admin` -> Peers, so a site judged on one node is known on both and every
+label on either side trains both databases. See `guardian-platform/README.md`, "Running it at home".
+
 ## What this deck is for
 
 A base station away from home: testing equipment on site, driving the BIMO project, hosting the owner's tooling, and acting as the

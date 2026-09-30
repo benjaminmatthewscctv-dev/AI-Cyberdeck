@@ -1,0 +1,157 @@
+"""Threat intelligence feeds (known-bad) and the popular-site list (known-fine).
+
+Files live in DATA_DIR/feeds so the resolver starts instantly from the last download and keeps
+working if a feed site is down. Add your own entries to DATA_DIR/feeds/custom_block.txt and
+custom_allow.txt, one domain per line.
+"""
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import logging
+import time
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+from . import domains
+
+log = logging.getLogger("guardian.feeds")
+
+THREAT_FEEDS = {
+    "urlhaus": "https://urlhaus.abuse.ch/downloads/hostfile/",
+    "openphish": "https://openphish.com/feed.txt",
+}
+TRANCO_URL = "https://tranco-list.eu/top-1m.csv.zip"
+
+# Used only until the first Tranco download succeeds.
+FALLBACK_POPULAR = """
+google.com youtube.com facebook.com instagram.com whatsapp.com apple.com icloud.com microsoft.com
+live.com office.com outlook.com bing.com windows.com windowsupdate.com amazon.com amazonaws.com
+netflix.com wikipedia.org yahoo.com reddit.com twitter.com x.com tiktok.com linkedin.com paypal.com
+chase.com bankofamerica.com wellsfargo.com capitalone.com citi.com usbank.com ebay.com walmart.com
+target.com costco.com bestbuy.com cloudflare.com akamaihd.net akamaized.net fastly.net gstatic.com
+googleapis.com googleusercontent.com doubleclick.net googlevideo.com fbcdn.net cdninstagram.com
+spotify.com zoom.us github.com irs.gov ssa.gov medicare.gov usps.com ups.com fedex.com weather.com
+espn.com cnn.com foxnews.com nytimes.com msn.com adobe.com dropbox.com hulu.com disneyplus.com
+""".split()
+
+
+class FeedStore:
+    def __init__(self, settings, client: httpx.AsyncClient | None = None):
+        self.s = settings
+        self.client = client
+        self.dir = Path(settings.data_dir) / "feeds"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.bad_hosts: set[str] = set()
+        self.bad_source: dict[str, str] = {}
+        self.popular: set[str] = set(FALLBACK_POPULAR)
+        self.custom_allow: set[str] = set()
+        self.updated_at: float = 0.0
+
+    # -- lookups --------------------------------------------------------
+    def known_bad(self, host: str, registered: str) -> str | None:
+        for cand in domains.parents(host, registered):
+            if cand in self.bad_hosts:
+                return self.bad_source.get(cand, "threat feed")
+        return None
+
+    def is_popular(self, host: str, registered: str) -> bool:
+        if registered in domains.SHARED_HOSTING:
+            return False
+        if any(c in self.custom_allow for c in domains.parents(host, registered)):
+            return True
+        return registered in self.popular
+
+    # -- parsing --------------------------------------------------------
+    @staticmethod
+    def parse_hosts(text: str) -> set[str]:
+        out = set()
+        for line in text.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            host = parts[1] if len(parts) >= 2 else parts[0]
+            host = domains.normalize(host)
+            if "." in host and not domains.is_ip(host):
+                out.add(host)
+        return out
+
+    @staticmethod
+    def parse_urls(text: str) -> set[str]:
+        out = set()
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            host = urlparse(line if "://" in line else f"http://{line}").hostname
+            if host and not domains.is_ip(host):
+                out.add(domains.normalize(host))
+        return out
+
+    def _load_threats(self) -> None:
+        bad, source = set(), {}
+        for name in THREAT_FEEDS:
+            path = self.dir / f"{name}.txt"
+            if path.exists():
+                text = path.read_text(errors="replace")
+                hosts = self.parse_urls(text) if name == "openphish" else self.parse_hosts(text)
+                bad |= hosts
+                source.update({h: name for h in hosts})
+        custom = self.dir / "custom_block.txt"
+        if custom.exists():
+            hosts = self.parse_hosts(custom.read_text(errors="replace"))
+            bad |= hosts
+            source.update({h: "your block list" for h in hosts})
+        self.bad_hosts, self.bad_source = bad, source
+
+    def _load_popular(self) -> None:
+        path = self.dir / "tranco.txt"
+        if path.exists():
+            popular = {line.strip() for line in path.read_text().splitlines() if line.strip()}
+            if popular:
+                self.popular = popular | set(FALLBACK_POPULAR)
+        allow = self.dir / "custom_allow.txt"
+        self.custom_allow = self.parse_hosts(allow.read_text()) if allow.exists() else set()
+
+    def load_local(self) -> None:
+        self._load_threats()
+        self._load_popular()
+        log.info("Feeds loaded: %d known-bad hosts, %d popular domains", len(self.bad_hosts), len(self.popular))
+
+    # -- downloading ----------------------------------------------------
+    async def refresh(self) -> None:
+        if self.s.offline or self.client is None:
+            return
+        for name, url in THREAT_FEEDS.items():
+            try:
+                r = await self.client.get(url, timeout=60, follow_redirects=True)
+                r.raise_for_status()
+                (self.dir / f"{name}.txt").write_text(r.text)
+            except httpx.HTTPError as exc:
+                log.warning("Could not download %s: %s", name, exc)
+        tranco = self.dir / "tranco.txt"
+        if not tranco.exists() or time.time() - tranco.stat().st_mtime > 7 * 86400:
+            try:
+                r = await self.client.get(TRANCO_URL, timeout=120, follow_redirects=True)
+                r.raise_for_status()
+                with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+                    raw = z.read(z.namelist()[0]).decode()
+                top = [row[1].strip().lower() for row, _ in
+                       zip(csv.reader(io.StringIO(raw)), range(self.s.tranco_top_n)) if len(row) > 1]
+                tranco.write_text("\n".join(d for d in top if d not in domains.SHARED_HOSTING))
+            except (httpx.HTTPError, zipfile.BadZipFile, IndexError) as exc:
+                log.warning("Could not download the popular-site list: %s", exc)
+        await asyncio.to_thread(self.load_local)
+        self.updated_at = time.time()
+
+    async def refresh_loop(self, on_refresh=None) -> None:
+        while True:
+            await self.refresh()
+            if on_refresh:
+                on_refresh()
+            await asyncio.sleep(self.s.feeds_refresh_hours * 3600)

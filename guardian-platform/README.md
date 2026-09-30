@@ -1,0 +1,126 @@
+# Security Center platform
+
+The Guardian core plus everything around it, wired together and tested as one tree: browser extension,
+VPS deployment, phone app, desktop sentinel, corpus harness, capture ingest with sealed envelopes,
+takedown clustering, and the offline analysis environment.
+
+```
+guardian/           the core from guardian.zip, now with add-ons wired in:
+  guardian/guardian_addons/
+      cues.py       scam-call cue engine (reference implementation, 12 signals + 8 combos)
+      callers.py    caller-reputation store (hashed numbers, 30-day decay, hot list)
+      tokens.py     bearer tokens for extensions and phones
+      api.py        /api/ext/*  /api/calls/*  /api/devices/tokens
+      integrate.py  glue to the real detector/notifier + DNS-over-HTTPS at /dns-query
+      signals.py    URL-only phishing signals (brand+junk, punycode/homoglyph, free hosting, RDAP age, CT cert age)
+      redact.py     redaction at capture (SSN, card/Luhn, routing/ABA, OTP, names, addresses, spoken digits)
+      attackshape.py closed-vocabulary attack tags + sequence signature from transcript/event streams
+      sealed.py     X25519/HKDF/ChaCha20-Poly1305 envelopes; server holds the public key only
+      clusters.py   takedown clustering, victim-number filter, IC3/APWG/abuse exports, predictive hold
+      ingest.py     push-only /api/ingest/*, content-free /api/ingest/events, panic button, retention,
+                    /api/clusters/*, /api/center/*, audit, SSH-only export
+      shadow.py     SHADOW=1: score everything, block nothing, keep the receipts; "that was fine" = allow override
+      accounts.py   households, owner/contact/member roles, invites, onboarding steps, plans, Stripe checkout+webhook
+      partner.py    partner keys; RPZ / JSON / text verdict feeds, bulk check, takedown feed, stats
+      admin.py      admin panel back end: lists, verdict labels, callers, corpus jobs, AI nodes, peers, sentinel
+    static/center.html   Security Center operations page (/center)
+    static/onboard.html  household onboarding: account → plan → trusted contact → devices → DNS → done
+    static/admin.html    admin panel (/admin): train and manage the databases behind detection
+  tests/            96 tests
+corpus/             accuracy harness: PhishTank/OpenPhish/URLhaus/Tranco pullers, offline/enriched/full scoring,
+                    per-signal lift + ablation, threshold sweep, run diff, shadow mode, report upload
+agent/              desktop sentinel: process/signer/window/clipboard-class telemetry, 14-day baseline,
+                    hard rules, tier-2 window-only capture (off by default), sealed push-only sessions
+analysis/           the ONLY place the private key lives: keygen, SSH export, envelope opening,
+                    training-set + pattern derivation, content-free pattern upload
+deploy/             Ubuntu 24.04 VPS: install.sh, compose (guardian+caddy+ntfy+backup),
+                    Caddyfile with DoH route and mTLS on /api/ingest/*, pki/ (device CA + client certs),
+                    update.sh, auto-update.sh (signed releases, health gates, rollback) + systemd timer,
+                    sign-release.sh, hardening checklist
+  deploy/windows/   the home PC: install.ps1 (venv, keypair, server.env, logon tasks, sentinel link), firewall.ps1
+  deploy/pi/        the Pi 5 "deckhub": install.sh + guardian.service (AI through deckrouter, peer of the home PC)
+docs/               PRIVACY_POLICY.md and TERMS.md (drafts for counsel), CARRIER_PITCH.md (fill from /api/partner/stats),
+                    SECURITY_REVIEW.md (2026-09-30: what was found, what was fixed, what is still open)
+  extension/        Manifest V3 extension: URL check, DOM evidence, block page,
+                    remote-control download blocking, popup, options
+  mobile/           Flutter app: listen-along (on-device speech → cue engine),
+                    Android CallScreeningService, iOS Call Directory extension,
+                    link-code QR, check-a-link, DNS setup
+```
+
+Order of operations
+1. `corpus/README.md` — measure first. Nothing ships until the worst-false-positives list has no bank on it.
+2. `analysis/README.md` — `python -m analysis.keygen` on your home PC; `deploy/pki/make-ca.sh` there too.
+3. `deploy/README.md` — stand up the VPS with `ANALYSIS_PUBLIC_KEY` and `caddy/guardian-ca.crt` in place.
+4. `extension/README.md` — load unpacked, link with a token, enable the local-agent hook.
+5. `agent/README.md` — `sentinel link`, two weeks of shadow, then enforce.
+6. `mobile/README.md` — `flutter create .`, merge native pieces, build.
+7. `/onboard` — sign up the first household; the owner's session then works everywhere the admin password does.
+8. `/center` on the box — sessions, attack shapes, operations to report, check-an-address, audit, partner keys.
+9. `docs/CARRIER_PITCH.md` once `/api/partner/stats` has real numbers in it.
+
+Design rules carried over from the core
+- Allowed lookups and clean calls are never logged.
+- Alerts name the device and the threat type, never the site or number.
+- The AI can raise a score; it cannot clear hard evidence.
+- Caller numbers are stored salted-and-hashed; audio never leaves the phone.
+- Redaction happens at capture, on the device, before the cue engine or anything else sees the words.
+- Capture sessions are sealed to the analysis key; the ingest server stores blobs it cannot open, and no
+  HTTP route returns one. Envelopes age out after INGEST_RETENTION_DAYS; only counts persist.
+- Phone numbers and emails only cluster once two households report the same value — a victim's own number
+  never becomes an indicator. Clusters name operations, never people; reports go to IC3 / APWG / registrars.
+- The agent records nothing on a normal day, refuses to send if the server's analysis key changes, and
+  never captures pixels unless you turn it on — and then only the remote tool's own window, once.
+
+What is verified here vs. what needs your machine
+- Verified: the whole Python tree (109 tests: core, add-ons, center, shadow, accounts, partner, admin panel,
+  security-review regressions, corpus, agent),
+  the onboarding flow walked end to end in a headless browser, the analysis pipeline
+  end to end on sealed synthetic sessions, shell/compose syntax, extension JS/manifest parse, every
+  generated Dart regex, and the /center page rendered at desktop and phone widths.
+- Needs your machine: the Flutter build (no Flutter SDK in this sandbox) and `dart test` for
+  `test/redact_test.dart`, which mirrors the Python redaction test line for line.
+
+## The admin panel: `/admin`
+
+Everything the detector runs on is a database somebody has to train and keep honest. `/admin`
+(same sign-in as the household dashboard) is where that happens, and every action there feeds
+straight back into detection without a restart:
+
+| Section | Database | What you do there |
+|---|---|---|
+| Train | overrides, custom lists, verdict cache, harness lists | Label a site **Scam** or **Legitimate**: one click writes a permanent override, a custom block/allow entry (feed layer, instant), a fresh verdict, and a line in `corpus/data/phish_extra.txt` / `legit_extra.txt` so the harness never regresses on it. Re-check a site through the whole pipeline. Label shadow verdicts ("fine" / "correct": the running false-positive rate) and decide held pages. |
+| Lists | `DATA_DIR/feeds/custom_{block,allow}.txt`, `corpus/data/*_extra.txt` | Add / remove entries; refresh the threat feeds now. |
+| Verdicts | `verdicts` table | Search what the pipeline decided and still remembers; forget an entry to force a fresh check; label it. |
+| Callers | `caller_overrides` | The administrator's final word on a number (hashed with `CALLER_SALT`); hot numbers hitting several phones. |
+| Corpus | `corpus/runs/` | Run `pull` / `score` / `report` / `diff` as background jobs with a live log; open a report (threshold sweep, per-signal false blocks, worst false positives with a one-click label). Derived patterns from the analysis environment. |
+| AI nodes | live settings + `kv` | Pick which OpenAI-compatible server the judge uses: **This PC** (Ollama), **Pi 5** (deckrouter: the Pi's own model for small requests, this PC's big models over Tailscale for large ones), or off. Health and model list per node. "Ask the judge" shows the model's answer before it is allowed to move a score. |
+| Peers | `peers`, `peer_tokens` | Other Guardian nodes. Mint a token so a peer can pull from this node; add a peer to pull from. A sync imports the peer's custom lists, deep + labelled verdicts, caller overrides (same salt only) and cluster indicators. Envelopes and household pseudonyms never travel; every remote source stays prefixed, so the "two households" rule for phone/email indicators means two nodes. |
+| Sentinel | `~/.guardian-agent` | Status of the desktop agent on the machine running the server: mode, link, analysis key, baseline, last sessions. Linked devices. |
+
+Routes are listed at the top of `guardian/guardian/guardian_addons/admin.py`; `GET /api/admin/export`
+also accepts a peer bearer token (`gp_...`). Tests: `guardian/tests/test_admin.py`.
+
+## Running it at home: this PC + the Pi 5
+
+The home PC (`laptop-r4uvue36`) and the Pi 5 (`deckhub`) are two Guardian nodes that share what they
+learn. The home PC is also the analysis environment (the private key lives in
+`%LOCALAPPDATA%\guardian-sentinel\analysis\analysis.key` and nowhere else).
+
+1. **Home PC**: `powershell -File deploy\windows\install.ps1` (re-runnable). Creates the venv,
+   the keypair, `server.env` (shadow mode, AI judge on the local Ollama), two logon tasks
+   (`guardian-server`, `guardian-sentinel`), links the sentinel and writes an extension token to
+   `%LOCALAPPDATA%\guardian-sentinel\extension-token.txt`. Windows' Internet Connection Sharing owns
+   `0.0.0.0:53`, so the resolver binds the LAN, Tailscale and loopback addresses explicitly (`DNS_BIND`
+   takes a list). Run `deploy\windows\firewall.ps1` once from an elevated shell to let the LAN and the
+   Pi reach 53 and 8080. Load `extension/` unpacked in Chrome; in its options paste the token, turn on
+   "Local agent" and paste the secret from `python -m sentinel hook`.
+2. **Pi 5**: copy the tree over (`scp -r guardian-platform techup-dev0@deckhub:~/`) and run
+   `bash ~/guardian-platform/deploy/pi/install.sh`. The Pi's node listens on `:8081` (llama.cpp has
+   `:8080`), judges through deckrouter on `:8100`, and seals to the home PC's analysis key.
+3. **Make them peers**: on each node's `/admin` -> Peers, mint a token for the other and add the other
+   as a peer (`http://100.101.188.108:8080` <-> `http://deckhub:8081`). The home PC's token for the Pi is
+   already in `%LOCALAPPDATA%\guardian-sentinel\peer-token-for-pi5.txt`; `deploy/pi/pair.sh` does the Pi's
+   half in one command. After that every node pulls from its peers every `PEER_SYNC_HOURS` (default 6)
+   on its own; "Sync now" is for impatience.
+4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.

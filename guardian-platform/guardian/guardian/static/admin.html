@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guardian Admin</title>
+<meta name="description" content="Train and manage the databases behind Guardian's detection: lists, verdicts, callers, shadow labels, corpus runs, AI nodes and peers.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧠</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ground: #EEF2F5; --surface: #FFFFFF; --ink: #16202C; --muted: #5D6A7A; --line: #D3DAE2; --bar: #16202C;
+  --hold: #D99A1E; --hold-tint: #FBEFD3; --stop: #B42318; --stop-tint: #FBE3E0; --clear: #2F7A4B; --clear-tint: #DDF1E3;
+  --focus: #2462C7; --focus-tint: #DCE8FA;
+  --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642;
+    --bar: #E6ECF2; --hold-tint: #3A2E12; --stop: #F07166; --stop-tint: #3B1A17; --clear: #6CC08E; --clear-tint: #14301E;
+    --focus: #7EA8F0; --focus-tint: #1B2C48; }
+}
+:root[data-theme="dark"] { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642;
+    --bar: #E6ECF2; --hold-tint: #3A2E12; --stop: #F07166; --stop-tint: #3B1A17; --clear: #6CC08E; --clear-tint: #14301E;
+    --focus: #7EA8F0; --focus-tint: #1B2C48; }
+*, *::before, *::after { box-sizing: inherit; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--font);
+             font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+a { color: inherit; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 80px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+header nav { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+header nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
+header nav a:hover, header nav a.on { color: var(--ink); }
+h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
+h2 { font-size: 1.125rem; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.01em; }
+h3 { font-size: 0.9375rem; font-weight: 800; margin: 18px 0 8px; }
+p { margin: 0; }
+.lede { font-size: clamp(1.5rem, 3.2vw, 2.2rem); line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; margin: 20px 0 6px; max-width: 28ch; }
+.lede .n { border-bottom: 3px solid var(--hold); }
+.sub { color: var(--muted); max-width: 64ch; margin-bottom: 14px; }
+.muted { color: var(--muted); } .small { font-size: 0.875rem; } .mono { font-family: var(--mono); font-size: .875rem; word-break: break-all; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 8px; padding: 8px 12px; font-weight: 600; border: 1px solid var(--line); background: var(--surface); }
+button.primary { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+button.danger { color: var(--stop); }
+button.small { padding: 4px 9px; font-size: 0.8125rem; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input, select, textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; width: 100%; min-width: 0; }
+textarea { font-family: var(--mono); font-size: .875rem; min-height: 120px; resize: vertical; }
+label { display: grid; gap: 4px; font-size: .875rem; color: var(--muted); }
+label > span { font-weight: 600; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.row > label { flex: 1 1 160px; }
+.row > button { flex: 0 0 auto; }
+
+.grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 36px; align-items: start; }
+.grid > * { min-width: 0; }
+aside { position: sticky; top: 12px; display: grid; gap: 18px; }
+aside dl { margin: 0; display: grid; gap: 2px; }
+aside dt { color: var(--muted); font-size: 0.8125rem; }
+aside dd { margin: 0 0 6px; font-weight: 600; }
+aside .big { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+.rule { border-top: 1px solid var(--line); }
+section { margin-bottom: 40px; scroll-margin-top: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8125rem; font-weight: 600; border: 1px solid var(--line); }
+.pill.ok { background: var(--clear-tint); color: var(--clear); border-color: transparent; }
+.pill.warn { background: var(--hold-tint); border-color: transparent; }
+.pill.bad { background: var(--stop-tint); color: var(--stop); border-color: transparent; }
+.pill.on { background: var(--focus-tint); color: var(--focus); border-color: transparent; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 10px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.nowrap { white-space: nowrap; }
+td.acts { white-space: nowrap; }
+td.acts button { margin-right: 4px; }
+.wrap { overflow-x: auto; }
+.score { font-weight: 800; }
+.score.hi { color: var(--stop); } .score.mid { color: var(--hold); } .score.lo { color: var(--clear); }
+pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; white-space: pre-wrap; font-size: .8125rem; max-height: 320px; margin: 8px 0 0; }
+.empty { color: var(--muted); padding: 14px 0; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs button.on { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.list-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 260px; overflow: auto; align-content: flex-start; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: .875rem; font-family: var(--mono); }
+.chip button { padding: 0 6px; border: 0; background: transparent; color: var(--muted); font-size: 1rem; line-height: 1; }
+.chip button:hover { color: var(--stop); }
+.nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.node { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--surface); display: grid; gap: 8px; }
+.node.active { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus-tint); }
+.node .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.node .title b { font-size: 1rem; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+         background: var(--ink); color: var(--ground); padding: 10px 16px; border-radius: 10px; font-weight: 600; display: none; max-width: 90vw; z-index: 5; }
+.login { max-width: 380px; margin: 80px auto; display: grid; gap: 12px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: .9375rem; }
+.kv .k { color: var(--muted); }
+.bar { height: 10px; background: var(--bar); border-radius: 2px; min-width: 2px; }
+.ledger { display: grid; gap: 6px; }
+.ledger .r { display: grid; grid-template-columns: minmax(180px, 40%) 1fr 48px; gap: 10px; align-items: center; font-size: .9375rem; }
+.ledger .n { text-align: right; font-weight: 600; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; gap: 24px; } aside { position: static; }
+  .list-editor { grid-template-columns: 1fr; } .ledger .r { grid-template-columns: 1fr 44px; } .ledger .bar { grid-column: 1 / -1; grid-row: 2; height: 8px; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1>Guardian Admin</h1>
+    <nav id="nav">
+      <a href="/">Household</a><a href="/center">Operations</a>
+      <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
+      <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
+      <a href="#peers" data-sec>Peers</a><a href="#sentinel" data-sec>Sentinel</a>
+      <button class="small" id="logout" hidden>Sign out</button>
+    </nav>
+  </header>
+
+  <div id="login" class="login" hidden>
+    <p class="lede" style="font-size:1.6rem">Sign in to the admin panel</p>
+    <form id="loginForm"><input type="password" id="pw" placeholder="Admin password" autocomplete="current-password" required><button class="primary" style="margin-top:8px">Sign in</button></form>
+    <p id="loginErr" class="small" style="color:var(--stop)"></p>
+  </div>
+
+  <div id="panel" hidden>
+    <p class="lede" id="lede">Loading…</p>
+    <p class="sub" id="ledeSub"></p>
+
+    <div class="grid">
+      <aside>
+        <div><p class="muted small">Feeds</p><dl id="kFeeds"></dl></div>
+        <div class="rule"></div>
+        <div><p class="muted small">Verdict cache</p><dl id="kVerdicts"></dl></div>
+        <div class="rule"></div>
+        <div><p class="muted small">Shadow labels</p><dl id="kShadow"></dl></div>
+        <div class="rule"></div>
+        <div><p class="muted small">AI judge</p><dl id="kAI"></dl></div>
+        <div class="rule"></div>
+        <div><p class="muted small">This node</p><dl id="kNode"></dl></div>
+      </aside>
+
+      <div>
+        <!-- ======================================================= TRAIN -->
+        <section id="train">
+          <h2>Train</h2>
+          <p class="sub">Every human decision here becomes data the detector runs on: a label is a permanent override, a custom-list entry and a fresh verdict, and it is shared with peers on the next sync.</p>
+          <div class="cards">
+            <div class="card">
+              <h3 style="margin-top:0">Label a site</h3>
+              <form id="labelForm" class="row">
+                <label style="flex:2 1 220px"><span>Web address</span><input id="labelHost" placeholder="example.com" required></label>
+                <button class="primary" data-label="bad">Scam</button>
+                <button data-label="good">Legitimate</button>
+              </form>
+              <p class="small muted" id="labelOut" style="margin-top:8px"></p>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Re-check a site through the whole pipeline</h3>
+              <form id="recheckForm" class="row">
+                <label style="flex:2 1 220px"><span>Web address</span><input id="recheckHost" placeholder="example.com" required></label>
+                <button class="primary">Assess</button>
+              </form>
+              <div id="recheckOut" style="margin-top:8px"></div>
+            </div>
+          </div>
+
+          <h3>Shadow verdicts waiting for a label</h3>
+          <p class="sub small">Would-be blocks the detector recorded without enforcing. "Fine" adds a permanent allow and counts as a false positive; "Correct" confirms the detector.</p>
+          <div id="shadowSummary" class="small muted" style="margin-bottom:8px"></div>
+          <div class="wrap"><table id="shadowTable"><thead><tr><th>When</th><th>Site</th><th>Would</th><th>Score</th><th>Why</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="shadowEmpty" hidden>Nothing waiting. Turn on SHADOW=1 on a node to collect would-be blocks without enforcing them.</p>
+
+          <h3>Held pages waiting for a decision</h3>
+          <div class="wrap"><table id="pendingTable"><thead><tr><th>When</th><th>Device</th><th>Site</th><th>Score</th><th>Why</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="pendingEmpty" hidden>No holds pending.</p>
+        </section>
+
+        <!-- ======================================================= LISTS -->
+        <section id="lists">
+          <h2>Lists</h2>
+          <p class="sub">Block and allow lists feed the resolver instantly. The two corpus lists are the harness's regression sets: sites your users really visit, and scam shapes you never want to miss again.</p>
+          <div class="tabs" id="listTabs">
+            <button data-list="block" class="on">Custom block</button><button data-list="allow">Custom allow</button>
+            <button data-list="legit_extra">Legit (corpus)</button><button data-list="phish_extra">Phish (corpus)</button>
+          </div>
+          <div class="list-editor">
+            <div>
+              <p class="small muted" id="listMeta"></p>
+              <div class="chips" id="listChips"></div>
+              <p class="empty" id="listEmpty" hidden>Empty.</p>
+            </div>
+            <div>
+              <label><span>Add entries (one per line)</span><textarea id="listAdd" placeholder="example.com"></textarea></label>
+              <div class="row" style="margin-top:8px"><button class="primary" id="listAddBtn">Add</button><span class="small muted" id="listOut"></span></div>
+            </div>
+          </div>
+          <h3>Feeds</h3>
+          <div class="row"><span class="small muted" id="feedsMeta"></span><button id="feedsRefresh">Refresh threat feeds now</button></div>
+        </section>
+
+        <!-- ======================================================= VERDICTS -->
+        <section id="verdicts">
+          <h2>Verdict cache</h2>
+          <p class="sub">What the pipeline decided and still remembers. Forget an entry to force a fresh check; label it to make the decision permanent.</p>
+          <form id="verdictSearch" class="row">
+            <label style="flex:2 1 220px"><span>Filter</span><input id="verdictQ" placeholder="part of a host name"></label>
+            <label><span>Min score</span><input id="verdictMin" type="number" min="0" max="100" value="0"></label>
+            <button class="primary">Search</button>
+          </form>
+          <div class="wrap" style="margin-top:10px"><table id="verdictTable"><thead><tr><th>Host</th><th>Score</th><th>Category</th><th>Source</th><th>Why</th><th>Expires</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="verdictEmpty" hidden>No cached verdicts match.</p>
+        </section>
+
+        <!-- ======================================================= CALLERS -->
+        <section id="callers">
+          <h2>Callers</h2>
+          <p class="sub">Numbers are salted and hashed before they are stored; an override is the administrator's final word for one number. Hot numbers are hitting several phones right now.</p>
+          <form id="callerForm" class="row">
+            <label style="flex:2 1 200px"><span>Phone number</span><input id="callerNumber" placeholder="+1 555 010 0000" required></label>
+            <label><span>Category</span><select id="callerCat"></select></label>
+            <label style="flex:2 1 200px"><span>Note</span><input id="callerNote" placeholder="why"></label>
+            <button class="primary">Save override</button>
+          </form>
+          <div class="wrap" style="margin-top:10px"><table id="callerTable"><thead><tr><th>Hash</th><th>Category</th><th>Note</th><th>Since</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="callerEmpty" hidden>No caller overrides.</p>
+          <h3>Hot numbers (last 24 h)</h3>
+          <div id="hotList" class="small muted"></div>
+        </section>
+
+        <!-- ======================================================= CORPUS -->
+        <section id="corpus">
+          <h2>Corpus runs</h2>
+          <p class="sub">The accuracy harness runs here as a background job. Pull feeds, score, then report. The number to watch is the false-positive rate; a bank in the worst-false-positives list is a release blocker.</p>
+          <form id="jobForm" class="row card">
+            <label><span>Step</span><select id="jobKind"><option value="pull">pull feeds</option><option value="score" selected>score</option><option value="report">report</option><option value="diff">diff</option></select></label>
+            <label><span>Run id</span><input id="jobRun" placeholder="r1" pattern="[A-Za-z0-9_\-]{1,40}"></label>
+            <label data-for="diff" hidden><span>Old run</span><input id="jobOld" placeholder="r0"></label>
+            <label data-for="score"><span>Mode</span><select id="jobMode"><option value="offline">offline (URL only)</option><option value="enriched">enriched (+RDAP, CT)</option><option value="full">full (real pipeline)</option></select></label>
+            <label data-for="score"><span>Phish limit</span><input id="jobPos" type="number" min="1" placeholder="all"></label>
+            <label data-for="score"><span>Legit limit</span><input id="jobNeg" type="number" min="1" placeholder="10000"></label>
+            <label data-for="score report diff"><span>Threshold</span><input id="jobThr" type="number" min="1" max="100" value="70"></label>
+            <button class="primary">Run</button>
+          </form>
+          <div id="jobsBox" style="margin-top:12px"></div>
+          <pre id="jobLog" hidden></pre>
+          <h3>Runs</h3>
+          <div class="wrap"><table id="runsTable"><thead><tr><th>Run</th><th>Generated</th><th>Recall</th><th>FPR</th><th>Precision</th><th>Samples</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="runsEmpty" hidden>No runs yet.</p>
+          <div id="runDetail" hidden style="margin-top:12px"></div>
+          <h3>Derived patterns</h3>
+          <div id="patterns" class="small muted"></div>
+        </section>
+
+        <!-- ======================================================= AI -->
+        <section id="ai">
+          <h2>AI nodes</h2>
+          <p class="sub">The judge is a second opinion on grey-zone pages. Any OpenAI-compatible server works: this PC's Ollama, or the Pi 5's router, which answers small requests itself and hands large ones back to this PC over Tailscale. The model can raise a score; it cannot clear hard evidence.</p>
+          <div class="nodes" id="nodes"></div>
+          <div class="card" style="margin-top:12px">
+            <h3 style="margin-top:0">Ask the judge about a page</h3>
+            <form id="aiTestForm" class="row">
+              <label style="flex:2 1 220px"><span>Web address</span><input id="aiTestUrl" placeholder="example.com" required></label>
+              <button class="primary">Judge</button>
+            </form>
+            <div id="aiTestOut" style="margin-top:8px"></div>
+          </div>
+        </section>
+
+        <!-- ======================================================= PEERS -->
+        <section id="peers">
+          <h2>Peers</h2>
+          <p class="sub">Other Guardian nodes that share what they learn: custom lists, deep and labelled verdicts, caller overrides (same CALLER_SALT only) and cluster indicators. A sync pulls from the peer; envelopes and household pseudonyms never travel.</p>
+          <div class="cards">
+            <div class="card">
+              <h3 style="margin-top:0">Pull from a peer</h3>
+              <form id="peerForm" class="row">
+                <label><span>Name</span><input id="peerName" placeholder="pi5" required></label>
+                <label style="flex:2 1 200px"><span>URL</span><input id="peerUrl" placeholder="http://deckhub:8080" required></label>
+                <label style="flex:2 1 200px"><span>Their peer token</span><input id="peerToken" type="password" placeholder="gp_…" required></label>
+                <button class="primary">Add</button>
+              </form>
+              <div class="wrap" style="margin-top:10px"><table id="peerTable"><thead><tr><th>Peer</th><th>URL</th><th>Last sync</th><th>Result</th><th></th></tr></thead><tbody></tbody></table></div>
+              <p class="empty" id="peerEmpty" hidden>No peers yet.</p>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Let a peer pull from this node</h3>
+              <form id="peerTokenForm" class="row">
+                <label style="flex:2 1 200px"><span>Peer name</span><input id="peerTokenName" placeholder="pi5" required></label>
+                <button class="primary">Mint token</button>
+              </form>
+              <p class="small" id="peerTokenOut" style="margin-top:8px"></p>
+              <div class="wrap" style="margin-top:10px"><table id="peerTokenTable"><thead><tr><th>Name</th><th>Minted</th><th>Last used</th><th></th></tr></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======================================================= SENTINEL -->
+        <section id="sentinel">
+          <h2>Desktop sentinel on this machine</h2>
+          <p class="sub">The agent watches for the shape of a scam in progress and records only that shape. Nothing is recorded on a normal day.</p>
+          <div id="sentinelBox" class="card"></div>
+          <h3>Linked devices</h3>
+          <div id="devices" class="small"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") n.className = v; else if (k === "html") n.innerHTML = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else if (v !== null && v !== undefined) n.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k !== null && k !== undefined) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+    return n;
+  };
+  const toast = (msg, ms = 2600) => { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => t.style.display = "none", ms); };
+  const ago = ts => { if (!ts) return "never"; const s = Math.max(0, Date.now() / 1000 - ts); if (s < 60) return "just now"; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`; };
+  const when = ts => ts ? new Date(ts * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const pct = x => (x == null ? "–" : (x * 100).toFixed(x < 0.01 ? 3 : 1) + "%");
+  const scoreCls = s => s >= 70 ? "hi" : s >= 40 ? "mid" : "lo";
+  const dl = (dlEl, pairs) => { dlEl.replaceChildren(...pairs.flatMap(([k, v, big]) => [el("dt", {}, k), el("dd", { class: big ? "big" : "" }, v)])); };
+
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { credentials: "same-origin", headers: opts.body ? { "content-type": "application/json" } : {}, ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined });
+    if (r.status === 401) { showLogin(); throw new Error("Sign in to continue"); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+    return data;
+  }
+  const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message || String(e)); } };
+
+  function showLogin() { $("#login").hidden = false; $("#panel").hidden = true; $("#logout").hidden = true; }
+  $("#loginForm").addEventListener("submit", guard(async e => {
+    e.preventDefault(); $("#loginErr").textContent = "";
+    try { await api("/api/login", { method: "POST", body: { password: $("#pw").value } }); $("#pw").value = ""; await boot(); }
+    catch (err) { $("#loginErr").textContent = err.message; }
+  }));
+  $("#logout").addEventListener("click", guard(async () => { await api("/api/logout", { method: "POST" }); showLogin(); }));
+
+  // ------------------------------------------------------------- status
+  let status = null;
+  async function loadStatus() {
+    status = await api("/api/admin/status");
+    const f = status.feeds, v = status.verdicts, sh = status.shadow, ai = status.ai;
+    const labelled = (status.events.approved || 0) + (status.events.denied || 0) + (sh ? sh.fine + sh.correct : 0);
+    $("#lede").replaceChildren("Detection is running on ", el("span", { class: "n" }, `${(f.known_bad + f.custom_block).toLocaleString()} known-bad hosts`),
+      ", ", `${v.cached.toLocaleString()} cached verdicts`, " and ", `${labelled} human labels`, ".");
+    $("#ledeSub").textContent = `Node "${status.node}". Block at ${status.thresholds.block}, strict at ${status.thresholds.strict}, deep check from ${status.thresholds.deep}. ` +
+      (ai.enabled ? `AI judge on: ${ai.model} via ${ai.node || ai.provider}.` : "AI judge off.");
+    dl($("#kFeeds"), [["Known-bad hosts", f.known_bad.toLocaleString(), true], ["Popular sites", f.popular.toLocaleString()], ["Custom block / allow", `${f.custom_block} / ${f.custom_allow}`], ["Refreshed", f.offline ? "offline mode" : ago(f.updated_at)]]);
+    dl($("#kVerdicts"), [["Cached", v.cached.toLocaleString(), true], ["Deep-checked", v.deep], ["From peers", v.from_peers], ["Above block", v.above_block], ["Overrides", status.overrides]]);
+    dl($("#kShadow"), sh ? [["Would block", sh.would_block, true], ["Fine / correct", `${sh.fine} / ${sh.correct}`], ["False-positive rate", sh.false_positive_rate == null ? "–" : pct(sh.false_positive_rate)], ["Ready to enforce", sh.ready_to_enforce ? "yes" : "not yet"]] : [["Shadow mode", "off"]]);
+    dl($("#kAI"), [["Judge", ai.enabled ? "on" : "off", true], ["Model", ai.model || "–"], ["Node", ai.node || ai.provider]]);
+    const c = status.callers, s = status.sessions;
+    dl($("#kNode"), [["Caller overrides", c.overrides], ["Caller reports", c.reports], ["Capture sessions", s ? s.sessions : 0], ["Clusters", status.clusters ? status.clusters.total : 0], ["Devices", status.devices.length], ["Peers", status.peers.length]]);
+    $("#feedsMeta").textContent = f.offline ? "This node runs offline; feeds come from files." : `${f.known_bad.toLocaleString()} known-bad hosts from feeds, refreshed ${ago(f.updated_at)}.`;
+    renderSentinel(status.sentinel);
+    renderDevices(status.devices);
+    renderPatterns(status.patterns);
+  }
+
+  // ------------------------------------------------------------- train
+  $("#labelForm").addEventListener("submit", e => e.preventDefault());
+  for (const b of $("#labelForm").querySelectorAll("button")) b.addEventListener("click", guard(async e => {
+    e.preventDefault();
+    const host = $("#labelHost").value.trim(); if (!host) return;
+    const r = await api("/api/admin/verdicts/label", { method: "POST", body: { host, label: b.dataset.label } });
+    $("#labelOut").textContent = `${r.registered} added to the custom ${r.list} list, override set, corpus list updated.`;
+    $("#labelHost").value = ""; toast("Labelled"); await Promise.all([loadStatus(), loadShadow(), loadVerdicts()]);
+  }));
+  $("#recheckForm").addEventListener("submit", guard(async e => {
+    e.preventDefault(); const host = $("#recheckHost").value.trim(); if (!host) return;
+    $("#recheckOut").replaceChildren(el("span", { class: "muted small" }, "Checking (up to 15 s)…"));
+    const a = await api("/api/admin/verdicts/recheck", { method: "POST", body: { host } });
+    $("#recheckOut").replaceChildren(
+      el("div", { class: "row" }, el("span", { class: `score ${scoreCls(a.score)}`, style: "font-size:1.6rem" }, a.score), el("span", { class: "pill" }, a.category || "no category"), el("span", { class: "pill" }, a.source), a.ai_enabled ? el("span", { class: "pill on" }, "AI on") : null),
+      el("ul", { class: "small", style: "margin:6px 0 0;padding-left:18px" }, ...(a.reasons || []).map(r => el("li", {}, r))),
+      el("div", { class: "row", style: "margin-top:8px" }, el("button", { class: "small", onclick: () => { $("#labelHost").value = a.host; $("#labelForm button[data-label=bad]").click(); } }, "Label scam"),
+        el("button", { class: "small", onclick: () => { $("#labelHost").value = a.host; $("#labelForm button[data-label=good]").click(); } }, "Label legitimate")));
+  }));
+
+  async function loadShadow() {
+    const tb = $("#shadowTable tbody");
+    let d; try { d = await api("/api/center/shadow?days=30&verdict=open"); } catch { tb.replaceChildren(); $("#shadowEmpty").hidden = false; return; }
+    const rows = d.rows || [];
+    $("#shadowSummary").textContent = d.summary ? `${d.summary.would_block} would-be blocks in ${d.summary.days} days, ${d.summary.open} open, ${d.summary.fine} fine, ${d.summary.correct} correct.` : "";
+    $("#shadowEmpty").hidden = rows.length > 0;
+    tb.replaceChildren(...rows.map(r => el("tr", {},
+      el("td", { class: "nowrap" }, when(r.ts)), el("td", { class: "mono" }, r.host), el("td", {}, el("span", { class: `pill ${r.would === "hold" ? "warn" : "bad"}` }, r.would)),
+      el("td", {}, el("span", { class: `score ${scoreCls(r.score)}` }, r.score)), el("td", { class: "small" }, (r.reasons || []).slice(0, 3).join("; ")),
+      el("td", { class: "acts" }, el("button", { class: "small", onclick: guard(async () => { await api(`/api/center/shadow/${r.id}/verdict`, { method: "POST", body: { verdict: "fine" } }); toast("Marked fine: allow override added"); await Promise.all([loadShadow(), loadStatus()]); }) }, "That was fine"),
+        el("button", { class: "small primary", onclick: guard(async () => { await api(`/api/center/shadow/${r.id}/verdict`, { method: "POST", body: { verdict: "correct" } }); toast("Confirmed"); await Promise.all([loadShadow(), loadStatus()]); }) }, "Correct")))));
+  }
+  async function loadPending() {
+    const ov = await api("/api/overview");
+    const rows = ov.pending || []; $("#pendingEmpty").hidden = rows.length > 0;
+    $("#pendingTable tbody").replaceChildren(...rows.map(e => el("tr", {},
+      el("td", { class: "nowrap" }, when(e.ts)), el("td", {}, e.device), el("td", { class: "mono" }, e.domain || e.label),
+      el("td", {}, el("span", { class: `score ${scoreCls(e.score)}` }, e.score)), el("td", { class: "small" }, (e.reasons || []).slice(0, 3).join("; ")),
+      el("td", { class: "acts" }, el("button", { class: "small", onclick: guard(async () => { await api(`/api/events/${e.id}/approve`, { method: "POST", body: { duration: "always" } }); toast("Approved"); await Promise.all([loadPending(), loadStatus()]); }) }, "Allow"),
+        el("button", { class: "small primary", onclick: guard(async () => { await api(`/api/events/${e.id}/deny`, { method: "POST" }); toast("Denied"); await Promise.all([loadPending(), loadStatus()]); }) }, "Block")))));
+  }
+
+  // ------------------------------------------------------------- lists
+  let curList = "block";
+  async function loadList() {
+    const d = await api(`/api/admin/lists/${curList}`);
+    $("#listMeta").textContent = `${d.entries.length} ${d.kind === "domain" ? "domains" : "URLs"}`;
+    $("#listEmpty").hidden = d.entries.length > 0;
+    $("#listChips").replaceChildren(...d.entries.map(x => el("span", { class: "chip" }, x, el("button", { title: "remove", onclick: guard(async () => { await api(`/api/admin/lists/${curList}`, { method: "POST", body: { remove: [x] } }); await Promise.all([loadList(), loadStatus()]); }) }, "×"))));
+  }
+  for (const b of $("#listTabs").querySelectorAll("button")) b.addEventListener("click", () => { for (const o of $("#listTabs").querySelectorAll("button")) o.classList.toggle("on", o === b); curList = b.dataset.list; $("#listOut").textContent = ""; loadList(); });
+  $("#listAddBtn").addEventListener("click", guard(async () => {
+    const add = $("#listAdd").value.split("\n").map(x => x.trim()).filter(Boolean); if (!add.length) return;
+    const r = await api(`/api/admin/lists/${curList}`, { method: "POST", body: { add } });
+    $("#listOut").textContent = `${r.added.length} added` + (r.rejected.length ? `, ${r.rejected.length} rejected: ${r.rejected.slice(0, 3).join(", ")}` : "");
+    $("#listAdd").value = ""; await Promise.all([loadList(), loadStatus()]);
+  }));
+  $("#feedsRefresh").addEventListener("click", guard(async () => { $("#feedsRefresh").disabled = true; try { const r = await api("/api/admin/feeds/refresh", { method: "POST" }); toast(`${r.known_bad.toLocaleString()} known-bad hosts loaded`); await loadStatus(); } finally { $("#feedsRefresh").disabled = false; } }));
+
+  // ------------------------------------------------------------- verdicts
+  async function loadVerdicts() {
+    const q = encodeURIComponent($("#verdictQ").value.trim()), min = Number($("#verdictMin").value) || 0;
+    const d = await api(`/api/admin/verdicts?q=${q}&min_score=${min}&limit=200`);
+    $("#verdictEmpty").hidden = d.verdicts.length > 0;
+    $("#verdictTable tbody").replaceChildren(...d.verdicts.map(v => el("tr", {},
+      el("td", { class: "mono" }, v.host), el("td", {}, el("span", { class: `score ${scoreCls(v.score)}` }, v.score)), el("td", {}, v.category || ""),
+      el("td", {}, el("span", { class: `pill ${v.source === "peer" ? "on" : ""}` }, v.source)), el("td", { class: "small" }, (v.reasons || []).slice(0, 3).join("; ")), el("td", { class: "nowrap small muted" }, ago(v.expires_at).replace("ago", "").trim() + " left"),
+      el("td", { class: "acts" }, el("button", { class: "small", onclick: guard(async () => { await api(`/api/admin/verdicts/${encodeURIComponent(v.host)}`, { method: "DELETE" }); await loadVerdicts(); }) }, "Forget"),
+        el("button", { class: "small", onclick: () => { $("#labelHost").value = v.host; location.hash = "#train"; } }, "Label")))));
+  }
+  $("#verdictSearch").addEventListener("submit", guard(async e => { e.preventDefault(); await loadVerdicts(); }));
+
+  // ------------------------------------------------------------- callers
+  async function loadCallers() {
+    const d = await api("/api/admin/callers");
+    const sel = $("#callerCat"); if (!sel.options.length) sel.replaceChildren(...d.categories.map(c => el("option", { value: c }, c)));
+    $("#callerEmpty").hidden = d.overrides.length > 0;
+    $("#callerTable tbody").replaceChildren(...d.overrides.map(o => el("tr", {},
+      el("td", { class: "mono" }, o.nhash.slice(0, 16) + "…"), el("td", {}, el("span", { class: `pill ${o.category === "scam" ? "bad" : o.category === "safe" ? "ok" : ""}` }, o.category)), el("td", {}, o.note || ""), el("td", { class: "nowrap small muted" }, when(o.created_at)),
+      el("td", { class: "acts" }, el("button", { class: "small danger", onclick: guard(async () => { await api(`/api/admin/callers/override/${o.nhash}`, { method: "DELETE" }); await Promise.all([loadCallers(), loadStatus()]); }) }, "Remove")))));
+    $("#hotList").replaceChildren(d.hot.length ? el("div", { class: "chips" }, ...d.hot.map(h => el("span", { class: "chip" }, `${h.nhash.slice(0, 12)}… ×${h.reports}`))) : el("span", {}, "No number has hit three or more phones today."));
+  }
+  $("#callerForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    await api("/api/admin/callers/override", { method: "POST", body: { number: $("#callerNumber").value, category: $("#callerCat").value, note: $("#callerNote").value || null } });
+    $("#callerNumber").value = ""; $("#callerNote").value = ""; toast("Override saved"); await Promise.all([loadCallers(), loadStatus()]);
+  }));
+
+  // ------------------------------------------------------------- corpus jobs
+  const jobKindUI = () => { const k = $("#jobKind").value; for (const l of $("#jobForm").querySelectorAll("label[data-for]")) l.hidden = !l.dataset.for.split(" ").includes(k); $("#jobRun").required = k !== "pull"; };
+  $("#jobKind").addEventListener("change", jobKindUI); jobKindUI();
+  $("#jobForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    const body = { kind: $("#jobKind").value, run: $("#jobRun").value.trim() || null, old: $("#jobOld").value.trim() || null, mode: $("#jobMode").value,
+      pos: Number($("#jobPos").value) || null, neg: Number($("#jobNeg").value) || null, threshold: Number($("#jobThr").value) || 70 };
+    const j = await api("/api/admin/jobs", { method: "POST", body }); toast(`Job ${j.id} started`); watchJob(j.id); await loadJobs();
+  }));
+  let jobTimer = null;
+  async function watchJob(id) {
+    clearInterval(jobTimer);
+    const tick = async () => { const j = await api(`/api/admin/jobs/${id}`); $("#jobLog").hidden = false; $("#jobLog").textContent = `$ python -m corpus ${j.args.join(" ")}\n` + j.log.join("\n") + (j.running ? "\n…" : `\n[exit ${j.code}]`); $("#jobLog").scrollTop = 1e9; if (!j.running) { clearInterval(jobTimer); await Promise.all([loadJobs(), loadRuns(), loadStatus()]); } };
+    await tick(); jobTimer = setInterval(() => tick().catch(() => clearInterval(jobTimer)), 1500);
+  }
+  async function loadJobs() {
+    const d = await api("/api/admin/jobs");
+    $("#jobsBox").replaceChildren(d.jobs.length ? el("div", { class: "chips" }, ...d.jobs.slice(0, 8).map(j => el("span", { class: "chip", style: "font-family:var(--font)" },
+      el("span", { class: `pill ${j.running ? "on" : j.code === 0 ? "ok" : "bad"}` }, j.running ? "running" : j.code === 0 ? "done" : `exit ${j.code}`), ` #${j.id} ${j.args.join(" ")}`,
+      el("button", { title: "log", onclick: () => watchJob(j.id) }, "▤"), j.running ? el("button", { title: "cancel", onclick: guard(async () => { await api(`/api/admin/jobs/${j.id}/cancel`, { method: "POST" }); await loadJobs(); }) }, "×") : null))) : el("span", { class: "small muted" }, "No jobs run since the server started."));
+    if (d.jobs.some(j => j.running) && !jobTimer) watchJob(d.jobs.find(j => j.running).id);
+  }
+  async function loadRuns() {
+    const d = await api("/api/admin/runs");
+    $("#runsEmpty").hidden = d.runs.length > 0;
+    $("#runsTable tbody").replaceChildren(...d.runs.slice().reverse().map(r => { const m = r.metrics || {}; return el("tr", {},
+      el("td", { class: "mono" }, r.run_id), el("td", { class: "nowrap small muted" }, r.generated || "not reported yet"), el("td", {}, pct(m.recall)), el("td", {}, el("b", {}, pct(m.fpr))), el("td", {}, pct(m.precision)),
+      el("td", { class: "small" }, r.sample_counts ? `${r.sample_counts.phish} phish / ${r.sample_counts.legit} legit` : ""),
+      el("td", { class: "acts" }, r.unreported ? el("button", { class: "small", onclick: () => { $("#jobKind").value = "report"; jobKindUI(); $("#jobRun").value = r.run_id; $("#jobForm").requestSubmit(); } }, "Report") : el("button", { class: "small", onclick: guard(() => showRun(r.run_id)) }, "Open"))); }));
+  }
+  async function showRun(id) {
+    const r = await api(`/api/admin/runs/${id}`); const box = $("#runDetail"); box.hidden = false;
+    const m = r.metrics;
+    box.replaceChildren(el("div", { class: "card" },
+      el("h3", { style: "margin-top:0" }, `Run ${r.run_id}`, " ", el("span", { class: "small muted" }, r.generated)),
+      el("div", { class: "kv" }, el("span", { class: "k" }, "Recall"), el("span", {}, `${pct(m.recall)} (${m.tp} of ${m.tp + m.fn})`), el("span", { class: "k" }, "False-positive rate"), el("b", {}, `${pct(m.fpr)} (${m.fp} of ${m.fp + m.tn})`), el("span", { class: "k" }, "Precision"), el("span", {}, pct(m.precision)), el("span", { class: "k" }, "Avg per URL"), el("span", {}, `${m.avg_ms} ms`)),
+      el("h3", {}, "Threshold sweep"), el("div", { class: "wrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "threshold"), el("th", {}, "recall"), el("th", {}, "FPR"), el("th", {}, "precision"))), el("tbody", {}, ...(r.sweep || []).map(s => el("tr", {}, el("td", {}, s.threshold), el("td", {}, pct(s.recall)), el("td", {}, pct(s.fpr)), el("td", {}, pct(s.precision))))))),
+      el("h3", {}, "Signals, sorted by false blocks they tipped"), el("div", { class: "wrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "signal"), el("th", {}, "on phish"), el("th", {}, "on legit"), el("th", {}, "lift"), el("th", {}, "tipped false blocks"))), el("tbody", {}, ...(r.per_signal || []).slice(0, 25).map(s => el("tr", {}, el("td", { class: "mono" }, s.signal), el("td", {}, `${s.on_phish} (${pct(s.phish_rate)})`), el("td", {}, `${s.on_legit} (${pct(s.legit_rate)})`), el("td", {}, s.lift), el("td", {}, el("b", {}, s.tipped_false_blocks))))))),
+      el("h3", {}, "Worst false positives"), (r.worst_false_positives || []).length ? el("ul", { class: "small" }, ...r.worst_false_positives.map(f => el("li", {}, el("span", { class: "mono" }, f.url), ` score ${f.score}: ${(f.signals || []).join(", ")}`, " ", el("button", { class: "small", onclick: () => { $("#labelHost").value = f.url; location.hash = "#train"; } }, "Label legitimate")))) : el("p", { class: "small muted" }, "None."),
+      el("h3", {}, "Missed phish (lowest scores)"), (r.missed || []).length ? el("ul", { class: "small" }, ...r.missed.slice(0, 20).map(f => el("li", {}, el("span", { class: "mono" }, f.url), ` score ${f.score} (${f.source})`))) : el("p", { class: "small muted" }, "None.")));
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function renderPatterns(p) {
+    const box = $("#patterns");
+    if (!p) { box.textContent = "No derived patterns uploaded yet (python -m analysis.upload from the analysis environment)."; return; }
+    const w = Object.entries(p.tag_weights || {}).sort((a, b) => b[1] - a[1]).slice(0, 12); const max = Math.max(1, ...w.map(x => Math.abs(x[1])));
+    box.replaceChildren(el("p", {}, `Derived ${p.derived_at}. ${p.notes || ""}`), el("div", { class: "ledger", style: "margin-top:8px" }, ...w.map(([t, v]) => el("div", { class: "r" }, el("span", {}, t), el("div", { class: "bar", style: `width:${Math.abs(v) / max * 100}%` }), el("span", { class: "n" }, v.toFixed(2))))));
+  }
+
+  // ------------------------------------------------------------- AI nodes
+  async function loadAI() {
+    const d = await api("/api/admin/ai");
+    const active = d.active;
+    const cards = Object.entries(d.nodes).map(([key, n]) => {
+      const on = active.node === key && active.enabled;
+      const models = n.models || [];
+      const modelSel = el("select", {}, ...(models.length ? models : [n.model]).map(m => el("option", { value: m, selected: m === n.model ? "" : null }, m)));
+      if (!models.includes(n.model)) modelSel.prepend(el("option", { value: n.model, selected: "" }, n.model));
+      modelSel.value = n.model;
+      const urlIn = el("input", { value: n.base_url });
+      return el("div", { class: `node${on ? " active" : ""}` },
+        el("div", { class: "title" }, el("b", {}, n.label), el("span", { class: `pill ${n.alive ? "ok" : n.alive === false ? "bad" : ""}` }, n.alive ? "reachable" : n.alive === false ? `unreachable (${n.detail || ""})` : "unknown")),
+        el("label", {}, el("span", {}, "Base URL (OpenAI-compatible)"), urlIn),
+        el("label", {}, el("span", {}, `Model ${models.length ? `(${models.length} offered)` : ""}`), modelSel),
+        el("div", { class: "row" }, el("button", { class: on ? "" : "primary", onclick: guard(async () => { const r = await api("/api/admin/ai", { method: "POST", body: { node: key, base_url: urlIn.value.trim(), model: modelSel.value } }); toast(`Judge now uses ${r.active.model}`); await Promise.all([loadAI(), loadStatus()]); }) }, on ? "Save changes" : "Use this node"),
+          on ? el("span", { class: "pill on" }, "active") : null));
+    });
+    cards.push(el("div", { class: `node${!active.enabled ? " active" : ""}` }, el("div", { class: "title" }, el("b", {}, "No AI review"), el("span", { class: "pill" }, "heuristics + feeds only")),
+      el("p", { class: "small muted" }, "The pipeline still blocks on feeds, hostname heuristics, page inspection and domain age. Grey-zone pages get no second opinion."),
+      el("div", { class: "row" }, el("button", { class: active.enabled ? "primary" : "", onclick: guard(async () => { await api("/api/admin/ai", { method: "POST", body: { node: "off" } }); toast("AI review off"); await Promise.all([loadAI(), loadStatus()]); }) }, active.enabled ? "Turn off" : "Off"))));
+    $("#nodes").replaceChildren(...cards);
+  }
+  $("#aiTestForm").addEventListener("submit", guard(async e => {
+    e.preventDefault(); const url = $("#aiTestUrl").value.trim(); if (!url) return;
+    $("#aiTestOut").replaceChildren(el("span", { class: "small muted" }, "Fetching the page and asking the model (this can take a minute on a CPU model)…"));
+    const r = await api("/api/admin/ai/test", { method: "POST", body: { url } });
+    if (!r.fetched) { $("#aiTestOut").replaceChildren(el("span", { class: "pill warn" }, "page could not be fetched")); return; }
+    const v = r.verdict;
+    $("#aiTestOut").replaceChildren(
+      el("div", { class: "row" }, v ? el("span", { class: `pill ${v.verdict === "malicious" ? "bad" : v.verdict === "suspicious" ? "warn" : "ok"}` }, `${v.verdict} · ${v.category} · ${Math.round(v.confidence * 100)}%`) : el("span", { class: "pill bad" }, "no usable answer from the model"),
+        el("span", { class: "pill" }, `${r.model} on ${r.node || "custom"}`), el("span", { class: "small muted" }, `${r.ms} ms · page score ${r.page_score} · domain age ${r.age_days == null ? "unknown" : r.age_days + " d"}`)),
+      v ? el("p", { style: "margin-top:6px" }, v.reason) : null,
+      r.page_reasons && r.page_reasons.length ? el("p", { class: "small muted", style: "margin-top:4px" }, "Page inspection: " + r.page_reasons.join("; ")) : null);
+  }));
+
+  // ------------------------------------------------------------- peers
+  async function loadPeers() {
+    const d = await api("/api/admin/peers");
+    $("#peerEmpty").hidden = d.peers.length > 0;
+    $("#peerTable tbody").replaceChildren(...d.peers.map(p => el("tr", {},
+      el("td", {}, p.name), el("td", { class: "mono" }, p.url), el("td", { class: "nowrap small muted" }, ago(p.last_sync)), el("td", { class: "small" }, p.last_result ? (p.last_result.startsWith("failed") ? el("span", { class: "pill bad" }, p.last_result.slice(0, 60)) : summarizeSync(p.last_result)) : ""),
+      el("td", { class: "acts" }, el("button", { class: "small primary", onclick: guard(async () => { toast("Syncing…"); const r = await api(`/api/admin/peers/${p.id}/sync`, { method: "POST" }); toast(`Synced from ${r.peer}`); await Promise.all([loadPeers(), loadStatus(), loadVerdicts()]); }) }, "Sync now"),
+        el("button", { class: "small danger", onclick: guard(async () => { await api(`/api/admin/peers/${p.id}`, { method: "DELETE" }); await loadPeers(); }) }, "Remove")))));
+    $("#peerTokenTable tbody").replaceChildren(...d.tokens.map(t => el("tr", {}, el("td", {}, t.name), el("td", { class: "nowrap small muted" }, when(t.created_at)), el("td", { class: "nowrap small muted" }, ago(t.last_seen)),
+      el("td", { class: "acts" }, el("button", { class: "small danger", onclick: guard(async () => { await api(`/api/admin/peers/tokens/${t.id}`, { method: "DELETE" }); await loadPeers(); }) }, "Revoke")))));
+  }
+  const summarizeSync = s => { try { const r = JSON.parse(s); return `${r.verdicts} verdicts, ${r.block}+${r.allow} list entries, ${r.indicators} indicators` + (r.skipped && r.skipped.length ? ` (skipped: ${r.skipped.join("; ")})` : ""); } catch { return s.slice(0, 80); } };
+  $("#peerForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    await api("/api/admin/peers", { method: "POST", body: { name: $("#peerName").value, url: $("#peerUrl").value, token: $("#peerToken").value } });
+    $("#peerName").value = $("#peerUrl").value = $("#peerToken").value = ""; toast("Peer added"); await loadPeers();
+  }));
+  $("#peerTokenForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    const r = await api("/api/admin/peers/tokens", { method: "POST", body: { name: $("#peerTokenName").value } });
+    $("#peerTokenOut").replaceChildren("Token for ", el("b", {}, r.name), " (shown once, paste it into the peer's admin panel): ", el("code", { class: "mono" }, r.token));
+    $("#peerTokenName").value = ""; await loadPeers();
+  }));
+
+  // ------------------------------------------------------------- sentinel + devices
+  function renderSentinel(sn) {
+    const box = $("#sentinelBox");
+    if (!sn || !sn.installed) { box.replaceChildren(el("p", {}, "No sentinel on this machine yet."), el("p", { class: "small muted" }, "Run `python -m sentinel link` on the PC that should be watched; its status appears here when the server runs on the same machine.")); return; }
+    const b = sn.baseline || {};
+    const learning = b.started && b.learn_days ? Math.max(0, Math.ceil(b.learn_days - (Date.now() / 1000 - b.started) / 86400)) : null;
+    box.replaceChildren(
+      el("div", { class: "row" }, el("span", { class: `pill ${sn.mode === "enforce" ? "on" : "warn"}` }, sn.mode || "not configured"), el("span", { class: `pill ${sn.linked ? "ok" : "bad"}` }, sn.linked ? "linked" : "not linked"),
+        el("span", { class: `pill ${sn.analysis_key ? "ok" : ""}` }, sn.analysis_key ? `sealing to ${sn.analysis_key}` : "no analysis key"), el("span", { class: `pill ${sn.capture_pixels ? "warn" : ""}` }, sn.capture_pixels ? "window capture ON" : "no pixel capture"),
+        el("span", { class: `pill ${sn.log_mtime && Date.now() / 1000 - sn.log_mtime < 900 ? "ok" : "bad"}` }, sn.log_mtime ? `log written ${ago(sn.log_mtime)}` : "never ran")),
+      el("div", { class: "kv", style: "margin-top:10px" }, el("span", { class: "k" }, "Server"), el("span", { class: "mono" }, sn.server || "–"), el("span", { class: "k" }, "Baseline"), el("span", {}, b.started ? `${b.programs} programs, ${b.sites} sites` + (learning ? `, ${learning} learning days left` : ", learned") : "not started"),
+        el("span", { class: "k" }, "Extension hook"), el("span", {}, `127.0.0.1:${sn.listen_port || 8377}`), el("span", { class: "k" }, "Spooled sessions"), el("span", {}, sn.spooled)),
+      el("h3", {}, "Last sessions"), (sn.sessions || []).length ? el("div", { class: "wrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "when"), el("th", {}, "score"), el("th", {}, "sequence"), el("th", {}, "tags"), el("th", {}, "mode"))), el("tbody", {}, ...sn.sessions.slice().reverse().map(s => el("tr", {}, el("td", { class: "nowrap" }, when(s.ts)), el("td", {}, el("span", { class: `score ${scoreCls(s.score)}` }, s.score)), el("td", { class: "mono" }, s.sequence), el("td", { class: "small" }, (s.tags || []).join(", ")), el("td", {}, s.mode)))))) : el("p", { class: "small muted" }, "No session has opened. That is the normal day."));
+  }
+  function renderDevices(devs) {
+    $("#devices").replaceChildren(devs.length ? el("div", { class: "chips" }, ...devs.map(d => el("span", { class: "chip", style: "font-family:var(--font)" }, el("span", { class: "pill" }, d.kind), ` ${d.name}`, el("span", { class: "muted" }, ` · ${ago(d.last_seen)}`)))) : el("span", { class: "muted" }, "No linked devices."));
+  }
+
+  // ------------------------------------------------------------- nav + boot
+  for (const a of $("#nav").querySelectorAll("a[data-sec]")) a.addEventListener("click", () => { for (const o of $("#nav").querySelectorAll("a[data-sec]")) o.classList.toggle("on", o === a); });
+  async function boot() {
+    $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
+    await loadStatus();
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers()]);
+  }
+  (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Security Center</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ground: #EEF2F5; --surface: #FFFFFF; --ink: #16202C; --muted: #5D6A7A; --line: #D3DAE2;
+  --hold: #D99A1E; --hold-tint: #FBEFD3; --hold-ink: #6B4A08;
+  --stop: #B42318; --clear: #2F7A4B; --focus: #2462C7;
+  --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #10161D; --surface: #18212B; --ink: #E6ECF2; --muted: #93A1B0; --line: #2A3642;
+          --hold-tint: #3A2E12; --hold-ink: #F3D48F; --stop: #F07166; --clear: #6CC08E; --focus: #7EA8F0; }
+}
+*, *::before, *::after { box-sizing: inherit; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--font);
+             font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 20px 64px; }
+h1 { font-size: 2.5rem; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 1.25rem; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.01em; }
+h3 { font-size: 1rem; font-weight: 600; margin: 0; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 0.875rem; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 8px; padding: 9px 14px; font-weight: 600; border: 1px solid var(--line);
+         background: var(--surface); }
+button.primary { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+button.danger { color: var(--stop); }
+button.small { padding: 5px 10px; font-size: 0.8125rem; }
+button:disabled { opacity: 0.5; cursor: default; }
+input, select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+                width: 100%; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+label { display: block; font-weight: 600; font-size: 0.875rem; margin-bottom: 4px; }
+
+/* header */
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px;
+         padding-bottom: 20px; border-bottom: 2px solid var(--ink); margin-bottom: 28px; }
+.status { display: flex; gap: 20px; flex-wrap: wrap; }
+.status div { min-width: 90px; }
+.status strong { display: block; font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
+
+/* holds: the one loud thing on the page */
+.holds { margin-bottom: 36px; }
+.hold { background: var(--hold-tint); border-left: 10px solid var(--hold); border-radius: 4px 14px 14px 4px;
+        padding: 20px 22px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line); }
+.hold .who { font-size: 1.75rem; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+.hold .what { color: var(--hold-ink); font-weight: 600; margin: 4px 0 10px; }
+.hold ul { margin: 0 0 16px; padding-left: 20px; }
+.hold .domain { font-weight: 600; word-break: break-all; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.calm { padding: 14px 0; color: var(--muted); border-bottom: 1px solid var(--line); }
+
+/* two columns */
+.grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 40px; }
+@media (max-width: 800px) { .grid { grid-template-columns: 1fr; gap: 32px; } h1 { font-size: 2rem; } }
+section + section { margin-top: 32px; }
+
+.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.list li { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; }
+.list .mark { width: 10px; height: 10px; border-radius: 50%; flex: none; transform: translateY(1px); }
+.mark.blocked, .mark.denied { background: var(--stop); }
+.mark.approved { background: var(--clear); }
+.list .body { flex: 1; min-width: 0; }
+.list .when { white-space: nowrap; }
+.list .domain { word-break: break-all; }
+
+.device { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.device select { width: auto; padding: 5px 8px; font-size: 0.875rem; }
+.device .row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.stack > * + * { margin-top: 12px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 1rem; margin: 0; }
+.choice input { width: auto; margin-top: 5px; }
+.choice span b { font-weight: 600; }
+.inline { display: flex; gap: 8px; }
+.inline input { flex: 1; }
+.qr { background: #fff; padding: 12px; border-radius: 8px; max-width: 260px; }
+.qr svg { width: 100%; height: auto; display: block; }
+.note { border-left: 4px solid var(--hold); padding: 8px 12px; background: var(--hold-tint); border-radius: 0 8px 8px 0; }
+.error { color: var(--stop); font-weight: 600; }
+.verdict { font-size: 1.25rem; font-weight: 800; }
+.verdict.allowed { color: var(--clear); }
+.verdict.blocked { color: var(--stop); }
+details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+/* sign in */
+.signin { max-width: 380px; margin: 12vh auto 0; padding: 0 20px; }
+.signin h1 { margin-bottom: 8px; }
+.signin form { margin-top: 24px; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  .hold.new { animation: arrive 480ms ease-out; }
+  @keyframes arrive { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+</style>
+</head>
+<body>
+
+<div class="signin" id="signin" hidden>
+  <h1>Security Center</h1>
+  <p class="muted">Sign in to see what was stopped and approve held sites.</p>
+  <form id="signin-form" class="stack">
+    <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <button class="primary" type="submit">Sign in</button>
+    <p class="error" id="signin-error" role="alert"></p>
+  </form>
+</div>
+
+<main id="app" hidden>
+  <header>
+    <div>
+      <h1>Security Center</h1>
+      <p class="muted" id="protection-line"></p>
+    </div>
+    <div class="status">
+      <div><strong id="stat-checked">0</strong><span class="muted small">lookups checked today</span></div>
+      <div><strong id="stat-stopped">0</strong><span class="muted small">sites stopped today</span></div>
+    </div>
+  </header>
+
+  <div class="holds" id="holds" aria-live="polite"></div>
+
+  <div class="grid">
+    <div>
+      <section>
+        <h2>Recently stopped</h2>
+        <ul class="list" id="recent"></ul>
+      </section>
+      <section>
+        <h2>Check a site</h2>
+        <form id="check-form" class="inline">
+          <input id="check-input" placeholder="example.com or a full link" aria-label="Web address to check" required>
+          <button type="submit">Check</button>
+        </form>
+        <div id="check-result" class="stack" style="margin-top:12px" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <div>
+      <section>
+        <h2>Devices</h2>
+        <ul class="list" id="devices"></ul>
+        <p class="muted small" id="remote-line" style="margin-top:8px"></p>
+      </section>
+
+      <section class="panel stack">
+        <h3>Protect a phone, tablet or laptop anywhere</h3>
+        <form id="wg-form" class="stack">
+          <div><label for="wg-name">Device name</label><input id="wg-name" placeholder="Mom's iPhone" maxlength="60" required></div>
+          <fieldset style="border:0;padding:0;margin:0" class="stack">
+            <legend class="small" style="font-weight:600;margin-bottom:4px">Connection</legend>
+            <label class="choice"><input type="radio" name="tunnel" value="dns_only" checked>
+              <span><b>Protection only.</b> <span class="muted">Lightest on battery. Recommended.</span></span></label>
+            <label class="choice"><input type="radio" name="tunnel" value="lan">
+              <span><b>Protection and home network.</b> <span class="muted">Reach printers, files and devices at home.</span></span></label>
+            <label class="choice"><input type="radio" name="tunnel" value="full">
+              <span><b>All traffic through home.</b> <span class="muted">For public Wi-Fi.</span></span></label>
+          </fieldset>
+          <label class="choice"><input type="checkbox" id="wg-strict">
+            <span><b>Strict mode.</b> <span class="muted">Also stops borderline sites. Good for someone who's been targeted before.</span></span></label>
+          <button class="primary" type="submit">Create connection</button>
+        </form>
+        <div id="wg-result" class="stack" hidden></div>
+      </section>
+
+      <section>
+        <details>
+          <summary>Name a device on your home network</summary>
+          <form id="lan-form" class="stack" style="margin-top:8px">
+            <div><label for="lan-name">Name</label><input id="lan-name" maxlength="60" required></div>
+            <div><label for="lan-ip">IP address</label><input id="lan-ip" placeholder="192.168.1.40" required></div>
+            <button type="submit">Add device</button>
+            <p class="error" id="lan-error" role="alert"></p>
+          </form>
+        </details>
+        <details>
+          <summary>Your allow and block lists</summary>
+          <ul class="list" id="overrides" style="margin-top:8px"></ul>
+          <form id="override-form" class="stack" style="margin-top:12px">
+            <div><label for="ov-domain">Web address</label><input id="ov-domain" placeholder="example.com" required></div>
+            <div class="inline">
+              <button type="submit" data-action="block">Always block</button>
+              <button type="submit" data-action="allow">Always allow</button>
+            </div>
+          </form>
+        </details>
+        <p style="margin-top:16px"><button id="signout" class="small">Sign out</button></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let seenHolds = new Set();
+
+// Build elements with textContent only: domains and page text come from untrusted sites.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false)
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...options });
+  if (res.status === 401 && path !== "/api/login") { showSignin(); throw new Error("signed out"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} hr ago`;
+  return new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function showSignin() { $("app").hidden = true; $("signin").hidden = false; $("pw").focus(); }
+
+$("signin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("signin-error").textContent = "";
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("pw").value }) });
+    $("pw").value = "";
+    $("signin").hidden = true;
+    await refresh();
+  } catch (err) { $("signin-error").textContent = err.message; }
+});
+
+$("signout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); showSignin(); });
+
+function renderHolds(pending) {
+  const box = $("holds");
+  box.replaceChildren();
+  if (!pending.length) {
+    box.append(el("p", { class: "calm" }, "Nothing is waiting for your OK."));
+    return;
+  }
+  for (const h of pending) {
+    const isNew = !seenHolds.has(h.id);
+    seenHolds.add(h.id);
+    const decide = async (path, body) => {
+      card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      try { await api(`/api/events/${h.id}/${path}`, { method: "POST", body: JSON.stringify(body || {}) }); await refresh(); }
+      catch (err) { alert(err.message); card.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+    };
+    const card = el("article", { class: "hold" + (isNew ? " new" : "") },
+      el("p", { class: "who" }, `${h.device} tried to open a risky site`),
+      el("p", { class: "what" }, `${h.label}, held ${ago(h.ts)}`),
+      h.domain ? el("p", { class: "domain" }, h.domain) : null,
+      el("ul", {}, h.reasons.slice(0, 4).map((r) => el("li", {}, r))),
+      el("div", { class: "actions" },
+        el("button", { class: "primary", onclick: () => decide("deny") }, "Keep blocked"),
+        el("button", { onclick: () => decide("approve", { duration: "day" }) }, "Allow for today"),
+        el("button", { onclick: () => {
+          if (confirm("Always allow this site on this device?")) decide("approve", { duration: "always" });
+        } }, "Always allow")));
+    box.append(card);
+  }
+}
+
+function renderRecent(recent) {
+  const list = $("recent");
+  list.replaceChildren();
+  if (!recent.length) { list.append(el("li", { class: "muted" }, "Nothing has been stopped yet.")); return; }
+  const verb = { blocked: "Stopped", approved: "Allowed by you", denied: "Kept blocked by you" };
+  for (const e of recent.slice(0, 25)) {
+    list.append(el("li", {},
+      el("span", { class: `mark ${e.status}`, "aria-hidden": "true" }),
+      el("div", { class: "body" },
+        el("h3", {}, e.label),
+        el("p", { class: "small muted" }, `${verb[e.status] || "Stopped"} on ${e.device}`),
+        e.domain ? el("p", { class: "small domain" }, e.domain) : el("p", { class: "small muted" }, "Address kept private")),
+      el("span", { class: "small muted when" }, ago(e.ts))));
+  }
+}
+
+function renderDevices(devices, remote) {
+  const list = $("devices");
+  list.replaceChildren();
+  if (!devices.length) list.append(el("li", { class: "muted" }, "No devices named yet. Unnamed devices on your network are still protected."));
+  const tunnelText = { dns_only: "protection only", lan: "protection and home network", full: "all traffic" };
+  for (const d of devices) {
+    const where = d.kind === "wireguard"
+      ? `Anywhere, ${tunnelText[d.tunnel] || ""}${d.last_seen_s ? `, connected ${ago(Date.now() / 1000 - d.last_seen_s)}` : ""}`
+      : `Home network, ${d.ip}`;
+    const mode = el("select", { "aria-label": `Protection level for ${d.name}`, onchange: async (ev) => {
+      await api(`/api/devices/${d.id}`, { method: "PATCH", body: JSON.stringify({ mode: ev.target.value }) });
+    } }, el("option", { value: "standard" }, "Standard"), el("option", { value: "strict" }, "Strict"));
+    mode.value = d.mode;
+    list.append(el("li", {}, el("div", { class: "body device" },
+      el("h3", {}, d.name), mode,
+      el("div", { class: "row" },
+        el("span", { class: "small muted", style: "flex:1" }, where),
+        el("button", { class: "small danger", onclick: async () => {
+          if (!confirm(`Remove ${d.name}? ${d.kind === "wireguard" ? "Its connection will stop working." : ""}`)) return;
+          await api(`/api/devices/${d.id}`, { method: "DELETE" }); refresh();
+        } }, "Remove")))));
+  }
+  $("remote-line").textContent = remote.active
+    ? `Remote access is on at ${remote.public_host || "your public address"}, UDP ${remote.port}.`
+    : remote.message;
+}
+
+async function renderOverrides() {
+  const items = await api("/api/overrides");
+  const list = $("overrides");
+  list.replaceChildren();
+  if (!items.length) { list.append(el("li", { class: "muted small" }, "Empty. Approvals you make also show up here.")); return; }
+  for (const o of items) {
+    list.append(el("li", {},
+      el("span", { class: `mark ${o.action === "allow" ? "approved" : "blocked"}`, "aria-hidden": "true" }),
+      el("div", { class: "body" },
+        el("p", { class: "domain" }, o.domain),
+        el("p", { class: "small muted" }, `${o.action === "allow" ? "Allowed" : "Blocked"} on ${o.device_name || "every device"}${o.expires_at ? ", until tomorrow" : ""}`)),
+      el("button", { class: "small", onclick: async () => { await api(`/api/overrides/${o.id}`, { method: "DELETE" }); renderOverrides(); } }, "Remove")));
+  }
+}
+
+async function refresh() {
+  const data = await api("/api/overview");
+  $("app").hidden = false;
+  $("stat-checked").textContent = data.today.checked.toLocaleString();
+  $("stat-stopped").textContent = data.today.stopped.toLocaleString();
+  const parts = ["Protection is on"];
+  parts.push(data.ai_review_on ? "AI review is on" : "AI review is off");
+  parts.push(data.alerts_on ? "alerts go to your phone" : "phone alerts are not set up");
+  $("protection-line").textContent = parts.join(", ") + ".";
+  renderHolds(data.pending);
+  renderRecent(data.recent);
+  renderDevices(data.devices, data.remote_access);
+  renderOverrides();
+}
+
+$("wg-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const out = $("wg-result");
+  const button = e.target.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const body = { name: $("wg-name").value.trim(), tunnel: e.target.tunnel.value, mode: $("wg-strict").checked ? "strict" : "standard" };
+    const r = await api("/api/devices/wireguard", { method: "POST", body: JSON.stringify(body) });
+    const qr = el("div", { class: "qr", role: "img", "aria-label": "Connection QR code" });
+    qr.innerHTML = r.qr_svg; // generated by our own server from the config, not from site content
+    const file = new Blob([r.config], { type: "text/plain" });
+    out.replaceChildren(
+      el("h3", {}, `${body.name} is ready to connect`),
+      r.warning ? el("p", { class: "note small" }, r.warning) : null,
+      el("p", { class: "small" }, "Install the free WireGuard app on the device, tap the plus button, then choose Scan from QR code."),
+      qr,
+      el("a", { href: URL.createObjectURL(file), download: `${body.name.replace(/[^\w-]+/g, "_")}.conf` }, "Download config file for a laptop"),
+      el("p", { class: "note small" }, "This code is shown once and contains the device's private key. Close it when you're done."),
+      el("button", { onclick: () => { out.hidden = true; out.replaceChildren(); } }, "Done"));
+    out.hidden = false;
+    e.target.reset();
+    refresh();
+  } catch (err) {
+    out.replaceChildren(el("p", { class: "error" }, err.message));
+    out.hidden = false;
+  } finally { button.disabled = false; }
+});
+
+$("lan-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("lan-error").textContent = "";
+  try {
+    await api("/api/devices/lan", { method: "POST", body: JSON.stringify({ name: $("lan-name").value, ip: $("lan-ip").value }) });
+    e.target.reset(); refresh();
+  } catch (err) { $("lan-error").textContent = err.message; }
+});
+
+$("override-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const action = e.submitter?.dataset.action || "block";
+  try {
+    await api("/api/overrides", { method: "POST", body: JSON.stringify({ domain: $("ov-domain").value, action }) });
+    e.target.reset(); renderOverrides();
+  } catch (err) { alert(err.message); }
+});
+
+$("check-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const out = $("check-result");
+  out.replaceChildren(el("p", { class: "muted" }, "Checking. This can take up to 15 seconds."));
+  try {
+    const r = await api("/api/check", { method: "POST", body: JSON.stringify({ domain: $("check-input").value }) });
+    const cls = r.verdict === "allowed" ? "allowed" : "blocked";
+    const words = { allowed: "Would be allowed", blocked: "Would be stopped", "blocked in strict mode": "Would be stopped in strict mode" };
+    out.replaceChildren(
+      el("p", { class: `verdict ${cls}` }, words[r.verdict]),
+      el("p", { class: "small muted" }, `${r.domain}, risk ${r.score} of 100${r.label ? `, ${r.label.toLowerCase()}` : ""}`),
+      r.reasons.length ? el("ul", {}, r.reasons.map((x) => el("li", {}, x))) : el("p", { class: "small" }, "No warning signs found."));
+  } catch (err) { out.replaceChildren(el("p", { class: "error" }, err.message)); }
+});
+
+refresh().catch(() => {});
+setInterval(() => { if (!$("app").hidden && document.visibilityState === "visible") refresh().catch(() => {}); }, 20000);
+</script>
+</body>
+</html>

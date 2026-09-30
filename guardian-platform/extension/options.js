@@ -1,0 +1,24 @@
+// Manifest V3 forbids inline scripts, so the options logic lives here.
+import { call } from "./api.js";
+const $ = (id) => document.getElementById(id);
+const s = await chrome.storage.local.get({ server: "", token: "", agentEnabled: false, agentPort: 8377, agentSecret: "" });
+$("server").value = s.server; $("token").value = s.token;
+$("agentEnabled").checked = s.agentEnabled; $("agentPort").value = s.agentPort; $("agentSecret").value = s.agentSecret;
+$("agentEnabled").onchange = () => chrome.storage.local.set({ agentEnabled: $("agentEnabled").checked });
+$("agentPort").onchange = () => chrome.storage.local.set({ agentPort: Number($("agentPort").value) || 8377 });
+$("agentSecret").onchange = () => chrome.storage.local.set({ agentSecret: $("agentSecret").value.trim() });
+
+const privateHost = (h) => h === "localhost" || h === "127.0.0.1" || h.endsWith(".local") || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+$("save").onclick = async () => {
+  const server = $("server").value.trim().replace(/\/$/, ""), token = $("token").value.trim();
+  const r = $("result");
+  let u;
+  try { u = new URL(server); } catch { r.textContent = "Enter the full address, like https://guard.example.com"; r.className = "status stop"; return; }
+  if (u.protocol !== "https:" && !privateHost(u.hostname)) {
+    r.textContent = "Use https:// for a server outside your home network; the link code would travel in the clear"; r.className = "status stop"; return;
+  }
+  await chrome.storage.local.set({ server, token });
+  r.textContent = "Testing…"; r.className = "status";
+  try { await call("/api/ext/policy"); r.textContent = "Linked"; r.className = "status safe"; }
+  catch (e) { r.textContent = e.message === "not-linked" ? "That code was not accepted" : "Could not reach the server"; r.className = "status stop"; }
+};

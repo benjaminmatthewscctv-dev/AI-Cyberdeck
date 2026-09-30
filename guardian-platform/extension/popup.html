@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Security Center</title><link rel="stylesheet" href="style.css">
+<style> body { width: 20rem; padding: 1.1rem; } .row { display:flex; justify-content:space-between; align-items:center; margin-top:1rem; }
+ .switch { width: 3.2rem; height: 1.8rem; border-radius: 1rem; background: var(--line); border: 0; position: relative; padding: 0; }
+ .switch::after { content:""; position:absolute; top:.2rem; left:.2rem; width:1.4rem; height:1.4rem; border-radius:50%; background:var(--card); transition: left .15s; }
+ .switch[aria-checked="true"] { background: var(--safe); } .switch[aria-checked="true"]::after { left: 1.6rem; }
+</style></head>
+<body>
+  <div class="status" id="status">Checking…</div>
+  <p class="note" id="detail" style="margin-top:.5rem"></p>
+  <div class="row"><span>Protection</span>
+    <button class="switch" role="switch" aria-checked="true" id="toggle" aria-label="Protection on or off"></button></div>
+  <div class="row"><a href="options.html" target="_blank" id="setup">Settings</a><span class="note" id="server"></span></div>
+<script type="module" src="popup.js"></script>
+</body></html>

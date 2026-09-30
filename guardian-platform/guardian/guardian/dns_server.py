@@ -1,0 +1,179 @@
+"""Filtering DNS resolver (UDP + TCP). Forwards clean lookups to your upstream resolvers."""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import struct
+
+from dnslib import AAAA, QTYPE, RCODE, RR, A, DNSRecord
+
+log = logging.getLogger("guardian.dns")
+
+EVALUATED_TYPES = {QTYPE.A, QTYPE.AAAA, QTYPE.HTTPS, QTYPE.SVCB, QTYPE.CNAME}
+BLOCK_TTL = 60
+
+
+class _UpstreamProtocol(asyncio.DatagramProtocol):
+    def __init__(self, fut: asyncio.Future, query_id: int):
+        self.fut, self.query_id = fut, query_id
+
+    def datagram_received(self, data, addr):
+        if not self.fut.done() and len(data) >= 2 and struct.unpack("!H", data[:2])[0] == self.query_id:
+            self.fut.set_result(data)
+
+    def error_received(self, exc):
+        if not self.fut.done():
+            self.fut.set_exception(exc)
+
+
+async def udp_query(data: bytes, host: str, port: int, timeout: float) -> bytes:
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+    query_id = struct.unpack("!H", data[:2])[0]
+    transport, _ = await loop.create_datagram_endpoint(lambda: _UpstreamProtocol(fut, query_id),
+                                                       remote_addr=(host, port))
+    try:
+        transport.sendto(data)
+        return await asyncio.wait_for(fut, timeout)
+    finally:
+        transport.close()
+
+
+async def tcp_query(data: bytes, host: str, port: int, timeout: float) -> bytes:
+    reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+    try:
+        writer.write(struct.pack("!H", len(data)) + data)
+        await writer.drain()
+        length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), timeout))[0]
+        return await asyncio.wait_for(reader.readexactly(length), timeout)
+    finally:
+        writer.close()
+
+
+class DNSHandler:
+    def __init__(self, settings, detector, registry, db):
+        self.s, self.detector, self.registry, self.db = settings, detector, registry, db
+        self.query_count = 0
+
+    def _client_allowed(self, ip: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+        except ValueError:
+            return False
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        return any(addr in net for net in self.s.allowed_client_nets)
+
+    def blocked_reply(self, req: DNSRecord) -> bytes:
+        reply = req.reply()
+        name, qtype = req.q.qname, req.q.qtype
+        if qtype == QTYPE.A:
+            reply.add_answer(RR(name, QTYPE.A, rdata=A(self.s.block_ipv4), ttl=BLOCK_TTL))
+        elif qtype == QTYPE.AAAA:
+            reply.add_answer(RR(name, QTYPE.AAAA, rdata=AAAA(self.s.block_ipv6), ttl=BLOCK_TTL))
+        # other types: empty NOERROR answer
+        return reply.pack()
+
+    async def forward(self, data: bytes, over_tcp: bool) -> bytes | None:
+        for host, port in self.s.upstream_dns:
+            try:
+                if over_tcp:
+                    return await tcp_query(data, host, port, 3.0)
+                return await udp_query(data, host, port, 2.0)
+            except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+                log.debug("Upstream %s:%s failed: %s", host, port, exc)
+        return None
+
+    async def handle(self, data: bytes, client_ip: str, over_tcp: bool = False, device=None) -> bytes | None:
+        """device: pass an already-authenticated device (DNS-over-HTTPS with a device token) to skip the
+        client-network check; otherwise the client IP must be in ALLOWED_CLIENT_NETS."""
+        try:
+            req = DNSRecord.parse(data)
+        except Exception:
+            return None
+        if device is None and not self._client_allowed(client_ip):
+            reply = req.reply()
+            reply.header.rcode = RCODE.REFUSED
+            return reply.pack()
+        if not req.questions:
+            return None
+        self.query_count += 1
+
+        qname = str(req.q.qname)
+        device = device or self.registry.for_ip(client_ip)
+        decision = None
+        if req.q.qtype in EVALUATED_TYPES:
+            decision = await self.detector.decide(qname, device)
+        else:
+            # Still honour a known block for odd record types (TXT, MX...) without a fresh check
+            cached = self.detector._cache_get(qname.rstrip(".").lower())
+            if cached and self.detector.action_for(cached, device) != "allow":
+                return self.blocked_reply(req)
+        if decision and decision.action != "allow":
+            return self.blocked_reply(req)
+
+        answer = await self.forward(data, over_tcp)
+        if answer is None:
+            reply = req.reply()
+            reply.header.rcode = RCODE.SERVFAIL
+            return reply.pack()
+        return answer
+
+    def flush_stats(self) -> None:
+        q, self.query_count = self.query_count, 0
+        s, self.detector.stopped_count = self.detector.stopped_count, 0
+        self.db.add_stats(q, s)
+
+
+class _UDPServer(asyncio.DatagramProtocol):
+    def __init__(self, handler: DNSHandler):
+        self.handler = handler
+        self.transport = None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        asyncio.get_running_loop().create_task(self._respond(data, addr))
+
+    async def _respond(self, data, addr):
+        try:
+            answer = await self.handler.handle(data, addr[0])
+        except Exception:
+            log.exception("DNS handler error")
+            return
+        if answer:
+            self.transport.sendto(answer, addr)
+
+
+async def _tcp_client(handler: DNSHandler, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    peername = writer.get_extra_info("peername")
+    peer = peername[0] if peername else "0.0.0.0"
+    try:
+        while True:
+            length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), 10))[0]
+            data = await asyncio.wait_for(reader.readexactly(length), 10)
+            answer = await handler.handle(data, peer, over_tcp=True)
+            if answer:
+                writer.write(struct.pack("!H", len(answer)) + answer)
+                await writer.drain()
+    except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError):
+        pass
+    finally:
+        writer.close()
+
+
+async def start_dns(handler: DNSHandler, bind: str, port: int):
+    loop = asyncio.get_running_loop()
+    udp, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(handler), local_addr=(bind, port))
+    tcp = await asyncio.start_server(lambda r, w: _tcp_client(handler, r, w), bind, port)
+    log.info("DNS listening on %s:%d (UDP+TCP)", bind, port)
+
+    async def stats_loop():
+        while True:
+            await asyncio.sleep(15)
+            handler.flush_stats()
+
+    stats_task = asyncio.create_task(stats_loop())
+    return udp, tcp, stats_task
