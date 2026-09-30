@@ -7,8 +7,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 import socket
-import time
 from typing import Callable
 
 import httpx
@@ -86,7 +86,7 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     mount_addons(app, ctx, require_auth=require_auth, check_site=check_site, notify=notify, conn=ctx.db.conn)
     stores = mount_ingest(app, conn=ctx.db.conn, require_auth=require_auth, notify=notify,
                           http=getattr(ctx.detector, "api_client", None) or getattr(ctx.notifier, "client", None),
-                          household_key=s.session_secret)
+                          household_key=os.environ.get("GUARDIAN_HOUSEHOLD_KEY") or s.session_secret)
     app.state.clusters = stores["clusters"]
     app.state.ingest = stores["ingest"]
     mount_shadow(app, shadow, require_auth)

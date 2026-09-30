@@ -1,50 +1,95 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'testing_phase.dart';
 
 /// Client for the Security Center add-on API. Bearer token minted from the dashboard.
+/// Client for the Security Center API. Bearer token minted from the dashboard.
+///
+/// Redundant nodes: the phone knows a primary and optional backup node (the home PC and the deck hub).
+/// Both hold the same token and the same data (they replicate), so any request that cannot reach the
+/// active node is retried on the next one, and the phone sticks with whichever answered.
 class Api {
-  String server = '';
+  List<String> servers = [];
+  int _active = 0;
   String token = '';
-  bool get linked => server.isNotEmpty && token.isNotEmpty;
+  String get server => servers.isEmpty ? '' : servers[_active.clamp(0, servers.length - 1)];
+  String get primary => servers.isEmpty ? '' : servers.first;
+  String get backup => servers.length > 1 ? servers[1] : '';
+  bool get linked => servers.isNotEmpty && token.isNotEmpty;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    server = p.getString('server') ?? '';
+    servers = p.getStringList('servers') ?? [if ((p.getString('server') ?? '').isNotEmpty) p.getString('server')!];
     token = p.getString('token') ?? '';
+    _active = 0;
   }
 
-  Future<void> save(String s, String t) async {
-    final u = Uri.tryParse(s.trim());
+  static String _clean(String s) {
+    final v = s.trim().replaceAll(RegExp(r'/+$'), '');
+    final u = Uri.tryParse(v);
     if (u == null || !(u.scheme == 'http' || u.scheme == 'https') || u.host.isEmpty) throw ApiError('Enter the full address, like https://guard.example.com');
     if (!serverAllowed(u)) throw ApiError('This build only links to https:// nodes.');   // [TESTING-PHASE] see testing_phase.dart
-    server = s.trim().replaceAll(RegExp(r'/$'), '');
+    return v;
+  }
+
+  Future<void> save(String primaryAddr, String t, {String backupAddr = ''}) async {
+    final list = [_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)];
+    servers = list.toSet().toList();
+    _active = 0;
     token = t.trim();
     final p = await SharedPreferences.getInstance();
-    await p.setString('server', server);
+    await p.setStringList('servers', servers);
+    await p.setString('server', servers.first);
     await p.setString('token', token);
   }
 
   Map<String, String> get _h => {'content-type': 'application/json', 'authorization': 'Bearer $token'};
 
-  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
-    final r = await http.post(Uri.parse('$server$path'), headers: _h, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 5));
+  /// Try the active node, then the others. Only network failures fail over; an HTTP error is an answer.
+  Future<http.Response> _send(Future<http.Response> Function(String base) f, {Duration timeout = const Duration(seconds: 5)}) async {
+    if (servers.isEmpty) throw ApiError('This phone is not linked to Security Center.');
+    for (var i = 0; i < servers.length; i++) {
+      final idx = (_active + i) % servers.length;
+      try {
+        final r = await f(servers[idx]).timeout(timeout);
+        _active = idx;
+        return r;
+      } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
+    }
+    throw ApiError(servers.length > 1 ? 'Neither Security Center node answered.' : 'Security Center did not answer.');
+  }
+
+  Map<String, dynamic> _decode(http.Response r) {
     if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
     if (r.statusCode >= 400) throw ApiError('Server error ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> _get(String path) async {
-    final r = await http.get(Uri.parse('$server$path'), headers: _h).timeout(const Duration(seconds: 5));
-    if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
-    if (r.statusCode >= 400) throw ApiError('Server error ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
-  }
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b$path'), headers: _h, body: jsonEncode(body))));
+
+  Future<Map<String, dynamic>> _get(String path) async =>
+      _decode(await _send((b) => http.get(Uri.parse('$b$path'), headers: _h)));
 
   Future<bool> test() async { await _get('/api/ext/policy'); return true; }
+
+  /// Test every configured node on its own: {address: null when fine, else the reason}.
+  Future<Map<String, String?>> testEach() async {
+    final out = <String, String?>{};
+    for (final b in servers) {
+      try {
+        final r = await http.get(Uri.parse('$b/api/ext/policy'), headers: _h).timeout(const Duration(seconds: 5));
+        out[b] = r.statusCode == 200 ? null : (r.statusCode == 401 ? 'link code not known here yet (nodes sync every few minutes)' : 'HTTP ${r.statusCode}');
+      } catch (e) {
+        out[b] = 'not reachable';
+      }
+    }
+    return out;
+  }
   Future<Map<String, dynamic>> lookup(String number) => _get('/api/calls/lookup?number=${Uri.encodeQueryComponent(number)}');
   Future<void> report(String number, String category, int score) =>
       _post('/api/calls/report', {'number': number, 'category': category, 'score': score});

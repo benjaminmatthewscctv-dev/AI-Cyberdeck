@@ -126,6 +126,21 @@ learn. The home PC is also the analysis environment (the private key lives in
    on its own; "Sync now" is for impatience.
 4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.
 
+## Redundant nodes: the home PC and the deck hub
+
+Either node can serve the phone, and both show the same information. Each pulls from the other every
+`PEER_SYNC_MINUTES` (3 at home) and `guardian_addons/replication.py` merges:
+
+- **device tokens** (hashes): a phone linked on one node works on the other; revoking on either revokes on both
+- **lists and household-wide overrides**: last change wins per entry, removals included
+- **caller reports** and **session shapes** (never the sealed envelopes), each row once, never echoed back
+- plus what was already shared: deep and labelled verdicts, caller overrides, cluster indicators, app releases
+
+DNS holds and blocks stay with the resolver a device uses, and the audit log and secrets stay per node.
+Both nodes must share `CALLER_SALT` and `GUARDIAN_HOUSEHOLD_KEY`, and each needs its own
+`GUARDIAN_NODE_NAME`. In the app, Settings takes a primary and a backup address; any request the active
+node cannot answer is retried on the other, and the phone stays with whichever answered.
+
 ## Testing-phase allowances (remove before packaging)
 
 The deck and the home PC run over Tailscale from remote networks during testing, so the tree currently

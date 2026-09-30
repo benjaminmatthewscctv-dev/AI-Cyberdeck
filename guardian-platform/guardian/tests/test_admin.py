@@ -8,6 +8,8 @@ from guardian.guardian_addons import admin as admin_mod
 
 
 def _app(tmp_path):
+    import os
+    os.environ["GUARDIAN_NODE_NAME"] = f"node-{tmp_path.name}"     # every node in a test needs its own name
     from tests.test_api import client as _c, login
     c, db = _c.__wrapped__(tmp_path)
     return c, db, login

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -248,13 +249,19 @@ class _SettingsTab extends StatefulWidget {
 }
 
 class _SettingsTabState extends State<_SettingsTab> {
-  late final s = TextEditingController(text: widget.api.server);
+  late final s = TextEditingController(text: widget.api.primary);
+  late final b = TextEditingController(text: widget.api.backup);
   late final k = TextEditingController(text: widget.api.token);
   String status = '';
   Future<void> _save() async {
-    await widget.api.save(s.text, k.text);
+    try {
+      await widget.api.save(s.text, k.text, backupAddr: b.text);
+    } catch (e) { setState(() => status = e.toString()); return; }
     setState(() => status = 'Testing…');
-    try { await widget.api.test(); setState(() => status = 'Linked'); } catch (e) { setState(() => status = e.toString()); }
+    final each = await widget.api.testEach();
+    final ok = each.values.where((v) => v == null).length;
+    final lines = each.entries.map((e) => '${e.key}: ${e.value ?? 'linked'}').join('\n');
+    setState(() => status = ok == 0 ? 'Not linked.\n$lines' : 'Linked (${ok == each.length ? 'all nodes' : '$ok of ${each.length} nodes'}).\n$lines');
     widget.onSaved();
   }
   Future<void> _scan() async {
@@ -271,9 +278,13 @@ class _SettingsTabState extends State<_SettingsTab> {
     if (!mounted) return;
     final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanScreen()));
     if (code == null) return;
-    // QR payload from the dashboard: {"server": "...", "token": "gd_..."}
-    final m = RegExp(r'"server"\s*:\s*"([^"]+)".*"token"\s*:\s*"([^"]+)"', dotAll: true).firstMatch(code);
-    if (m != null) { s.text = m.group(1)!; k.text = m.group(2)!; await _save(); }
+    // QR payload from the dashboard: {"server": "...", "servers": ["primary", "backup"], "token": "gd_..."}
+    try {
+      final j = jsonDecode(code) as Map<String, dynamic>;
+      final list = (j['servers'] as List?)?.map((e) => e.toString()).toList() ?? [j['server'].toString()];
+      s.text = list.first; b.text = list.length > 1 ? list[1] : ''; k.text = j['token'].toString();
+      await _save();
+    } catch (_) { setState(() => status = 'That code is not a Security Center link code.'); }
   }
   @override
   Widget build(BuildContext context) {
@@ -281,11 +292,15 @@ class _SettingsTabState extends State<_SettingsTab> {
     return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
       Text('Link this phone', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      Text('In Security Center, open Devices and choose "Link a phone". Scan the code it shows, or type it in.', style: t.bodyLarge),
+      Text('In Security Center, open Devices and choose "Link a phone". Scan the code it shows, or type it in. '
+           'With a backup address the phone keeps working when one node is away.', style: t.bodyLarge),
+      if (widget.api.linked) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Using: ${widget.api.server}', style: t.bodyMedium)),
       const SizedBox(height: 16),
       FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan link code'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))),
       const SizedBox(height: 24),
       TextField(controller: s, decoration: const InputDecoration(labelText: 'Security Center address', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: b, decoration: const InputDecoration(labelText: 'Backup address (optional, the other node)', border: OutlineInputBorder())),
       const SizedBox(height: 12),
       TextField(controller: k, obscureText: true, decoration: const InputDecoration(labelText: 'Link code', border: OutlineInputBorder())),
       const SizedBox(height: 12),

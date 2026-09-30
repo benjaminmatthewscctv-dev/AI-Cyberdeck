@@ -84,7 +84,10 @@ _HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[
 _HEX64 = re.compile(r"^[a-f0-9]{64}$")
 JOB_LOG_LINES = 400
 MAX_JOBS = 40
-PEER_SYNC_HOURS = float(os.environ.get("PEER_SYNC_HOURS", "6") or 0)   # 0 turns the automatic sync off
+# How often every node pulls from its peers. Redundant nodes want minutes, not hours:
+# PEER_SYNC_MINUTES wins over the older PEER_SYNC_HOURS; 0 turns the automatic sync off.
+PEER_SYNC_HOURS = (float(os.environ["PEER_SYNC_MINUTES"]) / 60 if os.environ.get("PEER_SYNC_MINUTES")
+                   else float(os.environ.get("PEER_SYNC_HOURS", "0.05") or 0))
 FEED_NAMES = ("phishtank", "openphish", "urlhaus", "tranco")
 
 # Built-in AI nodes: any OpenAI-compatible server. Base URLs and models can be changed from the page.
@@ -427,6 +430,13 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     from .appupdate import mount_appupdate
     releases = mount_appupdate(app, conn=conn, data_dir=Path(s.data_dir), require_auth=require_auth, session_or_peer=session_or_peer)
 
+    from .replication import Replicator
+    node_name = os.environ.get("GUARDIAN_NODE_NAME", "guardian")
+    repl = Replicator(conn, node_name, {
+        name: ((feeds_dir / fname) if where == "feeds" else (CORPUS_DATA / fname), LIST_HEADERS[name],
+               _clean_domain if kind == "domain" else _clean_url)
+        for name, (where, fname, kind) in LISTS.items()}, _read_list, _write_list)
+
     # ---- knowledge export / import
     def export_knowledge() -> dict:
         now = time.time()
@@ -447,13 +457,21 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "indicators": [{"kind": r[0], "value": r[1], "first_seen": r[2], "last_seen": r[3], "hits": r[4],
                             "sources": json.loads(r[5])} for r in inds],
             "app_releases": releases.export_meta(),
+            **repl.export(),
         }
 
     def import_knowledge(exp: dict, source: str) -> dict:
         res: dict[str, Any] = {"block": 0, "allow": 0, "verdicts": 0, "caller_overrides": 0, "indicators": 0, "skipped": []}
         if exp.get("v") != 1:
             raise ValueError("unknown export version")
-        for name in ("block", "allow"):
+        salt_ok = bool(callers) and exp.get("caller_salt_fp") == hashlib.sha256(callers.salt.encode()).hexdigest()[:12]
+        rep = repl.import_(exp, salt_ok)
+        res["skipped"] += rep.pop("skipped", [])
+        res["replicated"] = rep
+        if rep.get("lists_changed"):
+            res["block"] += int("block" in rep["lists_changed"])
+            res["allow"] += int("allow" in rep["lists_changed"])
+        for name in (() if exp.get("replication") == 1 else ("block", "allow")):   # older peers: additive merge
             path = feeds_dir / f"custom_{name}.txt"
             have = set(_read_list(path))
             new = {d for d in (_clean_domain(str(x)) for x in (exp.get(name) or [])[:5000]) if d} - have
@@ -570,6 +588,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "node": os.environ.get("GUARDIAN_NODE_NAME", "guardian"),
             "app": {"latest": releases.latest("arm64-v8a"), "releases": len(releases.list())},
             "testing_phase": bool(getattr(s, "testing_phase", False)),   # [TESTING-PHASE] shown as a banner
+            "sync_minutes": round(PEER_SYNC_HOURS * 60, 1),
         }
 
     # ---- lists
@@ -864,6 +883,8 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
                 raise ValueError("export is not an object")
             res = import_knowledge(exp, f"peer:{name}")
             res["app_releases"] = await releases.pull_from_peer(http, url, token, exp.get("app_releases") or [], f"peer:{name}")
+            if res.get("replicated", {}).get("overrides"):
+                ctx.detector._mem.clear()
         except (httpx.HTTPError, ValueError) as exc:
             result = f"failed: {type(exc).__name__}: {str(exc)[:120]}"
             conn.execute("UPDATE peers SET last_sync=?, last_result=? WHERE id=?", (time.time(), result, peer_id))
@@ -873,7 +894,9 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
         conn.execute("UPDATE peers SET last_sync=?, last_result=? WHERE id=?", (time.time(), result, peer_id))
         conn.commit()
         clusters = getattr(app.state, "clusters", None)
-        if clusters is not None:
+        rep = res.get("replicated", {})
+        changed = any(v for k, v in res.items() if isinstance(v, int)) or any(v for k, v in rep.items() if isinstance(v, int))
+        if clusters is not None and (actor != "scheduler" or changed):   # the frequent scheduler only audits real changes
             clusters.audit(actor, "peer_sync", f"{name}: {result[:150]}")
         return {"ok": True, "peer": name, "result": res}
 
@@ -887,15 +910,22 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     async def _peer_sync_loop():
         """Pull from every peer on a schedule, so both nodes learn from each other's labels and deep
         verdicts without anyone pressing a button. Failures are recorded on the peer row, not raised."""
+        await asyncio.sleep(20)                       # first pass shortly after start, then on the interval
+        down: set[str] = set()
         while True:
-            await asyncio.sleep(PEER_SYNC_HOURS * 3600)
             for pid, name, url, token in conn.execute("SELECT id, name, url, token FROM peers").fetchall():
                 try:
                     await do_sync(pid, name, url, token, actor="scheduler")
+                    if name in down:
+                        down.discard(name)
+                        log.info("peer %s reachable again; synced", name)
                 except HTTPException as exc:
-                    log.warning("peer sync %s failed: %s", name, exc.detail)
+                    if name not in down:              # log the transition, not every attempt while it is away
+                        down.add(name)
+                        log.warning("peer sync %s failed (will keep retrying quietly): %s", name, exc.detail)
                 except Exception:   # pragma: no cover
                     log.exception("peer sync %s failed", name)
+            await asyncio.sleep(PEER_SYNC_HOURS * 3600)
 
     if PEER_SYNC_HOURS > 0:
         @app.on_event("startup")
