@@ -23,14 +23,17 @@ Why it is built this way (platform limits, not choices)
 
 Build
 ```
-flutter create . --org com.guardian --project-name security_center   # scaffolds android/ ios/ around lib/
-flutter pub get
-python tools/gen_cues_dart.py      # whenever server_addons/guardian_addons/cues.py changes
-flutter test
+powershell -File build.ps1          # Android: analyze + test + release APK -> Downloads\SecurityCenter-<version>.apk
+python tools/gen_cues_dart.py       # whenever guardian/guardian_addons/cues.py changes
+python tools/gen_redact_dart.py     # whenever guardian/guardian_addons/redact.py changes
 ```
-Then merge the platform pieces:
-- Android: copy `android/app/src/main/kotlin/com/guardian/securitycenter/*.kt` over the
-  generated `MainActivity.kt`; merge `AndroidManifest.snippet.xml`; set `minSdk 29`.
+The Android project is committed (`android/`, scaffolded with Flutter 3.47.5, Kotlin pieces merged,
+`applicationId com.guardian.securitycenter`, `minSdk 29`, coroutines dependency, `ScreeningService`
+declared; `kotlin.incremental=false` in `android/gradle.properties` works around a Kotlin cache error on
+this PC). The APK is debug-signed: sideload it on your own phones, add a keystore before Play.
+`READ_PHONE_STATE` is not requested; `CallScreeningService` gets the number from `Call.Details`.
+
+iOS is not scaffolded here (no Mac in the loop): `flutter create . --platforms ios` on a Mac, then:
 - iOS: add a Call Directory Extension target named `CallDirectory` (bundle id
   `com.guardian.securitycenter.CallDirectory`), drop in `ios/CallDirectory/*`,
   enable the App Group `group.com.guardian.securitycenter` on both targets,
