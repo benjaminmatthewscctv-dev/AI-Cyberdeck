@@ -47,7 +47,7 @@ class Config:
     @classmethod
     def load(cls, path: Path = HOME / "config.json") -> "Config":
         if path.exists():
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8-sig"))   # tolerate a BOM from PowerShell edits
             c = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
             if not data.get("hook_secret"):          # config written before the hook secret existed
                 c.save(path)

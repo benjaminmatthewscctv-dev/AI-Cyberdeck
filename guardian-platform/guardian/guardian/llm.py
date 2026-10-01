@@ -60,6 +60,18 @@ def _parse(text: str) -> dict | None:
     return data
 
 
+async def openai_chat(client: httpx.AsyncClient, base_url: str, headers: dict, body: dict, timeout: float) -> dict:
+    """POST an OpenAI-style chat completion. Reasoning models (gemma4, qwen3) otherwise spend the whole
+    token budget on hidden thinking and return an empty answer, so reasoning is switched off first; a
+    server that rejects the field (4xx) gets the plain request once more."""
+    url = f"{base_url}/chat/completions"
+    r = await client.post(url, timeout=timeout, headers=headers, json={**body, "reasoning_effort": "none"})
+    if 400 <= r.status_code < 500:
+        r = await client.post(url, timeout=timeout, headers=headers, json=body)
+    r.raise_for_status()
+    return r.json()
+
+
 class LLMJudge:
     def __init__(self, settings, client: httpx.AsyncClient):
         self.s = settings
@@ -86,13 +98,10 @@ class LLMJudge:
                 text = "".join(b.get("text", "") for b in r.json().get("content", []))
             else:
                 headers = {"Authorization": f"Bearer {self.s.llm_api_key}"} if self.s.llm_api_key else {}
-                r = await self.client.post(
-                    f"{self.s.llm_base_url}/chat/completions", timeout=timeout, headers=headers,
-                    json={"model": self.s.llm_model, "temperature": 0, "max_tokens": 200,
-                          "messages": [{"role": "system", "content": SYSTEM},
-                                       {"role": "user", "content": user}]})
-                r.raise_for_status()
-                text = r.json()["choices"][0]["message"]["content"]
+                body = {"model": self.s.llm_model, "temperature": 0, "max_tokens": 300,
+                        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+                r = await openai_chat(self.client, self.s.llm_base_url, headers, body, timeout)
+                text = r["choices"][0]["message"]["content"] or ""
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
             log.warning("LLM check failed for %s: %s", host, exc)
             return None

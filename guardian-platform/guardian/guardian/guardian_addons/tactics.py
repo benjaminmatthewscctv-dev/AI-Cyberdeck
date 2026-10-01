@@ -224,11 +224,10 @@ class TacticsStore:
             r.raise_for_status()
             return "".join(b.get("text", "") for b in r.json().get("content", []))
         headers = {"Authorization": f"Bearer {s.llm_api_key}"} if s.llm_api_key else {}
-        r = await http.post(f"{s.llm_base_url}/chat/completions", timeout=240, headers=headers,
-                            json={"model": s.llm_model, "temperature": 0, "max_tokens": 1200,
-                                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
-        r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"]
+        from ..llm import openai_chat
+        r = await openai_chat(http, s.llm_base_url, headers, {"model": s.llm_model, "temperature": 0, "max_tokens": 1500,
+                              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, 240)
+        return r["choices"][0]["message"]["content"] or ""
 
     def _prompt(self, title: str, text: str) -> tuple[str, str]:
         vocab = "\n".join(f'- "{s.key}": {s.label}' for s in MINEABLE)

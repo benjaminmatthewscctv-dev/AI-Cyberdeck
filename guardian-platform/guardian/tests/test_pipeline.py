@@ -104,3 +104,22 @@ def test_llm_can_escalate():
     Detector._apply_llm(a, {"verdict": "malicious", "category": "credential_harvest", "confidence": 0.9,
                             "reason": "Fake bank login"})
     assert a.score >= 80 and a.category == "credential_harvest"
+
+
+def test_openai_chat_turns_reasoning_off_and_falls_back(tmp_path):
+    """gemma4 / qwen3 answer with empty content when their hidden reasoning eats the budget; the judge
+    sends reasoning_effort=none and retries plainly for servers that reject the field."""
+    import asyncio
+    import httpx
+    from guardian.llm import openai_chat
+    seen = []
+
+    def strict(req: httpx.Request):
+        body = __import__("json").loads(req.content)
+        seen.append(body.get("reasoning_effort"))
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": "unknown field"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{\"verdict\": \"safe\"}"}}]})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(strict))
+    out = asyncio.run(openai_chat(client, "http://llm/v1", {}, {"model": "m", "messages": []}, 5))
+    assert out["choices"][0]["message"]["content"].startswith("{") and seen == ["none", None]
