@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'caller_id.dart';
+import 'messages.dart';
 import 'scan.dart';
 import 'testing_phase.dart';
 import 'theme.dart';
@@ -9,8 +10,8 @@ import 'updater.dart';
 
 /// Settings: link or join, protection setup, updates, privacy.
 class SettingsTab extends StatefulWidget {
-  final Api api; final CallerId callerId; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
-  const SettingsTab({super.key, required this.api, required this.callerId, required this.onSaved, required this.updater, required this.onCheck});
+  final Api api; final CallerId callerId; final MessageStore messages; final VoidCallback onOpenMessages; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
+  const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onSaved, required this.updater, required this.onCheck});
   @override
   State<SettingsTab> createState() => SettingsTabState();
 }
@@ -138,6 +139,9 @@ class SettingsTabState extends State<SettingsTab> {
         ListTile(leading: const Icon(Icons.phone_disabled_outlined), title: const Text('Call screening', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(CallerId.isAndroid ? 'Reject reported scam numbers before the phone rings' : 'Show a warning label on reported numbers'),
             trailing: const Icon(Icons.chevron_right), onTap: () => widget.callerId.requestRole()),
+        ListTile(leading: const Icon(Icons.mark_chat_read_outlined), title: const Text('Connected apps', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(widget.messages.enabled ? 'Checking messages in ${widget.messages.watching} apps' : 'Google Voice, texts, WhatsApp, Messenger and more'),
+            trailing: const Icon(Icons.chevron_right), onTap: widget.onOpenMessages),
         ListTile(leading: const Icon(Icons.language), title: const Text('Safe browsing', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: const Text('Filter scam websites in every app on this phone'),
             trailing: const Icon(Icons.chevron_right),
@@ -158,6 +162,8 @@ class SettingsTabState extends State<SettingsTab> {
       const SectionHeader('Privacy'),
       Panel(child: Text('Listen-along uses your phone\'s own speech recognition. Call audio is never recorded or uploaded. '
           'If a call looks like a scam, only a short description reaches your trusted circle, never the recording or the number.\n\n'
+          'Connected apps reads other apps\' message notifications only after you allow it in Android settings, checks them on this phone, '
+          'and keeps nothing about ordinary messages.\n\n'
           'Verifiers see the questions you send them, alerts about risky calls, and sites held for review. They never see your call list, '
           'your transcripts or your browsing.\n\n'
           'Some US states require both people on a call to consent to recording. Listen-along does not record, '

@@ -130,6 +130,21 @@ SIGNALS: tuple[Signal, ...] = (
                r"\b(stay|remain) on the line to (speak|be connected)\b",
                r"\bto be removed from (our|this) (calling )?list\b",
            )),
+    # Written scams (texts, chat apps, email notifications). One hit alone stays "clear": banks and couriers
+    # use some of these words too.
+    Signal("message_lure", "Wording typical of scam texts and emails",
+           "Do not use the link or the number in the message. Open the company's own app or website yourself.",
+           15, 30, (
+               r"\b(click|tap|follow|use|visit) (on )?(the|this) (link|button)\b",
+               r"\bverify your (account|identity|information|details|payment)\b",
+               r"\b(package|parcel|delivery|shipment) (is|was|has been|could not be|couldn't be|cannot be) (on hold|held|delayed|returned|undeliverable|delivered due|suspended)\b",
+               r"\b(unusual|suspicious) (activity|sign-?in|login|transaction)\b",
+               r"\baccount (has been|is|was|will be) (locked|suspended|limited|restricted|disabled|closed)\b",
+               r"\b(unpaid|outstanding|overdue) (toll|invoice|balance|fee|fine)s?\b",
+               r"\b(update|confirm) your (billing|payment|card|delivery|shipping) (details|information|address|info)\b",
+               r"\bfinal (notice|warning|reminder)\b",
+               r"\b(redeliver|reschedule (your )?delivery|customs fee|redelivery fee)\b",
+           )),
     Signal("callback_number", "Gives a number to call back instead of the official one",
            "Only use phone numbers printed on your card, bill or the official website.",
            10, 10, (

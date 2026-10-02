@@ -10,6 +10,7 @@ import 'cues.dart';
 import 'home_tab.dart';
 import 'learned_cues.dart';
 import 'listen_along.dart';
+import 'messages.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 import 'updater.dart';
@@ -41,6 +42,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   late final Updater updater = Updater(api);
   late final CircleModel circle = CircleModel(api);
   final calls = CallStore();
+  final messages = MessageStore();
   final _settingsKey = GlobalKey<SettingsTabState>();
   bool ready = false, _foreground = true;
   int _tab = 0;
@@ -50,7 +52,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    api.load().then((_) { setState(() => ready = true); _checkUpdate(); circle.refresh(); });
+    api.load().then((_) {
+      setState(() => ready = true); _checkUpdate(); circle.refresh();
+      final s = _pendingShared; _pendingShared = null;
+      if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
+    });
     CallerId.bind(_onIncoming);
     WidgetsBinding.instance.addObserver(this);
     LearnedCues.loadCached();
@@ -58,6 +64,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final id = await CallStore.bindOpen(_openCall);          // launched from a "Transcribe" notification
       if (id != null) _openCall(id);
       if (await Permission.notification.isDenied) await Permission.notification.request();
+    });
+    messages.load().then((_) async {
+      final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared);
+      if (l.shared != null) { _openShared(l.shared!); } else if (l.message != null) { _openMessages(); }
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
     // the circle is how a verifier hears about a risky call: keep it fresh while the app is in front
@@ -70,7 +80,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground) { calls.sync(); circle.refresh(); }
+    if (_foreground) { calls.sync(); messages.sync(); circle.refresh(); }
   }
 
   /// A suspect call's notification was tapped: show the Calls tab and start transcribing that call.
@@ -111,7 +121,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// "Is this safe?" from anywhere in the app.
   Future<void> _ask({String kind = 'call', String text = ''}) async {
     if (!api.linked) { setState(() => _tab = _settings); return; }
-    final q = await showAskSheet(context, kind: kind, text: text);
+    final q = await showAskSheet(context, kind: kind, text: text.length > 280 ? '${text.substring(0, 280)}…' : text);
     if (q == null || !mounted) return;
     try {
       await api.circleAsk(q.$1, q.$2, 0);
@@ -121,8 +131,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (mounted) setState(() => _tab = _circle);
   }
 
-  void _openCheck() => Navigator.of(context).push(MaterialPageRoute(builder: (c) => CheckScreen(api: api,
-      onAsk: (link) { Navigator.of(c).pop(); _ask(kind: 'site', text: 'Is this link safe? $link'); })));
+  void _openCheck([String initial = '']) => Navigator.of(context).push(MaterialPageRoute(builder: (c) => CheckScreen(api: api, initial: initial,
+      onAsk: (text) { Navigator.of(c).pop(); _ask(kind: text.contains(' ') ? 'message' : 'site', text: 'Is this safe? $text'); })));
+
+  /// Text shared in from another app ("Share" -> Security Center).
+  void _openShared(String text) { if (mounted && ready) { _openCheck(text); } else { _pendingShared = text; } }
+  String? _pendingShared;
+
+  Future<void> _openMessages() async {
+    await messages.sync();
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (c) => ConnectedAppsScreen(store: messages,
+        onAsk: (text) { Navigator.of(c).pop(); _ask(kind: 'message', text: text); })));
+  }
 
   void _joinFromCircle() {
     setState(() => _tab = _settings);
@@ -143,15 +164,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return ListenableBuilder(listenable: Listenable.merge([circle, calls]), builder: (context, _) {
+    return ListenableBuilder(listenable: Listenable.merge([circle, calls, messages]), builder: (context, _) {
       final pages = [
-        HomeTab(api: api, circle: circle, calls: calls, update: update, onUpdate: () => _showUpdate(update!),
+        HomeTab(api: api, circle: circle, calls: calls, messages: messages, onOpenMessages: _openMessages, update: update, onUpdate: () => _showUpdate(update!),
             onOpenCircle: () => setState(() => _tab = _circle), onOpenCalls: () => setState(() => _tab = _calls),
             onOpenSettings: () => setState(() => _tab = _settings), onCheck: _openCheck, onAsk: _ask,
             onListen: () => _transcribe(calls.manual(''))),
         CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text)),
         CircleTab(api: api, model: circle, onJoin: _joinFromCircle),
-        SettingsTab(key: _settingsKey, api: api, callerId: callerId, updater: updater, onCheck: _checkUpdate,
+        SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages, updater: updater, onCheck: _checkUpdate,
             onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); }),
       ];
       return Scaffold(

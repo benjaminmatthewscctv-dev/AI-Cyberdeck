@@ -161,6 +161,23 @@ calls too. Combined with a scam tactic (odd payment, threats, a code or password
 impersonation, remote access) it adds a combination bonus and the call goes to "danger". It cannot tell a cloned
 human voice from the real person by sound: nothing here analyses audio. The family safe word covers that case.
 
+## Connected apps: Google Voice, texts, chat and social apps
+
+Android gives no app access to another app's messages, and Google Voice and the social platforms offer no
+interface for it. What Android does allow, once the person turns it on in system settings, is reading the
+notifications those apps post. `mobile/android/.../MessageWatch.kt` uses that:
+
+- a message notification from a connected app (Google Voice, Messages, WhatsApp, Messenger, Instagram, Telegram,
+  Signal, Gmail and others; each can be switched off) is scored on the phone by `Cues.kt`, generated from
+  `cues.py` by `mobile/tools/gen_cues_kotlin.py`, including the `message_lure` signal for written scams
+- a link is checked with the person's own node, and only when the wording already tripped a cue
+- an internet call from a bare number (not a saved contact) joins the Calls list with the "Transcribe" offer
+- a sign-in code arriving by text is ignored unless something else in the message looks wrong
+
+Kept for a flagged message: the app, the time, the score, the cue names, the matched phrases and the host of a
+bad link. Never the sender or the message. An unflagged message leaves no trace. Without notification access
+nothing is read; "Share" -> Security Center from any app checks one message or link on request instead.
+
 ## The trusted circle and the phone dashboard
 
 `guardian_addons/circle.py`. Every linked phone has a role: **owner** (the protected person, the default) or

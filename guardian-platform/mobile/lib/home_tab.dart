@@ -3,15 +3,16 @@ import 'api.dart';
 import 'calls.dart';
 import 'circle.dart';
 import 'cues.dart';
+import 'messages.dart';
 import 'theme.dart';
 import 'updater.dart';
 
 /// Home: is this phone protected, what needs a person, and the week in numbers.
 class HomeTab extends StatelessWidget {
-  final Api api; final CircleModel circle; final CallStore calls; final UpdateInfo? update;
-  final VoidCallback onUpdate, onOpenCircle, onOpenCalls, onOpenSettings, onCheck, onAsk;
+  final Api api; final CircleModel circle; final CallStore calls; final MessageStore messages; final UpdateInfo? update;
+  final VoidCallback onOpenMessages, onUpdate, onOpenCircle, onOpenCalls, onOpenSettings, onCheck, onAsk;
   final Future<CallState?> Function() onListen;
-  const HomeTab({super.key, required this.api, required this.circle, required this.calls, required this.update, required this.onUpdate,
+  const HomeTab({super.key, required this.api, required this.circle, required this.calls, required this.messages, required this.onOpenMessages, required this.update, required this.onUpdate,
       required this.onOpenCircle, required this.onOpenCalls, required this.onOpenSettings, required this.onCheck, required this.onAsk,
       required this.onListen});
 
@@ -79,6 +80,20 @@ class HomeTab extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(child: _Action(icon: Icons.front_hand_outlined, label: 'Ask my\ncircle', color: cs.tertiary, onTap: onAsk)),
       ]),
+
+      // ---- connected apps (Google Voice, texts, chat and social apps)
+      Padding(padding: const EdgeInsets.only(top: 10), child: Panel(onTap: onOpenMessages,
+        color: messages.recent > 0 ? Risk.warning.withValues(alpha: .14) : null, child: Row(children: [
+          Icon(messages.enabled ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined, color: messages.recent > 0 ? Risk.warning : cs.primary),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(messages.recent > 0 ? '${messages.recent} suspicious message${messages.recent == 1 ? '' : 's'} this week' : 'Connected apps',
+                style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            Text(messages.enabled ? 'Checking messages in ${messages.watching} app${messages.watching == 1 ? '' : 's'}'
+                : 'Check Google Voice, texts and social apps for scam messages', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ])),
+          const Icon(Icons.chevron_right),
+        ]))),
 
       // ---- the week in numbers
       if (api.linked) ...[
@@ -177,7 +192,7 @@ class _Hero extends StatelessWidget {
   const _Hero({required this.api, required this.circle, required this.onOpenSettings});
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final offline = api.linked && circle.error != null;
     final alert = circle.alerts.isNotEmpty;
     final (title, sub, icon, colors) = !api.linked

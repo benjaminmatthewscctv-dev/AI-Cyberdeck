@@ -1,0 +1,229 @@
+package com.guardian.securitycenter
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/**
+ * Connected apps: Google Voice, text messages, WhatsApp, Messenger and the other apps a scammer can reach
+ * the person through. Android gives no app access to another app's messages; what it does allow, with the
+ * person's explicit permission in system settings, is reading the notifications those apps post. So:
+ *
+ *   - a message notification from a connected app is scored by the on-device cue engine (Cues.kt);
+ *   - a link is checked with the person's own node, and only when the wording already looks wrong;
+ *   - an internet call (Google Voice, WhatsApp...) from a bare number is added to the Calls list with the
+ *     same "Transcribe" offer as a carrier call. A call from a saved contact is left alone.
+ *
+ * What is kept for a flagged message: which app, when, the score, the cue names, the matched phrases and
+ * the host of a bad link. Never the sender, never the message. An unflagged message leaves no trace.
+ */
+class MessageWatch : NotificationListenerService() {
+    private val seen = LinkedHashSet<Int>()
+    private val calls = HashMap<String, Long>()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        try { handle(sbn) } catch (_: Throwable) { /* another app's odd notification must never crash the listener */ }
+    }
+
+    private fun handle(sbn: StatusBarNotification) {
+        val pkg = sbn.packageName
+        if (pkg == packageName || !WatchedApps.isOn(this, pkg)) return
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val label = WatchedApps.label(pkg)
+        if (n.category == Notification.CATEGORY_CALL) {
+            voipCall(sbn.key, label, n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "")
+            return
+        }
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
+        val text = lastText(n.extras)
+        if (text.length < 12) return
+        val h = (pkg + text).hashCode()
+        synchronized(seen) {
+            if (!seen.add(h)) return                         // apps re-post the same notification as it updates
+            if (seen.size > 300) seen.remove(seen.first())
+        }
+        val r = Cues.score(text)
+        if (r.score == 0) return                             // ordinary message: nothing kept, nothing sent
+        // a sign-in code arriving by text is normal; someone *asking* for one is the scam, and that takes another cue
+        if (r.keys == listOf("credential_request")) return
+        val urls = LINK.findAll(text).map { it.value.trimEnd('.', ',', ')', '!', '?') }.take(2).toList()
+        if (r.score < 25 && urls.isEmpty()) return
+        thread {
+            try {
+                var score = r.score + if (urls.isNotEmpty()) 10 else 0
+                var verdict = ""; var host = ""
+                for (u in urls) {
+                    val v = NodeCheck.check(this, u) ?: continue
+                    if (v == "block" || v == "hold" || v == "warn") { verdict = v; host = hostOf(u); break }
+                }
+                if (verdict == "block" || verdict == "hold") score = maxOf(score, 85) else if (verdict == "warn") score = maxOf(score, 50)
+                if (score >= 25) FlaggedMessages.record(this, pkg, label, minOf(100, score), r, verdict, host)
+            } catch (_: Throwable) { }
+        }
+    }
+
+    /** An internet call. A saved contact shows a name; a stranger shows a bare number: only that one is suspect. */
+    private fun voipCall(key: String, label: String, title: String) {
+        val t = title.trim()
+        if (t.count { it.isDigit() } < 7 || t.any { it.isLetter() }) return
+        val now = System.currentTimeMillis()
+        synchronized(calls) {
+            if (now - (calls[key] ?: 0) < 120_000) return     // the ringing notification updates many times
+            calls[key] = now
+            if (calls.size > 50) calls.entries.removeIf { now - it.value > 600_000 }
+        }
+        SuspectCalls.record(this, t, "allow", "unknown", "$label call")
+    }
+
+    private fun lastText(ex: Bundle): String {
+        @Suppress("DEPRECATION")
+        val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val last = (msgs?.lastOrNull() as? Bundle)?.getCharSequence("text")
+        return (last ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString()
+    }
+
+    companion object {
+        val LINK = Regex("""https?://\S+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|xyz|top|site|online|shop|link|click|live|app|co|io|us|cc|me|ly|vip|icu)(?:/\S*)?""", RegexOption.IGNORE_CASE)
+
+        fun hostOf(u: String): String = try { URL(if (u.startsWith("http", true)) u else "https://$u").host.lowercase() } catch (_: Exception) { "" }
+
+        fun enabled(ctx: Context): Boolean {
+            val on = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
+            val me = ComponentName(ctx, MessageWatch::class.java)
+            return on.split(":").any { ComponentName.unflattenFromString(it) == me }
+        }
+    }
+}
+
+/** Which apps are connected. Everything on the list is on by default once the person grants notification access. */
+object WatchedApps {
+    private const val PREFS = "sc_watch"
+    val APPS: Map<String, String> = linkedMapOf(
+        "com.google.android.apps.googlevoice" to "Google Voice",
+        "com.google.android.apps.messaging" to "Messages",
+        "com.samsung.android.messaging" to "Samsung Messages",
+        "com.whatsapp" to "WhatsApp",
+        "com.facebook.orca" to "Messenger",
+        "com.facebook.katana" to "Facebook",
+        "com.instagram.android" to "Instagram",
+        "org.telegram.messenger" to "Telegram",
+        "org.thoughtcrime.securesms" to "Signal",
+        "com.snapchat.android" to "Snapchat",
+        "com.twitter.android" to "X",
+        "com.zhiliaoapp.musically" to "TikTok",
+        "com.discord" to "Discord",
+        "com.linkedin.android" to "LinkedIn",
+        "com.google.android.gm" to "Gmail",
+        "com.microsoft.office.outlook" to "Outlook",
+    )
+    private fun off(ctx: Context): Set<String> = ctx.getSharedPreferences(PREFS, 0).getStringSet("off", emptySet()) ?: emptySet()
+    fun label(pkg: String): String = APPS[pkg] ?: pkg
+    fun isOn(ctx: Context, pkg: String): Boolean = pkg in APPS && pkg !in off(ctx)
+    fun set(ctx: Context, pkg: String, on: Boolean) {
+        val s = off(ctx).toMutableSet()
+        if (on) s.remove(pkg) else s.add(pkg)
+        ctx.getSharedPreferences(PREFS, 0).edit().putStringSet("off", s).apply()
+    }
+    private fun installed(ctx: Context, pkg: String): Boolean = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+    fun list(ctx: Context): String {
+        val a = JSONArray()
+        for ((pkg, label) in APPS) a.put(JSONObject().put("pkg", pkg).put("label", label).put("installed", installed(ctx, pkg)).put("on", isOn(ctx, pkg)))
+        return a.toString()
+    }
+}
+
+/** Ask the person's own node about one link, with the phone's link code. Null when not linked or unreachable. */
+object NodeCheck {
+    fun check(ctx: Context, url: String): String? {
+        val p = ctx.getSharedPreferences("FlutterSharedPreferences", 0)
+        val server = p.getString("flutter.server", null)?.trimEnd('/') ?: return null
+        val token = p.getString("flutter.token", null) ?: return null
+        if (server.isEmpty() || token.isEmpty()) return null
+        val c = URL("$server/api/ext/check").openConnection() as HttpURLConnection
+        return try {
+            c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 6000; c.doOutput = true
+            c.setRequestProperty("content-type", "application/json"); c.setRequestProperty("authorization", "Bearer $token")
+            val full = if (url.startsWith("http", true)) url else "https://$url"
+            c.outputStream.use { it.write(JSONObject().put("url", full).put("context", "navigation").toString().toByteArray()) }
+            if (c.responseCode != 200) return null
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            // a node in shadow mode answers "allow" and says what it would have done
+            j.optString("shadow_would").ifEmpty { j.optString("action") }
+        } catch (_: Exception) { null } finally { c.disconnect() }
+    }
+}
+
+/** Flagged messages, queued for the Flutter side (which keeps the list). */
+object FlaggedMessages {
+    private const val PREFS = "sc_messages"
+    private const val CHANNEL = "suspect_messages"
+    const val EXTRA_ID = "message_id"
+
+    fun record(ctx: Context, pkg: String, label: String, score: Int, r: Cues.Result, verdict: String, host: String) {
+        val at = System.currentTimeMillis()
+        val id = "m$at"
+        val item = JSONObject().put("id", id).put("pkg", pkg).put("app", label).put("at", at).put("score", score)
+            .put("keys", JSONArray(r.keys)).put("cues", JSONArray(r.labels)).put("evidence", JSONArray(r.evidence))
+            .put("advice", r.advice).put("link", verdict).put("host", host)
+        val p = ctx.getSharedPreferences(PREFS, 0)
+        synchronized(this) {
+            val q = JSONArray(p.getString("queue", "[]"))
+            q.put(item)
+            p.edit().putString("queue", q.toString()).apply()
+        }
+        notify(ctx, id, label, score, r, verdict)
+    }
+
+    fun drain(ctx: Context): String {
+        val p = ctx.getSharedPreferences(PREFS, 0)
+        synchronized(this) {
+            val s = p.getString("queue", "[]") ?: "[]"
+            p.edit().putString("queue", "[]").apply()
+            return s
+        }
+    }
+
+    private fun notify(ctx: Context, id: String, label: String, score: Int, r: Cues.Result, verdict: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Suspicious messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A message in a connected app reads like a scam."
+            })
+        }
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_ID, id)
+        val pi = PendingIntent.getActivity(ctx, id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val why = when {
+            verdict == "block" || verdict == "hold" -> "It links to a site on the scam list."
+            r.labels.isNotEmpty() -> r.labels.first() + "."
+            else -> "It reads like a scam."
+        }
+        val text = "$why ${r.advice.ifEmpty { "Do not reply or use the link." }}"
+        nm.notify(id.hashCode(), NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(if (score >= 75) "Scam message in $label" else "Suspicious message in $label")
+            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true).setContentIntent(pi).build())
+    }
+}

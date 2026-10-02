@@ -108,7 +108,7 @@ _CUE_TO_TAG = {
     "gov_impersonation": "impersonated_government", "bank_impersonation": "impersonated_bank",
     "tech_support": "impersonated_tech_support", "remote_access": "remote_tool_requested",
     "urgency": "urgency", "threats": "threats", "secrecy": "secrecy", "family_emergency": "family_emergency",
-    "prize_lure": "prize_lure", "callback_number": "callback_number", "automated_caller": "automated_caller", "payment_odd": None,
+    "prize_lure": "prize_lure", "callback_number": "callback_number", "automated_caller": "automated_caller", "message_lure": None, "payment_odd": None,
     "credential_request": None,
 }
 

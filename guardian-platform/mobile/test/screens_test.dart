@@ -11,6 +11,7 @@ import 'package:security_center/api.dart';
 import 'package:security_center/calls.dart';
 import 'package:security_center/circle.dart';
 import 'package:security_center/home_tab.dart';
+import 'package:security_center/messages.dart';
 import 'package:security_center/theme.dart';
 
 final _now = DateTime.now().millisecondsSinceEpoch / 1000;
@@ -83,7 +84,7 @@ void main() {
 
   Api linked() => Api()..servers = ['http://127.0.0.1:9']..token = 'gd_test';
   CircleModel model(Api api, String role) => CircleModel(api)..dash = _dash()..view = _view(role)..updated = DateTime.now();
-  HomeTab home(Api api, CircleModel m) => HomeTab(api: api, circle: m, calls: CallStore(), update: null, onUpdate: () {}, onOpenCircle: () {},
+  HomeTab home(Api api, CircleModel m) => HomeTab(api: api, circle: m, calls: CallStore(), messages: MessageStore(), onOpenMessages: () {}, update: null, onUpdate: () {}, onOpenCircle: () {},
       onOpenCalls: () {}, onOpenSettings: () {}, onCheck: () {}, onAsk: () {}, onListen: () async => null);
 
   testWidgets('home dashboard: protected phone', (t) async { final a = linked(); await _show(t, 'home-owner', home(a, model(a, 'owner')), Brightness.light); });
@@ -100,6 +101,17 @@ void main() {
     final a = Api();
     await _show(t, 'circle-unlinked', CircleTab(api: a, model: CircleModel(a), onJoin: () {}), Brightness.light);
     expect(find.text('Join with an invite code'), findsOneWidget);
+  });
+  testWidgets('connected apps with a flagged message', (t) async {
+    final s = MessageStore()..enabled = true
+      ..apps = [ConnectedApp('com.google.android.apps.googlevoice', 'Google Voice', true, true), ConnectedApp('com.whatsapp', 'WhatsApp', true, true),
+                ConnectedApp('com.discord', 'Discord', false, true)]
+      ..messages = [FlaggedMessage(id: 'm1', app: 'Google Voice', pkg: 'com.google.android.apps.googlevoice', at: DateTime.now().millisecondsSinceEpoch - 300000,
+          score: 85, link: 'block', host: 'usps-redelivery.example', cues: ['Wording typical of scam texts and emails', 'Pressure to act right now'],
+          evidence: ['package is on hold', 'click the link'], advice: 'Do not use the link or the number in the message.')];
+    expect(FlaggedMessage.fromJson(s.messages.first.toJson()).summary, contains('Google Voice scored 85'));
+    await _show(t, 'connected', ConnectedAppsScreen(store: s, onAsk: (_) {}), Brightness.light);
+    expect(s.watching, 2);
   });
   testWidgets('calls list', (t) async {
     final s = CallStore()..calls = [

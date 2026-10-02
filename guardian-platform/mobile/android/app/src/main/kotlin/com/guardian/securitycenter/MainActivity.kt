@@ -10,6 +10,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var calls: MethodChannel? = null
     private var launchedFor: String? = null
+    private var watch: MethodChannel? = null
+    private var launchMessage: String? = null
+    private var launchShared: String? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -45,13 +48,38 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Connected apps: flagged messages from the notification listener, and text shared in from other apps.
+        val wc = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/watch")
+        watch = wc
+        launchMessage = intent?.getStringExtra(FlaggedMessages.EXTRA_ID)
+        launchShared = sharedText(intent)
+        wc.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "enabled" -> result.success(MessageWatch.enabled(this))
+                "openSettings" -> { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
+                "apps" -> result.success(WatchedApps.list(this))
+                "setApp" -> { WatchedApps.set(this, call.argument<String>("pkg") ?: "", call.argument<Boolean>("on") ?: true); result.success(null) }
+                "drain" -> result.success(FlaggedMessages.drain(this))
+                "launch" -> {
+                    result.success(mapOf("message" to launchMessage, "shared" to launchShared))
+                    launchMessage = null; launchShared = null
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
-    /** A "Transcribe" tap while the app is already running. */
+    private fun sharedText(i: Intent?): String? =
+        if (i?.action == Intent.ACTION_SEND && i.type == "text/plain") i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000) else null
+
+    /** A notification tap or a share while the app is already running. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(SuspectCalls.EXTRA_ID)?.let { calls?.invokeMethod("open", it) }
+        intent.getStringExtra(FlaggedMessages.EXTRA_ID)?.let { watch?.invokeMethod("message", it) }
+        sharedText(intent)?.let { watch?.invokeMethod("shared", it) }
     }
 
     private fun hasRole(): Boolean {
