@@ -134,7 +134,7 @@ Three collectors run on both nodes, each on its own schedule (`/admin` shows the
   releases, KrebsOnSecurity, BleepingComputer, Malwarebytes Labs and Snopes filtered to scam topics, and new posts
   on Reddit r/Scams and r/phishing. A headline, link, date, topic tags and a short redacted excerpt are kept; for
   community posts only the headline and link. `/admin` -> Early warnings shows what is trending this week; phones
-  show the latest official warnings on the Protect tab.
+  show the latest official warnings on the Home tab.
 - **Threat intel** (`intel.py`): FTC and FCC complaint numbers (stored as salted hashes), Phishing.Database and
   ThreatFox domains. No downloaded feed can block a popular site.
 - **Tactics** (`tactics.py`): the AI reads FTC articles and the early-warning items and proposes phrases scammers
@@ -144,6 +144,40 @@ Community forums are marked `[LICENSE-REVIEW]` and only run with `WATCH_COMMUNIT
 feeds is fine for personal use, but its terms require a data agreement for commercial use. The packaging check
 (`tools/testing_phase.py --check`) lists the marker and requires the shipped default to be off. BBB Scam Tracker,
 FCC alerts, Scamwatch and Action Fraud are not connected because they offer no feed or refuse automated readers.
+
+## Recordings and AI voice callers
+
+Scammers run calls through recordings and AI voice agents. The cue engine (`guardian_addons/cues.py`, mirrored
+to the phone by `mobile/tools/gen_cues_dart.py`) has an `automated_caller` signal with three kinds of evidence:
+
+- **what a machine says**: "press one", "this is an automated message", "I am a virtual assistant", "I am a real
+  person, not a robot", and the stock phrases of voice agents
+- **word-for-word repetition**: the same sentence of seven or more words heard twice
+- **the robot check**: in listen-along, the "Robot?" button suggests a question a script cannot answer; if the
+  caller dodges, the person says so and that counts as evidence
+
+On its own the signal is capped below the "caution" level, because pharmacies, schools and banks use automated
+calls too. Combined with a scam tactic (odd payment, threats, a code or password request, government
+impersonation, remote access) it adds a combination bonus and the call goes to "danger". It cannot tell a cloned
+human voice from the real person by sound: nothing here analyses audio. The family safe word covers that case.
+
+## The trusted circle and the phone dashboard
+
+`guardian_addons/circle.py`. Every linked phone has a role: **owner** (the protected person, the default) or
+**verifier** (a second person who joined with an invite).
+
+- The owner's phone (Circle -> Add) or `/admin` -> Circle mints an invite code: single use, valid for a day, only
+  its hash stored. The second phone enters it under Circle -> "Join with an invite code" and gets its own link code.
+- Anyone in the circle can ask "is this safe?" about a call, a link or a message; someone else answers safe or
+  scam with a note. Summaries are redacted on the node before they are stored.
+- A call that reaches "danger" in listen-along raises an alert for the circle, without the number.
+- A verifier decides held sites from the phone (allow for a day, or keep blocked). The protected phone cannot
+  decide its own holds.
+- `GET /api/circle/dashboard` gives the phone's Home tab its numbers: counts only, no domains or numbers.
+
+Roles and requests replicate between nodes; invites and holds stay on the node that made them. Phones learn about
+requests when the app is open (it refreshes every 30 seconds in the foreground) or through ntfy if `NTFY_URL`
+is set; there is no background push of its own yet.
 
 ## Redundant nodes: the home PC and the deck hub
 

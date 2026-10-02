@@ -52,6 +52,7 @@ const Map<String, String> cueToTag = {
   'family_emergency': 'family_emergency',
   'prize_lure': 'prize_lure',
   'callback_number': 'callback_number',
+  'automated_caller': 'automated_caller',
 };
 
 /// Extra transcript-only tags the cue engine does not carry (mirrors attackshape._TXT, trimmed).

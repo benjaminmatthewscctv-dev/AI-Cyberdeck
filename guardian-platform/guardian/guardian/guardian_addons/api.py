@@ -216,6 +216,9 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
         level = "danger" if body.score >= 75 else "warning"
         msg = f"{d.name} is on a call that looks like a scam ({body.summary[:120]}). Call them now."
         notify("Security Center", msg)
+        circle = getattr(app.state, "circle", None)
+        if circle is not None:                      # verifiers see the alert in their app, not only as a push
+            circle.add_request(d, "call", body.summary, body.score, alert=True)
         add_event = getattr(getattr(ctx, "db", None), "add_event", None)
         if callable(add_event):
             try:

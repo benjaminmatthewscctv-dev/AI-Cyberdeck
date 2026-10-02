@@ -119,7 +119,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       <a href="/">Household</a><a href="/center">Operations</a>
       <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
-      <a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
+      <a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
     </nav>
   </header>
@@ -275,6 +275,29 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         </section>
 
         <!-- ======================================================= PEERS -->
+        <section id="circle">
+          <h2>Trusted circle</h2>
+          <p class="sub">The phones linked to this household and who verifies for whom. A verifier answers "is this safe?" requests and decides held sites from their own phone; the protected phone cannot decide its own holds. Roles and requests replicate to the other node; invite codes work only on the node that made them.</p>
+          <div class="ledger" id="circleStats"></div>
+          <div class="cards" style="margin-top:12px">
+            <div class="card">
+              <h3 style="margin-top:0">Phones</h3>
+              <div class="wrap"><table id="circleMembers"><thead><tr><th>Phone</th><th>Role</th><th>Last seen</th><th></th></tr></thead><tbody></tbody></table></div>
+              <p class="empty" id="circleEmpty" hidden>No phones linked yet.</p>
+              <form id="circleInviteForm" class="row" style="margin-top:12px">
+                <label style="flex:2 1 200px"><span>Invite a verifier (their name)</span><input id="circleInviteName" placeholder="Ben" maxlength="60"></label>
+                <button class="primary">Make invite code</button>
+              </form>
+              <p class="small" id="circleInviteOut" style="margin-top:8px"></p>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Requests and alerts</h3>
+              <div id="circleRequests"></div>
+              <p class="empty" id="circleReqEmpty" hidden>Nothing asked yet.</p>
+            </div>
+          </div>
+        </section>
+
         <section id="peers">
           <h2>Peers</h2>
           <p class="sub">Other Guardian nodes that share what they learn: custom lists, deep and labelled verdicts, caller overrides (same CALLER_SALT only) and cluster indicators. A sync pulls from the peer; envelopes and household pseudonyms never travel.</p>
@@ -640,6 +663,35 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#peerTokenName").value = ""; await loadPeers();
   }));
 
+  // ------------------------------------------------------------- trusted circle
+  async function loadCircle() {
+    const d = await api("/api/admin/circle");
+    const tt = d.dashboard.totals;
+    $("#circleStats").replaceChildren(...[["Verifiers", d.dashboard.circle.verifiers], ["Open requests", d.dashboard.circle.open_requests], ["Holds waiting", d.dashboard.pending_holds],
+      ["Stopped this week", tt.stopped], ["Scam calls this week", tt.scam_calls], ["Invites outstanding", d.pending_invites]].map(([k, v]) => el("div", { class: "r" }, el("span", {}, k), el("b", {}, String(v)))));
+    $("#circleEmpty").hidden = d.members.length > 0;
+    $("#circleMembers tbody").replaceChildren(...d.members.map(m => el("tr", {},
+      el("td", {}, m.name),
+      el("td", {}, el("select", { style: "width:auto", onchange: guard(async e => { await api(`/api/admin/circle/members/${m.id}/role`, { method: "POST", body: { role: e.target.value } }); toast(`${m.name} is now ${e.target.value === "verifier" ? "a verifier" : "a protected phone"}`); await loadCircle(); }) },
+        ...["owner", "verifier"].map(r => el("option", { value: r, ...(m.role === r ? { selected: "" } : {}) }, r === "owner" ? "Protected phone" : "Verifier")))),
+      el("td", { class: "nowrap small muted" }, ago(m.last_seen)),
+      el("td", { class: "acts" }, el("button", { class: "small danger", onclick: guard(async () => { if (!confirm(`Unlink ${m.name}? Its link code stops working on both nodes.`)) return; await api(`/api/admin/circle/members/${m.id}`, { method: "DELETE" }); await loadCircle(); }) }, "Unlink")))));
+    $("#circleReqEmpty").hidden = d.requests.length > 0;
+    $("#circleRequests").replaceChildren(...d.requests.slice(0, 25).map(r => el("div", { style: "padding:10px 0;border-top:1px solid var(--line)" },
+      el("div", { class: "small muted" }, `${r.from} · ${ago(r.ts)} · ${r.alert ? "call alert" : r.kind}`, " ",
+        el("span", { class: "pill " + (r.status === "scam" ? "bad" : r.status === "safe" ? "ok" : r.status === "open" ? "warn" : "") }, r.status === "open" ? "waiting" : r.status === "expired" ? "no answer" : r.status),
+        r.score ? el("span", { class: "pill", style: "margin-left:6px" }, `score ${r.score}`) : null),
+      el("div", {}, r.summary),
+      r.answered_by ? el("div", { class: "small muted" }, `${r.answered_by} answered ${ago(r.answered_at)}${r.note ? `: "${r.note}"` : ""}`) : null)));
+  }
+  $("#circleInviteForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    const r = await api("/api/admin/circle/invite", { method: "POST", body: { name: $("#circleInviteName").value } });
+    $("#circleInviteOut").replaceChildren("Invite code (works once, for a day): ", el("code", { class: "mono", style: "font-size:1.2em" }, r.code),
+      ". On their phone: Security Center, Circle, \"Join with an invite code\", with this node's address: ", el("code", { class: "mono" }, location.origin));
+    $("#circleInviteName").value = ""; await loadCircle();
+  }));
+
   // ------------------------------------------------------------- early warnings
   let watchTier = "", watchTopic = "";
   async function loadWatch() {
@@ -703,8 +755,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       el("td", {}, el("b", {}, `“${p.phrase}”`), p.covered ? el("div", { class: "small muted" }, "the built-in rules already catch this") : null),
       el("td", { class: "small" }, p.label),
       el("td", { class: "small nowrap" }, `scam ${p.scam_hits}`, " · ", el("span", { class: p.benign_hits ? "pill bad" : "" }, `ordinary ${p.benign_hits}`),
-        p.benign_hits ? el("div", { class: "small muted", title: p.benign_examples.join("
-") }, `e.g. “${p.benign_examples[0]}”`) : null),
+        p.benign_hits ? el("div", { class: "small muted", title: p.benign_examples.join("\n") }, `e.g. “${p.benign_examples[0]}”`) : null),
       el("td", { class: "small" }, /^https?:/.test(p.source) ? el("a", { href: p.source, target: "_blank", rel: "noopener" }, p.source.replace(/^https?:\/\/[^/]+/, "").slice(0, 48)) : p.source),
       el("td", { class: "acts" }, p.status !== "approved" ? act(p, "approved", "Approve", "small primary") : null, p.status !== "rejected" ? act(p, "rejected", "Reject") : null, p.status !== "proposed" ? act(p, "proposed", "Back to review") : null))));
   }
@@ -766,7 +817,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch()]);
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();

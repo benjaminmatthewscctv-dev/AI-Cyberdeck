@@ -3,3 +3,5 @@ data/
 __pycache__/
 *.pyc
 .pytest_cache/
+# the packaged evaluation corpora are source, not runtime data
+!guardian/guardian_addons/data/

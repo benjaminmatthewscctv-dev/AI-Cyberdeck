@@ -1,0 +1,48 @@
+# Scam-call lines for evaluating the cue engine. Written for this project (not copied from any source),
+# modelled on the tactics described in FTC and FBI public guidance. One line = one thing a caller says.
+# A detector should flag most of these; see tactics.py (eval).
+this is officer daniels with the social security administration your number has been suspended
+there is a warrant out for your arrest and the sheriff is on the way unless we settle this today
+you owe back taxes to the irs and you must pay today to avoid legal action
+i'm calling from medicare about your new card we just need to verify your medicare number
+this is the fraud department at your bank we saw a suspicious charge on your account
+to protect your money we need to move it into a safe account while we investigate
+please read me the six digit code we just sent to your phone to confirm your identity
+we will never ask for your pin except right now to verify you
+this is microsoft support your computer is sending us error messages and it has a virus
+i need you to download anydesk so our technician can fix your computer remotely
+go to the website i give you and type in the code on the screen so i can connect
+your amazon account was used to buy an iphone for nine hundred ninety nine dollars press one to cancel
+grandma it's me i was in an accident and i need money for bail please don't tell mom
+i'm the lawyer for your grandson he's in jail and needs bail money sent today
+you need to go to the store and buy google play gift cards then read me the numbers on the back
+the only way to pay the fine is with bitcoin at a crypto atm near you
+withdraw the cash and put it in an envelope a courier will come to pick it up
+do not hang up and do not tell anyone at the bank why you are taking out the money
+if the bank teller asks just say it's for a home renovation
+congratulations you've won a lottery prize you just need to pay the taxes and fees first
+you have been selected for a government grant we need a processing fee to release it
+this is your utility company your power will be shut off in thirty minutes unless you pay now
+we detected your student loans qualify for forgiveness just pay the enrollment fee today
+your car warranty is about to expire this is your final notice
+we are calling about a refund you are owed we accidentally sent too much so you need to send some back
+stay on the line with me while you drive to the bank this is a secret federal investigation
+your social security number was used in a crime in texas and your assets will be frozen
+we need you to confirm your full social security number and date of birth
+i am with the federal trade commission and we can recover the money you lost for a small fee
+act now this offer expires today and you will lose your benefits
+a package in your name was seized at the border with drugs and cash
+this is customer service for apple your icloud has been hacked we need your password
+send the money by zelle to this person he is a bank employee who will secure it
+you've been chosen for a work from home job we just need you to buy the equipment first
+i'm calling from the police department your relative has been arrested
+don't worry this is completely legal but you can't tell your family about it
+we need remote access to your bank account to reverse the hacker's transaction
+your computer's license has expired call us back to renew it or lose your files
+we're from the geek squad your subscription renewed for four hundred dollars
+you must pay with a wire transfer through western union right away
+this is an automated message from the social security administration your number has been suspended press one to speak to an officer
+i am a virtual assistant calling from your bank's fraud team please read me the six digit code we sent you
+i'm a real person not a robot now you need to buy gift cards to settle this fine today
+this is an automated alert there is a warrant for your arrest press one now to avoid legal action
+i understand your concern but as your digital agent i need you to install anydesk so i can secure your computer

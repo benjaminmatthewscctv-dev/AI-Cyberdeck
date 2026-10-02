@@ -92,6 +92,8 @@ TOPICS: dict[str, re.Pattern] = {
     "Delivery, toll and text scams": re.compile(r"(?i)\b(smishing|text (scam|message)|toll|unpaid toll|package|delivery|usps|fedex|ups)\b"),
     "Jobs and money mules": re.compile(r"(?i)\b(job (scam|offer)|work.from.home|task scam|money mule|reshipping|fake check|overpayment)\b"),
     "Phishing and account theft": re.compile(r"(?i)\b(phish\w*|credential|login page|one.?time (code|passcode)|otp|verification code|sim.?swap)\b"),
+    "AI callers and deepfakes": re.compile(r"(?i)\b(ai[- ](voice|agent|caller|generated|powered)|voice.?clon\w*|deepfake\w*|synthetic voice|"
+                                           r"chatbot|artificial intelligence)\b"),
     "Robocalls and spoofing": re.compile(r"(?i)\b(robocall\w*|spoof\w*|caller id|telemarket\w*|vishing)\b"),
     "Recovery and refund scams": re.compile(r"(?i)\b(recovery scam|refund scam|get your money back|fund recovery)\b"),
     "Older adults": re.compile(r"(?i)\b(older adults?|elder(ly)? (fraud|abuse|scam)|seniors?)\b"),

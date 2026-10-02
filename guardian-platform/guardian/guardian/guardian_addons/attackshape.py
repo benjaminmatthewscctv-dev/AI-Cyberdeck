@@ -53,6 +53,7 @@ TAGS: dict[str, tuple[int, str]] = {
     "refund_overpayment":         (35, "Fake refund / overpayment routine"),
     "remote_tool_requested":      (35, "Asked the victim to install remote-control software"),
     "callback_number":            (10, "Gave a number to call back"),
+    "automated_caller":           (15, "Caller was a recording or an AI voice agent"),
     "asked_move_money":           (30, "Told to move money to a 'safe' account"),
     # event-derived
     "support_number_search":      (15, "Victim searched for a support phone number"),
@@ -107,7 +108,7 @@ _CUE_TO_TAG = {
     "gov_impersonation": "impersonated_government", "bank_impersonation": "impersonated_bank",
     "tech_support": "impersonated_tech_support", "remote_access": "remote_tool_requested",
     "urgency": "urgency", "threats": "threats", "secrecy": "secrecy", "family_emergency": "family_emergency",
-    "prize_lure": "prize_lure", "callback_number": "callback_number", "payment_odd": None,
+    "prize_lure": "prize_lure", "callback_number": "callback_number", "automated_caller": "automated_caller", "payment_odd": None,
     "credential_request": None,
 }
 

@@ -98,6 +98,9 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
                                       block_threshold=s.block_threshold, public_host=s.public_host,
                                       ingest_store=stores["ingest"], corpus_getter=lambda: stores["ingest"].blob_get("corpus"))
     _mount_doh(app, s)
+    from .circle import mount_circle
+    mount_circle(app, conn=ctx.db.conn, db=ctx.db, tokens=app.state.addons["tokens"], require_auth=require_auth, notify=notify,
+                 node=os.environ.get("GUARDIAN_NODE_NAME", "guardian"))
     from .admin import mount_admin
     mount_admin(app, ctx, require_auth)
 

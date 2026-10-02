@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'theme.dart';
 
 /// One suspect call, kept only on this phone. The transcript is the *redacted* text listen-along heard
 /// (numbers, names, codes and account details already removed); there is never any audio.
@@ -120,8 +121,8 @@ String formatWhen(int ms) {
 
 // ------------------------------------------------------------------ Calls tab
 class CallsTab extends StatefulWidget {
-  final CallStore store; final Api api; final void Function(SuspectCall) onTranscribe;
-  const CallsTab({super.key, required this.store, required this.api, required this.onTranscribe});
+  final CallStore store; final Api api; final void Function(SuspectCall) onTranscribe; final void Function(String text)? onAsk;
+  const CallsTab({super.key, required this.store, required this.api, required this.onTranscribe, this.onAsk});
   @override
   State<CallsTab> createState() => _CallsTabState();
 }
@@ -144,14 +145,16 @@ class _CallsTabState extends State<CallsTab> {
 
   Future<void> _perm() async {
     // permission_handler's "phone" group requests what the manifest declares: here only READ_CALL_LOG
-    final l = await Permission.phone.status;
-    final n = await Permission.notification.status;
-    if (mounted) setState(() { logAllowed = l.isGranted; notifyAllowed = n.isGranted; });
+    try {
+      final l = await Permission.phone.status;
+      final n = await Permission.notification.status;
+      if (mounted) setState(() { logAllowed = l.isGranted; notifyAllowed = n.isGranted; });
+    } catch (_) { /* no permission plugin (tests, desktop): leave the hints as they are */ }
   }
 
   Color _color(BuildContext c, SuspectCall s) => switch (s.hasTranscript ? s.level : (s.action == 'reject' ? 'danger' : 'none')) {
-    'danger' => const Color(0xFFA3231F), 'warning' => const Color(0xFFB4471C), 'caution' => const Color(0xFF8A5F00),
-    'clear' => const Color(0xFF2F7D4F), _ => Theme.of(c).colorScheme.outline };
+    'danger' => Risk.danger, 'warning' => Risk.warning, 'caution' => Risk.caution,
+    'clear' => Risk.ok, _ => Theme.of(c).colorScheme.outline };
 
   String _status(SuspectCall s) {
     if (s.action == 'reject') return 'Rejected before it rang';
@@ -163,9 +166,19 @@ class _CallsTabState extends State<CallsTab> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final calls = widget.store.calls;
-    return SafeArea(child: RefreshIndicator(onRefresh: widget.store.sync, child: ListView(padding: const EdgeInsets.all(20), children: [
-      Text('Suspect calls', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
+    final rejected = calls.where((c) => c.action == 'reject').length;
+    final risky = calls.where((c) => c.hasTranscript && c.score >= 50).length;
+    return SafeArea(child: RefreshIndicator(onRefresh: widget.store.sync, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
+      Text('Suspect calls', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 12),
+      IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: StatTile(icon: Icons.phone_callback_outlined, value: '${calls.length}', label: 'On the list')),
+        const SizedBox(width: 10),
+        Expanded(child: StatTile(icon: Icons.phone_disabled_outlined, value: '$rejected', label: 'Rejected', color: Risk.danger)),
+        const SizedBox(width: 10),
+        Expanded(child: StatTile(icon: Icons.description_outlined, value: '$risky', label: 'Risky transcripts', color: Risk.warning)),
+      ])),
+      const SizedBox(height: 12),
       Text('Calls from reported numbers${unknownOn == true ? ' and from numbers not in your contacts' : ''} land here automatically. '
           'Transcripts stay on this phone, with numbers, names and codes already removed.', style: t.bodyMedium),
       const SizedBox(height: 8),
@@ -178,14 +191,15 @@ class _CallsTabState extends State<CallsTab> {
           action: 'Allow', onTap: () async { await [Permission.phone].request(); await _perm(); await widget.store.sync(); }),
       const SizedBox(height: 8),
       if (calls.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 32), child: Text(
-          'No suspect calls yet. Make sure call screening is on (Protect tab).', style: t.bodyLarge, textAlign: TextAlign.center)),
-      for (final s in calls) Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+          'No suspect calls yet. Make sure call screening is on (Settings, Protection).', style: t.bodyLarge, textAlign: TextAlign.center)),
+      for (final s in calls) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: ListTile(
         leading: CircleAvatar(backgroundColor: _color(context, s), child: Icon(s.hasTranscript ? Icons.description_outlined : Icons.phone_callback, color: Colors.white)),
         title: Text(s.number, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text('${formatWhen(s.at)} · ${formatDuration(s.durationSec)}${s.durationSec != null && !s.durationFromLog ? ' listened' : ''}\n${_status(s)}'),
         isThreeLine: true,
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CallDetail(store: widget.store, api: widget.api, call: s, onTranscribe: widget.onTranscribe))),
-      )),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CallDetail(store: widget.store, api: widget.api, call: s,
+            onTranscribe: widget.onTranscribe, onAsk: widget.onAsk))),
+      ))),
     ])));
   }
 }
@@ -194,12 +208,13 @@ class _Hint extends StatelessWidget {
   final IconData icon; final String text, action; final VoidCallback onTap;
   const _Hint({required this.icon, required this.text, required this.action, required this.onTap});
   @override
-  Widget build(BuildContext context) => Card(child: ListTile(leading: Icon(icon), title: Text(text), trailing: TextButton(onPressed: onTap, child: Text(action))));
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(leading: Icon(icon), title: Text(text, style: Theme.of(context).textTheme.bodyMedium), trailing: TextButton(onPressed: onTap, child: Text(action)))));
 }
 
 class CallDetail extends StatefulWidget {
-  final CallStore store; final Api api; final SuspectCall call; final void Function(SuspectCall) onTranscribe;
-  const CallDetail({super.key, required this.store, required this.api, required this.call, required this.onTranscribe});
+  final CallStore store; final Api api; final SuspectCall call; final void Function(SuspectCall) onTranscribe; final void Function(String text)? onAsk;
+  const CallDetail({super.key, required this.store, required this.api, required this.call, required this.onTranscribe, this.onAsk});
   @override
   State<CallDetail> createState() => _CallDetailState();
 }
@@ -224,11 +239,15 @@ class _CallDetailState extends State<CallDetail> {
         const SizedBox(height: 6),
         if (!s.hasTranscript) Text(s.action == 'reject' ? 'This call was rejected before it rang, so there is nothing to transcribe.'
             : 'Not transcribed.', style: t.bodyLarge)
-        else Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor), borderRadius: BorderRadius.circular(8)),
-            child: SelectableText(s.transcript.join('\n'), style: t.bodyLarge)),
+        else Panel(child: SelectableText(s.transcript.join('\n'), style: t.bodyLarge)),
         const SizedBox(height: 24),
         if (!s.hasTranscript && s.action != 'reject') FilledButton.icon(icon: const Icon(Icons.hearing), label: const Text('Transcribe this call now'),
             onPressed: () { Navigator.pop(context); widget.onTranscribe(s); }),
+        // the question carries what sounded wrong, never the number or the transcript
+        if (widget.onAsk != null && s.action != 'reject') Padding(padding: const EdgeInsets.only(bottom: 8), child: FilledButton.tonalIcon(
+            icon: const Icon(Icons.front_hand_outlined), label: const Text('Ask my circle about this call'),
+            onPressed: () { Navigator.pop(context); widget.onAsk!(s.cues.isEmpty ? 'I had a call I am not sure about.'
+                : 'I had a call that scored ${s.score}: ${s.cues.take(3).join(', ')}.'); })),
         if (s.hasTranscript) OutlinedButton.icon(icon: const Icon(Icons.delete_outline), label: const Text('Delete transcript'),
             onPressed: () async { await widget.store.deleteTranscript(s); if (mounted) setState(() {}); }),
         const SizedBox(height: 8),

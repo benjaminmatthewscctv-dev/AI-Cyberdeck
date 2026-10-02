@@ -86,7 +86,9 @@ SIGNALS: tuple[Signal, ...] = (
            30, 30, (
                r"\bdo(n't| not) (tell|inform|involve|discuss (this|it) with) (anyone|your (family|son|daughter|husband|wife|bank|children))\b",
                r"\b(keep|this is) (this |a )?(confidential|secret|between us)\b", r"\bdo(n't| not) hang up\b",
-               r"\bstay on the (line|phone)\b", r"\bdo(n't| not) (tell|say anything to) the (bank|teller|cashier)\b",
+               # not the ordinary hold message "stay on the line to speak with a representative"
+               r"\bstay on the (line|phone)\b(?! (to (speak|be connected|hear)|for the next available))",
+               r"\bdo(n't| not) (tell|say anything to) the (bank|teller|cashier)\b",
                r"\bif (they|the bank|the cashier) asks?,? (say|tell them)\b",
            )),
     Signal("credential_request", "Asking for passwords, PINs or codes",
@@ -109,6 +111,25 @@ SIGNALS: tuple[Signal, ...] = (
                r"\b(you('ve| have)|you are the) (won|winner|been selected)\b", r"\b(sweepstakes|lottery|publishers clearing)\b",
                r"\b(processing|delivery|tax|clearance) fee\b", r"\bclaim your (prize|winnings|reward)\b",
            )),
+    # A recording, a robocall menu, or an AI voice agent. Weak on its own (pharmacies and banks use
+    # automated calls too): it becomes serious in combination with a scam tactic, see COMBOS.
+    Signal("automated_caller", "Sounds like a recording or an AI voice agent",
+           "Ask something a script cannot answer, like what you just said. A real company's AI says it is one; "
+           "a scammer's ignores you, stalls, or insists it is a person.",
+           15, 20, (
+               r"\bpress (one|two|three|four|five|six|seven|eight|nine|zero|[0-9])\b",
+               r"\bthis is an? (automated|recorded|pre-?recorded) (message|call|notice|alert)\b",
+               r"\b(virtual|digital|automated|ai) (assistant|agent|representative)\b",
+               r"\bi(?:'m| am) an? (ai|artificial intelligence|automated|virtual)\b",
+               r"\bi(?:'m| am) (a real (person|human)|not a (robot|bot|recording|machine|computer))\b",
+               r"\bas an ai\b",
+               r"\bi apologi[sz]e for (any|the) (confusion|inconvenience)\b",
+               r"\bi understand your (concern|concerns|frustration|hesitation)\b",
+               r"\bis there anything else i can (help|assist)\b",
+               r"\bhow (can|may) i assist you today\b",
+               r"\b(stay|remain) on the line to (speak|be connected)\b",
+               r"\bto be removed from (our|this) (calling )?list\b",
+           )),
     Signal("callback_number", "Gives a number to call back instead of the official one",
            "Only use phone numbers printed on your card, bill or the official website.",
            10, 10, (
@@ -129,7 +150,15 @@ COMBOS: tuple[tuple[frozenset[str], int, str], ...] = (
     (frozenset({"secrecy", "payment_odd"}), 25, "Secrecy plus payment"),
     (frozenset({"family_emergency", "payment_odd"}), 25, "Family emergency plus unusual payment"),
     (frozenset({"bank_impersonation", "secrecy"}), 25, "'Bank' telling you not to talk to the bank"),
+    # a machine running a scam script: legitimate automated calls do not demand odd payments, codes or threaten
+    (frozenset({"automated_caller", "payment_odd"}), 25, "A recording or AI voice asking for gift cards, crypto or a wire"),
+    (frozenset({"automated_caller", "threats"}), 25, "A recording or AI voice making threats"),
+    (frozenset({"automated_caller", "credential_request"}), 25, "A recording or AI voice asking for codes or passwords"),
+    (frozenset({"automated_caller", "gov_impersonation"}), 20, "A recording or AI voice claiming to be the government"),
+    (frozenset({"automated_caller", "remote_access"}), 25, "A recording or AI voice asking to control your device"),
 )
+REPEAT_MIN_WORDS = 7
+REPEAT_EVIDENCE = "said the same sentence twice, word for word"
 
 LEVELS = ((0, "clear", "Nothing concerning so far"),
           (25, "caution", "Some warning signs. Stay alert."),
@@ -159,6 +188,7 @@ class CallState:
     cues: list[Cue] = field(default_factory=list)
     combos: list[str] = field(default_factory=list)
     transcript: list[str] = field(default_factory=list)
+    repeats: dict[str, int] = field(default_factory=dict)   # normalised chunk -> times heard
 
     @property
     def level(self) -> str:
@@ -178,23 +208,44 @@ class CallState:
             return []
         self.transcript.append(text)
         new: list[Cue] = []
+        # a script or an AI agent repeats itself word for word; people rephrase
+        norm = " ".join(re.sub(r"[^a-z0-9 ]", "", text.lower()).split())
+        if len(norm.split(" ")) >= REPEAT_MIN_WORDS:
+            self.repeats[norm] = self.repeats.get(norm, 0) + 1
+            if self.repeats[norm] == 2:
+                self._add("automated_caller", REPEAT_EVIDENCE, new)
         for sig, regs in COMPILED:
             for reg in (*regs, *EXTRA.get(sig.key, ())):
                 m = reg.search(text)
-                if not m:
-                    continue
-                ev = m.group(0).lower()
-                if (sig.key, ev) in self.seen:
-                    continue
-                self.seen.add((sig.key, ev))
-                room = sig.cap - self.hits.get(sig.key, 0)
-                add = min(sig.weight, room)
-                if add <= 0:
-                    continue
-                self.hits[sig.key] = self.hits.get(sig.key, 0) + add
-                cue = Cue(sig.key, sig.label, sig.advice, ev, add)
-                self.cues.append(cue)
-                new.append(cue)
+                if m:
+                    self._add(sig.key, m.group(0).lower(), new)
+        self._finish(new)
+        return new
+
+    def _add(self, key: str, evidence: str, new: list[Cue]) -> Cue | None:
+        """Add evidence for one signal, within its cap. Returns the cue, or None when nothing was added."""
+        sig = next((s for s in SIGNALS if s.key == key), None)
+        if sig is None or (key, evidence) in self.seen:
+            return None
+        self.seen.add((key, evidence))
+        add = min(sig.weight, sig.cap - self.hits.get(key, 0))
+        if add <= 0:
+            return None
+        self.hits[key] = self.hits.get(key, 0) + add
+        cue = Cue(sig.key, sig.label, sig.advice, evidence, add)
+        self.cues.append(cue)
+        new.append(cue)
+        return cue
+
+    def mark(self, key: str, evidence: str) -> list[Cue]:
+        """Evidence that does not come from the words themselves, e.g. the person reports that the caller
+        ignored a simple off-script question (the robot check in listen-along)."""
+        new: list[Cue] = []
+        self._add(key, evidence, new)
+        self._finish(new)
+        return new
+
+    def _finish(self, new: list[Cue]) -> None:
         # combinations
         present = set(self.hits)
         for keys, bonus, label in COMBOS:
@@ -204,7 +255,6 @@ class CallState:
                 self.cues.append(cue)
                 new.append(cue)
         self.score = min(100, sum(self.hits.values()) + sum(b for k, b, l in COMBOS if l in self.combos))
-        return new
 
     def snapshot(self) -> dict:
         return {"score": self.score, "level": self.level, "summary": self.summary,

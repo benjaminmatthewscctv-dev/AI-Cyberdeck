@@ -24,10 +24,11 @@ final List<Signal> signals = [
   Signal("payment_odd", "Asking for gift cards, crypto or a wire", "No legitimate organisation takes payment in gift cards or bitcoin. This is a scam.", 40, 40, [RegExp(r"\bgift ?cards?\b", caseSensitive: false), RegExp(r"\b(apple|itunes|google play|steam|target|walmart|amazon) (card|cards)\b", caseSensitive: false), RegExp(r"\bbitcoin\b", caseSensitive: false), RegExp(r"\bcrypto\b", caseSensitive: false), RegExp(r"\b(atm|crypto|bitcoin) (machine|kiosk)\b", caseSensitive: false), RegExp(r"\bwire (transfer|the money)\b", caseSensitive: false), RegExp(r"\bzelle\b", caseSensitive: false), RegExp(r"\bcash ?app\b", caseSensitive: false), RegExp(r"\bmoney ?gram\b", caseSensitive: false), RegExp(r"\bwestern union\b", caseSensitive: false), RegExp(r"\bread (me|us|back) the (numbers|code|card number)\b", caseSensitive: false), RegExp(r"\bscratch (off|the back)\b", caseSensitive: false)]),
   Signal("urgency", "Pressure to act right now", "Real problems can wait an hour. Pressure is the tactic. Hang up and think.", 12, 24, [RegExp(r"\b(right now|immediately|within (the next )?\d+ (minutes|hours)|today only|before (midnight|the end of the day))\b", caseSensitive: false), RegExp(r"\b(final|last) (notice|warning|chance)\b", caseSensitive: false), RegExp(r"\b(act|respond|pay) (now|fast|quickly)\b", caseSensitive: false), RegExp(r"\byou (must|need to|have to) (act|pay|respond|do this) (now|today|immediately)\b", caseSensitive: false)]),
   Signal("threats", "Threatening arrest, fines or cutoff", "Government agencies do not threaten arrest over the phone. Police do not take payment to cancel a warrant.", 25, 25, [RegExp(r"\b(arrest(ed)?|jail|prison|lawsuit|legal action|deport(ed|ation)?)\b", caseSensitive: false), RegExp(r"\b(suspend|cancel|terminate|shut off|disconnect) (your|the) (account|service|benefits|power|electricity|number)\b", caseSensitive: false), RegExp(r"\bpolice (will|are going to|are on their way)\b", caseSensitive: false)]),
-  Signal("secrecy", "Told to keep this secret or stay on the line", "Scammers isolate you. Anyone who says 'don't tell your family' or 'don't hang up' is not on your side.", 30, 30, [RegExp(r"\bdo(n't| not) (tell|inform|involve|discuss (this|it) with) (anyone|your (family|son|daughter|husband|wife|bank|children))\b", caseSensitive: false), RegExp(r"\b(keep|this is) (this |a )?(confidential|secret|between us)\b", caseSensitive: false), RegExp(r"\bdo(n't| not) hang up\b", caseSensitive: false), RegExp(r"\bstay on the (line|phone)\b", caseSensitive: false), RegExp(r"\bdo(n't| not) (tell|say anything to) the (bank|teller|cashier)\b", caseSensitive: false), RegExp(r"\bif (they|the bank|the cashier) asks?,? (say|tell them)\b", caseSensitive: false)]),
+  Signal("secrecy", "Told to keep this secret or stay on the line", "Scammers isolate you. Anyone who says 'don't tell your family' or 'don't hang up' is not on your side.", 30, 30, [RegExp(r"\bdo(n't| not) (tell|inform|involve|discuss (this|it) with) (anyone|your (family|son|daughter|husband|wife|bank|children))\b", caseSensitive: false), RegExp(r"\b(keep|this is) (this |a )?(confidential|secret|between us)\b", caseSensitive: false), RegExp(r"\bdo(n't| not) hang up\b", caseSensitive: false), RegExp(r"\bstay on the (line|phone)\b(?! (to (speak|be connected|hear)|for the next available))", caseSensitive: false), RegExp(r"\bdo(n't| not) (tell|say anything to) the (bank|teller|cashier)\b", caseSensitive: false), RegExp(r"\bif (they|the bank|the cashier) asks?,? (say|tell them)\b", caseSensitive: false)]),
   Signal("credential_request", "Asking for passwords, PINs or codes", "Never read a one-time code, PIN or password to a caller. Banks and Apple never ask for them.", 30, 30, [RegExp(r"\b(one[- ]time|verification|security|authentication|6[- ]digit|six[- ]digit) (code|passcode|pin)\b", caseSensitive: false), RegExp(r"\b(your|the) (password|pin|pin number|passcode|login)\b", caseSensitive: false), RegExp(r"\bread (me|back) the (code|text|message)\b", caseSensitive: false), RegExp(r"\bsocial security number\b", caseSensitive: false), RegExp(r"\bmother'?s maiden name\b", caseSensitive: false)]),
   Signal("family_emergency", "Family member in trouble and needs money", "Hang up and call that family member directly on their own number. Use a family safe word.", 30, 30, [RegExp(r"\b(grandma|grandpa|nana|papa|mom|dad)\b.*\b(accident|arrested|hospital|jail|trouble|bail)\b", caseSensitive: false), RegExp(r"\b(bail|bond) (money|bondsman)\b", caseSensitive: false), RegExp(r"\bdo(n't| not) (tell|call) (mom|dad|my parents)\b", caseSensitive: false), RegExp(r"\bmy (voice|nose) (sounds|is) (different|broken)\b", caseSensitive: false)]),
   Signal("prize_lure", "You won something but must pay first", "You never pay to receive a prize. If you did not enter, you did not win.", 20, 20, [RegExp(r"\b(you('ve| have)|you are the) (won|winner|been selected)\b", caseSensitive: false), RegExp(r"\b(sweepstakes|lottery|publishers clearing)\b", caseSensitive: false), RegExp(r"\b(processing|delivery|tax|clearance) fee\b", caseSensitive: false), RegExp(r"\bclaim your (prize|winnings|reward)\b", caseSensitive: false)]),
+  Signal("automated_caller", "Sounds like a recording or an AI voice agent", "Ask something a script cannot answer, like what you just said. A real company's AI says it is one; a scammer's ignores you, stalls, or insists it is a person.", 15, 20, [RegExp(r"\bpress (one|two|three|four|five|six|seven|eight|nine|zero|[0-9])\b", caseSensitive: false), RegExp(r"\bthis is an? (automated|recorded|pre-?recorded) (message|call|notice|alert)\b", caseSensitive: false), RegExp(r"\b(virtual|digital|automated|ai) (assistant|agent|representative)\b", caseSensitive: false), RegExp(r"\bi(?:'m| am) an? (ai|artificial intelligence|automated|virtual)\b", caseSensitive: false), RegExp(r"\bi(?:'m| am) (a real (person|human)|not a (robot|bot|recording|machine|computer))\b", caseSensitive: false), RegExp(r"\bas an ai\b", caseSensitive: false), RegExp(r"\bi apologi[sz]e for (any|the) (confusion|inconvenience)\b", caseSensitive: false), RegExp(r"\bi understand your (concern|concerns|frustration|hesitation)\b", caseSensitive: false), RegExp(r"\bis there anything else i can (help|assist)\b", caseSensitive: false), RegExp(r"\bhow (can|may) i assist you today\b", caseSensitive: false), RegExp(r"\b(stay|remain) on the line to (speak|be connected)\b", caseSensitive: false), RegExp(r"\bto be removed from (our|this) (calling )?list\b", caseSensitive: false)]),
   Signal("callback_number", "Gives a number to call back instead of the official one", "Only use phone numbers printed on your card, bill or the official website.", 10, 10, [RegExp(r"\bcall (me|us) back (at|on)\b", caseSensitive: false), RegExp(r"\bwrite (down|this number)\b", caseSensitive: false), RegExp(r"\bcase (number|id) is\b", caseSensitive: false), RegExp(r"\bbadge number\b", caseSensitive: false), RegExp(r"\breference number is\b", caseSensitive: false)]),
 ];
 
@@ -42,6 +43,11 @@ const List<Combo> combos = [
   Combo({"payment_odd", "secrecy"}, 25, "Secrecy plus payment"),
   Combo({"family_emergency", "payment_odd"}, 25, "Family emergency plus unusual payment"),
   Combo({"bank_impersonation", "secrecy"}, 25, "'Bank' telling you not to talk to the bank"),
+  Combo({"automated_caller", "payment_odd"}, 25, "A recording or AI voice asking for gift cards, crypto or a wire"),
+  Combo({"automated_caller", "threats"}, 25, "A recording or AI voice making threats"),
+  Combo({"automated_caller", "credential_request"}, 25, "A recording or AI voice asking for codes or passwords"),
+  Combo({"automated_caller", "gov_impersonation"}, 20, "A recording or AI voice claiming to be the government"),
+  Combo({"automated_caller", "remote_access"}, 25, "A recording or AI voice asking to control your device"),
 ];
 
 const List<(int, String, String)> levels = [
@@ -62,28 +68,24 @@ class CallState {
   final List<Cue> cues = [];
   final List<String> combosHit = [];
   final List<String> transcript = [];
+  final Map<String, int> repeats = {};
   String get level => levelFor(score);
   String get summary => summaryFor(score);
 
-  List<Cue> feed(String raw) {
-    final text = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (text.isEmpty) return [];
-    transcript.add(text);
-    final fresh = <Cue>[];
-    for (final s in signals) {
-      for (final re in [...s.patterns, ...?extraPatterns[s.key]]) {
-        final m = re.firstMatch(text);
-        if (m == null) continue;
-        final ev = m.group(0)!.toLowerCase();
-        if (!seen.add('${s.key}|$ev')) continue;
-        final room = s.cap - (hits[s.key] ?? 0);
-        final add = s.weight < room ? s.weight : room;
-        if (add <= 0) continue;
-        hits[s.key] = (hits[s.key] ?? 0) + add;
-        final c = Cue(s.key, s.label, s.advice, ev, add);
-        cues.add(c); fresh.add(c);
-      }
-    }
+  /// Add evidence for one signal (within its cap). Returns the cue, or null when nothing was added.
+  Cue? _add(String key, String evidence, List<Cue> fresh) {
+    final s = signals.where((x) => x.key == key).firstOrNull;
+    if (s == null || !seen.add('$key|$evidence')) return null;
+    final room = s.cap - (hits[key] ?? 0);
+    final add = s.weight < room ? s.weight : room;
+    if (add <= 0) return null;
+    hits[key] = (hits[key] ?? 0) + add;
+    final c = Cue(s.key, s.label, s.advice, evidence, add);
+    cues.add(c); fresh.add(c);
+    return c;
+  }
+
+  void _finish(List<Cue> fresh) {
     for (final c in combos) {
       if (c.keys.every(hits.containsKey) && !combosHit.contains(c.label)) {
         combosHit.add(c.label);
@@ -94,6 +96,36 @@ class CallState {
     var total = hits.values.fold(0, (a, b) => a + b);
     for (final c in combos) { if (combosHit.contains(c.label)) total += c.bonus; }
     score = total > 100 ? 100 : total;
+  }
+
+  /// Evidence that does not come from the words themselves, e.g. the person reports that the caller
+  /// ignored a simple off-script question (the robot check in listen-along).
+  List<Cue> mark(String key, String evidence) {
+    final fresh = <Cue>[];
+    _add(key, evidence, fresh);
+    _finish(fresh);
+    return fresh;
+  }
+
+  List<Cue> feed(String raw) {
+    final text = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text.isEmpty) return [];
+    transcript.add(text);
+    final fresh = <Cue>[];
+    // a script or an AI agent repeats itself word for word; people rephrase
+    final norm = text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9 ]'), '').replaceAll(RegExp(r' +'), ' ').trim();
+    if (norm.split(' ').length >= 7) {
+      final n = (repeats[norm] ?? 0) + 1; repeats[norm] = n;
+      if (n == 2) _add('automated_caller', "said the same sentence twice, word for word", fresh);
+    }
+    for (final s in signals) {
+      for (final re in [...s.patterns, ...?extraPatterns[s.key]]) {
+        final m = re.firstMatch(text);
+        if (m == null) continue;
+        _add(s.key, m.group(0)!.toLowerCase(), fresh);
+      }
+    }
+    _finish(fresh);
     return fresh;
   }
 }

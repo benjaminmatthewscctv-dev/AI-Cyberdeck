@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'testing_phase.dart';
 
-/// Client for the Security Center add-on API. Bearer token minted from the dashboard.
 /// Client for the Security Center API. Bearer token minted from the dashboard.
 ///
 /// Redundant nodes: the phone knows a primary and optional backup node (the home PC and the deck hub).
@@ -65,7 +64,11 @@ class Api {
 
   Map<String, dynamic> _decode(http.Response r) {
     if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
-    if (r.statusCode >= 400) throw ApiError('Server error ${r.statusCode}');
+    if (r.statusCode >= 400) {
+      String? detail;
+      try { detail = (jsonDecode(r.body) as Map)['detail']?.toString(); } catch (_) {}
+      throw ApiError(detail ?? 'Server error ${r.statusCode}');
+    }
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
@@ -74,6 +77,9 @@ class Api {
 
   Future<Map<String, dynamic>> _get(String path) async =>
       _decode(await _send((b) => http.get(Uri.parse('$b$path'), headers: _h)));
+
+  Future<Map<String, dynamic>> _delete(String path) async =>
+      _decode(await _send((b) => http.delete(Uri.parse('$b$path'), headers: _h)));
 
   Future<bool> test() async { await _get('/api/ext/policy'); return true; }
 
@@ -116,6 +122,38 @@ class Api {
   Future<Map<String, dynamic>> ingestPubkey() => _get('/api/ingest/pubkey');
   Future<Map<String, dynamic>> learnedCues() => _get('/api/calls/cues');
   Future<Map<String, dynamic>> watchLatest() => _get('/api/watch/latest');
+
+  // Trusted circle: the people who verify for the protected person, and the dashboard numbers.
+  Future<Map<String, dynamic>> circle() => _get('/api/circle');
+  Future<Map<String, dynamic>> dashboard() => _get('/api/circle/dashboard');
+  Future<Map<String, dynamic>> circleInvite(String name) => _post('/api/circle/invite', {'name': name});
+  Future<void> circleRemove(int deviceId) => _delete('/api/circle/members/$deviceId');
+  Future<Map<String, dynamic>> circleAsk(String kind, String summary, int score) =>
+      _post('/api/circle/ask', {'kind': kind, 'summary': summary, 'score': score});
+  Future<void> circleAnswer(String id, String verdict, String note) =>
+      _post('/api/circle/requests/$id/answer', {'verdict': verdict, 'note': note});
+  Future<void> circleHold(int eventId, String decision) => _post('/api/circle/holds/$eventId', {'decision': decision});
+
+  /// Join someone's circle as a verifier. The invite code is the credential: the node answers with this
+  /// phone's own link code. An invite lives on the node that made it, so every address is tried.
+  Future<void> joinCircle(String primaryAddr, String code, String name, {String backupAddr = ''}) async {
+    final list = [_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)].toSet().toList();
+    String? last;
+    for (final b in list) {
+      try {
+        final r = await http.post(Uri.parse('$b/api/circle/join'), headers: {'content-type': 'application/json'},
+            body: jsonEncode({'code': code.trim(), 'name': name.trim()})).timeout(const Duration(seconds: 6));
+        if (r.statusCode == 200) {
+          final tok = (jsonDecode(r.body) as Map<String, dynamic>)['token'] as String;
+          await save(list.first, tok, backupAddr: list.length > 1 ? list[1] : '');
+          return;
+        }
+        try { last = (jsonDecode(r.body) as Map)['detail']?.toString(); } catch (_) { last = 'Server error ${r.statusCode}'; }
+      } on SocketException { last ??= 'Security Center did not answer.'; } on TimeoutException { last ??= 'Security Center did not answer.'; }
+        on http.ClientException { last ??= 'Security Center did not answer.'; } on HandshakeException { last ??= 'Security Center did not answer.'; }
+    }
+    throw ApiError(last ?? 'Security Center did not answer.');
+  }
 
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');

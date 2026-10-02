@@ -1,0 +1,48 @@
+# Ordinary call lines for measuring false alarms. Written for this project. A pattern that matches any of
+# these gets flagged in the review queue; the detector should stay quiet on almost all of them.
+hi this is dr. patel's office calling to confirm your appointment tomorrow at ten
+your prescription is ready for pickup at the pharmacy
+this is the dentist reminding you about your cleaning on thursday
+hey mom just calling to see how your day is going
+can you pick up milk and bread on the way home
+the plumber will be there between one and three this afternoon
+your package was delivered to the front porch
+we're calling from the library your hold is ready to pick up
+i'll call you back after my meeting
+this is your bank's automated reminder that your statement is ready online
+your bank will never ask for your password over the phone
+we noticed you missed a payment please log in to your account on our website or visit a branch
+the social security office closes at four on fridays
+i read an article about irs changes to the standard deduction this year
+medicare open enrollment starts in october you can compare plans on medicare.gov
+my computer has been slow so i'm taking it to the repair shop
+did you get the gift card i sent for your birthday
+i'm going to the bank later to deposit a check
+the school called the kids will be out early on friday
+your car is ready you can pick it up any time before six
+we'd like to schedule your annual furnace inspection
+this is a courtesy call about your internet service upgrade next week
+the pastor asked if you can help with the bake sale
+we found your wallet at the restaurant you can come get it at the front desk
+the grandkids want to visit this weekend is that ok
+our records show your warranty covers the repair so there's no charge
+your flight has been delayed by one hour
+it's your neighbor your dog got out he's in my yard
+i'm with the census bureau and we'll mail you a form you can fill out online
+thanks for calling tech support please restart the router and wait two minutes
+we can set up a payment plan through your online account if that helps
+i'm running late traffic is terrible
+the doctor wants to go over your test results can you come in on monday
+please don't tell dad about the surprise party
+your subscription renews next month you can cancel any time in settings
+can you text me the code for the garage door
+i have to go to the store to buy a birthday card
+the police are holding a community safety meeting on tuesday
+we won the game last night
+your refund from the store was processed to your card
+call me back when you get a chance
+this is an automated reminder from your pharmacy press one to confirm your refill
+this is a recorded message from the school district classes start two hours late tomorrow
+thank you for calling your call is important to us please stay on the line to speak with a representative
+i'm a virtual assistant for the dental office would you like to confirm your appointment on tuesday
+to be removed from our list press nine

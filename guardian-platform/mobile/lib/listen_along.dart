@@ -6,6 +6,7 @@ import 'api.dart';
 import 'cues.dart';
 import 'redact.dart';
 import 'session_submit.dart';
+import 'theme.dart';
 
 /// Listen-along: the person puts the call on speaker; the phone's own speech
 /// recogniser turns it into text; the cue engine (on-device) scores it live.
@@ -99,6 +100,40 @@ class _ListenAlongState extends State<ListenAlongScreen> {
     }
   }
 
+  /// Robot check: scammers now run whole calls through AI voice agents. The words alone cannot prove a
+  /// machine is talking, so the person asks something a script cannot answer and tells us how it went.
+  Future<void> _robotCheck() async {
+    final t = Theme.of(context).textTheme;
+    final dodged = await showModalBottomSheet<bool>(context: context, showDragHandle: true, isScrollControlled: true,
+      builder: (c) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Is it a machine?', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text('Ask the caller one of these, then listen to how it answers.', style: t.bodyLarge),
+          const SizedBox(height: 12),
+          for (final q in const ['"What did I just say to you?"', '"What day comes after tomorrow?"',
+                                 '"Say the word purple, then spell it backwards."'])
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(padding: EdgeInsets.only(top: 2, right: 10), child: Icon(Icons.record_voice_over_outlined, size: 20)),
+              Expanded(child: Text(q, style: t.titleMedium))])),
+          const SizedBox(height: 4),
+          Text('A person answers straight away. A recording carries on talking. An AI agent pauses, dodges, '
+              'apologises, or says the same sentence again.', style: t.bodyMedium),
+          const SizedBox(height: 16),
+          FilledButton.tonal(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: () => Navigator.pop(c, true), child: const Text('It dodged, stalled or repeated itself')),
+          const SizedBox(height: 8),
+          OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: () => Navigator.pop(c, false), child: const Text('It answered like a person')),
+        ]))));
+    if (dodged != true || !mounted) return;
+    final fresh = _state.mark('automated_caller', 'did not answer a simple off-script question');
+    _session ??= CallSession('');
+    for (final c in fresh) { final tag = cueToTag[c.key]; if (tag != null) _session!.tags.add(tag); }
+    setState(() {});
+    if (_state.score >= 75 && !_escalated) _escalate();
+  }
+
   Future<void> _escalate() async {
     _escalated = true;
     if (!widget.api.linked) return;
@@ -119,8 +154,8 @@ class _ListenAlongState extends State<ListenAlongScreen> {
   void dispose() { _speech.cancel(); _keepAlive?.cancel(); _silence?.cancel(); super.dispose(); }
 
   Color _levelColor(BuildContext c) => switch (_state.level) {
-    'danger' => const Color(0xFFA3231F), 'warning' => const Color(0xFFB4471C),
-    'caution' => const Color(0xFF8A5F00), _ => const Color(0xFF2F7D4F) };
+    'danger' => Risk.danger, 'warning' => Risk.warning,
+    'caution' => Risk.caution, _ => Risk.ok };
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +194,10 @@ class _ListenAlongState extends State<ListenAlongScreen> {
           ]),
         ),
         SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 56)),
+            onPressed: _robotCheck, icon: const Icon(Icons.smart_toy_outlined), label: const Text('Robot?')),
+          const SizedBox(width: 12),
           Expanded(child: FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
             onPressed: _stop, child: const Text('Stop listening', style: TextStyle(fontSize: 18)))),

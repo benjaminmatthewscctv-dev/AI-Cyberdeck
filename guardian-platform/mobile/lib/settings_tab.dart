@@ -1,0 +1,187 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'api.dart';
+import 'caller_id.dart';
+import 'scan.dart';
+import 'testing_phase.dart';
+import 'theme.dart';
+import 'updater.dart';
+
+/// Settings: link or join, protection setup, updates, privacy.
+class SettingsTab extends StatefulWidget {
+  final Api api; final CallerId callerId; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
+  const SettingsTab({super.key, required this.api, required this.callerId, required this.onSaved, required this.updater, required this.onCheck});
+  @override
+  State<SettingsTab> createState() => SettingsTabState();
+}
+
+class SettingsTabState extends State<SettingsTab> {
+  late final s = TextEditingController(text: widget.api.primary);
+  late final b = TextEditingController(text: widget.api.backup);
+  late final k = TextEditingController(text: widget.api.token);
+  String status = '';
+  bool manual = false;
+
+  Future<void> _save() async {
+    try {
+      await widget.api.save(s.text, k.text, backupAddr: b.text);
+    } catch (e) { setState(() => status = e.toString()); return; }
+    await _test();
+  }
+
+  Future<void> _test() async {
+    setState(() => status = 'Testing…');
+    final each = await widget.api.testEach();
+    final ok = each.values.where((v) => v == null).length;
+    final lines = each.entries.map((e) => '${e.key}: ${e.value ?? 'linked'}').join('\n');
+    if (!mounted) return;
+    setState(() => status = ok == 0 ? 'Not linked.\n$lines' : 'Linked (${ok == each.length ? 'all nodes' : '$ok of ${each.length} nodes'}).\n$lines');
+    widget.onSaved();
+  }
+
+  /// One scanner for both codes: a link code from the dashboard, or an invite from someone's Circle tab.
+  Future<void> _scan() async {
+    final code = await scanCode(context, (m) { if (mounted) setState(() => status = m); });
+    if (code == null || !mounted) return;
+    try {
+      final j = jsonDecode(code) as Map<String, dynamic>;
+      final list = (j['servers'] as List?)?.map((e) => e.toString()).toList() ?? [j['server'].toString()];
+      if (j['join'] != null) {
+        await join(code: j['join'].toString(), address: list.first, backup: list.length > 1 ? list[1] : '');
+        return;
+      }
+      // dashboard payload: {"server": "...", "servers": ["primary", "backup"], "token": "gd_..."}
+      s.text = list.first; b.text = list.length > 1 ? list[1] : ''; k.text = j['token'].toString();
+      await _save();
+    } catch (_) { setState(() => status = 'That is not a Security Center code.'); }
+  }
+
+  /// Join someone's circle as a verifier with their invite code.
+  Future<void> join({String code = '', String address = '', String backup = ''}) async {
+    final c = TextEditingController(text: code), a = TextEditingController(text: address.isNotEmpty ? address : widget.api.primary),
+        n = TextEditingController();
+    final go = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+      title: const Text('Join a circle'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('You will verify calls, links and held sites for the person who invited you.'),
+        const SizedBox(height: 12),
+        TextField(controller: n, maxLength: 60, autofocus: true, textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Your name (they will see it)')),
+        TextField(controller: c, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Invite code')),
+        const SizedBox(height: 12),
+        TextField(controller: a, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Security Center address')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Join'))]));
+    if (go != true || !mounted) return;
+    if (n.text.trim().isEmpty || c.text.trim().isEmpty) { setState(() => status = 'Enter your name and the invite code.'); return; }
+    if (widget.api.linked) {
+      final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+        title: const Text('Replace this phone\'s link?'),
+        content: const Text('This phone is already linked. Joining replaces that link with the new circle.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                  FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Replace'))]));
+      if (ok != true || !mounted) return;
+    }
+    setState(() => status = 'Joining…');
+    try {
+      await widget.api.joinCircle(a.text, c.text, n.text, backupAddr: backup);
+      s.text = widget.api.primary; b.text = widget.api.backup; k.text = widget.api.token;
+      await _test();
+      if (mounted) setState(() => status = 'Joined as a verifier.\n$status');
+    } catch (e) {
+      if (mounted) setState(() => status = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final api = widget.api;
+    return SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
+      Text('Settings', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+
+      const SectionHeader('Connection'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(api.linked ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, color: api.linked ? Risk.ok : Risk.caution), const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(api.linked ? 'Linked' : 'Not linked', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            if (api.linked) Text('Using ${api.server}${api.backup.isNotEmpty ? ' (with a backup node)' : ''}', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ])),
+        ]),
+        const SizedBox(height: 14),
+        Text('Scan the code from the Security Center dashboard (Devices, "Link a phone"), or an invite from a family member\'s Circle tab.', style: t.bodyMedium),
+        const SizedBox(height: 14),
+        SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan a code'))),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () => join(), child: const Text('Join with invite'))),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton(onPressed: () => setState(() => manual = !manual), child: Text(manual ? 'Hide details' : 'Type it in'))),
+        ]),
+        if (manual) ...[
+          const SizedBox(height: 14),
+          TextField(controller: s, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Security Center address')),
+          const SizedBox(height: 10),
+          TextField(controller: b, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Backup address (optional, the other node)')),
+          const SizedBox(height: 10),
+          TextField(controller: k, obscureText: true, decoration: const InputDecoration(labelText: 'Link code')),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: FilledButton.tonal(onPressed: _save, child: const Text('Save and test'))),
+        ],
+        if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(status, style: t.bodyMedium)),
+      ])),
+
+      const SectionHeader('Protection'),
+      Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
+        ListTile(leading: const Icon(Icons.phone_disabled_outlined), title: const Text('Call screening', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(CallerId.isAndroid ? 'Reject reported scam numbers before the phone rings' : 'Show a warning label on reported numbers'),
+            trailing: const Icon(Icons.chevron_right), onTap: () => widget.callerId.requestRole()),
+        ListTile(leading: const Icon(Icons.language), title: const Text('Safe browsing', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('Filter scam websites in every app on this phone'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
+      ])),
+
+      const SectionHeader('App updates'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FutureBuilder<String>(future: Updater.installedLabel(), builder: (_, v) => Text('Installed: ${v.data ?? '…'}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+        const SizedBox(height: 4),
+        Text('New builds come from your Security Center node; the phone checks on start and every six hours.'
+            '${testingPhase ? ' Testing-phase build: plain http to home nodes is allowed.' : ''}', style: t.bodyMedium),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(onPressed: () async { await widget.onCheck(); if (mounted) setState(() => status = 'Checked for updates.'); },
+            icon: const Icon(Icons.refresh), label: const Text('Check for updates now')),
+      ])),
+
+      const SectionHeader('Privacy'),
+      Panel(child: Text('Listen-along uses your phone\'s own speech recognition. Call audio is never recorded or uploaded. '
+          'If a call looks like a scam, only a short description reaches your trusted circle, never the recording or the number.\n\n'
+          'Verifiers see the questions you send them, alerts about risky calls, and sites held for review. They never see your call list, '
+          'your transcripts or your browsing.\n\n'
+          'Some US states require both people on a call to consent to recording. Listen-along does not record, '
+          'but if you are unsure, tell the caller you are using a scam-check tool.', style: t.bodyMedium)),
+    ]));
+  }
+}
+
+class _DnsDialog extends StatelessWidget {
+  final String server, token;
+  const _DnsDialog({required this.server, required this.token});
+  @override
+  Widget build(BuildContext context) {
+    final host = Uri.tryParse(server)?.host ?? server;
+    final doh = '$server/dns-query/$token';
+    return AlertDialog(
+      title: const Text('Safe browsing setup'),
+      content: SingleChildScrollView(child: Text(CallerId.isAndroid
+        ? 'Android: on your home Wi-Fi, Settings → Wi-Fi → your network → IP settings "Static" → DNS 1:\n\n$host\n\n'
+          '(or set that address as the DNS server in your router, which covers every device at once). '
+          'Away from home, install the WireGuard profile from the Security Center dashboard; Android "Private DNS" '
+          'needs a DNS-over-TLS name, which a home node does not serve.'
+        : 'iPhone: install the DNS profile from the Security Center dashboard (Devices → this phone → "Install profile"). '
+          'It points Safari and every app at:\n\n$doh\n\nNothing else needs configuring.')),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it'))]);
+  }
+}
