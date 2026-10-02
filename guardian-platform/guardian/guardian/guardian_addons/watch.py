@@ -268,7 +268,7 @@ class WatchStore:
         try:
             res, ok = await self.fetch(source), True
         except (httpx.HTTPError, ValueError, ET.ParseError, sqlite3.Error) as exc:
-            res, ok = {"error": f"{type(exc).__name__}: {str(exc).splitlines()[0][:140]}"}, False
+            res, ok = {"error": f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:140]}"}, False
             log.warning("watch %s failed: %s", source, res["error"])
         finally:
             self.running.discard(source)

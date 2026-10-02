@@ -200,3 +200,21 @@ def test_tactic_patterns_replicate_last_change_wins(tmp_path):
     # a hand-crafted row with an arbitrary regex is refused
     exp["tactic_patterns"] = [{"pattern": "(a+)+$", "signal": "urgency", "phrase": "x", "status": "approved", "ts": time.time() + 10}]
     assert b.post("/api/admin/import", json={"export": exp}).json()["result"]["replicated"]["tactic_patterns"] == 0
+
+
+def test_empty_message_timeout_is_reported_not_raised(tmp_path):
+    """httpx timeouts can carry an empty message; the run must record it and carry on (empty_message_timeout)."""
+    import asyncio
+    c, db = _app(tmp_path)
+    t: TacticsStore = c.app.state.tactics
+    s = t.s
+    s.llm_provider, s.llm_model, s.llm_base_url = "openai", "stub", "http://llm.local/v1"
+    sitemap = "<urlset><loc>https://www.consumer.ftc.gov/consumer-alerts/2026/09/scammers-pretend-be-your-bank</loc></urlset>"
+    article = "<title>x</title><main>" + "<p>They call and say your account is locked and you must move your money.</p>" * 8 + "</main>"
+
+    def boom(req):
+        raise httpx.ReadTimeout("")
+    t.http_factory = _mock_http({"sitemap.xml": httpx.Response(200, text=sitemap), "scammers-pretend": httpx.Response(200, text=article),
+                                 "chat/completions": boom})
+    r = asyncio.run(t.run())
+    assert r["ok"] and r["articles"] == 0 and "ReadTimeout" in r["errors"][0]

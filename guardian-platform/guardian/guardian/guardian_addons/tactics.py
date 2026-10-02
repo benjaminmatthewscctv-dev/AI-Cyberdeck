@@ -272,7 +272,7 @@ class TacticsStore:
                 res["warnings"] = res.get("warnings", 0) + 1
                 res["proposed"] += n
             except (httpx.HTTPError, KeyError, ValueError) as exc:
-                res["errors"].append(f"{link[:60]}: {type(exc).__name__}: {str(exc).splitlines()[0][:100]}")
+                res["errors"].append(f"{link[:60]}: {type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:100]}")
                 break                                             # the model is unavailable: leave the rest for the next run
 
     @staticmethod
@@ -316,7 +316,7 @@ class TacticsStore:
                         res["articles"] += 1
                         res["proposed"] += n
                     except (httpx.HTTPError, KeyError, ValueError) as exc:
-                        err = f"{type(exc).__name__}: {str(exc).splitlines()[0][:120]}"
+                        err = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:120]}"
                         # kept with its error and retried on the next run (the model may simply have been busy)
                         self.conn.execute("INSERT OR REPLACE INTO tactic_docs(url, fetched_at, error) VALUES (?,?,?)", (url, time.time(), err))
                         self.conn.commit()
