@@ -115,6 +115,7 @@ class Api {
   }
   Future<Map<String, dynamic>> ingestPubkey() => _get('/api/ingest/pubkey');
   Future<Map<String, dynamic>> learnedCues() => _get('/api/calls/cues');
+  Future<Map<String, dynamic>> watchLatest() => _get('/api/watch/latest');
 
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');

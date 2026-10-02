@@ -38,6 +38,8 @@ WG_ENABLED=false
 SHADOW=1
 # [TESTING-PHASE] the deck runs over Tailscale from remote networks; see tools/testing_phase.py
 TESTING_PHASE=1
+# [LICENSE-REVIEW] community forums (Reddit) for early warnings: personal use only
+WATCH_COMMUNITY=1
 # deckrouter: small requests answered by the Pi's own model, large ones by the home PC over Tailscale
 LLM_PROVIDER=openai
 LLM_BASE_URL=http://127.0.0.1:8100/v1

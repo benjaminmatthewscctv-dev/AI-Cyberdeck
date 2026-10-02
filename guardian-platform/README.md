@@ -126,6 +126,25 @@ learn. The home PC is also the analysis environment (the private key lives in
    on its own; "Sync now" is for impatience.
 4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.
 
+## Staying current: early warnings, threat intel, tactics
+
+Three collectors run on both nodes, each on its own schedule (`/admin` shows them):
+
+- **Early warnings** (`guardian_addons/watch.py`): FTC consumer alerts and actions, FBI IC3 announcements and press
+  releases, KrebsOnSecurity, BleepingComputer, Malwarebytes Labs and Snopes filtered to scam topics, and new posts
+  on Reddit r/Scams and r/phishing. A headline, link, date, topic tags and a short redacted excerpt are kept; for
+  community posts only the headline and link. `/admin` -> Early warnings shows what is trending this week; phones
+  show the latest official warnings on the Protect tab.
+- **Threat intel** (`intel.py`): FTC and FCC complaint numbers (stored as salted hashes), Phishing.Database and
+  ThreatFox domains. No downloaded feed can block a popular site.
+- **Tactics** (`tactics.py`): the AI reads FTC articles and the early-warning items and proposes phrases scammers
+  say; a person approves them before they count.
+
+Community forums are marked `[LICENSE-REVIEW]` and only run with `WATCH_COMMUNITY=1`: reading Reddit's public
+feeds is fine for personal use, but its terms require a data agreement for commercial use. The packaging check
+(`tools/testing_phase.py --check`) lists the marker and requires the shipped default to be off. BBB Scam Tracker,
+FCC alerts, Scamwatch and Action Fraud are not connected because they offer no feed or refuse automated readers.
+
 ## Redundant nodes: the home PC and the deck hub
 
 Either node can serve the phone, and both show the same information. Each pulls from the other every

@@ -25,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = "[TESTING-PHASE]"
+LICENSE_MARKER = "[LICENSE-REVIEW]"     # sources fine for personal use that need a data agreement before sale
 SKIP_DIRS = {".git", "build", ".dart_tool", "__pycache__", "node_modules", ".gradle", "runs"}
 EXTS = {".py", ".js", ".dart", ".kt", ".kts", ".xml", ".ps1", ".sh", ".env", ".example", ".yaml", ".yml", ".html", ".md", ".txt", ".service", ".template"}
 
@@ -35,6 +36,7 @@ PRODUCTION_DEFAULTS = [
     ("mobile/lib/testing_phase.dart", r"defaultValue: false", "app refuses http:// link codes by default"),
     ("deploy/guardian.env.example", r"^TESTING_PHASE=0", "VPS env example has the testing phase off"),
     ("guardian/.env.example", r"^TESTING_PHASE=0", "core env example has the testing phase off"),
+    ("guardian/.env.example", r"^WATCH_COMMUNITY=0", "community forums (Reddit) off until a data agreement exists"),
 ]
 
 
@@ -45,7 +47,7 @@ def markers() -> list[tuple[Path, int, str]]:
             continue
         try:
             for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if MARKER in line:
+                if MARKER in line or LICENSE_MARKER in line:
                     out.append((p, n, line.strip()))
         except OSError:
             continue

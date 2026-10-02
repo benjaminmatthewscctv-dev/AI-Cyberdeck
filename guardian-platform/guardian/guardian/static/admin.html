@@ -119,7 +119,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       <a href="/">Household</a><a href="/center">Operations</a>
       <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
-      <a href="#peers" data-sec>Peers</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
+      <a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
     </nav>
   </header>
@@ -300,6 +300,21 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
               <div class="wrap" style="margin-top:10px"><table id="peerTokenTable"><thead><tr><th>Name</th><th>Minted</th><th>Last used</th><th></th></tr></thead><tbody></tbody></table></div>
             </div>
           </div>
+        </section>
+
+        <!-- ======================================================= EARLY WARNINGS -->
+        <section id="watch">
+          <h2>Early warnings</h2>
+          <p class="sub">Where new scams are reported first: government alerts, security news filtered to scam topics, and community posts from people describing what a scammer just tried. Only a headline, link and short excerpt are kept, with names and numbers removed. The AI reads new items and proposes phrases for the Tactics queue.</p>
+          <h3 style="margin-top:0">Trending this week</h3>
+          <div class="ledger" id="watchTrend"></div>
+          <h3>Sources</h3>
+          <div class="wrap"><table id="watchSources"><thead><tr><th>Source</th><th>Kind</th><th>Every</th><th>Last read</th><th>Result</th><th>Kept</th><th>On</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="small muted" id="watchNote" style="margin-top:6px"></p>
+          <h3>Latest</h3>
+          <div class="tabs" id="watchTabs"><button data-t="" class="on">All</button><button data-t="official">Official</button><button data-t="news">News</button><button data-t="community">Community</button></div>
+          <div id="watchItems"></div>
+          <p class="empty" id="watchEmpty" hidden>Nothing yet. Sources are read on their own schedule, or press Read now.</p>
         </section>
 
         <!-- ======================================================= THREAT INTEL -->
@@ -625,6 +640,33 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#peerTokenName").value = ""; await loadPeers();
   }));
 
+  // ------------------------------------------------------------- early warnings
+  let watchTier = "", watchTopic = "";
+  async function loadWatch() {
+    const q = new URLSearchParams({ limit: 60 }); if (watchTier) q.set("tier", watchTier); if (watchTopic) q.set("topic", watchTopic);
+    const d = await api(`/api/admin/watch?${q}`);
+    const max = Math.max(1, ...d.trending.map(t => t.this_week));
+    $("#watchTrend").replaceChildren(...(d.trending.length ? d.trending.slice(0, 8).map(t => el("div", { class: "r", style: "cursor:pointer", title: "show only this topic", onclick: () => { watchTopic = watchTopic === t.topic ? "" : t.topic; loadWatch(); } },
+      el("span", { style: watchTopic === t.topic ? "font-weight:800" : "" }, t.topic, t.this_week > t.last_week ? el("span", { class: "pill warn", style: "margin-left:6px" }, `up from ${t.last_week}`) : null),
+      el("div", { class: "bar", style: `width:${t.this_week / max * 100}%` }), el("span", { class: "n" }, t.this_week))) : [el("span", { class: "small muted" }, "No tagged items yet.")]));
+    $("#watchSources tbody").replaceChildren(...d.sources.map(s => el("tr", {},
+      el("td", {}, el("b", {}, s.label), s.filtered ? el("div", { class: "small muted" }, "scam-related items only") : null),
+      el("td", {}, el("span", { class: `pill ${s.tier === "official" ? "ok" : s.tier === "community" ? "warn" : ""}` }, s.tier)),
+      el("td", { class: "nowrap" }, s.every_min >= 60 ? `${s.every_min / 60} h` : `${s.every_min} min`),
+      el("td", { class: "nowrap small muted" }, !s.allowed ? "off on this node" : s.running ? "reading…" : ago(s.last_run)),
+      el("td", { class: "small" }, s.result ? (s.ok ? `+${s.result.added ?? 0}` + (s.result.note ? ` · ${s.result.note}` : "") : el("span", { class: "pill bad" }, (s.result.error || "failed").slice(0, 70))) : ""),
+      el("td", {}, s.items),
+      el("td", {}, el("input", { type: "checkbox", style: "width:auto", ...(s.enabled ? { checked: "" } : {}), ...(s.allowed ? {} : { disabled: "" }), onchange: guard(async e => { await api(`/api/admin/watch/${s.source}/toggle`, { method: "POST", body: { enabled: e.target.checked } }); }) })),
+      el("td", { class: "acts" }, el("button", { class: "small", ...(s.allowed ? {} : { disabled: "" }), onclick: guard(async e => { e.target.disabled = true; const r = await api(`/api/admin/watch/${s.source}/run`, { method: "POST" }); toast(r.ok ? `+${r.added ?? 0} from ${s.label}` : (r.error || r.note)); await Promise.all([loadWatch(), loadStatus()]); }) }, "Read now")))));
+    $("#watchNote").textContent = d.community ? "Community forums are on for personal use; Reddit requires a data agreement before commercial use (marked [LICENSE-REVIEW] in the code)." : "Community forums are off on this node (WATCH_COMMUNITY=1 turns them on).";
+    $("#watchEmpty").hidden = d.items.length > 0;
+    $("#watchItems").replaceChildren(...d.items.map(i => el("div", { style: "padding:10px 0;border-top:1px solid var(--line)" },
+      el("div", {}, el("a", { href: i.link, target: "_blank", rel: "noopener noreferrer", style: "font-weight:600" }, i.title)),
+      el("div", { class: "small muted" }, `${i.label} · ${when(i.published)}`, ...i.topics.map(t => el("span", { class: "pill", style: "margin-left:6px" }, t)), i.mined ? el("span", { class: "pill on", style: "margin-left:6px" }, "read by AI") : null),
+      i.excerpt ? el("div", { class: "small", style: "margin-top:4px" }, i.excerpt) : null)));
+  }
+  for (const b of $("#watchTabs").querySelectorAll("button")) b.addEventListener("click", () => { for (const o of $("#watchTabs").querySelectorAll("button")) o.classList.toggle("on", o === b); watchTier = b.dataset.t; loadWatch(); });
+
   // ------------------------------------------------------------- threat intel
   async function loadIntel() {
     const d = await api("/api/admin/intel");
@@ -724,7 +766,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval()]);
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();

@@ -435,6 +435,9 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     intel = mount_intel(app, conn=conn, settings=s, feeds=ctx.feeds, detector=ctx.detector, callers=callers, db=db,
                         require_auth=require_auth)
     tactics = mount_tactics(app, conn=conn, settings=s, require_auth=require_auth, tokens=tokens)
+    from .watch import mount_watch
+    watch = mount_watch(app, conn=conn, settings=s, db=db, require_auth=require_auth, tokens=tokens)
+    tactics.watch = watch
 
     from .replication import Replicator
     node_name = os.environ.get("GUARDIAN_NODE_NAME", "guardian")
@@ -598,6 +601,8 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "testing_phase": bool(getattr(s, "testing_phase", False)),   # [TESTING-PHASE] shown as a banner
             "sync_minutes": round(PEER_SYNC_HOURS * 60, 1),
             "intel": intel.counts(),
+            "watch": {"items": conn.execute("SELECT COUNT(*) FROM watch_items").fetchone()[0],
+                      "this_week": conn.execute("SELECT COUNT(*) FROM watch_items WHERE published>?", (time.time() - 7 * 86400,)).fetchone()[0]},
             "tactics": dict(conn.execute("SELECT status, COUNT(*) FROM tactic_patterns GROUP BY status").fetchall()),
         }
 

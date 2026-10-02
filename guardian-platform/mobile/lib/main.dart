@@ -170,6 +170,7 @@ class _HomeTab extends StatelessWidget {
         label: 'Set up filtering',
         onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
       const SizedBox(height: 28),
+      _Warnings(api: api),
       Text('The family safe word', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
       Text('Agree on one word with your family. If anyone calls saying a relative is in trouble, ask for the word. '
@@ -428,4 +429,57 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       if (!widget.force) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
       FilledButton(onPressed: progress == null ? _go : null, child: Text(path == null ? 'Install' : 'Install again')),
     ]);
+}
+
+// ------------------------------------------------------------------ latest official scam warnings
+/// The newest government scam warnings the node has collected (FTC, FBI). Headlines only until tapped.
+class _Warnings extends StatefulWidget {
+  final Api api;
+  const _Warnings({required this.api});
+  @override
+  State<_Warnings> createState() => _WarningsState();
+}
+
+class _WarningsState extends State<_Warnings> {
+  List<Map<String, dynamic>> items = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    if (!widget.api.linked) return;
+    try {
+      final r = await widget.api.watchLatest();
+      final list = ((r['items'] as List?) ?? []).cast<Map<String, dynamic>>();
+      if (mounted) setState(() => items = list.take(5).toList());
+    } catch (_) { /* no node, no warnings: the tab stays as it was */ }
+  }
+
+  String _date(num? ts) {
+    if (ts == null) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch((ts * 1000).round());
+    return '${d.month}/${d.day}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final t = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Latest scam warnings', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      for (final i in items) ListTile(
+        contentPadding: EdgeInsets.zero, dense: true,
+        leading: const Icon(Icons.campaign_outlined),
+        title: Text((i['title'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${i['label'] ?? ''} · ${_date(i['published'] as num?)}'),
+        onTap: () => showDialog(context: context, builder: (c) => AlertDialog(
+          title: Text((i['title'] ?? '').toString()),
+          content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text((i['excerpt'] ?? '').toString()),
+            const SizedBox(height: 12),
+            SelectableText((i['link'] ?? '').toString(), style: t.bodySmall),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))]))),
+      const SizedBox(height: 20),
+    ]);
+  }
 }

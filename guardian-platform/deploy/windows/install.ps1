@@ -54,6 +54,8 @@ SHADOW=1
 # [TESTING-PHASE] the deck and this PC run over Tailscale from remote networks: tailnet clients on the
 # resolver, http:// peers and phone links. Set to 0 (and use https) when this leaves the testing phase.
 TESTING_PHASE=1
+# [LICENSE-REVIEW] community forums (Reddit) for early warnings: personal use only
+WATCH_COMMUNITY=1
 LLM_PROVIDER=openai
 LLM_BASE_URL=http://127.0.0.1:11434/v1
 LLM_MODEL=$Model
