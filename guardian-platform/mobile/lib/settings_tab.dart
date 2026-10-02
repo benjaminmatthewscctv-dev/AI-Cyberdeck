@@ -10,8 +10,8 @@ import 'updater.dart';
 
 /// Settings: link or join, protection setup, updates, privacy.
 class SettingsTab extends StatefulWidget {
-  final Api api; final CallerId callerId; final MessageStore messages; final VoidCallback onOpenMessages; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
-  const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onSaved, required this.updater, required this.onCheck});
+  final Api api; final CallerId callerId; final MessageStore messages; final VoidCallback onOpenMessages, onOpenCorrections; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
+  const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onOpenCorrections, required this.onSaved, required this.updater, required this.onCheck});
   @override
   State<SettingsTab> createState() => SettingsTabState();
 }
@@ -147,6 +147,12 @@ class SettingsTabState extends State<SettingsTab> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
       ])),
+
+      const SectionHeader('Help it improve'),
+      Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.rate_review_outlined),
+          title: const Text('Corrections', style: TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: const Text('Report a scam that got through or a problem with the app, and see what was done'),
+          trailing: const Icon(Icons.chevron_right), onTap: widget.onOpenCorrections)),
 
       const SectionHeader('App updates'),
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -239,7 +239,7 @@ class _RequestCard extends StatelessWidget {
         Pill(label, color: color),
       ]),
       const SizedBox(height: 10),
-      Text(alert ? (r['from_you'] == true ? 'Your circle was told about a risky call' : 'On a call that looks like a scam. Call them now.') : kind.$1, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      Text(alert ? (r['kind'] != 'call' ? 'Needs you now' : r['from_you'] == true ? 'Your circle was told about a risky call' : 'On a call that looks like a scam. Call them now.') : kind.$1, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
       Text(r['summary'] as String, style: t.bodyLarge),
       if (score > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Pill('Risk score $score', color: Risk.of(Risk.levelFor(score)))),

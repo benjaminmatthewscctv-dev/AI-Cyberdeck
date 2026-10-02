@@ -53,8 +53,8 @@ class HomeTab extends StatelessWidget {
         child: Row(children: [
           const Icon(Icons.warning_amber_rounded, color: Risk.danger, size: 30), const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${a['from']} is on a call that looks like a scam', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-            Text('Call them now. ${a['summary']}', style: t.bodyMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+            Text(a['kind'] == 'call' ? '${a['from']} is on a call that looks like a scam' : '${a['from']} needs you now', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            Text(a['kind'] == 'call' ? 'Call them now. ${a['summary']}' : '${a['summary']}', style: t.bodyMedium, maxLines: 3, overflow: TextOverflow.ellipsis),
           ])),
         ]))),
       if (circle.attention - circle.alerts.length > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(color: Risk.caution.withValues(alpha: .14), onTap: onOpenCircle,
@@ -66,6 +66,18 @@ class HomeTab extends StatelessWidget {
       if (!circle.isVerifier && circle.holdsWaiting > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(onTap: onOpenCircle, child: Row(children: [
         const Icon(Icons.pause_circle_outline, color: Risk.caution), const SizedBox(width: 14),
         Expanded(child: Text('${circle.holdsWaiting} held site${circle.holdsWaiting == 1 ? '' : 's'} waiting for a verifier', style: t.bodyLarge)),
+      ]))),
+
+      if (messages.risky.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(color: Risk.warning.withValues(alpha: .14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Icon(Icons.screen_share_outlined, color: Risk.warning), const SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Remote-control access on this phone', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text('${messages.risky.join(', ')}. Scammers ask people to install these so they can see and control the phone. Remove anything you did not set up yourself.', style: t.bodyMedium),
+        ])),
+      ]))),
+      if (((d?['network'] as Map?)?['new'] as num? ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(child: Row(children: [
+        const Icon(Icons.router_outlined, color: Risk.caution), const SizedBox(width: 14),
+        Expanded(child: Text('${(d!['network'] as Map)['new']} new device${(d['network'] as Map)['new'] == 1 ? '' : 's'} joined your home network. Check Network in the admin panel.', style: t.bodyLarge)),
       ]))),
 
       // ---- quick actions

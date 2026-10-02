@@ -440,6 +440,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     tactics.watch = watch
 
     circle = getattr(app.state, "circle", None)
+    corrections = getattr(app.state, "corrections", None)
     from .replication import Replicator
     node_name = os.environ.get("GUARDIAN_NODE_NAME", "guardian")
     repl = Replicator(conn, node_name, {
@@ -469,6 +470,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "app_releases": releases.export_meta(),
             "tactic_patterns": tactics.export(),
             "circle": circle.export() if circle is not None else {},
+            "corrections": corrections.export() if corrections is not None else {},
             **repl.export(),
         }
 
@@ -481,6 +483,8 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
         rep["tactic_patterns"] = tactics.import_(exp.get("tactic_patterns") or [])
         if circle is not None:                      # after the device tokens above, so roles find their phones
             rep["circle"] = circle.import_(exp.get("circle"))
+        if corrections is not None:
+            rep["corrections"] = corrections.import_(exp.get("corrections"))
         res["skipped"] += rep.pop("skipped", [])
         res["replicated"] = rep
         if rep.get("lists_changed"):

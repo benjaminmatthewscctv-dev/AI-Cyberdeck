@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'cues.dart';
@@ -23,11 +24,18 @@ class LearnedCues {
     }
   }
 
+  static void applyMuted(List<dynamic> phrases) {
+    mutedEvidence..clear()..addAll(phrases.whereType<String>().map((p) => p.toLowerCase().trim()).where((p) => p.length >= 2));
+    // the notification listener scores messages natively, so it needs the list too
+    const MethodChannel('securitycenter/watch').invokeMethod('setMuted', mutedEvidence.toList()).catchError((_) => null);
+  }
+
   static int get active => extraPatterns.values.fold<int>(0, (a, b) => a + b.length);
 
   static Future<void> loadCached() async {
     final p = await SharedPreferences.getInstance();
     try { apply(jsonDecode(p.getString(_key) ?? '[]') as List); } catch (_) {}
+    try { applyMuted(jsonDecode(p.getString('muted_evidence') ?? '[]') as List); } catch (_) {}
   }
 
   /// Returns how many learned patterns are active after the refresh.
@@ -39,6 +47,9 @@ class LearnedCues {
       apply(pats);
       final p = await SharedPreferences.getInstance();
       await p.setString(_key, jsonEncode(pats));
+      final muted = (r['muted'] as List?) ?? [];
+      applyMuted(muted);
+      await p.setString('muted_evidence', jsonEncode(muted));
     } catch (_) { /* keep the cached set */ }
     return active;
   }

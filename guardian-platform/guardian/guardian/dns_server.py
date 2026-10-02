@@ -11,6 +11,18 @@ from dnslib import AAAA, QTYPE, RCODE, RR, A, DNSRecord
 log = logging.getLogger("guardian.dns")
 
 EVALUATED_TYPES = {QTYPE.A, QTYPE.AAAA, QTYPE.HTTPS, QTYPE.SVCB, QTYPE.CNAME}
+
+# Browsers ask for this name before switching to their own encrypted DNS; "no such name" is the documented
+# way for a network to say "use my resolver", and it only affects the browser's automatic setting.
+CANARY = {"use-application-dns.net"}
+# Encrypted-DNS services a device could use to skip the filter. Refused only with BLOCK_DNS_BYPASS=1: a phone
+# whose Private DNS is set to one of these by hand loses name resolution at home until that is set back to
+# Automatic. This stops lookups by name, not a device that already has the service's IP address.
+DOH_HOSTS = {
+    "dns.google", "dns.google.com", "cloudflare-dns.com", "mozilla.cloudflare-dns.com", "one.one.one.one", "1dot1dot1dot1.cloudflare-dns.com",
+    "dns.quad9.net", "dns9.quad9.net", "dns10.quad9.net", "dns11.quad9.net", "doh.opendns.com", "dns.adguard-dns.com", "dns.adguard.com",
+    "dns.nextdns.io", "doh.cleanbrowsing.org", "dns.cloudflare.com", "chrome.cloudflare-dns.com", "doh.dns.sb", "dns.alidns.com", "doh.pub",
+}
 BLOCK_TTL = 60
 
 
@@ -55,6 +67,8 @@ class DNSHandler:
     def __init__(self, settings, detector, registry, db):
         self.s, self.detector, self.registry, self.db = settings, detector, registry, db
         self.query_count = 0
+        import os
+        self.shadow = os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")    # shadow mode never refuses
 
     def _client_allowed(self, ip: str) -> bool:
         try:
@@ -101,6 +115,11 @@ class DNSHandler:
         self.query_count += 1
 
         qname = str(req.q.qname)
+        host = qname.rstrip(".").lower()
+        if not self.shadow and (host in CANARY or (getattr(self.s, "block_dns_bypass", False) and host in DOH_HOSTS)):
+            reply = req.reply()
+            reply.header.rcode = RCODE.NXDOMAIN
+            return reply.pack()
         device = device or self.registry.for_ip(client_ip)
         decision = None
         if req.q.qtype in EVALUATED_TYPES:

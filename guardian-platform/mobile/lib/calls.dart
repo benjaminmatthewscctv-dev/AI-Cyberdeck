@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'theme.dart';
+import 'corrections.dart';
 
 /// One suspect call, kept only on this phone. The transcript is the *redacted* text listen-along heard
 /// (numbers, names, codes and account details already removed); there is never any audio.
@@ -16,20 +17,23 @@ class SuspectCall {
   List<String> transcript;
   int score;
   List<String> cues;
+  List<String> keys, evidence;      // cue keys and matched phrases, for corrections
   SuspectCall({required this.id, required this.number, required this.at, required this.action, required this.category,
-      this.reason = '', this.durationSec, this.durationFromLog = false, List<String>? transcript, this.score = 0, List<String>? cues})
-      : transcript = transcript ?? [], cues = cues ?? [];
+      this.reason = '', this.durationSec, this.durationFromLog = false, List<String>? transcript, this.score = 0, List<String>? cues,
+      List<String>? keys, List<String>? evidence})
+      : transcript = transcript ?? [], cues = cues ?? [], keys = keys ?? [], evidence = evidence ?? [];
 
   bool get hasTranscript => transcript.isNotEmpty;
   String get level => score >= 75 ? 'danger' : score >= 50 ? 'warning' : score >= 25 ? 'caution' : 'clear';
 
   Map<String, dynamic> toJson() => {'id': id, 'number': number, 'at': at, 'action': action, 'category': category, 'reason': reason,
-      'duration': durationSec, 'fromLog': durationFromLog, 'transcript': transcript, 'score': score, 'cues': cues};
+      'duration': durationSec, 'fromLog': durationFromLog, 'transcript': transcript, 'score': score, 'cues': cues, 'keys': keys, 'evidence': evidence};
   factory SuspectCall.fromJson(Map<String, dynamic> j) => SuspectCall(
       id: j['id'] as String, number: (j['number'] ?? '') as String, at: (j['at'] as num).toInt(), action: (j['action'] ?? 'allow') as String,
       category: (j['category'] ?? 'unknown') as String, reason: (j['reason'] ?? '') as String, durationSec: (j['duration'] as num?)?.toInt(),
       durationFromLog: j['fromLog'] == true, transcript: ((j['transcript'] as List?) ?? []).map((e) => e.toString()).toList(),
-      score: ((j['score'] as num?) ?? 0).toInt(), cues: ((j['cues'] as List?) ?? []).map((e) => e.toString()).toList());
+      score: ((j['score'] as num?) ?? 0).toInt(), cues: ((j['cues'] as List?) ?? []).map((e) => e.toString()).toList(),
+      keys: ((j['keys'] as List?) ?? []).map((e) => e.toString()).toList(), evidence: ((j['evidence'] as List?) ?? []).map((e) => e.toString()).toList());
 }
 
 class CallStore extends ChangeNotifier {
@@ -77,19 +81,22 @@ class CallStore extends ChangeNotifier {
     return c;
   }
 
-  Future<void> attach(SuspectCall c, {required List<String> transcript, required int score, required List<String> cues, required int listenedSec}) async {
-    c.transcript = transcript; c.score = score; c.cues = cues;
+  Future<void> attach(SuspectCall c, {required List<String> transcript, required int score, required List<String> cues, required int listenedSec,
+      List<String> keys = const [], List<String> evidence = const []}) async {
+    c.transcript = transcript; c.score = score; c.cues = cues; c.keys = List.of(keys); c.evidence = List.of(evidence);
     if (!c.durationFromLog) c.durationSec = listenedSec;
     await _save();
   }
 
-  Future<void> deleteTranscript(SuspectCall c) async { c.transcript = []; c.cues = []; c.score = 0; await _save(); }
+  Future<void> deleteTranscript(SuspectCall c) async { c.transcript = []; c.cues = []; c.keys = []; c.evidence = []; c.score = 0; await _save(); }
 
   /// "This was fine": forget the call, never flag this number again on this phone, and tell the node.
   Future<void> falseDetection(SuspectCall c, Api api) async {
     calls.remove(c);
     try { await _ch.invokeMethod('trust', {'number': c.number}); } catch (_) {}
     if (api.linked && c.number.isNotEmpty && c.category != 'manual') { try { await api.report(c.number, 'safe', 0); } catch (_) {} }
+    // what the engine matched goes to the corrections queue (never the number or the transcript)
+    if (api.linked && c.score >= 25) { try { await api.correction({'kind': 'call', 'verdict': 'false_alarm', 'score': c.score, 'cues': c.keys, 'evidence': c.evidence}); } catch (_) {} }
     await _save();
   }
 
@@ -261,6 +268,8 @@ class _CallDetailState extends State<CallDetail> {
                           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mark as fine'))]));
               if (ok == true) { await widget.store.falseDetection(s, widget.api); if (context.mounted) Navigator.pop(context); }
             }),
+        if (s.action != 'reject' && s.score < 25) TextButton.icon(icon: const Icon(Icons.report_gmailerrorred), label: const Text('This was a scam and it was not flagged'),
+            onPressed: () => reportSheet(context, widget.api, verdict: 'missed', kind: 'call')),
         TextButton.icon(icon: const Icon(Icons.delete_forever_outlined), label: const Text('Remove from list'),
             onPressed: () async { await widget.store.remove(s); if (context.mounted) Navigator.pop(context); }),
       ]));

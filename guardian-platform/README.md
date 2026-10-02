@@ -178,6 +178,43 @@ Kept for a flagged message: the app, the time, the score, the cue names, the mat
 bad link. Never the sender or the message. An unflagged message leaves no trace. Without notification access
 nothing is read; "Share" -> Security Center from any app checks one message or link on request instead.
 
+## Corrections: learning from real use
+
+`guardian_addons/corrections.py`. The app reports three things, from where they happen:
+
+- **false alarm**: "False detection" on a call or "It was fine" on a message sends the cue keys and the matched
+  phrases (never the number, the sender or the transcript)
+- **missed scam** and **app problem**: Settings -> Corrections, a few words typed by the person, redacted on arrival
+
+`/admin` -> Corrections lists them. *Mute* stops one exact matched phrase counting as evidence on the nodes, in
+listen-along and in the message check (phones fetch the list with the learned cues; reversible). *Propose phrase*
+sends a missed scam's wording to the Tactics review queue. *Resolve* / *Dismiss* close a report with a note the
+reporter sees under Settings -> Corrections. Reports and mutes replicate between nodes.
+
+    POST /api/corrections        {kind: call|message|site|app, verdict: false_alarm|missed|problem,
+                                  score, cues[], evidence[], note, build}        device token
+    GET  /api/corrections/mine                                                    device token
+    GET  /api/admin/corrections[?status=open]                                     dashboard session
+    POST /api/admin/corrections/{id}   {action: mute|propose|resolve|dismiss|reopen, phrase?, signal?, note?}
+    POST /api/admin/corrections/mutes  {phrase, on}
+
+## Network, PC and phone hardening
+
+- **Network watch** (`netwatch.py`, `/admin` -> Network): each node reads its own neighbour table every five
+  minutes and lists the devices on the LAN. The first reading is the baseline; a hardware address seen later is
+  "new" and raises one alert. Nothing is scanned, and the list stays on the node.
+- **Staying on the filter** (`dns_server.py`): the resolver answers "no such name" for the browsers' encrypted-DNS
+  canary, which makes Firefox and Chrome keep using it. `BLOCK_DNS_BYPASS=1` also refuses lookups of the public
+  encrypted-DNS services; leave it off unless every phone's Private DNS is on Automatic. Neither applies in
+  shadow mode, and neither stops a device that already has a resolver's IP address: that takes a router rule.
+- **Remote-control alerts**: a desktop session that scores 50 or more and includes a remote-control tool starting
+  raises an alert in the trusted circle. On the phone, the Home tab warns when a remote-control app is installed
+  or an unusual accessibility service is on.
+- **Database copies** (`backup.py`): one dated copy a day in `DATA_DIR/backups`, seven kept. Same disk: the other
+  node is the protection against losing a machine.
+- **Staying up on Windows**: `deploy/windows/ensure-running.ps1` starts whatever is not running; `-Install` adds a
+  Startup shortcut behind the logon tasks.
+
 ## The trusted circle and the phone dashboard
 
 `guardian_addons/circle.py`. Every linked phone has a role: **owner** (the protected person, the default) or

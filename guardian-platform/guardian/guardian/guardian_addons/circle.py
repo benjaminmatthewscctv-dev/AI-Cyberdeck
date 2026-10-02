@@ -339,6 +339,7 @@ def dashboard(conn: sqlite3.Connection, db, store: CircleStore, app_state) -> di
         "circle": {"verifiers": sum(1 for m in members if m["role"] == "verifier"), "members": len(members),
                    "open_requests": sum(1 for r in reqs if r["status"] == "open")},
         "devices": store.devices(),
+        "network": nw.summary() if (nw := getattr(app_state, "netwatch", None)) is not None else {"devices": 0, "new": 0},
     }
 
 

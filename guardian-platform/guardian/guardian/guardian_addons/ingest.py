@@ -307,6 +307,16 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
 
     _DN = re.compile(r"(^|,)\s*CN=")
 
+    _REMOTE = {"remote_tool_installed", "remote_session_active", "remote_tool_unsigned", "remote_spawned_by_browser"}
+
+    def _remote_alert(d, tags, score: int) -> None:
+        """Only the fact and the device name: no site, no tool path."""
+        circle = getattr(app.state, "circle", None)
+        if circle is None or score < 50 or not (_REMOTE & set(tags)) or getattr(d, "id", None) is None:
+            return
+        circle.add_request(d, "other", "Remote-control software started on this computer during a session that looks like a scam. "
+                           "Call them and ask who they are letting in.", score, alert=True)
+
     def _panic(device_name: str, note: str = "") -> dict:
         """The help button. Alerts the trusted contact naming only the device, and hands back the
         four things to do right now. Nothing about the site or call is included in the push."""
@@ -346,6 +356,7 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
         if ind:
             clusters.add_observation(body.household, ind, time.time())
             clusters.rebuild()
+        _remote_alert(d, body.tags, body.score)
         if body.score >= 75:
             notify("Scam session recorded", f"A {body.kind} session on '{getattr(d, 'name', 'a device')}' scored {body.score}.")
         return {"ok": True, "session_id": rec["id"], "retained_until": rec["retained_until"],
@@ -366,6 +377,7 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
         if ind:
             clusters.add_observation(body.household, ind, time.time())
             clusters.rebuild()
+        _remote_alert(d, shape.tags, shape.score)
         if shape.score >= 75:
             notify("Scam session recorded", f"A {body.kind} session on '{getattr(d, 'name', 'a device')}' scored {shape.score}.")
         return {"ok": True, "session_id": rec["id"], "shape": shape.to_dict(),

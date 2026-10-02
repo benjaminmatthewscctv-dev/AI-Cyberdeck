@@ -240,7 +240,7 @@ class CallState:
     def _add(self, key: str, evidence: str, new: list[Cue]) -> Cue | None:
         """Add evidence for one signal, within its cap. Returns the cue, or None when nothing was added."""
         sig = next((s for s in SIGNALS if s.key == key), None)
-        if sig is None or (key, evidence) in self.seen:
+        if sig is None or (key, evidence) in self.seen or evidence in MUTED:
             return None
         self.seen.add((key, evidence))
         add = min(sig.weight, sig.cap - self.hits.get(key, 0))
@@ -280,6 +280,15 @@ class CallState:
 # Patterns learned by tactics training and approved by a person (guardian_addons/tactics.py). They only add
 # evidence to an existing signal (same label, weight and cap), so they can never outweigh the reviewed table.
 EXTRA: dict[str, list] = {}
+
+# Matched phrases a person marked as a false alarm (guardian_addons/corrections.py). An exact matched phrase
+# stops counting as evidence; nothing wider.
+MUTED: set[str] = set()
+
+
+def set_muted(phrases) -> None:
+    MUTED.clear()
+    MUTED.update(" ".join(str(p).lower().split()) for p in phrases)
 
 
 def set_extra(patterns) -> None:

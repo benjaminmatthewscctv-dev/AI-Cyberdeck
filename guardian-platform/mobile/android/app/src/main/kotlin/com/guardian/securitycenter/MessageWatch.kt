@@ -61,7 +61,7 @@ class MessageWatch : NotificationListenerService() {
             if (!seen.add(h)) return                         // apps re-post the same notification as it updates
             if (seen.size > 300) seen.remove(seen.first())
         }
-        val r = Cues.score(text)
+        val r = Cues.score(text, WatchedApps.muted(this))
         if (r.score == 0) return                             // ordinary message: nothing kept, nothing sent
         // a sign-in code arriving by text is normal; someone *asking* for one is the scam, and that takes another cue
         if (r.keys == listOf("credential_request")) return
@@ -143,6 +143,31 @@ object WatchedApps {
         if (on) s.remove(pkg) else s.add(pkg)
         ctx.getSharedPreferences(PREFS, 0).edit().putStringSet("off", s).apply()
     }
+    fun muted(ctx: Context): Set<String> = ctx.getSharedPreferences(PREFS, 0).getStringSet("muted", emptySet()) ?: emptySet()
+    fun setMuted(ctx: Context, phrases: List<String>) = ctx.getSharedPreferences(PREFS, 0).edit().putStringSet("muted", phrases.toSet()).apply()
+
+    /** Remote-control apps a scammer talks people into installing, and accessibility services that are not the phone maker's. */
+    private val REMOTE: Map<String, String> = linkedMapOf(
+        "com.anydesk.anydeskandroid" to "AnyDesk", "com.teamviewer.quicksupport.market" to "TeamViewer QuickSupport",
+        "com.teamviewer.teamviewer.market.mobile" to "TeamViewer", "com.teamviewer.host.market" to "TeamViewer Host",
+        "com.carriez.flutter_hbb" to "RustDesk", "com.sand.airdroid" to "AirDroid", "com.sand.airmirror" to "AirMirror",
+        "com.logmein.rescuemobile" to "LogMeIn Rescue", "com.screenconnect.androidclient" to "ScreenConnect",
+        "com.splashtop.streamer.addon.samsung" to "Splashtop",
+        "com.zoho.assist.agent" to "Zoho Assist", "net.supremocontrol.android" to "Supremo", "com.islonline.isllight.mobile.android" to "ISL Light",
+    )
+    fun risky(ctx: Context): String {
+        val a = JSONArray()
+        for ((pkg, label) in REMOTE) if (installed(ctx, pkg)) a.put(label)
+        val acc = android.provider.Settings.Secure.getString(ctx.contentResolver, "enabled_accessibility_services") ?: ""
+        for (svc in acc.split(":")) {
+            val pkg = svc.substringBefore('/').trim()
+            if (pkg.isEmpty() || pkg == ctx.packageName) continue
+            if (listOf("com.google.", "com.samsung.", "com.android.", "com.sec.").any { pkg.startsWith(it) }) continue
+            a.put("Accessibility access: " + (REMOTE[pkg] ?: pkg))
+        }
+        return a.toString()
+    }
+
     private fun installed(ctx: Context, pkg: String): Boolean = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
     fun list(ctx: Context): String {
         val a = JSONArray()

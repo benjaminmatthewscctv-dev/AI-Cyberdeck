@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
+import 'corrections.dart';
 import 'theme.dart';
 
 /// One message a connected app showed that read like a scam. Kept only on this phone, and deliberately
@@ -10,22 +12,23 @@ import 'theme.dart';
 class FlaggedMessage {
   final String id, app, pkg, advice, link, host;
   final int at, score;
-  final List<String> cues, evidence;
+  final List<String> cues, evidence, keys;
   FlaggedMessage({required this.id, required this.app, required this.pkg, required this.at, required this.score,
-      this.advice = '', this.link = '', this.host = '', List<String>? cues, List<String>? evidence})
-      : cues = cues ?? [], evidence = evidence ?? [];
+      this.advice = '', this.link = '', this.host = '', List<String>? cues, List<String>? evidence, List<String>? keys})
+      : cues = cues ?? [], evidence = evidence ?? [], keys = keys ?? [];
 
   String get level => Risk.levelFor(score);
   String get summary => 'A message in $app scored $score: ${cues.take(3).join(', ')}'
       '${link == 'block' || link == 'hold' ? ', and it links to a site on the scam list' : ''}.';
 
   Map<String, dynamic> toJson() => {'id': id, 'app': app, 'pkg': pkg, 'at': at, 'score': score, 'advice': advice, 'link': link,
-      'host': host, 'cues': cues, 'evidence': evidence};
+      'host': host, 'cues': cues, 'evidence': evidence, 'keys': keys};
   factory FlaggedMessage.fromJson(Map<String, dynamic> j) => FlaggedMessage(
       id: j['id'] as String, app: (j['app'] ?? '') as String, pkg: (j['pkg'] ?? '') as String, at: (j['at'] as num).toInt(),
       score: ((j['score'] as num?) ?? 0).toInt(), advice: (j['advice'] ?? '') as String, link: (j['link'] ?? '') as String,
       host: (j['host'] ?? '') as String, cues: ((j['cues'] as List?) ?? []).map((e) => e.toString()).toList(),
-      evidence: ((j['evidence'] as List?) ?? []).map((e) => e.toString()).toList());
+      evidence: ((j['evidence'] as List?) ?? []).map((e) => e.toString()).toList(),
+      keys: ((j['keys'] as List?) ?? []).map((e) => e.toString()).toList());
 }
 
 class ConnectedApp {
@@ -40,6 +43,7 @@ class MessageStore extends ChangeNotifier {
   static const _key = 'flagged_messages';
   List<FlaggedMessage> messages = [];
   List<ConnectedApp> apps = [];
+  List<String> risky = [];           // remote-control apps and unusual accessibility services on this phone
   bool enabled = false;
 
   int get recent { final cut = DateTime.now().millisecondsSinceEpoch - 7 * 86400000; return messages.where((m) => m.at > cut).length; }
@@ -63,6 +67,7 @@ class MessageStore extends ChangeNotifier {
       enabled = await _ch.invokeMethod<bool>('enabled') ?? false;
       apps = ((jsonDecode(await _ch.invokeMethod<String>('apps') ?? '[]') as List).cast<Map<String, dynamic>>())
           .map((j) => ConnectedApp(j['pkg'] as String, j['label'] as String, j['installed'] == true, j['on'] == true)).toList();
+      risky = ((jsonDecode(await _ch.invokeMethod<String>('riskyApps') ?? '[]') as List)).map((e) => e.toString()).toList();
       for (final j in (jsonDecode(await _ch.invokeMethod<String>('drain') ?? '[]') as List).cast<Map<String, dynamic>>()) {
         final m = FlaggedMessage.fromJson(j);
         if (!messages.any((x) => x.id == m.id)) messages.insert(0, m);
@@ -97,8 +102,8 @@ class MessageStore extends ChangeNotifier {
 
 // ------------------------------------------------------------------ Connected apps screen
 class ConnectedAppsScreen extends StatelessWidget {
-  final MessageStore store; final void Function(String text)? onAsk;
-  const ConnectedAppsScreen({super.key, required this.store, this.onAsk});
+  final MessageStore store; final void Function(String text)? onAsk; final Api? api;
+  const ConnectedAppsScreen({super.key, required this.store, this.onAsk, this.api});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
@@ -161,7 +166,11 @@ class ConnectedAppsScreen extends StatelessWidget {
           Row(children: [
             if (onAsk != null) Expanded(child: FilledButton.tonal(onPressed: () => onAsk!(m.summary), child: const Text('Ask my circle'))),
             if (onAsk != null) const SizedBox(width: 10),
-            Expanded(child: OutlinedButton(onPressed: () => store.remove(m), child: const Text('It was fine'))),
+            Expanded(child: OutlinedButton(child: const Text('It was fine'), onPressed: () async {
+              // report the false alarm with what was matched, so the phrase can be muted for everyone
+              if (api != null) await sendCorrection(context, api!, kind: 'message', verdict: 'false_alarm', score: m.score, cues: m.keys, evidence: m.evidence);
+              await store.remove(m);
+            })),
           ]),
         ]))),
       ])));

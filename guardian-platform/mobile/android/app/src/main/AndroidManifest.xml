@@ -92,6 +92,20 @@
         <package android:name="com.linkedin.android"/>
         <package android:name="com.google.android.gm"/>
         <package android:name="com.microsoft.office.outlook"/>
+        <!-- remote-control apps: the Home tab warns when one is installed -->
+        <package android:name="com.anydesk.anydeskandroid"/>
+        <package android:name="com.teamviewer.quicksupport.market"/>
+        <package android:name="com.teamviewer.teamviewer.market.mobile"/>
+        <package android:name="com.teamviewer.host.market"/>
+        <package android:name="com.carriez.flutter_hbb"/>
+        <package android:name="com.sand.airdroid"/>
+        <package android:name="com.sand.airmirror"/>
+        <package android:name="com.logmein.rescuemobile"/>
+        <package android:name="com.screenconnect.androidclient"/>
+        <package android:name="com.splashtop.streamer.addon.samsung"/>
+        <package android:name="com.zoho.assist.agent"/>
+        <package android:name="net.supremocontrol.android"/>
+        <package android:name="com.islonline.isllight.mobile.android"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

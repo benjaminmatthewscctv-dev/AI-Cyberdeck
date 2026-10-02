@@ -12,6 +12,7 @@ import uvicorn
 
 from .api import Context, create_app
 from .config import load_settings
+from .backup import backup_db
 from .db import DB
 from .dns_server import DNSHandler, start_dns
 from .feeds import FeedStore
@@ -75,10 +76,15 @@ async def run() -> None:
         while True:
             await asyncio.sleep(3600)
             try:
+                backup_db(db.conn, s.data_dir / "backups")
                 db.verdict_purge_expired()
                 db.run("DELETE FROM overrides WHERE expires_at IS NOT NULL AND expires_at<?", (time.time() - 86400,))
             except Exception:
                 log.exception("housekeeping failed")
+    try:
+        backup_db(db.conn, s.data_dir / "backups")
+    except Exception:
+        log.exception("database copy failed")
     asyncio.create_task(housekeeping())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

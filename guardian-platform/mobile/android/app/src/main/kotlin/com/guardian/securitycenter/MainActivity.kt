@@ -61,6 +61,8 @@ class MainActivity : FlutterActivity() {
                 "apps" -> result.success(WatchedApps.list(this))
                 "setApp" -> { WatchedApps.set(this, call.argument<String>("pkg") ?: "", call.argument<Boolean>("on") ?: true); result.success(null) }
                 "drain" -> result.success(FlaggedMessages.drain(this))
+                "riskyApps" -> result.success(WatchedApps.risky(this))
+                "setMuted" -> { WatchedApps.setMuted(this, (call.arguments as? List<*>)?.map { it.toString() } ?: emptyList()); result.success(null) }
                 "launch" -> {
                     result.success(mapOf("message" to launchMessage, "shared" to launchShared))
                     launchMessage = null; launchShared = null

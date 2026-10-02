@@ -155,6 +155,10 @@ class Api {
     throw ApiError(last ?? 'Security Center did not answer.');
   }
 
+  // Corrections: report a false alarm, a missed scam or an app problem; see what became of it.
+  Future<Map<String, dynamic>> correction(Map<String, dynamic> body) => _post('/api/corrections', body);
+  Future<Map<String, dynamic>> correctionsMine() => _get('/api/corrections/mine');
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// A bare request with the bearer header, for streamed downloads.

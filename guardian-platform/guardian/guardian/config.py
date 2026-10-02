@@ -103,6 +103,7 @@ class Settings:
     tranco_top_n: int = 100_000
     feeds_refresh_hours: float = 6.0
     offline: bool = False
+    block_dns_bypass: bool = False       # refuse lookups of public encrypted-DNS services (see dns_server.DOH_HOSTS)
 
     # LLM adjudication (optional)
     llm_provider: str = "none"  # none | openai | anthropic
@@ -173,6 +174,7 @@ def load_settings() -> Settings:
     s.tranco_top_n = _int("TRANCO_TOP_N", s.tranco_top_n)
     s.feeds_refresh_hours = _float("FEEDS_REFRESH_HOURS", s.feeds_refresh_hours)
     s.offline = _bool("OFFLINE", False)
+    s.block_dns_bypass = _bool("BLOCK_DNS_BYPASS", False)
 
     s.llm_provider = _env("LLM_PROVIDER", "none").lower()
     s.llm_base_url = _env("LLM_BASE_URL", s.llm_base_url).rstrip("/")

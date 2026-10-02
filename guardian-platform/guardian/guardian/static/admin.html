@@ -119,7 +119,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       <a href="/">Household</a><a href="/center">Operations</a>
       <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
-      <a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
+      <a href="#corrections" data-sec>Corrections</a><a href="#network" data-sec>Network</a><a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
     </nav>
   </header>
@@ -275,6 +275,30 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         </section>
 
         <!-- ======================================================= PEERS -->
+        <section id="corrections">
+          <h2>Corrections</h2>
+          <p class="sub">What people report from the app while using it for real: a false alarm, a scam that got through, or the app getting in the way. Each report carries what the engine saw (never a number, a sender or a transcript). Mute a matched phrase to stop it counting as evidence on the nodes and the phones, send a missed phrase to Tactics for review, or close the report with a note the reporter will see.</p>
+          <div class="ledger" id="corrStats"></div>
+          <div class="tabs" id="corrTabs" style="margin-top:10px"><button data-t="open" class="on">Open</button><button data-t="">All</button></div>
+          <div id="corrItems"></div>
+          <p class="empty" id="corrEmpty" hidden>Nothing reported.</p>
+          <h3>Muted phrases</h3>
+          <div id="corrMuted" class="small"></div>
+          <form id="corrMuteForm" class="row" style="margin-top:8px">
+            <label style="flex:2 1 220px"><span>Mute a matched phrase by hand</span><input id="corrMutePhrase" placeholder="stay on the phone" maxlength="200" required></label>
+            <button class="primary">Mute</button>
+          </form>
+        </section>
+
+        <section id="network">
+          <h2>Network</h2>
+          <p class="sub">Devices this node has seen on the home network, read from its own neighbour table every five minutes (nothing is scanned). The first reading is the baseline; a hardware address that appears later is marked new and raises one alert. Name the ones you know. A "private" address is the randomised kind phones use per Wi-Fi network. This list stays on this node.</p>
+          <p class="small muted" id="netNote"></p>
+          <div class="wrap"><table id="netTable"><thead><tr><th>Device</th><th>Address</th><th>Hardware address</th><th>First seen</th><th>Last seen</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="empty" id="netEmpty" hidden>No devices seen yet. They appear once devices on the network talk to this node, for example after the router hands it out as the DNS server.</p>
+          <p style="margin-top:8px"><button class="small" id="netScan">Read now</button></p>
+        </section>
+
         <section id="circle">
           <h2>Trusted circle</h2>
           <p class="sub">The phones linked to this household and who verifies for whom. A verifier answers "is this safe?" requests and decides held sites from their own phone; the protected phone cannot decide its own holds. Roles and requests replicate to the other node; invite codes work only on the node that made them.</p>
@@ -663,6 +687,65 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#peerTokenName").value = ""; await loadPeers();
   }));
 
+  // ------------------------------------------------------------- corrections
+  let corrStatus = "open";
+  const VERDICT = { false_alarm: "False alarm", missed: "Missed scam", problem: "App problem" };
+  async function loadCorrections() {
+    const d = await api("/api/admin/corrections" + (corrStatus ? `?status=${corrStatus}` : ""));
+    $("#corrStats").replaceChildren(...[["Open", d.counts.open], ["False alarms", d.counts.false_alarm], ["Missed scams", d.counts.missed], ["App problems", d.counts.problem], ["Muted phrases", d.muted.length]]
+      .map(([k, v]) => el("div", { class: "r" }, el("span", {}, k), el("b", {}, String(v)))));
+    $("#corrEmpty").hidden = d.items.length > 0;
+    const act = (id, body, msg) => guard(async () => { await api(`/api/admin/corrections/${id}`, { method: "POST", body }); toast(msg); await loadCorrections(); });
+    $("#corrItems").replaceChildren(...d.items.map(c => {
+      const sig = el("select", { style: "width:auto" }, ...d.signals.map(s => el("option", { value: s.key }, s.label)));
+      const phrase = el("input", { placeholder: "what the scammer said, a few words", maxlength: "200", style: "flex:2 1 220px" });
+      const note = el("input", { placeholder: "note for the reporter (optional)", maxlength: "300", style: "flex:2 1 220px" });
+      return el("div", { style: "padding:12px 0;border-top:1px solid var(--line)" },
+        el("div", { class: "small muted" }, `${c.device} · ${ago(c.ts)} · ${c.kind}${c.build ? " · " + c.build : ""} `,
+          el("span", { class: "pill " + (c.verdict === "missed" ? "bad" : c.verdict === "problem" ? "warn" : "") }, VERDICT[c.verdict]),
+          c.score ? el("span", { class: "pill", style: "margin-left:6px" }, `score ${c.score}`) : null,
+          c.status !== "open" ? el("span", { class: "pill ok", style: "margin-left:6px" }, c.status) : null),
+        c.note ? el("div", {}, c.note) : null,
+        c.cues.length ? el("div", { class: "small muted" }, "Cues: " + c.cues.join(", ")) : null,
+        c.evidence.length ? el("div", { class: "small", style: "margin-top:4px" }, "Matched: ", ...c.evidence.map(e => el("span", { style: "margin-right:8px" }, el("code", { class: "mono" }, e), " ",
+          c.status === "open" ? el("button", { class: "small", onclick: act(c.id, { action: "mute", phrase: e }, `Muted "${e}"`) }, "Mute") : null))) : null,
+        c.resolution ? el("div", { class: "small muted" }, "Outcome: " + c.resolution) : null,
+        c.status === "open" ? el("div", { class: "row", style: "margin-top:8px" },
+          c.verdict === "missed" ? phrase : null, c.verdict === "missed" ? sig : null,
+          c.verdict === "missed" ? el("button", { class: "small primary", onclick: guard(async () => { await api(`/api/admin/corrections/${c.id}`, { method: "POST", body: { action: "propose", phrase: phrase.value, signal: sig.value } }); toast("Sent to Tactics for review"); await Promise.all([loadCorrections(), loadTactics()]); }) }, "Propose phrase") : null,
+          note,
+          el("button", { class: "small primary", onclick: () => act(c.id, { action: "resolve", note: note.value }, "Resolved")() }, "Resolve"),
+          el("button", { class: "small", onclick: () => act(c.id, { action: "dismiss", note: note.value }, "Dismissed")() }, "Dismiss"))
+        : el("div", { style: "margin-top:6px" }, el("button", { class: "small", onclick: act(c.id, { action: "reopen" }, "Reopened") }, "Reopen")));
+    }));
+    $("#corrMuted").replaceChildren(...(d.muted.length ? d.muted.map(m => el("span", { style: "margin-right:10px;white-space:nowrap" }, el("code", { class: "mono" }, m), " ",
+      el("button", { class: "small", onclick: guard(async () => { await api("/api/admin/corrections/mutes", { method: "POST", body: { phrase: m, on: false } }); await loadCorrections(); }) }, "Unmute"))) : [el("span", { class: "muted" }, "None.")]));
+  }
+  for (const b of $("#corrTabs").querySelectorAll("button")) b.addEventListener("click", () => { for (const o of $("#corrTabs").querySelectorAll("button")) o.classList.toggle("on", o === b); corrStatus = b.dataset.t; loadCorrections(); });
+  $("#corrMuteForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    await api("/api/admin/corrections/mutes", { method: "POST", body: { phrase: $("#corrMutePhrase").value, on: true } });
+    $("#corrMutePhrase").value = ""; await loadCorrections();
+  }));
+
+  // ------------------------------------------------------------- network
+  async function loadNetwork() {
+    const d = await api("/api/admin/network");
+    $("#netNote").textContent = d.error ? `Could not read the neighbour table: ${d.error}` : `${d.summary.devices} seen this week, ${d.summary.new} new. Last read ${ago(d.last_scan)}.`;
+    $("#netEmpty").hidden = d.devices.length > 0;
+    $("#netTable tbody").replaceChildren(...d.devices.map(v => {
+      const name = el("input", { value: v.name, placeholder: "name it", maxlength: "60", style: "width:160px" });
+      return el("tr", {},
+        el("td", {}, name, " ", v.state === "new" ? el("span", { class: "pill warn" }, "new") : v.state === "trusted" ? el("span", { class: "pill ok" }, "known") : null),
+        el("td", { class: "mono" }, v.ip), el("td", { class: "mono small" }, v.mac, v.private ? el("span", { class: "pill", style: "margin-left:6px" }, "private") : null),
+        el("td", { class: "nowrap small muted" }, when(v.first_seen)), el("td", { class: "nowrap small muted" }, ago(v.last_seen)),
+        el("td", { class: "acts" },
+          el("button", { class: "small primary", onclick: guard(async () => { await api(`/api/admin/network/${v.mac}`, { method: "POST", body: { name: name.value, trusted: true } }); await loadNetwork(); }) }, "Save as known"),
+          el("button", { class: "small danger", onclick: guard(async () => { await api(`/api/admin/network/${v.mac}`, { method: "DELETE" }); await loadNetwork(); }) }, "Forget")));
+    }));
+  }
+  $("#netScan").addEventListener("click", guard(async () => { const r = await api("/api/admin/network/scan", { method: "POST" }); toast(r.ok ? `${r.seen} devices, ${r.new} new` : r.error); await loadNetwork(); }));
+
   // ------------------------------------------------------------- trusted circle
   async function loadCircle() {
     const d = await api("/api/admin/circle");
@@ -817,7 +900,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle()]);
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle(), loadCorrections(), loadNetwork()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();

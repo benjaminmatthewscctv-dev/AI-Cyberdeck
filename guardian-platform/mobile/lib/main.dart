@@ -6,6 +6,7 @@ import 'caller_id.dart';
 import 'calls.dart';
 import 'check.dart';
 import 'circle.dart';
+import 'corrections.dart';
 import 'cues.dart';
 import 'home_tab.dart';
 import 'learned_cues.dart';
@@ -98,7 +99,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final r = await Navigator.of(context).push<CallState>(MaterialPageRoute(builder: (_) => ListenAlongScreen(api: api, number: c.number)));
     if (r != null) {
       await calls.attach(c, transcript: List.of(r.transcript), score: r.score,
-          cues: r.cues.map((x) => x.label).toSet().toList(), listenedSec: DateTime.now().difference(started).inSeconds);
+          cues: r.cues.map((x) => x.label).toSet().toList(),
+          keys: r.cues.map((x) => x.key).toSet().toList(), evidence: r.cues.where((x) => x.key != 'combo').map((x) => x.evidence).toSet().toList(), listenedSec: DateTime.now().difference(started).inSeconds);
     }
     circle.refresh();
     return r;
@@ -141,7 +143,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _openMessages() async {
     await messages.sync();
     if (!mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(builder: (c) => ConnectedAppsScreen(store: messages,
+    Navigator.of(context).push(MaterialPageRoute(builder: (c) => ConnectedAppsScreen(store: messages, api: api,
         onAsk: (text) { Navigator.of(c).pop(); _ask(kind: 'message', text: text); })));
   }
 
@@ -172,7 +174,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onListen: () => _transcribe(calls.manual(''))),
         CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text)),
         CircleTab(api: api, model: circle, onJoin: _joinFromCircle),
-        SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages, updater: updater, onCheck: _checkUpdate,
+        SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
+            onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
             onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); }),
       ];
       return Scaffold(

@@ -16,6 +16,10 @@ class Cue {
 /// lib/learned_cues.dart; they add evidence to an existing signal and never change its weight or cap.
 final Map<String, List<RegExp>> extraPatterns = {};
 
+/// Matched phrases a person reported as a false alarm and the node muted (same endpoint). An exact matched
+/// phrase stops counting as evidence; nothing wider.
+final Set<String> mutedEvidence = {};
+
 final List<Signal> signals = [
   Signal("gov_impersonation", "Claims to be a government agency", "The IRS, Social Security and Medicare do not call to demand payment or threaten arrest.", 25, 25, [RegExp(r"\b(irs|internal revenue)\b", caseSensitive: false), RegExp(r"\bsocial security (administration|office|number)\b", caseSensitive: false), RegExp(r"\bmedicare\b", caseSensitive: false), RegExp(r"\b(federal|state) (agent|marshal|court)\b", caseSensitive: false), RegExp(r"\bwarrant\b", caseSensitive: false), RegExp(r"\bimmigration\b", caseSensitive: false), RegExp(r"\bdea\b", caseSensitive: false), RegExp(r"\bhomeland security\b", caseSensitive: false)]),
   Signal("bank_impersonation", "Says it is your bank or card company", "Hang up and call the number on the back of your card. A real bank never asks you to move money to keep it safe.", 20, 20, [RegExp(r"\bfraud (department|team|alert)\b", caseSensitive: false), RegExp(r"\bsuspicious (activity|transaction|charge)\b", caseSensitive: false), RegExp(r"\byour (account|card) (has been|was|is) (compromised|hacked|locked|suspended|frozen)\b", caseSensitive: false), RegExp(r"\bsafe account\b", caseSensitive: false), RegExp(r"\bsecure your (funds|money|account)\b", caseSensitive: false)]),
@@ -76,7 +80,7 @@ class CallState {
   /// Add evidence for one signal (within its cap). Returns the cue, or null when nothing was added.
   Cue? _add(String key, String evidence, List<Cue> fresh) {
     final s = signals.where((x) => x.key == key).firstOrNull;
-    if (s == null || !seen.add('$key|$evidence')) return null;
+    if (s == null || mutedEvidence.contains(evidence) || !seen.add('$key|$evidence')) return null;
     final room = s.cap - (hits[key] ?? 0);
     final add = s.weight < room ? s.weight : room;
     if (add <= 0) return null;

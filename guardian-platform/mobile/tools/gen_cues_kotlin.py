@@ -24,7 +24,7 @@ out += ["    )", "", "    private val combos: List<Triple<Set<String>, Int, Stri
 for keys, bonus, label in COMBOS:
     out.append(f"        Triple(setOf({', '.join(kstr(k) for k in sorted(keys))}), {bonus}, {kstr(label)}),")
 out += ["    )", "",
-"    fun score(raw: String): Result {",
+"    fun score(raw: String, muted: Set<String> = emptySet()): Result {",
 "        val text = raw.trim().replace(Regex(\"\\\\s+\"), \" \")",
 "        val hits = LinkedHashMap<String, Int>()",
 "        val labels = ArrayList<String>(); val evidence = ArrayList<String>(); var advice = \"\"",
@@ -32,7 +32,7 @@ out += ["    )", "",
 "            var got = 0; val seen = HashSet<String>()",
 "            for (p in s.patterns) {",
 "                val e = (p.find(text) ?: continue).value.lowercase()",
-"                if (!seen.add(e)) continue",
+"                if (e in muted || !seen.add(e)) continue",
 "                val add = minOf(s.weight, s.cap - got)",
 "                if (add <= 0) break",
 "                got += add; evidence.add(e)",
