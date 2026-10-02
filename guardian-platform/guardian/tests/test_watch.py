@@ -129,13 +129,13 @@ def test_warnings_feed_the_phrase_miner(tmp_path):
         body = json.loads(req.content)
         seen["user"] = body["messages"][1]["content"]
         seen["system"] = body["messages"][0]["content"]
-        return httpx.Response(200, json={"choices": [{"message": {"content": '{"phrases": [{"signal": "bank_impersonation", "phrase": "move your money to a safe account"}]}'}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"phrases": [{"signal": "payment_odd", "phrase": "you need to buy the equipment first"}]}'}}]})
     t.http_factory = _mock({"sitemap.xml": httpx.Response(200, text="<urlset></urlset>"), "chat/completions": llm})
     r = asyncio.run(t.run())
     assert r["ok"] and r["warnings"] == 1 and r["proposed"] == 1
     assert "member of the public" in seen["system"] and "safe account" in seen["user"]
     assert "334-555-0142" not in seen["user"] and "SomeVictim42" not in seen["user"]     # the model never sees the personal bits
     p = t.list("proposed")[0]
-    assert p["phrase"] == "move your money to a safe account" and p["source"].startswith("https://www.reddit.com/") and p["status"] == "proposed"
+    assert p["phrase"] == "you need to buy the equipment first" and p["source"].startswith("https://www.reddit.com/") and p["status"] == "proposed"
     assert c.get("/api/admin/watch").json()["items"][0]["mined"] is True
     assert asyncio.run(t.run()).get("warnings", 0) == 0                                  # each item is read once

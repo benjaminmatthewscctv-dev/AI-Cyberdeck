@@ -90,6 +90,25 @@ def phrase_to_pattern(phrase: str) -> str | None:
     return r"\b" + r"\W+".join(re.escape(w) for w in words) + r"\b"
 
 
+_SPEAKER = re.compile(r"(?i)\b(you|your|you're|you've|i|i'm|i've|we|we're|we've|me|my|us|our)\b")
+_DESCRIBES = re.compile(r"(?i)\b(scam\w*|illegal\w*|steal\w*|pretend\w*|victims?|fake|trick\w*|lur(e|es|ing)|drain\w*|impersonat\w*|"
+                        r"fraudsters?|criminals?|they|them|their|he|she|his|her)\b")
+_NAME = re.compile(r"(?<!^)(?<![.!?] )\b[A-Z][a-z]+ [A-Z][a-z]+\b")
+_OK_FIRST = {"this", "is", "yes", "its", "it's", "please", "press", "unless", "always", "congratulations", "thanks", "as", "us"}
+
+
+def speech_like(phrase: str) -> bool:
+    """Keep only what a caller would SAY: first or second person, no narration about scammers, no invented
+    names, not starting with a verb in the third person or an -ing form ("reaches for your phone")."""
+    p = " ".join(phrase.split())
+    first = re.sub(r"[^a-z']", "", p.split(" ", 1)[0].lower()) if p else ""
+    if not _SPEAKER.search(p) or _DESCRIBES.search(p) or _NAME.search(p):
+        return False
+    if first.endswith("ing") or (first.endswith("s") and first not in _OK_FIRST and len(first) > 3):
+        return False
+    return True
+
+
 def html_to_text(page: str) -> tuple[str, str]:
     title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
     body = re.search(r"<main[^>]*>(.*?)</main>", page, re.S | re.I)
@@ -110,7 +129,18 @@ class TacticsStore:
         self.running = False
         self.last_run: dict[str, Any] = {}
         self.watch = None          # guardian_addons.watch.WatchStore: early-warning items are mined too
+        self.sweep()
         self.reload()
+
+    def sweep(self) -> int:
+        """Drop unreviewed AI proposals that no longer pass the quality gate (the gate got stricter)."""
+        doomed = [r[0] for r in self.conn.execute(
+            "SELECT id, phrase, covered, source FROM tactic_patterns WHERE status='proposed' AND source!='added by the administrator'").fetchall()
+            if not speech_like(r[1]) or r[2]]
+        for i in doomed:
+            self.conn.execute("DELETE FROM tactic_patterns WHERE id=?", (i,))
+        self.conn.commit()
+        return len(doomed)
 
     # ------------------------------------------------------------ engine
     def approved(self) -> list[tuple[str, str]]:
@@ -126,9 +156,18 @@ class TacticsStore:
         return float(r[0] or 0)
 
     # ------------------------------------------------------------ proposals
-    def propose(self, signal: str, phrase: str, source: str) -> dict | None:
+    def propose(self, signal: str, phrase: str, source: str, mined: bool = True) -> dict | None:
+        """mined=True (the AI's proposals) must pass the quality gate: sound like a caller, and add something
+        the built-in rules do not already catch. Phrases an administrator types in skip the gate."""
         if signal not in {s.key for s in MINEABLE}:
             return None
+        if mined:
+            if not speech_like(phrase):
+                return None
+            st0 = cues.CallState()
+            st0.feed(phrase)
+            if signal in st0.hits:
+                return None
         pat = phrase_to_pattern(phrase)
         if not pat or self.conn.execute("SELECT 1 FROM tactic_patterns WHERE pattern=?", (pat,)).fetchone():
             return None
@@ -238,7 +277,8 @@ class TacticsStore:
                   "Reply with JSON only.")
         user = (f"Signals (use exactly one key per phrase):\n{vocab}\n\n"
                 f"Article: {title}\n<article>\n{text[:9000]}\n</article>\n\n"
-                'Return {"phrases": [{"signal": "<key>", "phrase": "<3 to 9 words, the caller speaking>"}]} with at most 12 items. '
+                'Return {"phrases": [{"signal": "<key>", "phrase": "<3 to 9 words, the caller speaking>"}]} with at most 8 items. '
+                'Write each phrase in the first person as the caller would say it, for example "you need to pay today". '
                 'If the article is not about phone or voice scams, return {"phrases": []}.')
         return system, user
 
@@ -390,7 +430,7 @@ def mount_tactics(app, *, conn: sqlite3.Connection, settings, require_auth: Call
 
     @r.post("/manual")
     def manual(body: ManualBody):
-        p = store.propose(body.signal, body.phrase, "added by the administrator")
+        p = store.propose(body.signal, body.phrase, "added by the administrator", mined=False)
         if not p:
             raise HTTPException(400, "Unknown signal, too short, or already listed")
         return p
