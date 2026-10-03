@@ -195,9 +195,14 @@ class Display:
             raise RuntimeError(f"{addr} not advertising (connected to the phone app?)")
         self.client = BleakClient(dev, timeout=20)
         await self.client.connect()
-        await self.client.write_gatt_char(CHAR, bytes.fromhex("bc0ff1080855"), response=True)     # picture mode
+        try:
+            await self.client._acquire_mtu()            # BlueZ: learn the negotiated size instead of assuming 23
+        except Exception:
+            pass
+        # the characteristic only takes write-without-response
+        await self.client.write_gatt_char(CHAR, bytes.fromhex("bc0ff1080855"), response=False)     # picture mode
         self.last = None
-        log.info("connected to %s", addr)
+        log.info("connected to %s (mtu %s)", addr, self.client.mtu_size)
         return self.client
 
     async def show(self, img: Image.Image) -> None:
@@ -317,7 +322,7 @@ async def render_loop(cfg: dict, st: State, disp: Display):
             await asyncio.sleep(0.5)
             backoff = 2.0
         except Exception as exc:
-            disp.error = (str(exc).splitlines() or ["display error"])[0][:200]
+            disp.error = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:180]}".rstrip(": ")
             log.warning("display: %s", disp.error)
             try:
                 if disp.client:
