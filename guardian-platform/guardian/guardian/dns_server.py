@@ -26,6 +26,7 @@ DOH_HOSTS = {
     "dns.nextdns.io", "doh.cleanbrowsing.org", "dns.cloudflare.com", "chrome.cloudflare-dns.com", "doh.dns.sb", "dns.alidns.com", "doh.pub",
 }
 BLOCK_TTL = 60
+UPSTREAM_TRIES = (0.8, 1.2)       # seconds per UDP round; then TCP as a last resort
 
 
 class _UpstreamProtocol(asyncio.DatagramProtocol):
@@ -91,12 +92,31 @@ class DNSHandler:
         # other types: empty NOERROR answer
         return reply.pack()
 
+    async def _race(self, data: bytes, timeout: float) -> bytes | None:
+        """The same query to every upstream at once; the first answer wins and the rest are cancelled."""
+        tasks = [asyncio.ensure_future(udp_query(data, host, port, timeout)) for host, port in self.s.upstream_dns]
+        try:
+            for fut in asyncio.as_completed(tasks):
+                try:
+                    return await fut
+                except (OSError, asyncio.TimeoutError) as exc:
+                    log.debug("Upstream failed: %s", exc)
+            return None
+        finally:
+            for task in tasks:
+                task.cancel()
+
     async def forward(self, data: bytes, over_tcp: bool) -> bytes | None:
+        # UDP: on a lossy link (a node on weak Wi-Fi) one dropped packet must not become a failed lookup, so ask
+        # all upstreams together and resend quickly instead of waiting out one upstream before trying the next.
+        if not over_tcp:
+            for timeout in UPSTREAM_TRIES:
+                answer = await self._race(data, timeout)
+                if answer is not None:
+                    return answer
         for host, port in self.s.upstream_dns:
             try:
-                if over_tcp:
-                    return await tcp_query(data, host, port, 3.0)
-                return await udp_query(data, host, port, 2.0)
+                return await tcp_query(data, host, port, 3.0 if over_tcp else 1.5)
             except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
                 log.debug("Upstream %s:%s failed: %s", host, port, exc)
         return None
