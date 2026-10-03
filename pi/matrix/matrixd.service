@@ -1,0 +1,14 @@
+[Unit]
+Description=Deck LED matrix (MI Matrix Display over Bluetooth)
+After=bluetooth.target network-online.target
+Wants=bluetooth.target
+
+[Service]
+User=techup-dev0
+WorkingDirectory=/home/techup-dev0/ledmatrix
+ExecStart=/home/techup-dev0/ledmatrix/venv/bin/python /home/techup-dev0/ledmatrix/matrixd.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
