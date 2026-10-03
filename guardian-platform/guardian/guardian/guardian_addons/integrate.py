@@ -101,6 +101,8 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     from .circle import mount_circle
     mount_circle(app, conn=ctx.db.conn, db=ctx.db, tokens=app.state.addons["tokens"], require_auth=require_auth, notify=notify,
                  node=os.environ.get("GUARDIAN_NODE_NAME", "guardian"))
+    from .categories import mount_categories
+    mount_categories(app, conn=ctx.db.conn, settings=s, require_auth=require_auth)
     from .corrections import mount_corrections
     from .netwatch import mount_netwatch
     mount_corrections(app, conn=ctx.db.conn, tokens=app.state.addons["tokens"], require_auth=require_auth)

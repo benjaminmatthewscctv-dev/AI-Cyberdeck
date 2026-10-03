@@ -135,6 +135,17 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
 
     @ext.post("/check")
     async def ext_check(body: CheckBody, d: Device = Depends(device)):
+        cats = getattr(app.state, "categories", None)
+        if cats is not None:
+            from urllib.parse import urlsplit
+            from .. import domains as _d
+            host = _d.normalize(urlsplit(body.url if "://" in body.url else "https://" + body.url).hostname or "")
+            cat = cats.match(host) if host else None
+            if cat and sqlite_conn.execute("SELECT 1 FROM overrides WHERE domain=? AND action='allow' AND device_id IS NULL", (host,)).fetchone() is None:
+                label = {"ads": "the household's ad and tracker block list", "adult": "the household's adult-content block list"}[cat]
+                return {"score": 0, "action": "block", "category": f"list_{cat}", "reasons": [f"On {label}"],
+                        "page": {"headline": "Blocked by a household list", "reasons": [f"On {label}"],
+                                 "advice": "Ask the person who looks after Security Center if you need this site."}}
         verdict = await _maybe_await(check_site(body.url))
         verdict = dict(verdict or {})
         verdict.setdefault("score", 0)

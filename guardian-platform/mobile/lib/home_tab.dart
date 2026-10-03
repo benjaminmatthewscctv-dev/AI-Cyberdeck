@@ -121,6 +121,11 @@ class HomeTab extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: StatTile(icon: Icons.phone_callback_outlined, value: '$phoneCalls', label: 'Suspect calls on this phone', color: Risk.warning, onTap: onOpenCalls)),
         ])),
+        if (n('ads_blocked') + n('adult_blocked') > 0) Padding(padding: const EdgeInsets.only(top: 10), child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: StatTile(icon: Icons.block, value: compact(n('ads_blocked')), label: 'Ads and trackers blocked', color: cs.secondary)),
+          const SizedBox(width: 10),
+          Expanded(child: StatTile(icon: Icons.family_restroom, value: compact(n('adult_blocked')), label: 'Adult sites blocked', color: cs.tertiary)),
+        ]))),
         if (week.length == 7) Padding(padding: const EdgeInsets.only(top: 10), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Stopped per day', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           Text('Blocked sites, held sites and scam calls across the household', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

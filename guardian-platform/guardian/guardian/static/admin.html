@@ -119,7 +119,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       <a href="/">Household</a><a href="/center">Operations</a>
       <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
-      <a href="#corrections" data-sec>Corrections</a><a href="#network" data-sec>Network</a><a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
+      <a href="#blocklists" data-sec>Block lists</a><a href="#corrections" data-sec>Corrections</a><a href="#network" data-sec>Network</a><a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
     </nav>
   </header>
@@ -275,6 +275,24 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         </section>
 
         <!-- ======================================================= PEERS -->
+        <section id="blocklists">
+          <h2>Block lists</h2>
+          <p class="sub">Household choices, not scam detection: a switched-on list blocks on every device that uses this node, even in shadow mode, quietly (no holds, no alerts). Only a daily count is kept per list, never which sites. If a list breaks a site, allow it below; the allow applies to the whole household and reaches the other node on the next sync.</p>
+          <div id="catCards" class="cards"></div>
+          <div class="cards" style="margin-top:12px">
+            <div class="card">
+              <h3 style="margin-top:0">Is a site on a list?</h3>
+              <form id="catTestForm" class="row"><label style="flex:2 1 220px"><span>Site</span><input id="catTestDomain" placeholder="ads.example.com" required></label><button class="primary">Check</button></form>
+              <p class="small" id="catTestOut" style="margin-top:8px"></p>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Allowed sites</h3>
+              <form id="catAllowForm" class="row"><label style="flex:2 1 220px"><span>Always allow</span><input id="catAllowDomain" placeholder="shop.example.com" required></label><button class="primary">Allow</button></form>
+              <div id="catAllowed" class="small" style="margin-top:8px"></div>
+            </div>
+          </div>
+        </section>
+
         <section id="corrections">
           <h2>Corrections</h2>
           <p class="sub">What people report from the app while using it for real: a false alarm, a scam that got through, or the app getting in the way. Each report carries what the engine saw (never a number, a sender or a transcript). Mute a matched phrase to stop it counting as evidence on the nodes and the phones, send a missed phrase to Tactics for review, or close the report with a note the reporter will see.</p>
@@ -687,6 +705,32 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#peerTokenName").value = ""; await loadPeers();
   }));
 
+  // ------------------------------------------------------------- block lists
+  async function loadCategories() {
+    const [d, ov] = await Promise.all([api("/api/admin/categories"), api("/api/overrides")]);
+    $("#catCards").replaceChildren(...d.categories.map(c => el("div", { class: "card" },
+      el("h3", { style: "margin-top:0" }, c.label, " ", el("span", { class: "pill " + (c.enabled ? "ok" : "") }, c.enabled ? "on" : "off")),
+      el("p", { class: "small muted" }, c.note),
+      el("p", { class: "small" }, `${c.entries.toLocaleString()} sites on the list, updated ${ago(c.updated)}. Blocked this week: `, el("b", {}, c.blocked_7d.toLocaleString()), "."),
+      c.error ? el("p", { class: "small", style: "color:var(--bad)" }, "Last update failed: " + c.error) : null,
+      el("div", { class: "row" },
+        el("button", { class: "small " + (c.enabled ? "danger" : "primary"), onclick: guard(async e => { e.target.disabled = true; toast(c.enabled ? "Turning off…" : "Downloading the list…"); await api(`/api/admin/categories/${c.key}`, { method: "POST", body: { enabled: !c.enabled } }); await loadCategories(); }) }, c.enabled ? "Turn off" : "Turn on"),
+        el("button", { class: "small", onclick: guard(async e => { e.target.disabled = true; const r = await api(`/api/admin/categories/${c.key}/refresh`, { method: "POST" }); toast(r.ok ? `${r.entries.toLocaleString()} sites` : r.error); await loadCategories(); }) }, "Update now")))));
+    const allowed = ov.filter(o => o.action === "allow" && o.device_id == null && o.expires_at == null);
+    $("#catAllowed").replaceChildren(...(allowed.length ? allowed.map(o => el("span", { style: "margin-right:10px;white-space:nowrap" }, el("code", { class: "mono" }, o.domain), " ",
+      el("button", { class: "small", onclick: guard(async () => { await api(`/api/overrides/${o.id}`, { method: "DELETE" }); await loadCategories(); }) }, "Remove"))) : [el("span", { class: "muted" }, "None.")]));
+  }
+  $("#catTestForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    const r = await api(`/api/admin/categories/test?domain=${encodeURIComponent($("#catTestDomain").value)}`);
+    $("#catTestOut").textContent = r.listed_in.length ? `${r.domain} is on: ${r.listed_in.join(", ")}${r.blocked_by ? " (blocked)" : " (that list is off)"}` : `${r.domain} is not on any list.`;
+  }));
+  $("#catAllowForm").addEventListener("submit", guard(async e => {
+    e.preventDefault();
+    await api("/api/overrides", { method: "POST", body: { domain: $("#catAllowDomain").value, action: "allow" } });
+    toast("Allowed for the whole household"); $("#catAllowDomain").value = ""; await loadCategories();
+  }));
+
   // ------------------------------------------------------------- corrections
   let corrStatus = "open";
   const VERDICT = { false_alarm: "False alarm", missed: "Missed scam", problem: "App problem" };
@@ -900,7 +944,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle(), loadCorrections(), loadNetwork()]);
+    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle(), loadCorrections(), loadNetwork(), loadCategories()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();

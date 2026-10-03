@@ -178,6 +178,22 @@ Kept for a flagged message: the app, the time, the score, the cue names, the mat
 bad link. Never the sender or the message. An unflagged message leaves no trace. Without notification access
 nothing is read; "Share" -> Security Center from any app checks one message or link on request instead.
 
+## Household block lists: ads and adult content
+
+`guardian_addons/categories.py`, `/admin` -> Block lists. Two lists from https://github.com/StevenBlack/hosts (MIT),
+downloaded daily on each node: **ads and trackers** (the unified hosts file, which also carries malware hosts) and
+**adult content** (porn-only). Both are on for this household.
+
+They are choices, not detections: a switched-on list blocks even in shadow mode, quietly (no holds, no alerts, not
+counted as threats stopped). Only a daily count per list is kept, never which sites. A household-wide allow
+(`/admin` -> Block lists -> Always allow) wins over both lists. An entry blocks its subdomains too, except entries
+for shared platforms and core services (blogspot.com, github.io, google.com...), which only match exactly, and the
+hosts the nodes themselves need are never blocked. Which lists are on replicates between the nodes.
+
+**Router (UniFi Dream Router 7):** DHCP hands out `192.168.1.238` (Pi) then `192.168.1.32` (PC), both on fixed IPs.
+Do not enable UniFi Content Filtering / Ad Blocking for the network: the router then intercepts DNS sent to the
+nodes and answers it itself, so devices silently bypass the filter.
+
 ## Corrections: learning from real use
 
 `guardian_addons/corrections.py`. The app reports three things, from where they happen:

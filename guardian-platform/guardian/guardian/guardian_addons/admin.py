@@ -471,6 +471,7 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             "tactic_patterns": tactics.export(),
             "circle": circle.export() if circle is not None else {},
             "corrections": corrections.export() if corrections is not None else {},
+            "categories": app.state.categories.export() if getattr(app.state, "categories", None) is not None else [],
             **repl.export(),
         }
 
@@ -485,6 +486,8 @@ def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
             rep["circle"] = circle.import_(exp.get("circle"))
         if corrections is not None:
             rep["corrections"] = corrections.import_(exp.get("corrections"))
+        if getattr(app.state, "categories", None) is not None:
+            rep["categories"] = app.state.categories.import_(exp.get("categories"))
         res["skipped"] += rep.pop("skipped", [])
         res["replicated"] = rep
         if rep.get("lists_changed"):

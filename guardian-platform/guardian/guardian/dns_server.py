@@ -8,6 +8,8 @@ import struct
 
 from dnslib import AAAA, QTYPE, RCODE, RR, A, DNSRecord
 
+from . import domains
+
 log = logging.getLogger("guardian.dns")
 
 EVALUATED_TYPES = {QTYPE.A, QTYPE.AAAA, QTYPE.HTTPS, QTYPE.SVCB, QTYPE.CNAME}
@@ -121,6 +123,13 @@ class DNSHandler:
             reply.header.rcode = RCODE.NXDOMAIN
             return reply.pack()
         device = device or self.registry.for_ip(client_ip)
+        # household block lists (ads, adult): a choice, so they apply in shadow mode too; an allow override wins
+        cats = getattr(self, "categories", None)
+        if cats is not None and req.q.qtype in EVALUATED_TYPES:
+            cat = cats.match(host)
+            if cat and self.db.override_for(domains.parents(host, domains.registered_domain(host) or host), getattr(device, "id", None)) != "allow":
+                cats.count(cat)
+                return self.blocked_reply(req)
         decision = None
         if req.q.qtype in EVALUATED_TYPES:
             decision = await self.detector.decide(qname, device)
