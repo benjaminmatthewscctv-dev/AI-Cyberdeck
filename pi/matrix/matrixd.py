@@ -38,7 +38,7 @@ from bleak import BleakClient, BleakScanner
 from PIL import Image
 
 import glyphs
-from attachments import Ctx, Manager, load_image_frames
+from attachments import Ctx, Manager, load_image_frames, trip_summary
 
 log = logging.getLogger("matrixd")
 HOME = Path(os.environ.get("MATRIX_HOME", Path.home() / "ledmatrix"))
@@ -46,6 +46,7 @@ CODE = Path(__file__).resolve().parent
 CONFIG = HOME / "config.json"
 IMAGES = HOME / "images"
 CUSTOM = HOME / "custom"
+TRIPS = HOME / "trips"
 CHAR = "0000ffd1-0000-1000-8000-00805f9b34fb"
 NAME = "MI Matrix Display"
 PORT = int(os.environ.get("MATRIX_PORT", "8095"))
@@ -384,6 +385,23 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                     "showing": "alert" if st.alert else (m["kind"] if m else st.mode), "mode": st.mode,
                     "gps": ctx.gps, "sensors": ctx.sensors, "worker_ok": st.worker_ok, "guardian": ctx.guardian,
                     "attachments": mgr.describe(ctx), "images": image_list(), "icons": ICON_NAMES, "sim": st.sim})
+            if path == "/api/trips":
+                TRIPS.mkdir(parents=True, exist_ok=True)
+                return self._send(200, {"trips": [trip_summary(p) for p in sorted(TRIPS.glob("trip-*.jsonl"), reverse=True)[:50]]})
+            if path.startswith("/api/trips/"):
+                p = TRIPS / Path(path.rsplit("/", 1)[1]).name
+                if p.exists() and p.suffix == ".jsonl":
+                    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+                    cols = ["t", "fix", "sats", "heard", "lat", "lon", "gps_mph", "derived_mph", "course", "limit", "estimated", "road", "road_dist_m"]
+                    csv = ",".join(cols) + "\n" + "\n".join(",".join("" if r.get(c) is None else str(r.get(c)).replace(",", " ") for c in cols) for r in rows)
+                    self.send_response(200)
+                    data = csv.encode()
+                    self.send_header("content-type", "text/csv")
+                    self.send_header("content-disposition", f'attachment; filename="{p.stem}.csv"')
+                    self.send_header("content-length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
             if path == "/api/frame":
                 return self._send(200, {"pixels": [list(p) for p in glyphs.pixels_of(disp.current)]})
             if path.startswith("/api/images/"):
@@ -401,6 +419,11 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                 return self._send(200, {"ok": True})
             if path.startswith("/api/images/"):
                 (IMAGES / Path(path.rsplit("/", 1)[1]).name).unlink(missing_ok=True)
+                return self._send(200, {"ok": True})
+            if path.startswith("/api/trips/"):
+                p = TRIPS / Path(path.rsplit("/", 1)[1]).name
+                if p.suffix == ".jsonl":
+                    p.unlink(missing_ok=True)
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
 

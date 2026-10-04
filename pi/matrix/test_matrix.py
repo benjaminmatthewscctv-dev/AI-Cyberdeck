@@ -229,3 +229,29 @@ def test_remote_requests_need_the_token(server):
 def test_simulator_moves_along_the_heading():
     lat, lon = matrixd.move(34.73, -86.586, 90, 1000)
     assert abs(lat - 34.73) < 1e-4 and 0.0105 < lon + 86.586 < 0.0115   # about 1 km east
+
+
+def test_trip_log_and_summary(tmp_path):
+    a = att.SpeedLimit("speed")
+    a.limits = finder()[0]
+    ctx = att.Ctx(images_dir=tmp_path / "images", gps={"fix": 0, "visible": 3})
+    a.settings["drive_mode"] = "on"
+    asyncio.run(a.poll(ctx))                                             # searching: logged, satellites on the sign
+    assert a.info == {"fix": False, "sats": 3}
+    sign = a.render(ctx).frames[0]
+    assert any(p == (255, 170, 0) for p in glyphs.pixels_of(sign))       # "S3" in amber
+    lat = 34.7300
+    for i in range(6):                                                   # north along Main St at ~40 mph (17.9 m/s)
+        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11}
+        asyncio.run(a.poll(ctx))
+        a.last_pos = (a.last_pos[0] - 1.0, *a.last_pos[1:])             # pretend a second passed
+        lat += 17.9 / 110540
+    assert a.info["derived_mph"] is not None and abs(a.info["derived_mph"] - 40) < 3
+    ctx.gps = {"fix": 1, "lat": 34.73, "lon": -86.586, "mph": 30, "simulated": True}
+    asyncio.run(a.poll(ctx))                                             # simulated drives are never logged
+    a.trip.close()
+    files = list((tmp_path / "trips").glob("trip-*.jsonl"))
+    assert len(files) == 1
+    s = att.trip_summary(files[0])
+    assert s["rows"] == 7 and s["fix_pct"] == 86 and s["max_sats"] == 9 and s["max_mph"] == 40 and s["mapped_limit_pct"] == 100
+    assert s["speed_check_mph"] is not None and s["speed_check_mph"] < 3

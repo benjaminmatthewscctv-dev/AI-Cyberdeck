@@ -141,6 +141,8 @@ class SpeedLimit(Attachment):
         "units": {"type": "select", "default": "mph", "options": ["mph", "km/h"], "label": "Units"},
         "over_margin": {"type": "number", "default": 5, "label": "Warn when over by"},
         "estimates": {"type": "bool", "default": True, "label": "Estimate unmapped limits from the road type"},
+        "log_trips": {"type": "bool", "default": True, "label": "Log drives for GPS testing",
+                      "help": "one line a second while the sign is up or the GPS has a lock; kept on the Pi for 30 days"},
     }
     poll_interval = 1.0
     default_seconds = 4
@@ -150,6 +152,8 @@ class SpeedLimit(Attachment):
         self.limits = SpeedLimits()
         self.info: dict = {}
         self.moving_until = 0.0
+        self.trip: TripLog | None = None
+        self.last_pos: tuple | None = None     # (time, lat, lon) of the previous fix, for the cross-check speed
 
     def _speed(self, ctx):
         g = ctx.gps
@@ -160,7 +164,9 @@ class SpeedLimit(Attachment):
     async def poll(self, ctx):
         g = ctx.gps
         if not g.get("fix") or g.get("lat") is None:
-            self.info = {"fix": False}
+            self.info = {"fix": False, "sats": g.get("visible") or g.get("sats") or 0}
+            self.last_pos = None
+            self._log(ctx, {})
             return
         lat, lon = float(g["lat"]), float(g["lon"])
         mph = float(g.get("mph") or 0)
@@ -173,9 +179,32 @@ class SpeedLimit(Attachment):
         info = self.limits.limit_for(m, "km/h" if self.s("units") == "km/h" else "mph")
         if info.get("estimated") and not self.s("estimates"):
             info.update(limit=None, estimated=False, source="no limit mapped")
+        now = time.time()
+        derived = None                                      # speed from how far the position moved: a cross-check
+        if self.last_pos and 0.5 < now - self.last_pos[0] < 5:
+            d = _metres(self.last_pos[1], self.last_pos[2], lat, lon)
+            derived = round(d / (now - self.last_pos[0]) / 0.44704, 1)
+        self.last_pos = (now, lat, lon)
         info.update(fix=True, speed=self._speed(ctx), roads_cached=len(self.limits.ways), map_error=self.limits.error,
-                    distance_m=round(m["dist"], 1) if m else None)
+                    distance_m=round(m["dist"], 1) if m else None, sats=g.get("sats"), derived_mph=derived)
         self.info = info
+        self._log(ctx, info)
+
+    def _log(self, ctx, info):
+        if not self.s("log_trips") or ctx.gps.get("simulated"):
+            return
+        if not (self.takeover(ctx) or ctx.gps.get("fix")):
+            if self.trip:
+                self.trip.close()
+                self.trip = None
+            return
+        if self.trip is None:
+            self.trip = TripLog(ctx.images_dir.parent / "trips")
+        g = ctx.gps
+        self.trip.write({"t": round(time.time(), 1), "fix": int(g.get("fix") or 0), "sats": g.get("sats"), "heard": g.get("visible"),
+                         "lat": g.get("lat"), "lon": g.get("lon"), "gps_mph": g.get("mph"), "course": g.get("course"),
+                         "derived_mph": info.get("derived_mph"), "limit": info.get("limit"), "estimated": info.get("estimated"),
+                         "road": info.get("road"), "road_dist_m": info.get("distance_m")})
 
     def takeover(self, ctx):
         mode = self.s("drive_mode")
@@ -184,7 +213,7 @@ class SpeedLimit(Attachment):
     def render(self, ctx):
         if not self.info.get("fix"):
             if self.s("drive_mode") == "on":
-                return Show([glyphs.speed_sign(None, None, no_fix=True)], seconds=1)
+                return Show([glyphs.speed_sign(None, None, no_fix=True, sats=self.info.get("sats"))], seconds=1)
             return None
         blink = int(time.time() * 2) % 2 == 1
         return Show([glyphs.speed_sign(self.info.get("limit"), self.info.get("speed"), estimated=bool(self.info.get("estimated")),
@@ -266,6 +295,68 @@ class Picture(Attachment):
             return None
         frames = load_image_frames(p)
         return Show(frames, fps=3 if len(frames) > 1 else 1, seconds=float(self.s("seconds") or 5))
+
+
+def _metres(lat1, lon1, lat2, lon2) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371000 * math.asin(math.sqrt(a))
+
+
+class TripLog:
+    """One JSON line a second, a file per drive (a new file after 10 minutes without a line). Files older than
+    30 days are deleted. The location history never leaves the Pi unless downloaded from the command center."""
+    KEEP_DAYS = 30
+
+    def __init__(self, directory: Path):
+        self.dir = Path(directory)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        cutoff = time.time() - self.KEEP_DAYS * 86400
+        for old in self.dir.glob("trip-*.jsonl"):
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        recent = sorted(self.dir.glob("trip-*.jsonl"))
+        if recent and time.time() - recent[-1].stat().st_mtime < 600:
+            self.path = recent[-1]                       # a short stop: carry on with the same drive
+        else:
+            self.path = self.dir / time.strftime("trip-%Y%m%d-%H%M%S.jsonl")
+        self.f = open(self.path, "a", buffering=1, encoding="utf-8")
+
+    def write(self, row: dict) -> None:
+        self.f.write(json.dumps(row) + "\n")
+
+    def close(self) -> None:
+        try:
+            self.f.close()
+        except Exception:
+            pass
+
+
+def trip_summary(path: Path) -> dict:
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    if not rows:
+        return {"name": path.name, "rows": 0}
+    fixes = [r for r in rows if r.get("fix")]
+    dist = 0.0
+    for a, b in zip(fixes, fixes[1:]):
+        if b["t"] - a["t"] < 5 and None not in (a.get("lat"), b.get("lat")):
+            dist += _metres(a["lat"], a["lon"], b["lat"], b["lon"])
+    first_fix = next((r["t"] for r in rows if r.get("fix")), None)
+    gaps = sum(1 for a, b in zip(rows, rows[1:]) if a.get("fix") and not b.get("fix"))
+    diffs = [abs(r["gps_mph"] - r["derived_mph"]) for r in fixes if r.get("derived_mph") is not None and r.get("gps_mph") is not None
+             and r["gps_mph"] > 5]
+    return {"name": path.name, "rows": len(rows), "start": rows[0]["t"], "end": rows[-1]["t"], "minutes": round((rows[-1]["t"] - rows[0]["t"]) / 60, 1),
+            "fix_pct": round(100 * len(fixes) / len(rows)), "time_to_fix_s": round(first_fix - rows[0]["t"]) if first_fix else None,
+            "lost_lock": gaps, "miles": round(dist / 1609.344, 2), "max_mph": max((r.get("gps_mph") or 0 for r in fixes), default=0),
+            "max_sats": max((r.get("sats") or 0 for r in rows), default=0),
+            "speed_check_mph": round(sum(diffs) / len(diffs), 1) if diffs else None,
+            "mapped_limit_pct": round(100 * sum(1 for r in fixes if r.get("limit") and not r.get("estimated")) / len(fixes)) if fixes else 0,
+            "size": path.stat().st_size}
 
 
 def load_image_frames(path: Path, limit: int = 120) -> list:

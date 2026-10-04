@@ -136,7 +136,7 @@ def scroll(text: str, color, step: int = 2) -> list[Image.Image]:
 
 
 def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = False, over_margin: float = 5,
-               blink: bool = False, no_fix: bool = False) -> Image.Image:
+               blink: bool = False, no_fix: bool = False, sats: int | None = None) -> Image.Image:
     """A US-style limit sign: white frame, the limit in large digits, your speed underneath.
     Amber frame and digits = the limit is estimated from the road type, not mapped. Red, blinking frame = over the limit."""
     img = blank()
@@ -146,9 +146,10 @@ def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = Fals
     frame = (255, 0, 0) if over else ((200, 120, 0) if estimated else (200, 200, 200))
     if not (over and blink):
         d.rectangle((0, 0, W - 1, H - 1), outline=frame)
-    if no_fix:
+    if no_fix:                                   # waiting for a lock: how many satellites are heard so far
         tiny(img, "GPS", 2, 3, (120, 120, 160))
-        tiny(img, "--", 4, 9, (120, 120, 160))
+        s = "--" if sats is None else f"S{min(int(sats), 99)}"
+        tiny(img, s, (W - tiny_width(s)) // 2, 9, (255, 170, 0) if sats else (120, 120, 160))
         return img
     num = "--" if limit is None else str(int(limit))
     color = (255, 170, 0) if estimated else (255, 255, 255)
