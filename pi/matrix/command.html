@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck Matrix</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --panel2:#1f2630; --line:#2a3340; --text:#e6edf3; --muted:#8b98a7;
+          --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --radius:14px; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:18px; margin:0; font-weight:700; flex:1; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:16px; padding:16px 20px 40px; max-width:1300px; margin:0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding:12px; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:16px; }
+  .panel h2 { font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 12px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:600; background:var(--panel2); }
+  .pill.ok { color:var(--ok); } .pill.warn { color:var(--warn); } .pill.bad { color:var(--bad); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  button, select, input, textarea { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  button { cursor:pointer; font-weight:600; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button.small { padding:4px 9px; font-size:13px; }
+  input[type=color] { padding:2px; width:44px; height:38px; }
+  input[type=range] { width:100%; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 4px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:0 0 auto; }
+  .grow { flex:1 1 160px !important; min-width:0; }
+  #preview { width:100%; aspect-ratio:1; image-rendering:pixelated; background:#000; border-radius:12px; display:block; }
+  .kv { display:grid; grid-template-columns: auto 1fr; gap:4px 12px; font-size:14px; }
+  .kv dt { color:var(--muted); } .kv dd { margin:0; font-variant-numeric:tabular-nums; }
+  .sign { display:flex; align-items:center; gap:16px; }
+  .sign .limit { width:84px; height:96px; border:4px solid #ddd; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#fff; color:#111; }
+  .sign .limit.est { border-color:var(--warn); }
+  .sign .limit small { font-size:10px; font-weight:700; letter-spacing:.05em; }
+  .sign .limit b { font-size:38px; line-height:1; }
+  .sign .speed { font-size:40px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .icons { display:grid; grid-template-columns: repeat(auto-fill, minmax(84px,1fr)); gap:8px; }
+  .att { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; background:var(--panel2); }
+  .att.off { opacity:.55; }
+  .att h3 { margin:0; font-size:15px; flex:1; }
+  .att .desc { color:var(--muted); font-size:13px; margin:4px 0 0; }
+  .att .settings { display:grid; grid-template-columns: repeat(auto-fill, minmax(190px,1fr)); gap:4px 12px; margin-top:8px; }
+  .att .status { font-size:12px; color:var(--muted); margin-top:6px; word-break:break-word; }
+  .err { color:var(--bad); font-size:13px; }
+  #pad { display:grid; grid-template-columns: repeat(16, 1fr); gap:2px; width:100%; max-width:420px; aspect-ratio:1; user-select:none; touch-action:none; }
+  #pad div { background:#111; border-radius:2px; }
+  .lib { display:grid; grid-template-columns: repeat(auto-fill, minmax(110px,1fr)); gap:10px; }
+  .lib .item { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px; text-align:center; font-size:12px; }
+  .lib img { width:64px; height:64px; image-rendering:pixelated; display:block; margin:4px auto; }
+  .muted { color:var(--muted); }
+  code { background:var(--panel2); padding:1px 5px; border-radius:5px; }
+  pre { background:#0b0f14; border:1px solid var(--line); border-radius:10px; padding:10px; overflow:auto; font-size:12.5px; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; display:none; z-index:10; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:var(--radius); max-width:420px; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deck Matrix</h1>
+  <span id="conn" class="pill"><span class="dot"></span><span>…</span></span>
+  <button class="small" id="tokenBtn" title="Change the access token">Token</button>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>Live</h2>
+      <canvas id="preview" width="16" height="16"></canvas>
+      <dl class="kv" style="margin-top:12px">
+        <dt>Showing</dt><dd id="showing">…</dd>
+        <dt>Display</dt><dd id="dispInfo">…</dd>
+        <dt>GPS</dt><dd id="gpsInfo">…</dd>
+        <dt>Climate</dt><dd id="climate">…</dd>
+      </dl>
+      <label for="bright">Brightness</label>
+      <input type="range" id="bright" min="5" max="100" step="5">
+      <div class="row" style="margin-top:12px">
+        <button id="idleBtn">Rotation</button>
+        <button id="offBtn">Dark</button>
+        <button id="clearBtn">Stop message</button>
+        <button id="repaintBtn" title="Redraw every pixel">Repaint</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Speed limit</h2>
+      <div class="sign">
+        <div class="limit" id="limitBox"><small>SPEED<br>LIMIT</small><b id="limitNum">--</b></div>
+        <div><div class="speed" id="speedNum">--</div><div class="muted" id="speedUnit">mph</div></div>
+      </div>
+      <dl class="kv" style="margin-top:12px">
+        <dt>Road</dt><dd id="road">…</dd>
+        <dt>Source</dt><dd id="source">…</dd>
+        <dt>Map</dt><dd id="mapInfo">…</dd>
+      </dl>
+      <details style="margin-top:12px">
+        <summary>Simulate a drive (testing indoors)</summary>
+        <div class="row" style="margin-top:8px">
+          <input id="simLat" class="grow" placeholder="latitude" value="34.7304">
+          <input id="simLon" class="grow" placeholder="longitude" value="-86.5861">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="simMph" type="number" style="width:90px" value="30" title="mph"> mph
+          <input id="simCourse" type="number" style="width:90px" value="0" title="heading in degrees"> °
+          <label style="margin:0"><input type="checkbox" id="simMove" checked> moving</label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="primary" id="simStart">Start</button>
+          <button id="simStop">Use real GPS</button>
+        </div>
+        <p class="muted" style="font-size:12px">Moves in a straight line along the heading. The display switches to the speed sign while "moving" is above the threshold in the Speed limit attachment.</p>
+      </details>
+    </div>
+  </section>
+
+  <section>
+    <div class="panel">
+      <h2>Send now</h2>
+      <div class="row">
+        <input id="msgText" class="grow" placeholder="Text to scroll" maxlength="500">
+        <input type="color" id="msgColor" value="#00ff88">
+        <select id="msgSpeed" title="Scroll speed"><option value="0.5">Slow</option><option value="1" selected>Normal</option><option value="1.5">Fast</option></select>
+        <button class="primary" id="msgSend">Send</button>
+      </div>
+      <label>Icons</label>
+      <div class="icons" id="icons"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Attachments</h2>
+      <p class="muted" style="margin-top:0">Everything in the rotation, in order. An attachment can also take over the display (the speed limit while driving). Add your own as Python files in <code>~/ledmatrix/custom/</code> on the Pi, then press Reload.</p>
+      <div id="atts"></div>
+      <div class="row" style="margin-top:8px">
+        <select id="addKind" class="grow"></select>
+        <button class="primary" id="addBtn">Add</button>
+        <button id="reloadBtn">Reload custom</button>
+      </div>
+      <div id="customErrors"></div>
+      <details style="margin-top:12px">
+        <summary>Writing a custom attachment</summary>
+<pre>~/ledmatrix/custom/countdown.py
+
+from datetime import date
+from attachments import Attachment, Show
+import glyphs
+
+class Countdown(Attachment):
+    kind = "countdown"
+    title = "Days until"
+    description = "Counts down to a date."
+    multiple = True
+    settings_schema = {
+        "date": {"type": "text", "default": "2026-12-25", "label": "Date (YYYY-MM-DD)"},
+        "color": {"type": "color", "default": "#ff3366", "label": "Colour"},
+    }
+
+    def render(self, ctx):          # ctx.gps, ctx.sensors, ctx.guardian
+        days = (date.fromisoformat(self.s("date")) - date.today()).days
+        img = glyphs.blank()
+        glyphs.tiny(img, str(days), 2, 5, glyphs.hex_color(self.s("color")))
+        return Show([img], seconds=5)</pre>
+      </details>
+    </div>
+
+    <div class="panel">
+      <h2>Pictures</h2>
+      <div class="row">
+        <input type="file" id="imgFile" accept="image/png,image/gif,image/jpeg" class="grow">
+        <button class="primary" id="imgUpload">Upload</button>
+      </div>
+      <p class="muted" style="font-size:12px">Shrunk to 16×16. Animated GIFs play at 3 frames a second.</p>
+      <div class="lib" id="lib"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Draw</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input type="color" id="padColor" value="#ff0040">
+        <button id="padErase">Eraser</button>
+        <button id="padClear">Clear</button>
+        <button class="primary" id="padSend">Show on display</button>
+        <button id="padSave">Save as picture</button>
+      </div>
+      <div id="pad"></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<dialog id="tokenDlg">
+  <form method="dialog">
+    <h3 style="margin-top:0">Access token</h3>
+    <p class="muted">On the Pi: <code>cat ~/ledmatrix/token.txt</code></p>
+    <input id="tokenInput" style="width:100%" autocomplete="off">
+    <div class="row" style="margin-top:12px; justify-content:flex-end"><button value="cancel">Cancel</button><button class="primary" value="ok" id="tokenSave">Save</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v === true) e.setAttribute(k, ""); else if (v !== false && v != null) e.setAttribute(k, v); } for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k)); return e; };
+  const params = new URLSearchParams(location.search);
+  if (params.get("token")) { try { localStorage.setItem("matrixToken", params.get("token")); } catch {} history.replaceState(null, "", location.pathname); }
+  let tok = ""; try { tok = localStorage.getItem("matrixToken") || ""; } catch {}
+  let state = null;
+
+  function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2600); }
+  function askToken() { $("#tokenInput").value = tok; $("#tokenDlg").showModal(); }
+  $("#tokenDlg").addEventListener("close", () => { if ($("#tokenDlg").returnValue === "ok") { tok = $("#tokenInput").value.trim(); try { localStorage.setItem("matrixToken", tok); } catch {} refresh(); } });
+  $("#tokenBtn").onclick = askToken;
+
+  async function api(path, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {}, tok ? { Authorization: "Bearer " + tok } : {});
+    let body = opts.body;
+    if (body && !(body instanceof Blob) && typeof body !== "string") { body = JSON.stringify(body); headers["content-type"] = "application/json"; }
+    const r = await fetch(path, { method: opts.method || (body ? "POST" : "GET"), headers, body });
+    if (r.status === 401) { askToken(); throw new Error("Token needed"); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
+    return data;
+  }
+  const act = (fn, done) => async (...a) => { try { await fn(...a); if (done) toast(done); refresh(); } catch (e) { toast(e.message); } };
+
+  // ---------------------------------------------------------- live preview
+  const cv = $("#preview"), cx = cv.getContext("2d");
+  async function frame() {
+    try { const d = await api("/api/frame"); const img = cx.createImageData(16, 16); d.pixels.forEach((p, i) => { img.data.set([p[0], p[1], p[2], 255], i * 4); }); cx.putImageData(img, 0, 0); } catch {}
+  }
+
+  // ---------------------------------------------------------- state
+  function fmtAgo(ts) { if (!ts) return "never"; const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h"; }
+  async function refresh() {
+    try { state = await api("/api/state"); } catch { return; }
+    const d = state.display, g = state.gps || {};
+    const c = $("#conn"); c.className = "pill " + (d.connected ? "ok" : "bad"); c.lastChild.textContent = d.connected ? "Display connected" : "Display offline";
+    $("#showing").textContent = state.showing;
+    $("#dispInfo").textContent = d.connected ? `${d.address}, up ${fmtAgo(d.connected_since)}` : (d.error || "waiting");
+    $("#gpsInfo").textContent = g.simulated ? `simulated ${(+g.lat).toFixed(5)}, ${(+g.lon).toFixed(5)}` : g.fix ? `lock, ${g.sats} satellites` : `no lock (${g.visible ?? 0} satellites heard)`;
+    const t = state.sensors.temperature; $("#climate").textContent = t == null ? "no reading" : `${Math.round(t * 9 / 5 + 32)}°F / ${Math.round(t)}°C, ${Math.round(state.sensors.humidity || 0)}%`;
+    if (document.activeElement !== $("#bright")) $("#bright").value = Math.round((d.brightness || .35) * 100);
+    // speed
+    const sp = (state.attachments.items.find(i => i.kind === "speed") || {}).status || {};
+    $("#limitNum").textContent = sp.limit ?? "--"; $("#limitBox").classList.toggle("est", !!sp.estimated);
+    $("#speedNum").textContent = sp.speed == null ? "--" : Math.round(sp.speed); $("#speedUnit").textContent = sp.units || "mph";
+    $("#road").textContent = sp.fix ? (sp.road || "not near a road") + (sp.distance_m != null ? ` (${sp.distance_m} m)` : "") : "waiting for a GPS lock";
+    $("#source").textContent = sp.source || "–";
+    $("#mapInfo").textContent = sp.fix ? `${sp.roads_cached || 0} roads loaded${sp.map_error ? " · " + sp.map_error : ""}${sp.takeover ? " · on screen" : ""}` : "–";
+    renderIcons(); renderAtts(); renderLib();
+  }
+
+  // ---------------------------------------------------------- controls
+  $("#bright").onchange = act(() => api("/api/brightness", { body: { value: $("#bright").value / 100 } }), "Brightness set");
+  $("#idleBtn").onclick = act(() => api("/api/mode", { body: { mode: "idle" } }), "Rotation");
+  $("#offBtn").onclick = act(() => api("/api/mode", { body: { mode: "off" } }), "Display dark");
+  $("#clearBtn").onclick = act(() => api("/api/clear", { body: {} }), "Message stopped");
+  $("#repaintBtn").onclick = act(() => api("/api/repaint", { body: {} }), "Repainting");
+  $("#msgSend").onclick = act(() => api("/api/text", { body: { text: $("#msgText").value, color: $("#msgColor").value, speed: +$("#msgSpeed").value } }), "Sent");
+  $("#msgText").addEventListener("keydown", e => { if (e.key === "Enter") $("#msgSend").click(); });
+  $("#simStart").onclick = act(() => api("/api/gps/simulate", { body: { lat: +$("#simLat").value, lon: +$("#simLon").value, mph: +$("#simMph").value, course: +$("#simCourse").value, move: $("#simMove").checked } }), "Simulating");
+  $("#simStop").onclick = act(() => api("/api/gps/simulate", { body: { off: true } }), "Real GPS");
+
+  let iconsDone = false;
+  function renderIcons() {
+    if (iconsDone || !state) return; iconsDone = true;
+    $("#icons").replaceChildren(...state.icons.map(n => el("button", { onclick: act(() => api("/api/icon", { body: { name: n, seconds: 10 } }), "Showing " + n) }, n)));
+  }
+
+  // ---------------------------------------------------------- attachments
+  let attsSig = "";
+  function settingInput(item, key, spec) {
+    const v = item.settings[key] ?? spec.default;
+    const save = val => act(() => api(`/api/attachments/${item.id}`, { body: { settings: { [key]: val } } }), "Saved")();
+    let input;
+    if (spec.type === "bool") input = el("input", { type: "checkbox", checked: !!v, onchange: e => save(e.target.checked) });
+    else if (spec.type === "color") input = el("input", { type: "color", value: v || "#ffffff", onchange: e => save(e.target.value) });
+    else if (spec.type === "select") input = el("select", { onchange: e => save(e.target.value) }, ...(spec.options || []).map(o => el("option", { value: o, selected: o === v }, o)));
+    else if (spec.type === "number") input = el("input", { type: "number", value: v, style: "width:100%", onchange: e => save(+e.target.value) });
+    else if (spec.type === "image") input = el("select", { onchange: e => save(e.target.value) }, el("option", { value: "" }, "(choose)"), ...state.images.map(i => el("option", { value: i.name, selected: i.name === v }, i.name)));
+    else input = el("input", { value: v ?? "", style: "width:100%", onchange: e => save(e.target.value) });
+    return el("div", {}, el("label", {}, spec.label || key), input, spec.help ? el("div", { class: "muted", style: "font-size:12px" }, spec.help) : null);
+  }
+  function statusLine(s) {
+    if (!s || !Object.keys(s).length) return null;
+    return el("div", { class: "status" }, Object.entries(s).filter(([k, v]) => v !== null && v !== "" && typeof v !== "object").map(([k, v]) => `${k}: ${v}`).join(" · "));
+  }
+  function renderAtts() {
+    const a = state.attachments;
+    const sig = JSON.stringify([a.items.map(i => [i.id, i.enabled, i.seconds, i.settings]), a.kinds.map(k => k.kind), state.images.map(i => i.name)]);
+    // statuses change every second: refresh only those unless the structure changed
+    if (sig === attsSig) { a.items.forEach(i => { const box = document.getElementById("st-" + i.id); if (box) box.replaceChildren(...[statusLine(i.status), i.error ? el("div", { class: "err" }, i.error) : null].filter(Boolean)); }); return; }
+    attsSig = sig;
+    const kinds = Object.fromEntries(a.kinds.map(k => [k.kind, k]));
+    const ids = a.items.map(i => i.id);
+    const move = (id, d) => { const i = ids.indexOf(id), j = i + d; if (j < 0 || j >= ids.length) return; const n = ids.slice(); [n[i], n[j]] = [n[j], n[i]]; act(() => api("/api/attachments-order", { body: { ids: n } }))(); };
+    $("#atts").replaceChildren(...a.items.map((it, idx) => {
+      const k = kinds[it.kind] || { settings: {}, description: "" };
+      return el("div", { class: "att" + (it.enabled ? "" : " off") },
+        el("div", { class: "row" },
+          el("input", { type: "checkbox", checked: it.enabled, title: "In the rotation", onchange: e => act(() => api(`/api/attachments/${it.id}`, { body: { enabled: e.target.checked } }))() }),
+          el("h3", {}, it.title, it.id !== it.kind ? el("span", { class: "muted", style: "font-weight:400" }, "  " + it.id) : null, k.custom ? el("span", { class: "pill", style: "margin-left:8px" }, "custom") : null),
+          el("input", { type: "number", min: 1, max: 600, value: it.seconds, style: "width:72px", title: "Seconds in the rotation", onchange: e => act(() => api(`/api/attachments/${it.id}`, { body: { seconds: +e.target.value } }))() }), "s",
+          el("button", { class: "small", onclick: () => move(it.id, -1), disabled: idx === 0 }, "↑"),
+          el("button", { class: "small", onclick: () => move(it.id, 1), disabled: idx === ids.length - 1 }, "↓"),
+          el("button", { class: "small", onclick: act(() => api(`/api/attachments/${it.id}/show`, { body: {} }), "Showing") }, "Show"),
+          el("button", { class: "small danger", onclick: () => { if (confirm(`Remove ${it.title}?`)) act(() => api(`/api/attachments/${it.id}`, { method: "DELETE" }), "Removed")(); } }, "Remove")),
+        el("p", { class: "desc" }, k.description),
+        Object.keys(k.settings || {}).length ? el("div", { class: "settings" }, ...Object.entries(k.settings).map(([key, spec]) => settingInput(it, key, spec))) : null,
+        el("div", { id: "st-" + it.id }, statusLine(it.status), it.error ? el("div", { class: "err" }, it.error) : null));
+    }));
+    const present = new Set(a.items.map(i => i.kind));
+    $("#addKind").replaceChildren(...a.kinds.filter(k => k.multiple || !present.has(k.kind)).map(k => el("option", { value: k.kind }, k.title + (k.custom ? " (custom)" : ""))));
+    const errs = Object.entries(a.custom_errors || {});
+    $("#customErrors").replaceChildren(...errs.map(([f, e]) => el("div", { class: "err" }, `${f}: ${e}`)));
+  }
+  $("#addBtn").onclick = act(() => api("/api/attachments", { body: { kind: $("#addKind").value } }), "Added");
+  $("#reloadBtn").onclick = act(async () => { const r = await api("/api/attachments-reload", { body: {} }); attsSig = ""; if (Object.keys(r.custom_errors || {}).length) throw new Error("Some custom attachments failed to load"); }, "Reloaded");
+
+  // ---------------------------------------------------------- pictures
+  let libSig = "";
+  function renderLib() {
+    const sig = state.images.map(i => i.name + i.size).join();
+    if (sig === libSig) return; libSig = sig;
+    $("#lib").replaceChildren(...state.images.map(i => {
+      const img = el("img", { alt: i.name });
+      fetch("/api/images/" + encodeURIComponent(i.name), { headers: tok ? { Authorization: "Bearer " + tok } : {} }).then(r => r.blob()).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+      return el("div", { class: "item" }, img, el("div", {}, i.name),
+        el("div", { class: "row", style: "justify-content:center; margin-top:4px" },
+          el("button", { class: "small", onclick: act(() => api(`/api/images/${encodeURIComponent(i.name)}/show`, { body: { seconds: 15 } }), "Showing") }, "Show"),
+          el("button", { class: "small", title: "Add to the rotation", onclick: act(() => api("/api/attachments", { body: { kind: "picture", settings: { image: i.name } } }), "Added to rotation") }, "+"),
+          el("button", { class: "small danger", onclick: act(() => api(`/api/images/${encodeURIComponent(i.name)}`, { method: "DELETE" }), "Deleted") }, "×")));
+    }));
+  }
+  $("#imgUpload").onclick = act(async () => {
+    const f = $("#imgFile").files[0]; if (!f) throw new Error("Choose an image first");
+    await api("/api/images?name=" + encodeURIComponent(f.name), { body: f, headers: { "content-type": f.type || "image/png" } });
+    $("#imgFile").value = "";
+  }, "Uploaded");
+
+  // ---------------------------------------------------------- draw pad
+  const pad = $("#pad"), cells = [], pix = Array.from({ length: 256 }, () => [0, 0, 0]);
+  let painting = false, erase = false;
+  const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  for (let i = 0; i < 256; i++) { const c = el("div"); c.dataset.i = i; cells.push(c); pad.append(c); }
+  function paint(e) { const t = document.elementFromPoint(e.clientX, e.clientY); if (!t || t.parentNode !== pad) return; const i = +t.dataset.i; pix[i] = erase ? [0, 0, 0] : hexToRgb($("#padColor").value); t.style.background = erase ? "#111" : $("#padColor").value; }
+  pad.addEventListener("pointerdown", e => { painting = true; pad.setPointerCapture(e.pointerId); paint(e); });
+  pad.addEventListener("pointermove", e => { if (painting) paint(e); });
+  pad.addEventListener("pointerup", () => painting = false);
+  $("#padErase").onclick = () => { erase = !erase; $("#padErase").classList.toggle("primary", erase); };
+  $("#padColor").oninput = () => { erase = false; $("#padErase").classList.remove("primary"); };
+  $("#padClear").onclick = () => { pix.forEach(p => p.fill(0)); cells.forEach(c => c.style.background = "#111"); };
+  $("#padSend").onclick = act(() => api("/api/pixels", { body: { pixels: pix, seconds: 30 } }), "On the display");
+  $("#padSave").onclick = act(async () => {
+    const c = document.createElement("canvas"); c.width = c.height = 16; const x = c.getContext("2d"); const d = x.createImageData(16, 16);
+    pix.forEach((p, i) => d.data.set([...p, 255], i * 4)); x.putImageData(d, 0, 0);
+    const blob = await new Promise(r => c.toBlob(r, "image/png"));
+    const name = prompt("Name for this picture", "drawing"); if (!name) return;
+    await api("/api/images?name=" + encodeURIComponent(name), { body: blob, headers: { "content-type": "image/png" } });
+  }, "Saved");
+
+  refresh(); frame();
+  setInterval(refresh, 1500); setInterval(frame, 700);
+})();
+</script>
+</body>
+</html>
