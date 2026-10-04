@@ -45,6 +45,12 @@ CHAR = "0000ffd1-0000-1000-8000-00805f9b34fb"
 NAME = "MI Matrix Display"
 PORT = int(os.environ.get("MATRIX_PORT", "8095"))
 W = H = 16
+# Drawing uses "graffiti" mode: one 10-byte command per pixel, which fits in a single Bluetooth packet (this display
+# negotiates the minimum 23-byte MTU, so the 100-byte "picture" packets arrive split and garble colours or crash it).
+# Only changed pixels are sent, plus a few unchanged ones per frame so a lost command repairs itself.
+PIXEL_GAP_S = 0.004          # offe/mi-led-display measured ~360 pixels a second as reliable
+HEAL_PER_FRAME = 12
+MAX_FPS = 3.0
 BLACK = (0, 0, 0)
 
 
@@ -157,10 +163,19 @@ def scale(img: Image.Image, brightness: float) -> Image.Image:
     return img.point(lambda v: int(v * brightness))
 
 
-def frame_bytes(img: Image.Image) -> list[bytes]:
+def pixels_of(img: Image.Image) -> list[tuple[int, int, int]]:
     img = img.convert("RGB").resize((W, H)) if img.size != (W, H) else img.convert("RGB")
-    raw = img.tobytes()                       # R,G,B per pixel, row by row: the order the display wants
-    return [bytes([0xBC, 0x0F, b + 1]) + raw[b * 96:(b + 1) * 96] + b"\x55" for b in range(8)]
+    raw = img.tobytes()                       # R,G,B per pixel, row by row from the top left: the display's order
+    return [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
+
+
+def pixel_command(i: int, r: int, g: int, b: int) -> bytes:
+    """Graffiti-mode pixel: BC 01 01 00 <index> R G B <index+1, or FF for index 0> 55."""
+    end = 0xFF if i == 0 else (i + 1) % 256
+    return bytes([0xBC, 0x01, 0x01, 0x00, i, r, g, b, end, 0x55])
+
+
+INIT = ["bcff010055", "bc00010155", "bc000d0d55"]    # power on, then graffiti mode
 
 
 # ---------------------------------------------------------------- display link
@@ -169,7 +184,8 @@ class Display:
         self.cfg = cfg
         self.client: BleakClient | None = None
         self.address = cfg.get("address", "")
-        self.last: list[bytes] | None = None
+        self.shown: list | None = None         # what the display is believed to show, pixel by pixel
+        self.heal_at = 0
         self.error = ""
         self.frames = 0
 
@@ -199,21 +215,30 @@ class Display:
             await self.client._acquire_mtu()            # BlueZ: learn the negotiated size instead of assuming 23
         except Exception:
             pass
-        # the characteristic only takes write-without-response
-        await self.client.write_gatt_char(CHAR, bytes.fromhex("bc0ff1080855"), response=False)     # picture mode
-        self.last = None
-        log.info("connected to %s (mtu %s)", addr, self.client.mtu_size)
+        for cmd in INIT:                               # the characteristic only takes write-without-response
+            await self.client.write_gatt_char(CHAR, bytes.fromhex(cmd), response=False)
+            await asyncio.sleep(0.2)
+        self.shown = None                              # unknown: the first frame is drawn in full
+        log.info("connected to %s", addr)
         return self.client
 
     async def show(self, img: Image.Image) -> None:
-        packets = frame_bytes(scale(img, float(self.cfg.get("brightness", 0.35))))
-        if packets == self.last:
-            return
+        want = pixels_of(scale(img, float(self.cfg.get("brightness", 0.35))))
         c = await self.connected()
-        for p in packets:
-            await c.write_gatt_char(CHAR, p, response=False)
-            await asyncio.sleep(0.012)
-        self.last = packets
+        if self.shown is None:
+            todo = list(range(W * H))
+        else:
+            todo = [i for i in range(W * H) if want[i] != self.shown[i]]
+            for _ in range(HEAL_PER_FRAME):            # a few unchanged pixels again: lost commands repair themselves
+                self.heal_at = (self.heal_at + 1) % (W * H)
+                if self.heal_at not in todo:
+                    todo.append(self.heal_at)
+        shown = list(self.shown or [None] * (W * H))
+        for i in todo:
+            await c.write_gatt_char(CHAR, pixel_command(i, *want[i]), response=False)
+            shown[i] = want[i]
+            await asyncio.sleep(PIXEL_GAP_S)
+        self.shown = shown
         self.frames += 1
         self.error = ""
 
@@ -235,9 +260,9 @@ class State:
 
 def scroll_frames(text: str, color, speed: float = 1.0) -> tuple[list[Image.Image], float]:
     strip = text_strip(text, color)
-    step = 1
+    step = 2                                  # 2 px per frame: readable at the display's ~3 frames a second
     frames = [strip.crop((x, 0, x + W, H)) for x in range(0, strip.width - W + 1, step)]
-    return frames, 8.0 * max(0.25, min(speed, 4.0))
+    return frames, min(MAX_FPS, 3.0 * max(0.25, min(speed, 4.0)))
 
 
 def idle_frames(cfg: dict, st: State) -> list[tuple[Image.Image, float]]:
@@ -288,7 +313,7 @@ async def poll_sources(cfg: dict, st: State):
 
 
 async def render_loop(cfg: dict, st: State, disp: Display):
-    idle_i, idle_until, backoff = 0, 0.0, 2.0
+    idle_i, idle_until, backoff, idle_img = 0, 0.0, 2.0, None
     while True:
         try:
             now = time.time()
@@ -297,14 +322,16 @@ async def render_loop(cfg: dict, st: State, disp: Display):
                 await disp.show(icon("warning"))
                 await asyncio.sleep(1.5)
                 for f in frames:
+                    t0 = time.time()
                     await disp.show(f)
-                    await asyncio.sleep(1 / fps)
+                    await asyncio.sleep(max(0.05, 1 / fps - (time.time() - t0)))
                 continue
             m = st.message
             if m and now < m["until"]:
                 for f in m["frames"]:
+                    t0 = time.time()
                     await disp.show(f)
-                    await asyncio.sleep(1 / m["fps"])
+                    await asyncio.sleep(max(0.05, 1 / m["fps"] - (time.time() - t0)))
                     if st.message is not m or (st.alert and time.time() < st.alert["until"]):
                         break
                 continue
@@ -313,12 +340,12 @@ async def render_loop(cfg: dict, st: State, disp: Display):
                 await disp.show(Image.new("RGB", (W, H)))
                 await asyncio.sleep(1)
                 continue
-            if now >= idle_until:
+            if now >= idle_until or idle_img is None:
                 frames = idle_frames(cfg, st)
                 idle_i = (idle_i + 1) % len(frames)
-                img, secs = frames[idle_i]
-                await disp.show(img)
+                idle_img, secs = frames[idle_i]
                 idle_until = now + secs
+            await disp.show(idle_img)
             await asyncio.sleep(0.5)
             backoff = 2.0
         except Exception as exc:
@@ -407,7 +434,7 @@ def make_handler(loop, cfg, st: State, disp: Display, tok: str):
                             break
                         if i >= 120:
                             break
-                    st.set_message(frames, secs, 6 if len(frames) > 1 else 1, "image")
+                    st.set_message(frames, secs, MAX_FPS if len(frames) > 1 else 1, "image")
                 elif path == "/mode":
                     if body.get("mode") not in ("idle", "off"):
                         return self._send(400, {"error": "mode is idle or off"})
@@ -415,7 +442,6 @@ def make_handler(loop, cfg, st: State, disp: Display, tok: str):
                 elif path == "/brightness":
                     cfg["brightness"] = max(0.05, min(1.0, float(body.get("value", 0.35))))
                     CONFIG.write_text(json.dumps(cfg, indent=2))
-                    disp.last = None
                 else:
                     return self._send(404, {"error": "not found"})
             except Exception as exc:
@@ -433,7 +459,8 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(loop, cfg, st, disp, tok))
     Thread(target=srv.serve_forever, daemon=True).start()
     log.info("matrixd on :%d", PORT)
-    st.set_message(scroll_frames("DECK ONLINE", (0, 200, 255))[0], 4, 8, "text")
+    frames, fps = scroll_frames("DECK ONLINE", (0, 200, 255))
+    st.set_message(frames, len(frames) / fps, fps, "text")
     loop.create_task(poll_sources(cfg, st))
     loop.run_until_complete(render_loop(cfg, st, disp))
 
