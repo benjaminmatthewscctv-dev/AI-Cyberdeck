@@ -1,0 +1,14 @@
+[Unit]
+Description=Roadwatch: license plate reader (ALPR / Flock) awareness - map warnings, radio signatures, GPS log
+After=bluetooth.target network-online.target matrixd.service
+Wants=bluetooth.target
+
+[Service]
+User=techup-dev0
+WorkingDirectory=/home/techup-dev0/roadwatch-code
+ExecStart=/home/techup-dev0/ledmatrix/venv/bin/python /home/techup-dev0/roadwatch-code/roadwatch.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

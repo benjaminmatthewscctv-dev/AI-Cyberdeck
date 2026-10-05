@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadwatch</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root { --bg: #f6f6f4; --fg: #1b1b1b; --muted: #666; --card: #fff; --line: #ddd; --accent: #ff7a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141414; --fg: #eee; --muted: #9a9a9a; --card: #1f1f1f; --line: #333; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+  header { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; }
+  .stat { color: var(--muted); }
+  .stat b { color: var(--fg); }
+  #map { height: 60vh; min-height: 320px; }
+  main { padding: 12px 16px; display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .k-map { color: #ff7a00; } .k-ble, .k-wifi { color: #d000a8; } .k-ir { color: #e02020; }
+  button, select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Roadwatch</h1>
+  <span class="stat">GPS <b id="gps">-</b></span>
+  <span class="stat">Cameras mapped nearby <b id="cached">-</b></span>
+  <span class="stat">Detections <b id="counts">-</b></span>
+  <span class="stat">Radios <b id="radios">-</b></span>
+</header>
+<div id="map"></div>
+<main>
+  <div class="card row">
+    <button id="test">Test matrix warning</button>
+    <label><input type="checkbox" id="alerts"> Warnings on the matrix</label>
+    <label>Least certain radio match to warn about
+      <select id="level"><option>low</option><option>medium</option><option>high</option></select></label>
+    <a id="export" href="#">Export detections (GeoJSON)</a>
+  </div>
+  <div class="card scroll">
+    <table><thead><tr><th>Time</th><th>What</th><th>Where</th><th>Detail</th></tr></thead><tbody id="events"></tbody></table>
+  </div>
+</main>
+<script>
+  // the deck token: from #token=... once, then remembered on this device
+  let tok = "";
+  try {
+    const m = location.hash.match(/token=([^&]+)/);
+    if (m) { localStorage.setItem("roadwatchToken", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname); }
+    tok = localStorage.getItem("roadwatchToken") || "";
+  } catch {}
+  const auth = tok ? { Authorization: "Bearer " + tok } : {};
+  const api = (p, opt = {}) => fetch(p, { ...opt, headers: { ...auth, "content-type": "application/json", ...(opt.headers || {}) } })
+    .then(r => { if (r.status === 401) throw new Error("token"); return r.json(); });
+
+  const map = L.map("map").setView([34.73, -86.59], 12);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  const camLayer = L.layerGroup().addTo(map), evLayer = L.layerGroup().addTo(map);
+  let me = null, centred = false;
+  const colour = { map: "#ff7a00", ble: "#d000a8", wifi: "#d000a8", ir: "#e02020" };
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function describe(e) {
+    const d = e.detail || {};
+    if (e.kind === "map") return `ALPR ${d.distance_m} m ahead${d.manufacturer ? " · " + d.manufacturer : ""}${d.operator ? " · " + d.operator : ""}`;
+    if (e.kind === "ble") return `${d.name || d.address} (${d.rssi} dBm) · ${(d.reasons || []).join(", ")}`;
+    if (e.kind === "wifi") return `${d.ssid || d.bssid} · ${(d.reasons || []).join(", ")}`;
+    return JSON.stringify(d);
+  }
+
+  async function refresh() {
+    try {
+      const s = await api("/api/state");
+      document.getElementById("gps").textContent = s.gps.lat == null ? "no fix" : `${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} · ${s.gps.mph} mph${s.gps.simulated ? " (sim)" : ""}`;
+      document.getElementById("cached").textContent = s.cameras_cached + (s.map_error ? " (map offline)" : "");
+      document.getElementById("counts").textContent = Object.entries(s.counts).map(([k, v]) => `${k} ${v}`).join(" · ");
+      document.getElementById("radios").textContent = `BLE ${s.radios.ble} · Wi-Fi ${s.radios.wifi} · IR ${s.radios.ir}`;
+      document.getElementById("alerts").checked = !!s.config.matrix_alerts;
+      document.getElementById("level").value = s.config.min_level;
+      if (s.gps.lat != null) {
+        const ll = [s.gps.lat, s.gps.lon];
+        if (!me) me = L.circleMarker(ll, { radius: 7, color: "#0a84ff", fillOpacity: 1 }).addTo(map); else me.setLatLng(ll);
+        if (!centred) { map.setView(ll, 14); centred = true; }
+      }
+      const ev = (await api("/api/events")).events.reverse();
+      evLayer.clearLayers();
+      document.getElementById("events").innerHTML = ev.slice(0, 200).map(e =>
+        `<tr><td>${esc(e.time)}</td><td class="k-${esc(e.kind)}">${esc(e.kind)} · ${esc(e.level)}</td>` +
+        `<td>${e.lat == null ? "no fix" : e.lat.toFixed(5) + ", " + e.lon.toFixed(5)}</td><td>${esc(describe(e))}</td></tr>`).join("");
+      ev.filter(e => e.lat != null).forEach(e =>
+        L.circleMarker([e.lat, e.lon], { radius: 6, color: colour[e.kind] || "#888" }).bindPopup(`${esc(e.time)}<br>${esc(describe(e))}`).addTo(evLayer));
+    } catch (err) {
+      if (String(err).includes("token")) {
+        const t = prompt("Deck token (from E:\\Guardian\\Deck Matrix link.txt)");
+        if (t) { try { localStorage.setItem("roadwatchToken", t.trim()); } catch {} location.reload(); }
+      }
+    }
+  }
+
+  async function loadCameras() {
+    const c = map.getCenter();
+    try {
+      const r = await api(`/api/cameras?lat=${c.lat}&lon=${c.lng}&r=8000`);
+      camLayer.clearLayers();
+      r.cameras.forEach(k => L.circleMarker([k.lat, k.lon], { radius: 4, color: "#ff7a00", fillOpacity: .6 })
+        .bindPopup(esc(k.tags?.manufacturer || k.tags?.brand || "ALPR") + (k.tags?.operator ? "<br>" + esc(k.tags.operator) : "")).addTo(camLayer));
+    } catch {}
+  }
+
+  map.on("moveend", loadCameras);
+  document.getElementById("test").onclick = () => api("/api/test-alert", { method: "POST", body: "{}" });
+  document.getElementById("alerts").onchange = e => api("/api/config", { method: "POST", body: JSON.stringify({ matrix_alerts: e.target.checked }) });
+  document.getElementById("level").onchange = e => api("/api/config", { method: "POST", body: JSON.stringify({ min_level: e.target.value }) });
+  document.getElementById("export").onclick = async ev => {
+    ev.preventDefault();
+    const r = await fetch("/api/events.geojson", { headers: auth });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await r.blob()), download: "roadwatch-events.geojson" });
+    a.click();
+  };
+  refresh(); loadCameras();
+  setInterval(refresh, 3000);
+</script>
+</body>
+</html>
