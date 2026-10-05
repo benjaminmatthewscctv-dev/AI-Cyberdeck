@@ -242,11 +242,15 @@ def test_trip_log_and_summary(tmp_path):
     assert any(p == (255, 170, 0) for p in glyphs.pixels_of(sign))       # "S3" in amber
     lat = 34.7300
     base = time.time()                                                   # fixes a second apart, starting now
-    for i in range(6):                                                   # north along Main St at ~40 mph (17.9 m/s), a fix a second
-        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11, "fix_t": base + i}
+    # north along Main St at 40 mph (17.9 m/s), polled every second, but positions arrive unevenly the way the module
+    # delivers them: sometimes a poll sees no new position, sometimes two seconds of movement at once
+    pattern = [1, 0, 2, 1, 1, 0, 2, 1]
+    t = base
+    for step in pattern:
+        lat += step * 17.9 / 110540
+        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11, "fix_t": t}
         asyncio.run(a.poll(ctx))
-        lat += 17.9 / 110540
-    asyncio.run(a.poll(ctx))                                             # polled again before a new fix: same answer, no spike
+        t += 1.0
     assert a.info["derived_mph"] is not None and abs(a.info["derived_mph"] - 40) < 3
     ctx.gps = {"fix": 1, "lat": 34.73, "lon": -86.586, "mph": 30, "simulated": True}
     asyncio.run(a.poll(ctx))                                             # simulated drives are never logged
@@ -254,7 +258,7 @@ def test_trip_log_and_summary(tmp_path):
     files = list((tmp_path / "trips").glob("trip-*.jsonl"))
     assert len(files) == 1
     s = att.trip_summary(files[0])
-    assert s["rows"] == 8 and s["fix_pct"] == 88 and s["max_sats"] == 9 and s["max_mph"] == 40 and s["mapped_limit_pct"] == 100
+    assert s["rows"] == 9 and s["fix_pct"] == 89 and s["max_sats"] == 9 and s["max_mph"] == 40 and s["mapped_limit_pct"] == 100
     assert s["speed_check_mph"] is not None and s["speed_check_mph"] < 3
 
 

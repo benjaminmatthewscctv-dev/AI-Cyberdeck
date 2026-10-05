@@ -22,6 +22,7 @@ An attachment can also take over the display (takeover() -> True), as the speed 
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import importlib.util
 import json
 import logging
@@ -155,7 +156,7 @@ class SpeedLimit(Attachment):
         self.trip: TripLog | None = None
         self.last_fix_at = 0.0
         self.search_since = time.time()
-        self.last_pos: tuple | None = None     # (time, lat, lon) of the previous fix, for the cross-check speed
+        self.track: deque = deque()            # (time, lat, lon) each time the position changed, last ~6 s
 
     def _speed(self, ctx):
         g = ctx.gps
@@ -171,7 +172,7 @@ class SpeedLimit(Attachment):
         stale = g.get("fix_t") is not None and not g.get("simulated") and time.time() - float(g["fix_t"]) > 5
         if not g.get("fix") or g.get("lat") is None or stale:
             self.info = {"fix": False, "sats": g.get("visible") or g.get("sats") or 0}
-            self.last_pos = None
+            self.track.clear()
             self._log(ctx, {})
             return
         lat, lon = float(g["lat"]), float(g["lon"])
@@ -185,15 +186,18 @@ class SpeedLimit(Attachment):
         info = self.limits.limit_for(m, "km/h" if self.s("units") == "km/h" else "mph")
         if info.get("estimated") and not self.s("estimates"):
             info.update(limit=None, estimated=False, source="no limit mapped")
-        # speed from how far the position moved between two GPS fixes, timed by when each fix arrived (not by
-        # this once-a-second poll, which can see two fixes or none in a second): a cross-check of the GPS speed
-        fix_t = float(g.get("fix_t") or time.time())
-        derived = self.info.get("derived_mph") if self.last_pos and fix_t == self.last_pos[0] else None
-        if self.last_pos and 0.2 < fix_t - self.last_pos[0] < 5:
-            d = _metres(self.last_pos[1], self.last_pos[2], lat, lon)
-            derived = round(d / (fix_t - self.last_pos[0]) / 0.44704, 1)
-        if not self.last_pos or fix_t != self.last_pos[0]:
-            self.last_pos = (fix_t, lat, lon)
+        # A cross-check of the GPS speed: distance along the positions over the last ~5 seconds. Positions arrive
+        # irregularly (two in a second, then none for most of one) and the worker's fix time is its read time, so
+        # any one-second comparison swings between 0 and twice the speed; a 5-second window evens that out.
+        now = float(g.get("fix_t") or time.time())
+        if not self.track or (lat, lon) != self.track[-1][1:]:
+            self.track.append((now, lat, lon))
+        while self.track and now - self.track[0][0] > 6:
+            self.track.popleft()
+        derived = None
+        if len(self.track) >= 3 and self.track[-1][0] - self.track[0][0] >= 3:
+            d = sum(_metres(a[1], a[2], b[1], b[2]) for a, b in zip(self.track, list(self.track)[1:]))
+            derived = round(d / (self.track[-1][0] - self.track[0][0]) / 0.44704, 1)
         info.update(fix=True, speed=self._speed(ctx), roads_cached=len(self.limits.ways), map_error=self.limits.error,
                     distance_m=round(m["dist"], 1) if m else None, sats=g.get("sats"), derived_mph=derived)
         self.info = info
