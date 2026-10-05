@@ -37,6 +37,7 @@ from threading import Thread
 from bleak import BleakClient, BleakScanner
 from PIL import Image
 
+import dimming
 import glyphs
 from attachments import Ctx, Manager, load_image_frames, trip_summary
 
@@ -60,8 +61,9 @@ _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 
 
 def load_config() -> dict:
+    # the UNO Q worker: its home Wi-Fi address first, then its Tailscale address for the road (hotspot)
     cfg = {"address": "", "brightness": 0.35, "worker": "http://192.168.1.184:8090", "guardian": "http://127.0.0.1:8081",
-           "guardian_token": ""}
+           "guardian_token": "", "workers": ["http://192.168.1.184:8090", "http://100.124.191.33:8090"]}
     try:
         cfg.update(json.loads(CONFIG.read_text()))
     except (OSError, ValueError):
@@ -96,6 +98,7 @@ class Display:
         self.error = ""
         self.frames = 0
         self.connected_since = 0.0
+        self.level = lambda: float(cfg.get("brightness", 0.35))     # replaced by the dimming rule in main()
 
     async def find(self) -> str:
         if self.address:
@@ -129,7 +132,7 @@ class Display:
 
     async def show(self, img: Image.Image) -> None:
         self.current = img
-        want = glyphs.pixels_of(glyphs.scale(img, float(self.cfg.get("brightness", 0.35))))
+        want = glyphs.pixels_of(glyphs.scale(img, self.level()))
         c = await self.connected()
         if self.shown is None:
             todo = list(range(W * H))
@@ -157,6 +160,7 @@ class State:
         self.alert: dict | None = None
         self.sim: dict | None = None          # simulated GPS for testing indoors
         self.worker_ok = False
+        self.worker_url = ""
 
     def set_message(self, frames: list, seconds: float, fps: float = 1.0, kind: str = "message"):
         self.message = {"kind": kind, "frames": frames, "fps": min(fps, MAX_FPS) if len(frames) > 1 else 1,
@@ -186,7 +190,17 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
     while True:
         now = time.time()
         try:
-            s = await asyncio.to_thread(_get, cfg["worker"].rstrip("/") + "/sensors", None, 3)
+            urls = list(dict.fromkeys([st.worker_url] * bool(st.worker_url) + list(cfg.get("workers") or []) + [cfg["worker"]]))
+            s, err = None, None
+            for url in urls:                                   # the one that answered last time goes first
+                try:
+                    s = await asyncio.to_thread(_get, url.rstrip("/") + "/sensors", None, 3)
+                    st.worker_url = url
+                    break
+                except Exception as exc:
+                    err = exc
+            if s is None:
+                raise err or RuntimeError("no worker address")
             st.worker_ok = bool(s.get("ok"))
             th = s.get("thermo") or {}
             if s.get("ok") and th.get("temperature") is not None:
@@ -195,7 +209,7 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
             if not st.sim:
                 ctx.gps = {"fix": int(g.get("fix") or 0), "lat": g.get("lat"), "lon": g.get("lon"), "mph": g.get("mph") or 0.0,
                            "kmh": g.get("kmh") or 0.0, "course": g.get("course") or 0.0, "sats": g.get("sats") or 0,
-                           "visible": g.get("visible"), "simulated": False}
+                           "visible": g.get("visible"), "fix_t": (g.get("last_fix") or {}).get("t"), "simulated": False}
         except Exception as exc:
             st.worker_ok = False
             log.debug("worker: %s", exc)
@@ -204,7 +218,7 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
             if sim.get("move") and sim.get("mph"):
                 sim["lat"], sim["lon"] = move(sim["lat"], sim["lon"], sim.get("course", 0), sim["mph"] * 0.44704 * (now - last))
             ctx.gps = {"fix": 1, "lat": sim["lat"], "lon": sim["lon"], "mph": sim.get("mph", 0), "kmh": sim.get("mph", 0) * 1.609344,
-                       "course": sim.get("course", 0), "sats": 0, "simulated": True}
+                       "course": sim.get("course", 0), "sats": 0, "fix_t": now, "simulated": True}
         last = now
         await asyncio.sleep(1)
 
@@ -382,6 +396,7 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                     "display": {"address": disp.address, "connected": bool(disp.client and disp.client.is_connected),
                                 "connected_since": disp.connected_since, "frames_sent": disp.frames, "error": disp.error,
                                 "brightness": cfg.get("brightness")},
+                    "dimming": {**dimming.settings(cfg), **dimming.effective(cfg, ctx.gps)[1]}, "worker_url": st.worker_url,
                     "showing": "alert" if st.alert else (m["kind"] if m else st.mode), "mode": st.mode,
                     "gps": ctx.gps, "sensors": ctx.sensors, "worker_ok": st.worker_ok, "guardian": ctx.guardian,
                     "attachments": mgr.describe(ctx), "images": image_list(), "icons": ICON_NAMES, "sim": st.sim})
@@ -462,8 +477,15 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                         return self._send(400, {"error": "mode is idle or off"})
                     st.mode, st.message = body["mode"], None
                 elif path in ("/brightness", "/api/brightness"):
-                    cfg["brightness"] = max(0.05, min(1.0, float(body.get("value", 0.35))))
+                    # the manual level; a manual change also switches dimming to manual so it sticks
+                    cfg["brightness"] = max(dimming.MIN, min(1.0, float(body.get("value", 0.35))))
+                    if body.get("manual", True):
+                        dimming.update(cfg, {"mode": "manual"})
                     save_config(cfg)
+                elif path == "/api/dimming":
+                    dimming.update(cfg, body)
+                    save_config(cfg)
+                    return self._send(200, {"ok": True, "dimming": {**dimming.settings(cfg), **dimming.effective(cfg, ctx.gps)[1]}})
                 elif path == "/api/clear":
                     st.message = None
                 elif path == "/api/repaint":
@@ -529,6 +551,7 @@ def main():
     mgr = Manager(cfg, lambda: save_config(cfg), CUSTOM)
     save_config(cfg)
     disp, tok = Display(cfg), token()
+    disp.level = lambda: dimming.effective(cfg, ctx.gps)[0]
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(cfg, st, disp, mgr, ctx, tok))

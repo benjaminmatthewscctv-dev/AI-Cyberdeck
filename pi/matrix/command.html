@@ -77,8 +77,28 @@
         <dt>GPS</dt><dd id="gpsInfo">…</dd>
         <dt>Climate</dt><dd id="climate">…</dd>
       </dl>
-      <label for="bright">Brightness</label>
-      <input type="range" id="bright" min="5" max="100" step="5">
+      <label>Brightness <span id="dimInfo" class="muted"></span></label>
+      <div class="row">
+        <select id="dimMode" class="grow">
+          <option value="sun">Auto: dim at sunset, brighten at sunrise</option>
+          <option value="schedule">Auto: dim at set times</option>
+          <option value="manual">Manual</option>
+        </select>
+      </div>
+      <div id="dimAuto">
+        <label for="dimDay">Day <b id="dimDayV"></b></label>
+        <input type="range" id="dimDay" min="3" max="100" step="1">
+        <label for="dimNight">Night <b id="dimNightV"></b></label>
+        <input type="range" id="dimNight" min="3" max="100" step="1">
+        <div class="row" id="dimTimes" style="margin-top:8px">
+          <label style="margin:0">Night from <input type="time" id="dimStart"></label>
+          <label style="margin:0">to <input type="time" id="dimEnd"></label>
+        </div>
+      </div>
+      <div id="dimManual">
+        <label for="bright">Level <b id="brightV"></b></label>
+        <input type="range" id="bright" min="3" max="100" step="1">
+      </div>
       <div class="row" style="margin-top:12px">
         <button id="idleBtn">Rotation</button>
         <button id="offBtn">Dark</button>
@@ -252,7 +272,17 @@ class Countdown(Attachment):
     $("#dispInfo").textContent = d.connected ? `${d.address}, up ${fmtAgo(d.connected_since)}` : (d.error || "waiting");
     $("#gpsInfo").textContent = g.simulated ? `simulated ${(+g.lat).toFixed(5)}, ${(+g.lon).toFixed(5)}` : g.fix ? `lock, ${g.sats} satellites` : `no lock (${g.visible ?? 0} satellites heard)`;
     const t = state.sensors.temperature; $("#climate").textContent = t == null ? "no reading" : `${Math.round(t * 9 / 5 + 32)}°F / ${Math.round(t)}°C, ${Math.round(state.sensors.humidity || 0)}%`;
-    if (document.activeElement !== $("#bright")) $("#bright").value = Math.round((d.brightness || .35) * 100);
+    const dm = state.dimming || {};
+    const busy = ["#bright", "#dimDay", "#dimNight", "#dimStart", "#dimEnd", "#dimMode"].some(s => document.activeElement === $(s));
+    if (!busy) {
+      $("#dimMode").value = dm.mode; $("#bright").value = Math.round((d.brightness || .35) * 100);
+      $("#dimDay").value = Math.round((dm.day ?? .35) * 100); $("#dimNight").value = Math.round((dm.night ?? .1) * 100);
+      $("#dimStart").value = dm.night_start || "20:00"; $("#dimEnd").value = dm.night_end || "07:00";
+    }
+    $("#brightV").textContent = $("#bright").value + "%"; $("#dimDayV").textContent = $("#dimDay").value + "%"; $("#dimNightV").textContent = $("#dimNight").value + "%";
+    $("#dimAuto").hidden = dm.mode === "manual"; $("#dimManual").hidden = dm.mode !== "manual"; $("#dimTimes").style.display = dm.mode === "schedule" ? "" : "none";
+    $("#dimInfo").textContent = dm.mode === "manual" ? `· ${Math.round(dm.effective * 100)}%`
+      : `· now ${dm.period} ${Math.round(dm.effective * 100)}%` + (dm.next_change ? `, changes at ${dm.next_change}` : "") + (dm.mode === "sun" && dm.sunset ? ` (sunrise ${dm.sunrise}, sunset ${dm.sunset}${dm.location === "gps" ? ", from GPS" : ""})` : "");
     // speed
     const sp = (state.attachments.items.find(i => i.kind === "speed") || {}).status || {};
     $("#limitNum").textContent = sp.limit ?? "--"; $("#limitBox").classList.toggle("est", !!sp.estimated);
@@ -283,6 +313,13 @@ class Countdown(Attachment):
 
   // ---------------------------------------------------------- controls
   $("#bright").onchange = act(() => api("/api/brightness", { body: { value: $("#bright").value / 100 } }), "Brightness set");
+  const dimSave = (body, msg) => act(() => api("/api/dimming", { body }), msg);
+  $("#dimMode").onchange = () => dimSave({ mode: $("#dimMode").value }, "Brightness mode set")();
+  $("#dimDay").onchange = () => dimSave({ day: $("#dimDay").value / 100 }, "Day brightness set")();
+  $("#dimNight").onchange = () => dimSave({ night: $("#dimNight").value / 100 }, "Night brightness set")();
+  $("#dimStart").onchange = () => dimSave({ night_start: $("#dimStart").value }, "Saved")();
+  $("#dimEnd").onchange = () => dimSave({ night_end: $("#dimEnd").value }, "Saved")();
+  for (const s of ["#bright", "#dimDay", "#dimNight"]) $(s).addEventListener("input", () => { $("#brightV").textContent = $("#bright").value + "%"; $("#dimDayV").textContent = $("#dimDay").value + "%"; $("#dimNightV").textContent = $("#dimNight").value + "%"; });
   $("#idleBtn").onclick = act(() => api("/api/mode", { body: { mode: "idle" } }), "Rotation");
   $("#offBtn").onclick = act(() => api("/api/mode", { body: { mode: "off" } }), "Display dark");
   $("#clearBtn").onclick = act(() => api("/api/clear", { body: {} }), "Message stopped");

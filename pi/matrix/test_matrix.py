@@ -241,11 +241,11 @@ def test_trip_log_and_summary(tmp_path):
     sign = a.render(ctx).frames[0]
     assert any(p == (255, 170, 0) for p in glyphs.pixels_of(sign))       # "S3" in amber
     lat = 34.7300
-    for i in range(6):                                                   # north along Main St at ~40 mph (17.9 m/s)
-        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11}
+    for i in range(6):                                                   # north along Main St at ~40 mph (17.9 m/s), a fix a second
+        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11, "fix_t": 1000.0 + i}
         asyncio.run(a.poll(ctx))
-        a.last_pos = (a.last_pos[0] - 1.0, *a.last_pos[1:])             # pretend a second passed
         lat += 17.9 / 110540
+    asyncio.run(a.poll(ctx))                                             # polled again before a new fix: same answer, no spike
     assert a.info["derived_mph"] is not None and abs(a.info["derived_mph"] - 40) < 3
     ctx.gps = {"fix": 1, "lat": 34.73, "lon": -86.586, "mph": 30, "simulated": True}
     asyncio.run(a.poll(ctx))                                             # simulated drives are never logged
@@ -253,5 +253,38 @@ def test_trip_log_and_summary(tmp_path):
     files = list((tmp_path / "trips").glob("trip-*.jsonl"))
     assert len(files) == 1
     s = att.trip_summary(files[0])
-    assert s["rows"] == 7 and s["fix_pct"] == 86 and s["max_sats"] == 9 and s["max_mph"] == 40 and s["mapped_limit_pct"] == 100
+    assert s["rows"] == 8 and s["fix_pct"] == 88 and s["max_sats"] == 9 and s["max_mph"] == 40 and s["mapped_limit_pct"] == 100
     assert s["speed_check_mph"] is not None and s["speed_check_mph"] < 3
+
+
+def test_dimming():
+    import dimming
+    from datetime import date, datetime
+    rise, sset = dimming.sun_times(date(2026, 10, 5), 34.7304, -86.5861)      # Huntsville, Pi clock in Central time
+    assert rise.strftime("%H:%M") >= "06:30" and rise.strftime("%H:%M") <= "07:10", rise
+    assert sset.strftime("%H:%M") >= "18:15" and sset.strftime("%H:%M") <= "18:50", sset
+    cfg = {"brightness": 0.5}
+    lvl, info = dimming.effective(cfg, None, datetime(2026, 10, 5, 12, 0))
+    assert lvl == 0.35 and info["period"] == "day" and info["location"] == "home"
+    lvl, info = dimming.effective(cfg, {"fix": 1, "lat": 34.7, "lon": -86.4}, datetime(2026, 10, 5, 22, 0))
+    assert lvl == 0.10 and info["period"] == "night" and info["location"] == "gps"
+    dimming.update(cfg, {"mode": "schedule", "night_start": "21:30", "night_end": "06:15", "night": 0.05, "day": 0.2})
+    assert dimming.effective(cfg, None, datetime(2026, 10, 5, 23, 0))[0] == 0.05
+    assert dimming.effective(cfg, None, datetime(2026, 10, 6, 5, 0))[0] == 0.05
+    assert dimming.effective(cfg, None, datetime(2026, 10, 6, 7, 0))[0] == 0.2
+    assert dimming.effective(cfg, None, datetime(2026, 10, 6, 7, 0))[1]["next_change"] == "21:30"
+    dimming.update(cfg, {"mode": "manual"})
+    assert dimming.effective(cfg)[0] == 0.5
+    for bad in ({"mode": "disco"}, {"night_start": "25:99x"}, {"lat": 120}):
+        with pytest.raises(Exception):
+            dimming.update(cfg, bad)
+    assert dimming.update(cfg, {"day": 9})["day"] == 1.0 and dimming.update(cfg, {"night": 0})["night"] == dimming.MIN
+
+
+def test_dimming_api(server):
+    base, st, mgr, cfg = server
+    code, r = call(base, "/api/dimming", {"mode": "sun", "day": 0.2, "night": 0.06})
+    assert code == 200 and r["dimming"]["mode"] == "sun" and r["dimming"]["period"] in ("day", "night")
+    assert call(base, "/api/dimming", {"mode": "loud"})[0] == 400
+    assert call(base, "/api/brightness", {"value": 0.4})[0] == 200 and cfg["dimming"]["mode"] == "manual" and cfg["brightness"] == 0.4
+    assert call(base, "/api/state")[1]["dimming"]["effective"] == 0.4

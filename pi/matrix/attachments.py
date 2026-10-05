@@ -153,6 +153,8 @@ class SpeedLimit(Attachment):
         self.info: dict = {}
         self.moving_until = 0.0
         self.trip: TripLog | None = None
+        self.last_fix_at = 0.0
+        self.search_since = time.time()
         self.last_pos: tuple | None = None     # (time, lat, lon) of the previous fix, for the cross-check speed
 
     def _speed(self, ctx):
@@ -179,12 +181,15 @@ class SpeedLimit(Attachment):
         info = self.limits.limit_for(m, "km/h" if self.s("units") == "km/h" else "mph")
         if info.get("estimated") and not self.s("estimates"):
             info.update(limit=None, estimated=False, source="no limit mapped")
-        now = time.time()
-        derived = None                                      # speed from how far the position moved: a cross-check
-        if self.last_pos and 0.5 < now - self.last_pos[0] < 5:
+        # speed from how far the position moved between two GPS fixes, timed by when each fix arrived (not by
+        # this once-a-second poll, which can see two fixes or none in a second): a cross-check of the GPS speed
+        fix_t = float(g.get("fix_t") or time.time())
+        derived = self.info.get("derived_mph") if self.last_pos and fix_t == self.last_pos[0] else None
+        if self.last_pos and 0.2 < fix_t - self.last_pos[0] < 5:
             d = _metres(self.last_pos[1], self.last_pos[2], lat, lon)
-            derived = round(d / (now - self.last_pos[0]) / 0.44704, 1)
-        self.last_pos = (now, lat, lon)
+            derived = round(d / (fix_t - self.last_pos[0]) / 0.44704, 1)
+        if not self.last_pos or fix_t != self.last_pos[0]:
+            self.last_pos = (fix_t, lat, lon)
         info.update(fix=True, speed=self._speed(ctx), roads_cached=len(self.limits.ways), map_error=self.limits.error,
                     distance_m=round(m["dist"], 1) if m else None, sats=g.get("sats"), derived_mph=derived)
         self.info = info
@@ -193,7 +198,15 @@ class SpeedLimit(Attachment):
     def _log(self, ctx, info):
         if not self.s("log_trips") or ctx.gps.get("simulated"):
             return
-        if not (self.takeover(ctx) or ctx.gps.get("fix")):
+        now = time.time()
+        if ctx.gps.get("fix"):
+            self.last_fix_at = now
+        elif now - self.last_fix_at > 120 and self.last_fix_at:
+            self.search_since, self.last_fix_at = now, 0.0
+        # log while locked, through dropouts (2 minutes), and the first 10 minutes of a search (time to first lock);
+        # not hours of "no lock" while the deck sits indoors with the sign on
+        keep = ctx.gps.get("fix") or now - self.last_fix_at < 120 or (self.takeover(ctx) and now - self.search_since < 600)
+        if not keep:
             if self.trip:
                 self.trip.close()
                 self.trip = None
