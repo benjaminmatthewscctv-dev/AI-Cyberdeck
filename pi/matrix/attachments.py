@@ -122,13 +122,69 @@ class Climate(Attachment):
 
 class GuardianStatus(Attachment):
     kind, title = "guardian", "Guardian status"
-    description = "Shield: green when clear, amber while a site is held for review."
-    default_seconds = 3
+    description = ("Security status: green shield = all clear, yellow = something waiting (a held site, an unanswered question, "
+                   "Guardian unreachable), red = an active scam alert. Then a scrolling readout of the week.")
+    default_seconds = 10
+    COLORS = {"green": (0, 200, 80), "yellow": (255, 190, 0), "red": (255, 30, 30)}
+
+    @staticmethod
+    def state(g: dict) -> tuple[str, str]:
+        """(colour, headline) from the Guardian numbers the core polls."""
+        if not g or not g.get("reachable", True):
+            return "yellow", "GUARDIAN OFFLINE"
+        if g.get("alerts"):
+            return "red", "ALERT: SCAM CALL - CHECK YOUR CIRCLE" if g["alerts"] == 1 else f"ALERT: {g['alerts']} SCAM ALERTS - CHECK YOUR CIRCLE"
+        holds, asks = g.get("pending_holds") or 0, g.get("open_requests") or 0
+        if holds or asks:
+            parts = ([f"{holds} SITE{'S' if holds != 1 else ''} HELD FOR REVIEW"] if holds else []) + \
+                    ([f"{asks} QUESTION{'S' if asks != 1 else ''} WAITING"] if asks else [])
+            return "yellow", " - ".join(parts)
+        return "green", "ALL CLEAR"
+
+    @staticmethod
+    def _n(v) -> str:
+        v = int(v or 0)
+        return f"{v / 1000:.1f}K" if v >= 1000 else str(v)
+
+    def readout(self, g: dict) -> tuple[str, tuple]:
+        colour, head = self.state(g)
+        t = (g or {}).get("totals") or {}
+        week = [f"{self._n(t.get('stopped'))} THREATS STOPPED"]
+        if t.get("scam_calls"):
+            week.append(f"{self._n(t['scam_calls'])} SCAM CALLS")
+        if t.get("ads_blocked"):
+            week.append(f"{self._n(t['ads_blocked'])} ADS BLOCKED")
+        if t.get("adult_blocked"):
+            week.append(f"{self._n(t['adult_blocked'])} ADULT SITES BLOCKED")
+        text = head if colour == "yellow" and head == "GUARDIAN OFFLINE" else f"{head} - " + " - ".join(week) + " THIS WEEK"
+        return text, self.COLORS[colour]
 
     def render(self, ctx):
-        if not ctx.guardian:
+        text, rgb = self.readout(ctx.guardian)
+        shield = glyphs.icon("shield", rgb)
+        frames = [shield] * 5 + glyphs.scroll(text, rgb)            # about 1.5 s of the coloured shield, then the readout
+        return Show(frames, fps=3, seconds=len(frames) / 3)
+
+    def status(self, ctx):
+        colour, head = self.state(ctx.guardian)
+        return {"status": colour, "headline": head}
+
+
+class GpsStatus(Attachment):
+    kind, title = "gps", "GPS status"
+    description = "Satellites heard / locked while parked (heard amber, locked green, red 0 with no lock)."
+    default_seconds = 4
+
+    def render(self, ctx):
+        g = ctx.gps or {}
+        if not g:
             return None
-        return Show([glyphs.icon("shield", (0, 200, 80) if not ctx.guardian.get("pending_holds") else (255, 160, 0))], seconds=self.default_seconds)
+        heard = g.get("visible") if g.get("visible") is not None else g.get("sats")
+        return Show([glyphs.gps_status(heard, g.get("sats"), bool(g.get("fix")))], seconds=self.default_seconds)
+
+    def status(self, ctx):
+        g = ctx.gps or {}
+        return {"heard": g.get("visible"), "locked": g.get("sats") if g.get("fix") else 0, "fix": bool(g.get("fix"))}
 
 
 class SpeedLimit(Attachment):
@@ -137,7 +193,8 @@ class SpeedLimit(Attachment):
                    "White = mapped limit, amber = estimated from the road type, red frame = over the limit.")
     settings_schema = {
         "drive_mode": {"type": "select", "default": "auto", "options": ["auto", "on", "off"], "label": "Take over the display",
-                       "help": "auto: while moving faster than the threshold"},
+                       "help": "auto: only while moving faster than the threshold (and through GPS dropouts while driving); "
+                               "parked, the display cycles the other readouts"},
         "threshold_mph": {"type": "number", "default": 5, "label": "Moving above (mph)"},
         "units": {"type": "select", "default": "mph", "options": ["mph", "km/h"], "label": "Units"},
         "over_margin": {"type": "number", "default": 5, "label": "Warn when over by"},
@@ -227,15 +284,24 @@ class SpeedLimit(Attachment):
                          "derived_mph": info.get("derived_mph"), "limit": info.get("limit"), "estimated": info.get("estimated"),
                          "road": info.get("road"), "road_dist_m": info.get("distance_m")})
 
+    DROPOUT_S = 180            # GPS lost while driving (tunnel, overpass): keep the sign up this long after the last movement
+
     def takeover(self, ctx):
         mode = self.s("drive_mode")
-        return mode == "on" or (mode == "auto" and time.time() < self.moving_until)
+        if mode == "on":
+            return True
+        if mode != "auto":
+            return False
+        now = time.time()
+        if now < self.moving_until:
+            return True
+        return not self.info.get("fix") and now - self.moving_until < self.DROPOUT_S
 
     def render(self, ctx):
+        if not self.takeover(ctx):
+            return None                                   # parked: the GPS readout is the "gps" attachment's job
         if not self.info.get("fix"):
-            if self.s("drive_mode") == "on":
-                return Show([glyphs.speed_sign(None, None, no_fix=True, sats=self.info.get("sats"))], seconds=1)
-            return None
+            return Show([glyphs.speed_sign(None, None, no_fix=True, sats=self.info.get("sats"))], seconds=1)
         blink = int(time.time() * 2) % 2 == 1
         return Show([glyphs.speed_sign(self.info.get("limit"), self.info.get("speed"), estimated=bool(self.info.get("estimated")),
                                        over_margin=float(self.s("over_margin") or 5), blink=blink)], seconds=self.default_seconds)
@@ -393,9 +459,10 @@ def load_image_frames(path: Path, limit: int = 120) -> list:
     return frames
 
 
-BUILTIN = [Clock, Climate, GuardianStatus, SpeedLimit, Ticker, Feed, Picture]
-DEFAULT_LAYOUT = [{"id": "clock", "kind": "clock"}, {"id": "climate", "kind": "climate"}, {"id": "guardian", "kind": "guardian"},
-                  {"id": "speed", "kind": "speed"}]
+BUILTIN = [Clock, Climate, GuardianStatus, GpsStatus, SpeedLimit, Ticker, Feed, Picture]
+DEFAULT_LAYOUT = [{"id": "gps", "kind": "gps"}, {"id": "guardian", "kind": "guardian"}, {"id": "climate", "kind": "climate"},
+                  {"id": "clock", "kind": "clock"}, {"id": "speed", "kind": "speed"}]
+LAYOUT_VERSION = 2
 
 
 # ---------------------------------------------------------------- manager
@@ -432,6 +499,16 @@ class Manager:
 
     def build(self) -> None:
         layout = self.cfg.get("attachments") or DEFAULT_LAYOUT
+        if self.cfg.get("attachments") and self.cfg.get("layout_version", 1) < LAYOUT_VERSION:
+            # v2: the parked rotation starts with the GPS readout; the Guardian readout shows for 10 s
+            if not any(r.get("kind") == "gps" for r in layout):
+                layout = [{"id": "gps", "kind": "gps"}] + layout
+            for r in layout:
+                if r.get("kind") == "guardian" and float(r.get("seconds") or 0) < 10:
+                    r["seconds"] = 10
+            self.cfg["layout_version"] = LAYOUT_VERSION
+        elif not self.cfg.get("attachments"):
+            self.cfg["layout_version"] = LAYOUT_VERSION
         old = {i["id"]: i["obj"] for i in self.items}
         items = []
         for row in layout:

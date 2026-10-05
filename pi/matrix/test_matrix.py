@@ -115,7 +115,9 @@ def test_speed_attachment_takes_over_while_moving(tmp_path):
     asyncio.run(a.poll(ctx))
     assert a.info["limit"] is None and a.info["road"] == "Oak Ave"
     asyncio.run(a.poll(att.Ctx(gps={"fix": 0})))
-    assert a.render(att.Ctx()) is None
+    assert a.takeover(ctx) and a.render(att.Ctx()).frames                # GPS lost right after driving: searching screen
+    a.moving_until = time.time() - 200                                   # three minutes without confirmed movement
+    assert not a.takeover(ctx) and a.render(att.Ctx()) is None            # parked: back to the rotation
 
 
 def test_manager_add_update_order_and_custom(tmp_path):
@@ -126,7 +128,7 @@ def test_manager_add_update_order_and_custom(tmp_path):
     (custom / "broken.py").write_text("this is not python(")
     cfg = {}
     m = att.Manager(cfg, lambda: saved.append(1), custom)
-    assert [i["kind"] for i in m.items] == ["clock", "climate", "guardian", "speed"]
+    assert [i["kind"] for i in m.items] == ["gps", "guardian", "climate", "clock", "speed"]
     assert "countdown" in m.kinds and "broken.py" in m.custom_errors
     t = m.add("ticker", {"text": "Hi", "color": "#ff0000"})
     t2 = m.add("ticker", {"text": "Two"})
@@ -445,3 +447,37 @@ def test_searching_screen_never_shows_digits():
     assert len(lit(glyphs.speed_sign(None, None, no_fix=True, sats=40))) == 12          # capped
     assert lit(glyphs.speed_sign(None, None, no_fix=True, sats=-1)) == []              # "not reported yet"
     assert lit(glyphs.speed_sign(None, None, no_fix=True, sats=None)) == []
+
+
+def test_parked_rotation_readouts():
+    g = att.GuardianStatus("guardian")
+    assert g.state({}) == ("yellow", "GUARDIAN OFFLINE")
+    assert g.state({"reachable": False, "alerts": 2}) == ("yellow", "GUARDIAN OFFLINE")
+    base = {"reachable": True, "pending_holds": 0, "open_requests": 0, "alerts": 0,
+            "totals": {"stopped": 22, "ads_blocked": 10707, "adult_blocked": 8, "scam_calls": 0}}
+    assert g.state(base) == ("green", "ALL CLEAR")
+    text, rgb = g.readout(base)
+    assert text == "ALL CLEAR - 22 THREATS STOPPED - 10.7K ADS BLOCKED - 8 ADULT SITES BLOCKED THIS WEEK" and rgb == (0, 200, 80)
+    assert g.state({**base, "pending_holds": 2}) == ("yellow", "2 SITES HELD FOR REVIEW")
+    assert g.state({**base, "open_requests": 1}) == ("yellow", "1 QUESTION WAITING")
+    assert g.state({**base, "alerts": 1, "pending_holds": 1})[0] == "red"
+    show = g.render(att.Ctx(guardian={**base, "alerts": 1}))
+    assert show.frames[0].getpixel((3, 3)) == (255, 30, 30) and len(show.frames) > 5
+    gs = att.GpsStatus("gps")
+    assert gs.render(att.Ctx(gps={})) is None
+    locked = gs.render(att.Ctx(gps={"fix": 1, "sats": 9, "visible": 12})).frames[0]
+    colours = set(glyphs.pixels_of(locked))
+    assert (255, 170, 0) in colours and (0, 220, 90) in colours                 # 12 heard (amber) / 9 locked (green)
+    searching = gs.render(att.Ctx(gps={"fix": 0, "sats": 0, "visible": 5})).frames[0]
+    assert (255, 40, 40) in set(glyphs.pixels_of(searching))                   # red 0: no lock
+    assert gs.status(att.Ctx(gps={"fix": 0, "sats": 3, "visible": 5})) == {"heard": 5, "locked": 0, "fix": False}
+
+
+def test_layout_upgrade_adds_gps_readout(tmp_path):
+    cfg = {"attachments": [{"id": "clock", "kind": "clock"}, {"id": "guardian", "kind": "guardian", "seconds": 3},
+                           {"id": "speed", "kind": "speed", "settings": {"drive_mode": "on"}}]}
+    m = att.Manager(cfg, lambda: None, tmp_path)
+    assert [i["id"] for i in m.items] == ["gps", "clock", "guardian", "speed"] and m.get("guardian")["seconds"] == 10
+    assert cfg["layout_version"] == att.LAYOUT_VERSION
+    m2 = att.Manager(cfg, lambda: None, tmp_path)                              # only once
+    assert [i["id"] for i in m2.items] == ["gps", "clock", "guardian", "speed"]

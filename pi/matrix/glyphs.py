@@ -170,6 +170,21 @@ def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = Fals
     return img
 
 
+def gps_status(heard: int | None, used: int | None, locked: bool) -> Image.Image:
+    """Parked readout: GPS on top, then heard/locked satellites, e.g. 12/9 (heard amber, locked green, red 0 with no
+    lock). The slash keeps it from reading as a speed; the speed sign only appears while driving."""
+    img = blank()
+    tiny(img, "GPS", 3, 2, (120, 120, 160))
+    h = "--" if heard is None or heard < 0 else str(min(int(heard), 99))
+    u = str(min(int(used or 0), 99)) if locked else "0"
+    width = tiny_width(h) + 4 + tiny_width(u)
+    x = max(0, (W - width) // 2)
+    x = tiny(img, h, x, 9, (255, 170, 0))
+    x = tiny(img, "/", x, 9, (110, 110, 110))
+    tiny(img, u, x, 9, (0, 220, 90) if locked else (255, 40, 40))
+    return img
+
+
 def scale(img: Image.Image, brightness: float) -> Image.Image:
     return img.point(lambda v: int(v * brightness))
 

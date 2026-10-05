@@ -211,7 +211,9 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
             last_ok = now
             th = s.get("thermo") or {}
             if s.get("ok") and th.get("temperature") is not None:
-                ctx.sensors = {"temperature": th["temperature"], "humidity": th.get("humidity")}
+                mv = s.get("move") or {}
+                ctx.sensors = {"temperature": th["temperature"], "humidity": th.get("humidity"),
+                               "g": mv.get("g"), "gyro": math.sqrt(sum((mv.get(k) or 0) ** 2 for k in ("gx", "gy", "gz"))) if mv else None}
             g = s.get("gps") or {}
             if not st.sim:
                 ctx.gps = {"fix": int(g.get("fix") or 0), "lat": g.get("lat"), "lon": g.get("lon"), "mph": g.get("mph") or 0.0,
@@ -242,8 +244,10 @@ async def poll_guardian(cfg: dict, st: State, ctx: Ctx):
                 h = {"Authorization": f"Bearer {cfg['guardian_token']}"}
                 d = await asyncio.to_thread(_get, cfg["guardian"].rstrip("/") + "/api/circle/dashboard", h)
                 v = await asyncio.to_thread(_get, cfg["guardian"].rstrip("/") + "/api/circle", h)
-                ctx.guardian = {"pending_holds": d.get("pending_holds", 0), "totals": d.get("totals", {})}
                 alerts = [r for r in v.get("requests", []) if r.get("alert") and r.get("status") == "open"]
+                ctx.guardian = {"pending_holds": d.get("pending_holds", 0), "totals": d.get("totals", {}), "reachable": True,
+                                "open_requests": (d.get("circle") or {}).get("open_requests", 0),
+                                "alerts": sum(1 for r in alerts if time.time() - r.get("ts", 0) < 1800)}
                 fresh = alerts[0] if alerts and time.time() - alerts[0].get("ts", 0) < 1800 else None
                 if fresh and (not st.alert or st.alert.get("id") != fresh["id"]):
                     st.alert = {"id": fresh["id"], "text": f"SCAM ALERT: {fresh.get('from', '')} - {fresh.get('summary', '')}",
@@ -252,6 +256,7 @@ async def poll_guardian(cfg: dict, st: State, ctx: Ctx):
                     st.alert = None
             except Exception as exc:
                 log.debug("guardian: %s", exc)
+                ctx.guardian = {**(ctx.guardian or {}), "reachable": False}
         await asyncio.sleep(20)
 
 
