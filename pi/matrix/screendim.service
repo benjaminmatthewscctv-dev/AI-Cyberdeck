@@ -1,0 +1,13 @@
+[Unit]
+Description=Day/night backlight for the 7" touchscreen (same schedule as the LED matrix)
+After=multi-user.target
+
+[Service]
+User=techup-dev0
+WorkingDirectory=/home/techup-dev0/ledmatrix
+ExecStart=/home/techup-dev0/ledmatrix/venv/bin/python /home/techup-dev0/ledmatrix/screendim.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
