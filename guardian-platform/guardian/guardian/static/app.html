@@ -26,6 +26,8 @@
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   html, body { margin: 0; background: var(--bg); color: var(--fg); }
   body { font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   header { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; }
@@ -197,7 +199,7 @@
   </div>
 </main>
 
-<nav id="nav" class="hidden">
+<nav id="nav" class="hidden" aria-label="Sections">
   <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Home</button>
   <button data-v="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Check</button>
   <button data-v="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 6-5s4 1 4 3"/></svg>Circle<span class="badge hidden" id="nav-badge"></span></button>
@@ -226,7 +228,7 @@
     return n;
   }
   function toast(msg) {
-    const t = el("div", { class: "toast" }, msg);
+    const t = el("div", { class: "toast", role: "status", "aria-live": "polite" }, msg);
     document.body.append(t);
     setTimeout(() => t.remove(), 3200);
   }
@@ -259,7 +261,11 @@
     view = v;
     for (const id of ["link", "home", "check", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
     $("nav").classList.toggle("hidden", v === "link");
-    for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.v === v);
+    for (const b of document.querySelectorAll("nav button")) {
+      const on = b.dataset.v === v;
+      b.classList.toggle("on", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    }
     const titles = { link: "Security Center", home: "Security Center", check: "Check", circle: "Trusted circle", more: "More" };
     $("title").textContent = titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");

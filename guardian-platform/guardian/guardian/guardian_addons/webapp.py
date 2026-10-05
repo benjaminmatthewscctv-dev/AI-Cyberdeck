@@ -21,6 +21,20 @@ from fastapi.responses import FileResponse, Response
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
+# The page loads nothing off-origin (its own inline script/style, same-origin /api calls only), so the
+# policy can be tight. 'unsafe-inline' is needed for the single inline <script> and <style>; everything
+# else is locked to 'self'. frame-ancestors 'none' keeps the linked app out of an <iframe> on any site.
+SECURITY_HEADERS = {
+    "content-security-policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+}
+
 MANIFEST = {
     "name": "Security Center",
     "short_name": "Security",
@@ -50,7 +64,7 @@ self.addEventListener('fetch', e => {
 def mount_webapp(app: FastAPI) -> None:
     @app.get("/app", include_in_schema=False)
     def page():
-        return FileResponse(STATIC / "app.html", headers={"cache-control": "no-cache"})
+        return FileResponse(STATIC / "app.html", headers={"cache-control": "no-cache", **SECURITY_HEADERS})
 
     @app.get("/app/manifest.webmanifest", include_in_schema=False)
     def manifest():

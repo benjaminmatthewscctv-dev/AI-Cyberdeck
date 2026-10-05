@@ -54,6 +54,14 @@ def test_app_files(client):
     assert sw.status_code == 200 and "/api/" in sw.text            # API answers are never cached
 
 
+def test_security_headers(client):
+    h = client.get("/app").headers
+    csp = h.get("content-security-policy", "")
+    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp and "connect-src 'self'" in csp
+    assert h.get("x-content-type-options") == "nosniff" and h.get("x-frame-options") == "DENY"
+    assert h.get("referrer-policy") == "no-referrer"
+
+
 CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/calls/lookup": ("GET", "/api/calls/lookup?number=2565550100"),
     "/api/circle": ("GET", "/api/circle"),
