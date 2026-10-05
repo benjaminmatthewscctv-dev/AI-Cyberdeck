@@ -217,6 +217,21 @@
   let token = store.get("sc_token");
   let view = "home";
   let circle = null;
+  // Failover: the node that served the page first, replaced by the node list (primary first) from the server.
+  // The home PC leads; the deck hub answers only when the PC does not. We stick with whoever last answered.
+  let servers = [location.origin];
+  let activeIdx = 0;
+
+  async function loadNodes() {
+    try {
+      const d = await (await fetch(location.origin + "/app/nodes.json", { cache: "no-store" })).json();
+      if (Array.isArray(d.nodes) && d.nodes.length) {
+        servers = d.nodes.slice();
+        if (!servers.includes(location.origin)) servers.push(location.origin);   // a direct visit always works
+        activeIdx = 0;
+      }
+    } catch (e) { /* offline, or an old cached shell: stay on this origin */ }
+  }
 
   // ---------------------------------------------------------------- helpers
   function el(tag, attrs, ...kids) {
@@ -239,21 +254,37 @@
     if (s < 86400) return Math.round(s / 3600) + " h ago";
     return Math.round(s / 86400) + " d ago";
   }
+  async function fetchNode(base, path, o, headers) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);                 // a dead node must fail fast, not hang
+    try {
+      return await fetch(base + path, { method: o.method || "GET", headers,
+        body: o.body ? JSON.stringify(o.body) : undefined, cache: "no-store", signal: ctrl.signal });
+    } finally { clearTimeout(timer); }
+  }
   async function api(path, opts) {
     const o = opts || {};
     const headers = { "content-type": "application/json" };
     if (token) headers.authorization = "Bearer " + token;
-    let r;
-    try {
-      r = await fetch(path, { method: o.method || "GET", headers, body: o.body ? JSON.stringify(o.body) : undefined, cache: "no-store" });
-    } catch (e) {
-      throw new Error("Security Center can't be reached. Check that Tailscale is connected.");
+    let reached = false, authFailedEverywhere = token ? true : false;
+    for (let i = 0; i < servers.length; i++) {
+      const idx = (activeIdx + i) % servers.length;
+      let r;
+      try { r = await fetchNode(servers[idx], path, o, headers); }
+      catch (e) { continue; }                                          // unreachable/timeout: try the next node
+      reached = true;
+      // A 401 from one node can just mean it has not synced this phone's link yet (nodes sync every few
+      // minutes); only treat it as unlinked when every reachable node rejects the token.
+      if (r.status === 401 && token) { continue; }
+      authFailedEverywhere = false;
+      activeIdx = idx;                                                 // stick with whoever answered
+      let data = {};
+      try { data = await r.json(); } catch (e) {}
+      if (!r.ok) throw new Error((data && data.detail && String(data.detail)) || ("Server error " + r.status));
+      return data;
     }
-    if (r.status === 401 && token) { unlink(true); throw new Error("This phone is no longer linked."); }
-    let data = {};
-    try { data = await r.json(); } catch (e) {}
-    if (!r.ok) throw new Error((data && data.detail && String(data.detail)) || ("Server error " + r.status));
-    return data;
+    if (reached && authFailedEverywhere) { unlink(true); throw new Error("This phone is no longer linked."); }
+    throw new Error("Security Center can't be reached. Check that Tailscale is connected.");
   }
 
   // ---------------------------------------------------------------- views
@@ -510,7 +541,7 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); } });
   setInterval(() => { if (!document.hidden && token && (view === "home" || view === "circle")) (view === "home" ? loadHome : loadCircle)(); }, 30000);
   if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => {});
-  show(token ? "home" : "link");
+  loadNodes().then(() => show(token ? "home" : "link"));
 })();
 </script>
 </body>

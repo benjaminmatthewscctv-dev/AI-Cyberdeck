@@ -62,6 +62,20 @@ def test_security_headers(client):
     assert h.get("referrer-policy") == "no-referrer"
 
 
+def test_node_failover_config(client):
+    nj = client.get("/app/nodes.json").json()
+    assert nj["nodes"] and nj["primary"] == nj["nodes"][0]           # primary (the PC) leads the list
+    csp = client.get("/app").headers["content-security-policy"]
+    for n in nj["nodes"]:
+        assert n in csp                                             # the page may reach every node on failover
+    origin = nj["nodes"][-1]                                        # a peer node's page calling this one
+    r = client.options("/api/circle", headers={"origin": origin, "access-control-request-method": "GET",
+                                               "access-control-request-headers": "authorization"})
+    assert r.headers.get("access-control-allow-origin") == origin   # CORS lets the peer's page read the answer
+    assert client.options("/api/circle", headers={"origin": "https://evil.example.com",
+                                                   "access-control-request-method": "GET"}).headers.get("access-control-allow-origin") is None
+
+
 CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/calls/lookup": ("GET", "/api/calls/lookup?number=2565550100"),
     "/api/circle": ("GET", "/api/circle"),
