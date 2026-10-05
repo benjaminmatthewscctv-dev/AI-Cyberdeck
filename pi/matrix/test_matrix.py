@@ -437,3 +437,11 @@ def test_trip_routes(server, monkeypatch, tmp_path):
     assert call(base, "/api/trips/trip-20261005-044500.exe")[0] == 404
     assert call(base, "/api/trips/../../etc/passwd.gpx")[0] == 404
     assert call(base, "/api/trips/trip-20261005-044500.jsonl", method="DELETE")[0] == 200 and not call(base, "/api/trips")[1]["trips"]
+
+
+def test_searching_screen_never_shows_digits():
+    lit = lambda img: [(i % 16, i // 16) for i, p in enumerate(glyphs.pixels_of(img)) if p == (255, 170, 0)]
+    assert len(lit(glyphs.speed_sign(None, None, no_fix=True, sats=12))) == 12          # one dot per satellite
+    assert len(lit(glyphs.speed_sign(None, None, no_fix=True, sats=40))) == 12          # capped
+    assert lit(glyphs.speed_sign(None, None, no_fix=True, sats=-1)) == []              # "not reported yet"
+    assert lit(glyphs.speed_sign(None, None, no_fix=True, sats=None)) == []

@@ -146,10 +146,15 @@ def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = Fals
     frame = (255, 0, 0) if over else ((200, 120, 0) if estimated else (200, 200, 200))
     if not (over and blink):
         d.rectangle((0, 0, W - 1, H - 1), outline=frame)
-    if no_fix:                                   # waiting for a lock: how many satellites are heard so far
-        tiny(img, "GPS", 2, 3, (120, 120, 160))
-        s = "--" if sats is None else f"S{min(int(sats), 99)}"
-        tiny(img, s, (W - tiny_width(s)) // 2, 9, (255, 170, 0) if sats else (120, 120, 160))
+    if no_fix:
+        # waiting for a lock: "GPS" over one dot per satellite heard (up to 12). Never digits here: in the 3x5 font
+        # "S12" read as a speed of 512 on the road.
+        tiny(img, "GPS", 3, 3, (120, 120, 160))
+        n = max(0, min(int(sats or 0), 12))
+        for k in range(n):
+            img.putpixel((3 + (k % 6) * 2, 10 + (k // 6) * 2), (255, 170, 0))
+        if n == 0:
+            d.line((4, 11, 11, 11), fill=(70, 70, 90))       # a flat dim line: nothing heard yet
         return img
     num = "--" if limit is None else str(int(limit))
     color = (255, 170, 0) if estimated else (255, 255, 255)
