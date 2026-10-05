@@ -1,0 +1,12 @@
+[Unit]
+Description=UNO Q sensor/GPS feed over USB (adb forward to 127.0.0.1:18090)
+After=multi-user.target
+
+[Service]
+User=techup-dev0
+ExecStart=/bin/bash /home/techup-dev0/ledmatrix/unoq-link.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

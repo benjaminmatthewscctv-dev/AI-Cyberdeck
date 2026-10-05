@@ -327,3 +327,23 @@ def test_worker_silence_drops_the_fix(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(matrixd.poll_worker({"worker": "http://a", "workers": ["http://a", "http://b"]}, st, ctx))
     assert ctx.gps["fix"] == 0 and ctx.gps.get("stale") and not st.worker_ok
+
+
+def test_usb_link_is_tried_first(monkeypatch):
+    seen = []
+
+    def fake_get(url, headers=None, timeout=5):
+        seen.append(url)
+        if not url.startswith(matrixd.USB_WORKER):
+            raise OSError("no wifi")
+        return {"ok": True, "thermo": {"temperature": 20, "humidity": 50}, "gps": {"fix": 1, "lat": 1.0, "lon": 2.0, "mph": 3, "last_fix": {"t": 5}}}
+
+    monkeypatch.setattr(matrixd, "_get", fake_get)
+
+    async def stop(_):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(matrixd.asyncio, "sleep", stop)
+    st, ctx = matrixd.State(), att.Ctx()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(matrixd.poll_worker({"worker": "http://192.168.1.184:8090", "workers": ["http://100.124.191.33:8090"]}, st, ctx))
+    assert seen == [matrixd.USB_WORKER + "/sensors"] and st.worker_url == matrixd.USB_WORKER and ctx.gps["fix"] == 1

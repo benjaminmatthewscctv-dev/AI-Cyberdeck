@@ -57,6 +57,8 @@ HEAL_PER_FRAME = 12
 MAX_FPS = 3.0
 INIT = ["bcff010055", "bc00010155", "bc000d0d55"]    # power on, then graffiti mode
 ICON_NAMES = sorted(glyphs.ICONS)
+# the UNO Q over the USB cable (unoq-link.service keeps an adb forward here): tried first, it needs no network
+USB_WORKER = "http://127.0.0.1:18090"
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 
 
@@ -193,7 +195,7 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
     while True:
         now = time.time()
         try:
-            urls = list(dict.fromkeys([st.worker_url] * bool(st.worker_url) + list(cfg.get("workers") or []) + [cfg["worker"]]))
+            urls = list(dict.fromkeys([USB_WORKER] + [st.worker_url] * bool(st.worker_url) + list(cfg.get("workers") or []) + [cfg["worker"]]))
             s, err = None, None
             for url in urls:                                   # the one that answered last time goes first
                 try:
