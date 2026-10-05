@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --panel2:#1f2630; --line:#2a3340; --text:#e6edf3; --muted:#8b98a7; --accent:#3b82f6;
+          --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; flex:1; min-width:200px; }
+  a.btn, button { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:6px 12px; text-decoration:none; font-weight:600; cursor:pointer; }
+  main { padding:16px 20px 32px; max-width:1300px; margin:0 auto; }
+  #map { height:56vh; min-height:320px; border-radius:14px; border:1px solid var(--line); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:10px; margin:14px 0; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .chart { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px 6px; margin-bottom:12px; }
+  .chart h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 6px; display:flex; gap:14px; }
+  .chart canvas { width:100%; height:150px; display:block; }
+  .key { display:inline-flex; align-items:center; gap:5px; text-transform:none; letter-spacing:0; }
+  .sw { width:12px; height:4px; border-radius:2px; display:inline-block; }
+  #readout { color:var(--muted); font-size:13px; min-height:20px; margin:6px 0 10px; font-variant-numeric:tabular-nums; }
+  .err { color:var(--bad); padding:20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Drive</h1>
+  <a class="btn" id="gpx" href="#">GPX</a>
+  <a class="btn" id="kml" href="#">KML</a>
+  <a class="btn" id="geojson" href="#">GeoJSON</a>
+  <a class="btn" id="csv" href="#">CSV</a>
+  <a class="btn" href="/">Command center</a>
+</header>
+<main>
+  <div id="map"></div>
+  <div id="readout">Hover the charts to find a moment on the map.</div>
+  <div class="stats" id="stats"></div>
+  <div class="chart"><h2>Speed <span class="key"><span class="sw" style="background:#3b82f6"></span>GPS mph</span>
+    <span class="key"><span class="sw" style="background:#e6edf3"></span>limit</span><span class="key"><span class="sw" style="background:#f59e0b"></span>estimated limit</span></h2><canvas id="cSpeed"></canvas></div>
+  <div class="chart"><h2>Elevation (ft)</h2><canvas id="cAlt"></canvas></div>
+  <div class="chart"><h2>Satellites in use <span class="key"><span class="sw" style="background:#ef4444"></span>no lock</span></h2><canvas id="cSats"></canvas></div>
+</main>
+<script>
+(async () => {
+  const $ = s => document.querySelector(s);
+  const name = new URLSearchParams(location.search).get("name") || "";
+  let tok = ""; try { tok = localStorage.getItem("matrixToken") || ""; } catch {}
+  const auth = tok ? { Authorization: "Bearer " + tok } : {};
+  const stem = name.replace(/\.jsonl$/, "");
+  async function get(path) { const r = await fetch(path, { headers: auth }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); return r; }
+  async function download(fmt) {
+    const r = await get(`/api/trips/${stem}.${fmt}`); const b = await r.blob();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${stem}.${fmt}`; document.body.append(a); a.click(); a.remove();
+  }
+  for (const f of ["gpx", "kml", "geojson", "csv"]) $("#" + f).onclick = e => { e.preventDefault(); download(f).catch(err => alert(err.message)); };
+
+  let data, sum;
+  try { data = await (await get(`/api/trips/${stem}.points`)).json(); sum = await (await get(`/api/trips/${stem}.summary`)).json(); }
+  catch (e) { document.querySelector("main").innerHTML = `<p class="err">${e.message}. Open this page from the command center so it has the access token.</p>`; return; }
+  const C = Object.fromEntries(data.cols.map((c, i) => [c, i]));
+  const P = data.points;
+  const fx = P.filter(p => p[C.fix] && p[C.lat] != null);
+  const fmtT = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("#title").textContent = `Drive ${new Date(sum.start * 1000).toLocaleString()}`;
+  document.title = "Drive " + new Date(sum.start * 1000).toLocaleDateString();
+
+  const stats = [[sum.miles + " mi", "distance"], [sum.minutes + " min", "duration"], [sum.max_mph + " mph", "top speed"], [sum.avg_mph + " mph", "average"],
+    [sum.fix_pct + "%", "time with a GPS lock"], [sum.time_to_fix_s != null ? sum.time_to_fix_s + " s" : "–", "to first lock"], [sum.lost_lock, "lock lost"],
+    [sum.max_sats, "most satellites"], [sum.speed_check_mph != null ? "±" + sum.speed_check_mph + " mph" : "–", "GPS vs moved"],
+    [sum.alt_min_ft != null ? `${sum.alt_min_ft}–${sum.alt_max_ft} ft` : "–", "elevation"], [sum.mapped_limit_pct + "%", "limits from the map"],
+    [Math.round(sum.over_limit_s / 60) + " min", "more than 5 over"]];
+  $("#stats").replaceChildren(...stats.map(([v, l]) => { const d = document.createElement("div"); d.className = "stat"; d.innerHTML = `<b></b><span></span>`; d.querySelector("b").textContent = v; d.querySelector("span").textContent = l; return d; }));
+
+  // ---------------------------------------------------------- map
+  const map = L.map("map", { preferCanvas: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  const colour = p => { const v = p[C.mph] || 0, lim = p[C.limit]; if (!lim) return "#3b82f6"; return v > lim + 5 ? "#ef4444" : v > lim ? "#f59e0b" : "#22c55e"; };
+  for (let i = 1; i < fx.length; i++) {
+    const a = fx[i - 1], b = fx[i];
+    if (b[C.t] - a[C.t] > 10) continue;                                  // a gap: lock lost, don't draw a straight line across it
+    L.polyline([[a[C.lat], a[C.lon]], [b[C.lat], b[C.lon]]], { color: colour(b), weight: 5, opacity: .9 }).addTo(map);
+  }
+  if (fx.length) {
+    map.fitBounds(L.latLngBounds(fx.map(p => [p[C.lat], p[C.lon]])), { padding: [24, 24] });
+    L.circleMarker([fx[0][C.lat], fx[0][C.lon]], { radius: 7, color: "#fff", fillColor: "#22c55e", fillOpacity: 1 }).addTo(map).bindTooltip("Start " + fmtT(fx[0][C.t]));
+    const last = fx[fx.length - 1];
+    L.circleMarker([last[C.lat], last[C.lon]], { radius: 7, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).addTo(map).bindTooltip("End " + fmtT(last[C.t]));
+  } else map.setView([34.73, -86.586], 11);
+  const legend = L.control({ position: "bottomright" });
+  legend.onAdd = () => { const d = L.DomUtil.create("div"); d.style.cssText = "background:#161b22;color:#e6edf3;padding:6px 10px;border-radius:8px;font:12px system-ui"; d.innerHTML = "<b style='color:#22c55e'>■</b> at or under the limit &nbsp;<b style='color:#f59e0b'>■</b> over &nbsp;<b style='color:#ef4444'>■</b> 5+ over &nbsp;<b style='color:#3b82f6'>■</b> no limit"; return d; };
+  legend.addTo(map);
+  const cursor = L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 2, fillColor: "#3b82f6", fillOpacity: 1 });
+
+  // ---------------------------------------------------------- charts
+  const t0 = P.length ? P[0][C.t] : 0, t1 = P.length ? P[P.length - 1][C.t] : 1;
+  function chart(id, series, { min = 0, step } = {}) {
+    const cv = $(id), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = w * dpr; cv.height = h * dpr; const x = cv.getContext("2d"); x.scale(dpr, dpr);
+    const vals = series.flatMap(s => P.map(s.get).filter(v => v != null));
+    let lo = Math.min(min ?? Infinity, ...vals), hi = Math.max(...vals, lo + 1);
+    if (min == null) { const pad = (hi - lo) * .1 || 1; lo -= pad; hi += pad; }
+    const X = t => 34 + (w - 40) * (t - t0) / Math.max(1, t1 - t0), Y = v => h - 18 - (h - 26) * (v - lo) / (hi - lo);
+    x.strokeStyle = "#2a3340"; x.fillStyle = "#8b98a7"; x.font = "11px system-ui"; x.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, y = Y(v); x.beginPath(); x.moveTo(34, y); x.lineTo(w, y); x.stroke(); x.fillText(Math.round(v), 2, y + 4); }
+    for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4; x.fillText(fmtT(t).slice(0, 5), Math.min(w - 34, X(t) - 14), h - 3); }
+    for (const s of series) {
+      x.lineWidth = s.width || 2;
+      let pen = false;
+      for (let i = 0; i < P.length; i++) {
+        const v = s.get(P[i]); const gap = i && P[i][C.t] - P[i - 1][C.t] > 10;
+        if (v == null || gap) { if (pen) x.stroke(); pen = false; continue; }
+        x.strokeStyle = typeof s.color === "function" ? s.color(P[i]) : s.color;
+        if (!pen || step) { if (pen) x.stroke(); x.beginPath(); x.moveTo(X(P[i][C.t]), Y(v)); pen = true; }
+        else { x.lineTo(X(P[i][C.t]), Y(v)); if (typeof s.color === "function") { x.stroke(); x.beginPath(); x.moveTo(X(P[i][C.t]), Y(v)); } }
+      }
+      if (pen) x.stroke();
+    }
+    cv.onmousemove = e => {
+      const r = cv.getBoundingClientRect(), t = t0 + (e.clientX - r.left - 34) / (w - 40) * (t1 - t0);
+      let best = 0; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][C.t] - t) < Math.abs(P[best][C.t] - t)) best = i;
+      const p = P[best];
+      $("#readout").textContent = `${fmtT(p[C.t])} · ${p[C.fix] ? (p[C.mph] ?? 0).toFixed(1) + " mph" : "no lock"} · limit ${p[C.limit] ?? "–"}${p[C.estimated] ? " (estimated)" : ""} · ` +
+        `${p[C.alt_m] != null ? Math.round(p[C.alt_m] * 3.28084) + " ft" : "–"} · ${p[C.sats] ?? 0} satellites${p[C.road] ? " · " + p[C.road] : ""}`;
+      if (p[C.lat] != null) cursor.setLatLng([p[C.lat], p[C.lon]]).addTo(map);
+    };
+  }
+  function draw() {
+    chart("#cSpeed", [
+      { get: p => p[C.limit], color: p => p[C.estimated] ? "#f59e0b" : "#e6edf3", width: 2, step: true },
+      { get: p => p[C.fix] ? p[C.mph] : null, color: "#3b82f6", width: 2 }]);
+    chart("#cAlt", [{ get: p => p[C.alt_m] != null && p[C.fix] ? p[C.alt_m] * 3.28084 : null, color: "#a78bfa" }], { min: null });
+    chart("#cSats", [{ get: p => p[C.sats], color: p => p[C.fix] ? "#22c55e" : "#ef4444", step: true }]);
+  }
+  draw(); addEventListener("resize", draw);
+})();
+</script>
+</body>
+</html>

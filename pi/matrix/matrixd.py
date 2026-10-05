@@ -39,6 +39,7 @@ from PIL import Image
 
 import dimming
 import glyphs
+import trips
 from attachments import Ctx, Manager, load_image_frames, trip_summary
 
 log = logging.getLogger("matrixd")
@@ -215,7 +216,8 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
             if not st.sim:
                 ctx.gps = {"fix": int(g.get("fix") or 0), "lat": g.get("lat"), "lon": g.get("lon"), "mph": g.get("mph") or 0.0,
                            "kmh": g.get("kmh") or 0.0, "course": g.get("course") or 0.0, "sats": g.get("sats") or 0,
-                           "visible": g.get("visible"), "fix_t": (g.get("last_fix") or {}).get("t"), "simulated": False}
+                           "visible": g.get("visible"), "fix_t": (g.get("last_fix") or {}).get("t"), "alt": g.get("alt"),
+                           "simulated": False}
         except Exception as exc:
             st.worker_ok = False
             log.debug("worker: %s", exc)
@@ -358,6 +360,20 @@ def frames_from(src: Image.Image, limit: int = 120) -> list:
     return frames
 
 
+_trip_cache: dict[str, tuple[float, dict]] = {}
+
+
+def trip_info(p: Path) -> dict:
+    """Summaries are cached by file modification time: a long log is read once, not on every page refresh."""
+    m = p.stat().st_mtime
+    hit = _trip_cache.get(p.name)
+    if hit and hit[0] == m:
+        return hit[1]
+    s = trips.summary(p)
+    _trip_cache[p.name] = (m, s)
+    return s
+
+
 def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -395,6 +411,8 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
             path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
                 return self._send(200, (CODE / "command.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/trip":                     # the map page; its data needs the token like everything else
+                return self._send(200, (CODE / "trip.html").read_bytes(), "text/html; charset=utf-8")
             if path == "/status":                   # open summary without location
                 return self._send(200, {"connected": bool(disp.client and disp.client.is_connected), "frames_sent": disp.frames,
                                         "error": disp.error, "mode": st.mode, "gps_fix": bool(ctx.gps.get("fix"))})
@@ -409,24 +427,36 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                     "dimming": {**dimming.settings(cfg), **dimming.effective(cfg, ctx.gps)[1]}, "worker_url": st.worker_url,
                     "showing": "alert" if st.alert else (m["kind"] if m else st.mode), "mode": st.mode,
                     "gps": ctx.gps, "sensors": ctx.sensors, "worker_ok": st.worker_ok, "guardian": ctx.guardian,
-                    "attachments": mgr.describe(ctx), "images": image_list(), "icons": ICON_NAMES, "sim": st.sim})
+                    "attachments": mgr.describe(ctx), "images": image_list(), "icons": ICON_NAMES, "sim": st.sim,
+                    "corrections": (mgr.get("speed")["obj"].limits.overrides if mgr.get("speed") else {})})
             if path == "/api/trips":
                 TRIPS.mkdir(parents=True, exist_ok=True)
-                return self._send(200, {"trips": [trip_summary(p) for p in sorted(TRIPS.glob("trip-*.jsonl"), reverse=True)[:50]]})
+                return self._send(200, {"trips": [trip_info(p) for p in sorted(TRIPS.glob("trip-*.jsonl"), reverse=True)[:50]]})
             if path.startswith("/api/trips/"):
-                p = TRIPS / Path(path.rsplit("/", 1)[1]).name
-                if p.exists() and p.suffix == ".jsonl":
-                    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
-                    cols = ["t", "fix", "sats", "heard", "lat", "lon", "gps_mph", "derived_mph", "course", "limit", "estimated", "road", "road_dist_m"]
-                    csv = ",".join(cols) + "\n" + "\n".join(",".join("" if r.get(c) is None else str(r.get(c)).replace(",", " ") for c in cols) for r in rows)
-                    self.send_response(200)
-                    data = csv.encode()
-                    self.send_header("content-type", "text/csv")
-                    self.send_header("content-disposition", f'attachment; filename="{p.stem}.csv"')
-                    self.send_header("content-length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
+                stem, _, fmt = Path(path.rsplit("/", 1)[1]).name.rpartition(".")
+                p = TRIPS / f"{stem}.jsonl"
+                if not stem.startswith("trip-") or not p.exists():
+                    return self._send(404, {"error": "no such drive"})
+                if fmt == "summary":
+                    return self._send(200, trip_info(p))
+                rows = trips.read_rows(p)
+                if fmt == "points":
+                    return self._send(200, trips.map_points(rows, every=max(1, len(rows) // 20000 + 1)))
+                exports = {"gpx": (lambda: trips.to_gpx(rows, stem), "application/gpx+xml"),
+                           "kml": (lambda: trips.to_kml(rows, stem), "application/vnd.google-earth.kml+xml"),
+                           "geojson": (lambda: json.dumps(trips.to_geojson(rows, stem)), "application/geo+json"),
+                           "csv": (lambda: trips.to_csv(rows), "text/csv")}
+                if fmt not in exports:
+                    return self._send(404, {"error": "formats: gpx, kml, geojson, csv"})
+                make, ctype = exports[fmt]
+                data = make().encode()
+                self.send_response(200)
+                self.send_header("content-type", ctype)
+                self.send_header("content-disposition", f'attachment; filename="{stem}.{fmt}"')
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if path == "/api/frame":
                 return self._send(200, {"pixels": [list(p) for p in glyphs.pixels_of(disp.current)]})
             if path.startswith("/api/images/"):
@@ -446,9 +476,10 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                 (IMAGES / Path(path.rsplit("/", 1)[1]).name).unlink(missing_ok=True)
                 return self._send(200, {"ok": True})
             if path.startswith("/api/trips/"):
-                p = TRIPS / Path(path.rsplit("/", 1)[1]).name
-                if p.suffix == ".jsonl":
-                    p.unlink(missing_ok=True)
+                stem = Path(path.rsplit("/", 1)[1]).name.removesuffix(".jsonl")
+                if stem.startswith("trip-"):
+                    (TRIPS / f"{stem}.jsonl").unlink(missing_ok=True)
+                    _trip_cache.pop(f"{stem}.jsonl", None)
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
 
@@ -537,6 +568,24 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                         return self._send(404, {"error": "no such image"})
                     frames = load_image_frames(p)
                     st.set_message(frames, secs, MAX_FPS if len(frames) > 1 else 1, "image")
+                elif path == "/api/speed/correct":
+                    # the posted limit is different from what the sign shows: fix the road segment you are on (or
+                    # the whole named road as far as it is loaded around you)
+                    sp = mgr.get("speed")
+                    if not sp or not sp["obj"].limits.current:
+                        return self._send(409, {"error": "not on a road right now"})
+                    limit = float(body.get("limit") or 0)
+                    if not 5 <= limit <= 130:
+                        return self._send(400, {"error": "limit must be between 5 and 130"})
+                    lim, cur = sp["obj"].limits, sp["obj"].limits.current
+                    ids = lim.same_road(cur["way"]) if body.get("scope") == "road" else [cur["way"]["id"]]
+                    road = cur["way"]["tags"].get("ref") or cur["way"]["tags"].get("name")
+                    n = lim.correct(ids, limit, sp["obj"].s("units") if sp["obj"].s("units") == "mph" else "km/h", road)
+                    return self._send(200, {"ok": True, "segments": n, "road": road})
+                elif path.startswith("/api/speed/uncorrect/"):
+                    sp = mgr.get("speed")
+                    if sp:
+                        sp["obj"].limits.uncorrect(path.rsplit("/", 1)[1])
                 elif path == "/api/gps/simulate":
                     if body.get("off"):
                         st.sim = None

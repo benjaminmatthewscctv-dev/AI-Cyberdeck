@@ -164,6 +164,8 @@ class SpeedLimit(Attachment):
         return float(g.get("kmh") or 0) if self.s("units") == "km/h" else float(g.get("mph") or 0)
 
     async def poll(self, ctx):
+        if self.limits.overrides_path is None:
+            self.limits.use_overrides(ctx.images_dir.parent / "limits.json")
         g = ctx.gps
         # the worker can keep answering with an old position if the GPS module itself goes quiet
         stale = g.get("fix_t") is not None and not g.get("simulated") and time.time() - float(g["fix_t"]) > 5
@@ -217,7 +219,7 @@ class SpeedLimit(Attachment):
             self.trip = TripLog(ctx.images_dir.parent / "trips")
         g = ctx.gps
         self.trip.write({"t": round(time.time(), 1), "fix": int(g.get("fix") or 0), "sats": g.get("sats"), "heard": g.get("visible"),
-                         "lat": g.get("lat"), "lon": g.get("lon"), "gps_mph": g.get("mph"), "course": g.get("course"),
+                         "lat": g.get("lat"), "lon": g.get("lon"), "alt": g.get("alt"), "gps_mph": g.get("mph"), "course": g.get("course"),
                          "derived_mph": info.get("derived_mph"), "limit": info.get("limit"), "estimated": info.get("estimated"),
                          "road": info.get("road"), "road_dist_m": info.get("distance_m")})
 

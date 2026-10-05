@@ -347,3 +347,89 @@ def test_usb_link_is_tried_first(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(matrixd.poll_worker({"worker": "http://192.168.1.184:8090", "workers": ["http://100.124.191.33:8090"]}, st, ctx))
     assert seen == [matrixd.USB_WORKER + "/sensors"] and st.worker_url == matrixd.USB_WORKER and ctx.gps["fix"] == 1
+
+
+def test_corrections_beat_estimates_and_the_map(tmp_path):
+    s, _ = finder()
+    s.use_overrides(tmp_path / "limits.json")
+    m = s.match(34.73001, -86.58599, course=90, moving=True)             # Oak Ave: estimated 25
+    assert s.limit_for(m)["estimated"]
+    assert s.correct([m["way"]["id"]], 30, "mph", "Oak Ave") == 1
+    info = s.limit_for(m)
+    assert info["limit"] == 30 and not info["estimated"] and info["source"] == "your correction"
+    assert s.limit_for(m, "km/h")["limit"] == 48
+    again = SpeedLimits(fetcher=lambda *a: ROADS)
+    again.fetch(34.73, -86.586)
+    again.use_overrides(tmp_path / "limits.json")                       # survives a restart
+    assert again.limit_for(again.match(34.73001, -86.58599, 90, True))["limit"] == 30
+    assert again.same_road(again.ways[0]) == [1]
+    assert again.uncorrect(2) and again.limit_for(again.match(34.73001, -86.58599, 90, True))["estimated"]
+
+
+def test_correction_api(server):
+    base, st, mgr, cfg = server
+    assert call(base, "/api/speed/correct", {"limit": 55})[0] == 409          # not on a road yet
+    sp = mgr.get("speed")["obj"]
+    sp.limits = finder()[0]
+    sp.limits.use_overrides(Path(cfg.get("_tmp", ".")) / "limits-test.json")
+    sp.limits.match(34.7320, -86.58605, course=0, moving=True)
+    assert call(base, "/api/speed/correct", {"limit": 500})[0] == 400
+    code, r = call(base, "/api/speed/correct", {"limit": 40, "scope": "road"})
+    assert code == 200 and r["road"] == "Main St" and r["segments"] == 1
+    assert call(base, "/api/state")[1]["corrections"]["1"]["limit"] == 40.0
+    assert call(base, "/api/speed/uncorrect/1", {})[0] == 200 and "1" not in sp.limits.overrides
+    Path("limits-test.json").unlink(missing_ok=True)
+
+
+def _drive_rows(start, n, lat0=34.73, mph=40.0, alt=180.0):
+    return [{"t": start + i, "fix": 1, "sats": 9, "lat": lat0 + i * 17.9 / 110540, "lon": -86.586, "alt": alt + i * 0.5,
+             "gps_mph": mph, "derived_mph": mph, "course": 0, "limit": 35, "estimated": False, "road": "Main St"} for i in range(n)]
+
+
+def test_trips_split_summary_and_exports(tmp_path):
+    import xml.etree.ElementTree as ET
+    import trips
+    rows = (_drive_rows(1000, 60) + [{"t": 1060 + i, "fix": 0, "sats": 0} for i in range(30)]   # a short dropout: same drive
+            + _drive_rows(1090, 20) + [{"t": 2000 + i, "fix": 0} for i in range(5)]           # parked an hour without a lock
+            + _drive_rows(5000, 40, mph=70))
+    f = tmp_path / "trip-19700101-000000.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in rows) + "\n{broken line from a power cut")
+    assert len(trips.read_rows(f)) == len(rows)
+    drives = trips.split_drives(trips.read_rows(f))
+    assert [len(d) for d in drives] == [110, 40]
+    out = trips.split_file(f)
+    assert len(out) == 2 and not f.exists() and trips.split_file(out[0]) == [out[0]]      # a clean drive is left alone
+    s = trips.summary(out[1])
+    assert s["max_mph"] == 70 and s["over_limit_s"] == 40 and s["alt_min_ft"] == 591 and s["roads"] == ["Main St"]
+    assert 0.4 < s["miles"] < 0.48                                     # 39 steps of 17.9 m
+    r1 = trips.read_rows(out[0])
+    gpx = ET.fromstring(trips.to_gpx(r1, "test"))
+    ns = {"g": "http://www.topografix.com/GPX/1/1"}
+    pts = gpx.findall(".//g:trkpt", ns)
+    assert len(pts) == 80 and pts[0].find("g:ele", ns).text == "180.0" and pts[0].find("g:time", ns).text.endswith("Z")
+    kml = ET.fromstring(trips.to_kml(r1, "test"))
+    assert kml.find(".//{http://www.opengis.net/kml/2.2}coordinates").text.count(",") == 160
+    gj = trips.to_geojson(r1, "test")
+    assert len(gj["features"][0]["geometry"]["coordinates"]) == 80 and len(gj["features"][0]["geometry"]["coordinates"][0]) == 3
+    csv = trips.to_csv(r1).splitlines()
+    assert csv[0].startswith("t,time,fix") and len(csv) == 111 and ",590.6," in csv[1]
+    mp = trips.map_points(r1, every=2)
+    assert mp["cols"][0] == "t" and len(mp["points"]) == 55
+
+
+def test_trip_routes(server, monkeypatch, tmp_path):
+    base, st, mgr, cfg = server
+    monkeypatch.setattr(matrixd, "TRIPS", tmp_path / "trips")
+    (tmp_path / "trips").mkdir()
+    (tmp_path / "trips" / "trip-20261005-044500.jsonl").write_text("\n".join(json.dumps(r) for r in _drive_rows(1000, 30)))
+    code, page = call(base, "/trip")
+    assert code == 200 and b"leaflet" in page
+    lst = call(base, "/api/trips")[1]["trips"]
+    assert lst[0]["name"] == "trip-20261005-044500.jsonl" and lst[0]["rows"] == 30
+    assert call(base, "/api/trips/trip-20261005-044500.summary")[1]["max_mph"] == 40
+    assert len(call(base, "/api/trips/trip-20261005-044500.points")[1]["points"]) == 30
+    code, gpx = call(base, "/api/trips/trip-20261005-044500.gpx")
+    assert code == 200 and gpx.startswith(b"<?xml") and b"<trkpt" in gpx
+    assert call(base, "/api/trips/trip-20261005-044500.exe")[0] == 404
+    assert call(base, "/api/trips/../../etc/passwd.gpx")[0] == 404
+    assert call(base, "/api/trips/trip-20261005-044500.jsonl", method="DELETE")[0] == 200 and not call(base, "/api/trips")[1]["trips"]

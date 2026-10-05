@@ -7,11 +7,15 @@ little hysteresis so a side street passing close by does not flicker in.
 
 Where OpenStreetMap has no maxspeed on the road, a default for the road type is used and marked as an
 estimate; the display shows estimates in amber. Defaults are configurable per road type (US values below).
+
+Corrections come first of all: a limit you set for a road segment (an OpenStreetMap way) in the command center,
+kept in ~/ledmatrix/limits.json, e.g. AL 71 posted at 55 where the estimate said 45.
 """
 from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 import re
 import time
 import urllib.parse
@@ -76,6 +80,42 @@ class SpeedLimits:
         self.current: dict | None = None
         self.defaults = dict(US_DEFAULTS, **(defaults or {}))
         self.fetcher = fetcher or self._overpass
+        self.overrides: dict[str, dict] = {}
+        self.overrides_path: Path | None = None
+
+    # ------------------------------------------------------------ corrections
+    def use_overrides(self, path) -> None:
+        self.overrides_path = Path(path)
+        try:
+            self.overrides = json.loads(self.overrides_path.read_text()).get("ways", {})
+        except (OSError, ValueError):
+            self.overrides = {}
+
+    def _save_overrides(self) -> None:
+        if self.overrides_path:
+            tmp = self.overrides_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"ways": self.overrides}, indent=1))
+            tmp.replace(self.overrides_path)
+
+    def correct(self, way_ids, limit: float, units: str = "mph", road: str | None = None) -> int:
+        n = 0
+        for wid in way_ids:
+            self.overrides[str(wid)] = {"limit": float(limit), "units": units, "road": road, "at": round(time.time())}
+            n += 1
+        self._save_overrides()
+        return n
+
+    def uncorrect(self, way_id) -> bool:
+        gone = self.overrides.pop(str(way_id), None) is not None
+        self._save_overrides()
+        return gone
+
+    def same_road(self, way: dict) -> list:
+        """The cached segments of the same named/numbered road (a road is many OpenStreetMap ways)."""
+        key = way["tags"].get("ref") or way["tags"].get("name")
+        if not key:
+            return [way["id"]]
+        return [w["id"] for w in self.ways if (w["tags"].get("ref") or w["tags"].get("name")) == key]
 
     # ------------------------------------------------------------ data
     @staticmethod
@@ -173,15 +213,21 @@ class SpeedLimits:
         if not m:
             return {"limit": None, "units": units, "estimated": False, "road": None, "highway": None, "source": "no road nearby"}
         tags = m["way"]["tags"]
+        fix = self.overrides.get(str(m["way"]["id"]))
+        if fix:
+            return {"limit": round(convert(fix["limit"], fix.get("units", "mph"), units)), "units": units, "estimated": False,
+                    "road": tags.get("name") or tags.get("ref") or fix.get("road"), "highway": tags.get("highway"),
+                    "source": "your correction", "corrected": True, "way_id": m["way"]["id"]}
         side = "maxspeed:forward" if m["forward"] else "maxspeed:backward"
         parsed = parse_limit(tags.get(side)) or parse_limit(tags.get("maxspeed"))
         road = tags.get("name") or tags.get("ref") or tags.get("highway", "road").replace("_", " ")
         if parsed:
             value, unit = parsed
             return {"limit": round(convert(value, unit, units)), "units": units, "estimated": False, "road": road,
-                    "highway": tags.get("highway"), "source": "OpenStreetMap"}
+                    "highway": tags.get("highway"), "source": "OpenStreetMap", "way_id": m["way"]["id"]}
         guess = self.defaults.get(tags.get("highway", ""))
         if guess is None:
-            return {"limit": None, "units": units, "estimated": False, "road": road, "highway": tags.get("highway"), "source": "no limit mapped"}
+            return {"limit": None, "units": units, "estimated": False, "road": road, "highway": tags.get("highway"), "source": "no limit mapped",
+                    "way_id": m["way"]["id"]}
         return {"limit": round(convert(guess, "mph", units)), "units": units, "estimated": True, "road": road,
-                "highway": tags.get("highway"), "source": f"estimated from the road type ({tags.get('highway', 'road').replace('_', ' ')})"}
+                "highway": tags.get("highway"), "way_id": m["way"]["id"], "source": f"estimated from the road type ({tags.get('highway', 'road').replace('_', ' ')})"}

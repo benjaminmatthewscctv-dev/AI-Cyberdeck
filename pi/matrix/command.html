@@ -120,6 +120,12 @@
         <dt>GPS check</dt><dd id="gpsCheck">…</dd>
       </dl>
       <div class="row" style="margin-top:10px">
+        <input type="number" id="fixLimit" min="5" max="130" step="5" placeholder="posted" style="width:90px" title="The limit on the road signs">
+        <button id="fixWay" title="Only the stretch you are on">Correct this stretch</button>
+        <button id="fixRoad" title="Every loaded stretch of this road (same name or number)">Whole road nearby</button>
+      </div>
+      <div id="fixes" class="status"></div>
+      <div class="row" style="margin-top:10px">
         <button id="testOn" class="primary" title="Keep the speed sign on screen for a GPS test drive">Test drive: sign always on</button>
         <button id="testAuto" title="Back to showing the sign only while moving">Auto</button>
       </div>
@@ -204,7 +210,7 @@ class Countdown(Attachment):
 
     <div class="panel">
       <h2>Drives</h2>
-      <p class="muted" style="margin-top:0">Logged once a second while the speed sign is up or the GPS has a lock: satellites, position, the GPS speed and a cross-check speed from the distance travelled, and the limit it matched. Stays on the Pi; kept 30 days.</p>
+      <p class="muted" style="margin-top:0">Logged once a second with a GPS lock: position, elevation, speed (with a cross-check from the distance travelled), satellites, and the limit it matched. Open a drive on the map, or export it as GPX (Google Earth, Strava, most mapping apps), KML or CSV. Stays on the Pi; kept 30 days.</p>
       <div id="trips" class="muted">No drives yet.</div>
     </div>
 
@@ -289,6 +295,11 @@ class Countdown(Attachment):
     $("#speedNum").textContent = sp.speed == null ? "--" : Math.round(sp.speed); $("#speedUnit").textContent = sp.units || "mph";
     $("#road").textContent = sp.fix ? (sp.road || "not near a road") + (sp.distance_m != null ? ` (${sp.distance_m} m)` : "") : "waiting for a GPS lock";
     $("#source").textContent = sp.source || "–";
+    const fx = Object.entries(state.corrections || {});
+    const byRoad = {}; fx.forEach(([id, f]) => { const k = `${f.road || "road"} ${f.limit} ${f.units}`; (byRoad[k] = byRoad[k] || []).push(id); });
+    $("#fixes").replaceChildren(...Object.entries(byRoad).map(([k, ids]) => el("span", { style: "margin-right:10px; white-space:nowrap" },
+      `${k} (${ids.length})`, " ", el("button", { class: "small danger", title: "Remove these corrections",
+        onclick: act(async () => { for (const id of ids) await api("/api/speed/uncorrect/" + id, { body: {} }); }, "Removed") }, "×"))));
     $("#gpsCheck").textContent = sp.fix ? `${sp.sats ?? "?"} satellites · GPS ${sp.speed == null ? "–" : sp.speed.toFixed(1)} vs moved ${sp.derived_mph ?? "–"} mph` : `searching, ${sp.sats ?? 0} heard`;
     $("#mapInfo").textContent = sp.fix ? `${sp.roads_cached || 0} roads loaded${sp.map_error ? " · " + sp.map_error : ""}${sp.takeover ? " · on screen" : ""}` : "–";
     renderIcons(); renderAtts(); renderLib();
@@ -300,15 +311,21 @@ class Countdown(Attachment):
     if (!d.trips.length) { $("#trips").textContent = "No drives yet."; return; }
     $("#trips").replaceChildren(...d.trips.map(t => el("div", { class: "att" },
       el("div", { class: "row" }, el("h3", {}, new Date(t.start * 1000).toLocaleString()),
-        el("button", { class: "small", onclick: () => download(t.name) }, "CSV"),
-        el("button", { class: "small danger", onclick: act(() => api("/api/trips/" + t.name, { method: "DELETE" }).then(() => tripsAt = 0), "Deleted") }, "×")),
+        el("button", { class: "small primary", onclick: () => window.open("/trip?name=" + encodeURIComponent(t.name), "_blank") }, "Map"),
+        el("button", { class: "small", onclick: () => download(t.name, "gpx") }, "GPX"),
+        el("button", { class: "small", onclick: () => download(t.name, "kml") }, "KML"),
+        el("button", { class: "small", onclick: () => download(t.name, "csv") }, "CSV"),
+        el("button", { class: "small danger", onclick: () => { if (confirm("Delete this drive?")) act(() => api("/api/trips/" + t.name, { method: "DELETE" }).then(() => tripsAt = 0), "Deleted")(); } }, "×")),
       el("div", { class: "status" }, `${t.minutes} min · ${t.miles} mi · lock ${t.fix_pct}% of the time` +
         (t.time_to_fix_s != null ? ` · first lock after ${t.time_to_fix_s}s` : " · never locked") + ` · lost lock ${t.lost_lock}× · up to ${t.max_sats} satellites` +
-        ` · top ${t.max_mph} mph` + (t.speed_check_mph != null ? ` · GPS vs moved: ±${t.speed_check_mph} mph` : "") + ` · mapped limits ${t.mapped_limit_pct}%`))));
+        ` · top ${t.max_mph} mph` + (t.speed_check_mph != null ? ` · GPS vs moved: ±${t.speed_check_mph} mph` : "") + ` · mapped limits ${t.mapped_limit_pct}%` +
+        (t.alt_min_ft != null ? ` · ${t.alt_min_ft}–${t.alt_max_ft} ft` : "") + (t.roads && t.roads.length ? ` · ${t.roads.join(", ")}` : "")))));
   }
-  async function download(name) {
-    const r = await fetch("/api/trips/" + name, { headers: tok ? { Authorization: "Bearer " + tok } : {} });
-    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: name.replace(".jsonl", ".csv") }); document.body.append(a); a.click(); a.remove();
+  async function download(name, fmt) {
+    const stem = name.replace(/\.jsonl$/, "");
+    const r = await fetch(`/api/trips/${stem}.${fmt}`, { headers: tok ? { Authorization: "Bearer " + tok } : {} });
+    if (!r.ok) { toast("Export failed"); return; }
+    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: `${stem}.${fmt}` }); document.body.append(a); a.click(); a.remove();
   }
 
   // ---------------------------------------------------------- controls
@@ -328,6 +345,13 @@ class Countdown(Attachment):
   $("#msgText").addEventListener("keydown", e => { if (e.key === "Enter") $("#msgSend").click(); });
   $("#simStart").onclick = act(() => api("/api/gps/simulate", { body: { lat: +$("#simLat").value, lon: +$("#simLon").value, mph: +$("#simMph").value, course: +$("#simCourse").value, move: $("#simMove").checked } }), "Simulating");
   const speedSet = mode => act(() => api("/api/attachments/speed", { body: { settings: { drive_mode: mode }, enabled: true } }), mode === "on" ? "Sign stays on" : "Sign only while moving");
+  const fix = scope => act(async () => {
+    const v = +$("#fixLimit").value; if (!v) throw new Error("Type the posted limit first");
+    const r = await api("/api/speed/correct", { body: { limit: v, scope } });
+    toast(`${r.road || "Road"}: ${v} saved for ${r.segments} stretch${r.segments === 1 ? "" : "es"}`);
+  });
+  $("#fixWay").onclick = fix("way");
+  $("#fixRoad").onclick = fix("road");
   $("#testOn").onclick = speedSet("on");
   $("#testAuto").onclick = speedSet("auto");
   $("#simStop").onclick = act(() => api("/api/gps/simulate", { body: { off: true } }), "Real GPS");
