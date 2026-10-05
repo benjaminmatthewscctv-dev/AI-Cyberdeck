@@ -90,6 +90,28 @@ def token() -> str:
 
 
 # ---------------------------------------------------------------- display link
+async def release_link(addr: str) -> bool:
+    """Drop a Bluetooth link the system still holds to the display (left over when this service stopped without
+    disconnecting). Returns True when there was one. The display does not advertise while it believes it is connected,
+    which is what used to need a power-cycle after every restart."""
+    import subprocess
+
+    def run() -> bool:
+        info = subprocess.run(["bluetoothctl", "info", addr], capture_output=True, text=True, timeout=10).stdout
+        if "Connected: yes" not in info:
+            return False
+        subprocess.run(["bluetoothctl", "disconnect", addr], capture_output=True, text=True, timeout=10)
+        return True
+    try:
+        held = await asyncio.to_thread(run)
+    except Exception as exc:
+        log.debug("bluetoothctl: %s", exc)
+        return False
+    if held:
+        await asyncio.sleep(2)
+    return held
+
+
 class Display:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -121,6 +143,11 @@ class Display:
             return self.client
         addr = await self.find()
         dev = await BleakScanner.find_device_by_address(addr, timeout=15)
+        if dev is None and await release_link(addr):
+            # the Pi's Bluetooth still held the link from before a restart, so the display thought it was connected
+            # and stopped advertising; with the link dropped it advertises again within a second or two
+            log.info("dropped a stale Bluetooth link to %s", addr)
+            dev = await BleakScanner.find_device_by_address(addr, timeout=15)
         if dev is None:
             raise RuntimeError(f"{addr} not advertising (unplug and replug the display if this lasts)")
         self.client = BleakClient(dev, timeout=20)

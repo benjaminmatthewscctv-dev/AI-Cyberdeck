@@ -9,6 +9,8 @@ WorkingDirectory=/home/techup-dev0/ledmatrix
 ExecStart=/home/techup-dev0/ledmatrix/venv/bin/python /home/techup-dev0/ledmatrix/matrixd.py
 Restart=always
 RestartSec=5
+# let go of the display's Bluetooth link when stopping, so it advertises again for the next start
+ExecStopPost=/bin/sh -c 'a=$(python3 -c "import json;print(json.load(open(\"/home/techup-dev0/ledmatrix/config.json\")).get(\"address\",\"\"))" 2>/dev/null); [ -n "$a" ] && bluetoothctl disconnect "$a" >/dev/null 2>&1; true'
 
 [Install]
 WantedBy=multi-user.target
