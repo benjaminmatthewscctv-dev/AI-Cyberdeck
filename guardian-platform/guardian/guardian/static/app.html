@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Security Center</title>
+<meta name="description" content="Security Center for your household: check links, numbers and messages, and ask your trusted circle.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Security">
+<meta name="theme-color" content="#0f1720">
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/app/icon-180.png">
+<style>
+  :root {
+    --bg: #f3f5f7; --card: #ffffff; --fg: #15202b; --muted: #5d6b78; --line: #dde3e9;
+    --accent: #1f8f63; --accent-fg: #ffffff; --ok: #1f8f63; --warn: #b7791f; --bad: #c53030;
+    --ok-bg: #e6f6ef; --warn-bg: #fdf3e1; --bad-bg: #fdecec; --chip: #eef2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1720; --card: #17222d; --fg: #e8eef3; --muted: #93a3b1; --line: #263544;
+      --accent: #2bb37e; --accent-fg: #06130d; --ok: #3ccf8e; --warn: #f0b350; --bad: #ff7272;
+      --ok-bg: #12301f; --warn-bg: #352812; --bad-bg: #3a1717; --chip: #1f2d3a;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  header { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; }
+  header h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+  main { padding: 8px 16px 16px; max-width: 640px; margin: 0 auto; display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 18px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14px; }
+  .status { display: flex; gap: 14px; align-items: center; }
+  .dot { width: 54px; height: 54px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 26px; color: #fff; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .status b { font-size: 20px; display: block; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .num { background: var(--chip); border-radius: 12px; padding: 10px 12px; }
+  .num b { font-size: 24px; display: block; }
+  .num span { font-size: 13px; color: var(--muted); }
+  ul.list { list-style: none; margin: 0; padding: 0; }
+  ul.list li { padding: 10px 0; border-top: 1px solid var(--line); }
+  ul.list li:first-child { border-top: 0; }
+  input, textarea, select { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  textarea { min-height: 110px; resize: vertical; }
+  label { display: block; margin: 10px 0 6px; font-weight: 600; font-size: 15px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 12px 16px; background: var(--accent); color: var(--accent-fg); cursor: pointer; }
+  button.ghost { background: var(--chip); color: var(--fg); }
+  button.bad { background: var(--bad); color: #fff; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 auto; }
+  .verdict { border-radius: 12px; padding: 12px; margin-top: 12px; }
+  .verdict.ok { background: var(--ok-bg); } .verdict.warn { background: var(--warn-bg); } .verdict.bad { background: var(--bad-bg); } .verdict.none { background: var(--chip); }
+  .verdict b { display: block; font-size: 18px; }
+  .chip { display: inline-block; font-size: 13px; padding: 2px 8px; border-radius: 99px; background: var(--chip); color: var(--muted); }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); } .chip.ok { background: var(--ok-bg); color: var(--ok); } .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); display: flex; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+  nav button { flex: 1; background: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 2px; display: grid; justify-items: center; gap: 2px; position: relative; }
+  nav button svg { width: 26px; height: 26px; }
+  nav button.on { color: var(--accent); }
+  nav .badge { position: absolute; top: 2px; left: calc(50% + 6px); background: var(--bad); color: #fff; border-radius: 99px; font-size: 11px; min-width: 18px; padding: 1px 5px; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); background: var(--fg); color: var(--bg); padding: 12px 14px; border-radius: 12px; text-align: center; z-index: 5; }
+  .code { font: 600 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-align: center; padding: 12px; background: var(--chip); border-radius: 12px; user-select: all; }
+</style>
+</head>
+<body>
+<header><h1 id="title">Security Center</h1><p id="subtitle">Your household's scam protection</p></header>
+
+<!-- not linked yet -->
+<main id="v-link" class="hidden">
+  <div class="card">
+    <h2>Link this phone</h2>
+    <p class="muted small">Use the link code from the Security Center admin panel, or an invite code someone in your trusted circle sent you.</p>
+    <label for="link-kind">I have</label>
+    <select id="link-kind">
+      <option value="invite">An invite code from my trusted circle</option>
+      <option value="token">A link code from the admin panel</option>
+    </select>
+    <label for="link-name">Your name</label>
+    <input id="link-name" autocomplete="given-name" placeholder="e.g. Sarah">
+    <label for="link-code">Code</label>
+    <input id="link-code" autocapitalize="characters" autocomplete="one-time-code" placeholder="ABCDE-FGHIJ">
+    <div class="row" style="margin-top:14px"><button id="link-go">Link</button></div>
+    <p id="link-err" class="small" style="color:var(--bad)"></p>
+  </div>
+  <div class="card small muted">
+    Tip: in Safari, tap the Share button, then <b>Add to Home Screen</b>, so Security Center opens like an app.
+  </div>
+</main>
+
+<!-- home -->
+<main id="v-home" class="hidden">
+  <div class="card status" id="home-status"></div>
+  <div class="card">
+    <h2>This week</h2>
+    <div class="grid" id="home-week"></div>
+  </div>
+  <div class="card">
+    <h2>Recently stopped</h2>
+    <ul class="list" id="home-recent"></ul>
+  </div>
+  <div class="card row">
+    <button id="home-check">Check something</button>
+    <button class="ghost" id="home-ask">Ask my circle</button>
+  </div>
+</main>
+
+<!-- check -->
+<main id="v-check" class="hidden">
+  <div class="card">
+    <h2>Is this safe?</h2>
+    <p class="muted small">Paste a link, a phone number, or a whole text message or email. Security Center checks every link and number in it.</p>
+    <textarea id="check-text" placeholder="Paste here"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="check-paste" class="ghost">Paste</button>
+      <button id="check-go">Check</button>
+    </div>
+    <div id="check-out"></div>
+  </div>
+  <div class="card small muted">Not sure even after checking? Ask your circle: someone you trust will look at it and answer.</div>
+</main>
+
+<!-- circle -->
+<main id="v-circle" class="hidden">
+  <div class="card" id="circle-holds-card">
+    <h2>Waiting for your decision</h2>
+    <ul class="list" id="circle-holds"></ul>
+  </div>
+  <div class="card">
+    <h2>Questions</h2>
+    <ul class="list" id="circle-requests"></ul>
+  </div>
+  <div class="card">
+    <h2>Ask your circle</h2>
+    <label for="ask-kind">About</label>
+    <select id="ask-kind">
+      <option value="message">A text or email</option>
+      <option value="call">A phone call</option>
+      <option value="site">A website</option>
+      <option value="other">Something else</option>
+    </select>
+    <label for="ask-text">What happened?</label>
+    <textarea id="ask-text" placeholder="e.g. A text says my bank card is locked and to call this number"></textarea>
+    <p class="muted small">Phone numbers, card numbers and codes are removed before anyone sees it.</p>
+    <div class="row"><button id="ask-go">Send to my circle</button></div>
+  </div>
+  <div class="card">
+    <h2>People in the circle</h2>
+    <ul class="list" id="circle-members"></ul>
+    <div id="circle-invite" class="hidden">
+      <label for="invite-name">Invite someone you trust</label>
+      <div class="row"><input id="invite-name" placeholder="Their name"><button id="invite-go" style="flex:0 0 auto">Invite</button></div>
+      <div id="invite-out"></div>
+    </div>
+  </div>
+</main>
+
+<!-- more -->
+<main id="v-more" class="hidden">
+  <div class="card">
+    <h2>Report a mistake</h2>
+    <p class="muted small">Something was blocked that shouldn't be, or a scam got through? Tell Security Center so it learns.</p>
+    <label for="fix-verdict">What went wrong</label>
+    <select id="fix-verdict">
+      <option value="missed">A scam got through</option>
+      <option value="false_alarm">Something safe was flagged or blocked</option>
+      <option value="problem">The app isn't working right</option>
+    </select>
+    <label for="fix-kind">Where</label>
+    <select id="fix-kind">
+      <option value="site">A website</option>
+      <option value="message">A text or email</option>
+      <option value="call">A phone call</option>
+      <option value="app">This app</option>
+    </select>
+    <label for="fix-note">Details</label>
+    <textarea id="fix-note" placeholder="What happened? Leave out passwords and card numbers."></textarea>
+    <div class="row" style="margin-top:10px"><button id="fix-go">Send report</button></div>
+  </div>
+  <div class="card">
+    <h2>Your reports</h2>
+    <ul class="list" id="fix-mine"></ul>
+  </div>
+  <div class="card">
+    <h2>This phone</h2>
+    <p class="small" id="more-me"></p>
+    <p class="muted small">Protection on the web (blocking scam sites and ads) comes from Tailscale on this phone. Keep Tailscale connected, at home and away.</p>
+    <div class="row"><button class="ghost" id="more-unlink">Unlink this phone</button></div>
+  </div>
+</main>
+
+<nav id="nav" class="hidden">
+  <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Home</button>
+  <button data-v="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Check</button>
+  <button data-v="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 6-5s4 1 4 3"/></svg>Circle<span class="badge hidden" id="nav-badge"></span></button>
+  <button data-v="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
+</nav>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const store = {
+    get: k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+    set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} },
+  };
+  let token = store.get("sc_token");
+  let view = "home";
+  let circle = null;
+
+  // ---------------------------------------------------------------- helpers
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : String(k));
+    return n;
+  }
+  function toast(msg) {
+    const t = el("div", { class: "toast" }, msg);
+    document.body.append(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+  function ago(ts) {
+    const s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 90) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " d ago";
+  }
+  async function api(path, opts) {
+    const o = opts || {};
+    const headers = { "content-type": "application/json" };
+    if (token) headers.authorization = "Bearer " + token;
+    let r;
+    try {
+      r = await fetch(path, { method: o.method || "GET", headers, body: o.body ? JSON.stringify(o.body) : undefined, cache: "no-store" });
+    } catch (e) {
+      throw new Error("Security Center can't be reached. Check that Tailscale is connected.");
+    }
+    if (r.status === 401 && token) { unlink(true); throw new Error("This phone is no longer linked."); }
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((data && data.detail && String(data.detail)) || ("Server error " + r.status));
+    return data;
+  }
+
+  // ---------------------------------------------------------------- views
+  function show(v) {
+    view = v;
+    for (const id of ["link", "home", "check", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
+    $("nav").classList.toggle("hidden", v === "link");
+    for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.v === v);
+    const titles = { link: "Security Center", home: "Security Center", check: "Check", circle: "Trusted circle", more: "More" };
+    $("title").textContent = titles[v];
+    $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
+    window.scrollTo(0, 0);
+    if (v === "home") loadHome();
+    if (v === "circle") loadCircle();
+    if (v === "more") loadMore();
+  }
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.v));
+
+  // ---------------------------------------------------------------- linking
+  $("link-go").addEventListener("click", async () => {
+    const kind = $("link-kind").value, name = $("link-name").value.trim(), code = $("link-code").value.trim();
+    $("link-err").textContent = "";
+    if (!code) { $("link-err").textContent = "Enter the code."; return; }
+    $("link-go").disabled = true;
+    try {
+      if (kind === "invite") {
+        if (!name) throw new Error("Enter your name so the circle knows who answered.");
+        const r = await api("/api/circle/join", { method: "POST", body: { code, name } });
+        token = r.token;
+      } else {
+        token = code;
+        await api("/api/ext/policy");              // proves the link code is known here
+      }
+      store.set("sc_token", token);
+      show("home");
+    } catch (e) {
+      if (kind === "token") token = "";
+      $("link-err").textContent = e.message;
+    } finally {
+      $("link-go").disabled = false;
+    }
+  });
+  function unlink(silent) {
+    token = ""; store.set("sc_token", "");
+    circle = null;
+    show("link");
+    if (!silent) toast("This phone is unlinked.");
+  }
+  $("more-unlink").addEventListener("click", () => { if (confirm("Unlink this phone from Security Center?")) unlink(false); });
+
+  // ---------------------------------------------------------------- home
+  async function loadHome() {
+    let d;
+    try { d = await api("/api/circle/dashboard"); } catch (e) { $("home-status").replaceChildren(el("div", {}, e.message)); return; }
+    const t = d.totals || {};
+    const open = (d.circle && d.circle.open_requests) || 0;
+    const state = d.pending_holds > 0 ? ["bad", "!", "Something needs a decision", d.pending_holds + " held for your circle to review"]
+      : open > 0 ? ["warn", "?", "A question is waiting", open + " open question" + (open === 1 ? "" : "s") + " in your circle"]
+      : ["ok", "✓", "All clear", "Protection is on. Nothing needs you right now."];
+    $("home-status").replaceChildren(el("div", { class: "dot " + state[0] }, state[1]), el("div", {}, el("b", {}, state[2]), el("span", { class: "muted small" }, state[3])));
+    const nums = [["Sites checked", t.checked], ["Threats stopped", t.stopped], ["Scam calls", t.scam_calls], ["Ads blocked", t.ads_blocked]]
+      .filter(([, n]) => n != null);
+    $("home-week").replaceChildren(...nums.map(([k, n]) => el("div", { class: "num" }, el("b", {}, Number(n).toLocaleString()), el("span", {}, k))));
+    const recent = (d.recent || []).filter(r => r.status !== "allowed").slice(0, 6);
+    $("home-recent").replaceChildren(...(recent.length ? recent.map(r => el("li", {},
+      el("div", {}, r.label), el("span", { class: "muted small" }, (r.device || "") + " · " + ago(r.ts)))) : [el("li", { class: "muted" }, "Nothing this week.")]));
+    updateBadge(open + (d.pending_holds || 0));
+  }
+  $("home-check").addEventListener("click", () => show("check"));
+  $("home-ask").addEventListener("click", () => { show("circle"); setTimeout(() => $("ask-text").focus(), 200); });
+  function updateBadge(n) {
+    $("nav-badge").textContent = n;
+    $("nav-badge").classList.toggle("hidden", !n);
+  }
+
+  // ---------------------------------------------------------------- check
+  const URL_RE = /\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s<>"']*)?)/gi;
+  const PHONE_RE = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b|\+\d[\d\s.-]{7,15}\d/g;
+  function findLinks(text) {
+    const out = new Set();
+    for (const m of text.matchAll(URL_RE)) {
+      const v = m[1].replace(/[).,;:!?]+$/, "");
+      if (/^\d+(\.\d+)+$/.test(v)) continue;                // a version number, not a site
+      out.add(v);
+    }
+    return [...out].slice(0, 5);
+  }
+  function findNumbers(text) { return [...new Set((text.match(PHONE_RE) || []).map(s => s.trim()))].slice(0, 3); }
+
+  function siteVerdict(link, r) {
+    const bad = r.action === "block" || r.action === "hold" || r.score >= 70;
+    const warn = !bad && (r.action === "warn" || r.score >= 40);
+    const cls = bad ? "bad" : warn ? "warn" : "ok";
+    const head = bad ? "Dangerous: don't open it" : warn ? "Be careful with this one" : "No known problems";
+    const reasons = (r.page && r.page.reasons) || r.reasons || [];
+    return el("div", { class: "verdict " + cls }, el("b", {}, head), el("div", { class: "small" }, link),
+      reasons.length ? el("ul", { class: "small" }, reasons.slice(0, 4).map(x => el("li", {}, x))) : null,
+      r.page && r.page.advice ? el("div", { class: "small" }, r.page.advice) : null);
+  }
+  function numberVerdict(num, r) {
+    const map = { scam: ["bad", "Reported as a scam"], robocall: ["warn", "Reported as a robocall"], spam: ["warn", "Reported as spam"],
+                  safe: ["ok", "Known to be safe"], unknown: ["none", "No reports about this number"] };
+    const [cls, head] = map[r.category] || map.unknown;
+    const detail = r.reports ? r.reports + " report" + (r.reports === 1 ? "" : "s") : (r.reason || "");
+    return el("div", { class: "verdict " + cls }, el("b", {}, head), el("div", { class: "small" }, num + (detail ? " · " + detail : "")),
+      cls === "none" ? el("div", { class: "small muted" }, "No reports doesn't mean safe. Never give codes or payment to someone who called you.") : null);
+  }
+
+  $("check-paste").addEventListener("click", async () => {
+    try { $("check-text").value = await navigator.clipboard.readText(); } catch (e) { toast("Long-press the box and choose Paste."); }
+  });
+  $("check-go").addEventListener("click", async () => {
+    const text = $("check-text").value.trim();
+    const out = $("check-out");
+    if (!text) { toast("Paste something to check first."); return; }
+    $("check-go").disabled = true;
+    out.replaceChildren(el("p", { class: "muted small" }, "Checking…"));
+    const links = findLinks(text), nums = findNumbers(text);
+    const results = [];
+    try {
+      for (const n of nums) {
+        try { results.push(numberVerdict(n, await api("/api/calls/lookup?number=" + encodeURIComponent(n)))); }
+        catch (e) { results.push(el("div", { class: "verdict none" }, el("b", {}, n), el("div", { class: "small" }, e.message))); }
+      }
+      for (const l of links) {
+        try { results.push(siteVerdict(l, await api("/api/ext/check", { method: "POST", body: { url: l, context: "navigation" } }))); }
+        catch (e) { results.push(el("div", { class: "verdict none" }, el("b", {}, l), el("div", { class: "small" }, e.message))); }
+      }
+      if (!results.length) {
+        results.push(el("div", { class: "verdict none" }, el("b", {}, "No links or phone numbers found"),
+          el("div", { class: "small" }, "Messages that rush you, ask for codes, gift cards or payment, or claim to be your bank are classic scams. Ask your circle if you're unsure.")));
+      }
+      const ask = el("button", { class: "ghost", style: "margin-top:12px;width:100%", onclick: () => {
+        $("ask-kind").value = links.length && !nums.length && text.split(/\s+/).length < 4 ? "site" : "message";
+        $("ask-text").value = "Is this safe? " + text.slice(0, 280);
+        show("circle");
+      } }, "Ask my circle about it");
+      out.replaceChildren(...results, ask);
+    } finally {
+      $("check-go").disabled = false;
+    }
+  });
+
+  // ---------------------------------------------------------------- circle
+  async function loadCircle() {
+    try { circle = await api("/api/circle"); } catch (e) { $("circle-requests").replaceChildren(el("li", {}, e.message)); return; }
+    const me = circle.me || {};
+    // held sites: only a verifier sees and decides them
+    const holds = circle.holds || [];
+    $("circle-holds-card").classList.toggle("hidden", !holds.length);
+    $("circle-holds").replaceChildren(...holds.map(h => el("li", {},
+      el("div", {}, el("b", {}, h.label), " · ", h.domain),
+      el("div", { class: "muted small" }, (h.device || "") + " · " + ago(h.ts) + (h.reasons && h.reasons.length ? " · " + h.reasons.join(", ") : "")),
+      el("div", { class: "row", style: "margin-top:8px" },
+        el("button", { class: "bad", onclick: () => decide(h.id, "deny") }, "Keep blocked"),
+        el("button", { class: "ghost", onclick: () => decide(h.id, "approve") }, "Allow for a day")))));
+    const reqs = circle.requests || [];
+    $("circle-requests").replaceChildren(...(reqs.length ? reqs.slice(0, 20).map(requestItem) : [el("li", { class: "muted" }, "No questions yet.")]));
+    const members = circle.members || [];
+    $("circle-members").replaceChildren(...members.map(m => el("li", { class: "row" },
+      el("div", {}, el("div", {}, m.name + (m.you ? " (you)" : "")),
+        el("span", { class: "muted small" }, (m.role === "verifier" ? "Verifier" : "Protected") + (m.last_seen ? " · seen " + ago(m.last_seen) : ""))),
+      me.role === "owner" && !m.you ? el("button", { class: "ghost", style: "flex:0 0 auto", onclick: () => removeMember(m) }, "Remove") : null)));
+    $("circle-invite").classList.toggle("hidden", me.role !== "owner");
+    updateBadge(reqs.filter(r => r.status === "open" && !r.from_you).length + (circle.holds_waiting || 0));
+  }
+  function requestItem(r) {
+    const status = r.status === "open" ? el("span", { class: "chip warn" }, "Waiting")
+      : r.status === "safe" ? el("span", { class: "chip ok" }, "Safe · " + (r.answered_by || ""))
+      : r.status === "scam" ? el("span", { class: "chip bad" }, "Scam · " + (r.answered_by || ""))
+      : el("span", { class: "chip" }, "Expired");
+    const li = el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, r.from_you ? "You asked" : (r.from || "Someone") + " asks"), status),
+      el("div", { style: "margin-top:4px" }, r.summary),
+      el("div", { class: "muted small" }, ago(r.ts) + (r.alert ? " · alert" : "")),
+      r.note ? el("div", { class: "small", style: "margin-top:4px" }, "“" + r.note + "”") : null);
+    if (r.status === "open" && !r.from_you) {
+      const note = el("input", { placeholder: "Add a note (optional)", style: "margin-top:8px" });
+      li.append(note, el("div", { class: "row", style: "margin-top:8px" },
+        el("button", { class: "bad", onclick: () => answer(r.id, "scam", note.value) }, "It's a scam"),
+        el("button", { onclick: () => answer(r.id, "safe", note.value) }, "It's safe")));
+    }
+    return li;
+  }
+  async function answer(id, verdict, note) {
+    try { await api("/api/circle/requests/" + encodeURIComponent(id) + "/answer", { method: "POST", body: { verdict, note } }); toast("Answer sent."); }
+    catch (e) { toast(e.message); }
+    loadCircle();
+  }
+  async function decide(id, decision) {
+    try { await api("/api/circle/holds/" + id, { method: "POST", body: { decision } }); toast(decision === "approve" ? "Allowed for a day." : "Kept blocked."); }
+    catch (e) { toast(e.message); }
+    loadCircle();
+  }
+  async function removeMember(m) {
+    if (!confirm("Remove " + m.name + " from the circle?")) return;
+    try { await api("/api/circle/members/" + m.id, { method: "DELETE" }); toast(m.name + " was removed."); } catch (e) { toast(e.message); }
+    loadCircle();
+  }
+  $("ask-go").addEventListener("click", async () => {
+    const summary = $("ask-text").value.trim();
+    if (!summary) { toast("Describe what happened first."); return; }
+    $("ask-go").disabled = true;
+    try {
+      await api("/api/circle/ask", { method: "POST", body: { kind: $("ask-kind").value, summary, score: 0 } });
+      $("ask-text").value = "";
+      toast("Sent to your circle.");
+      loadCircle();
+    } catch (e) { toast(e.message); } finally { $("ask-go").disabled = false; }
+  });
+  $("invite-go").addEventListener("click", async () => {
+    const name = $("invite-name").value.trim();
+    if (!name) { toast("Enter their name."); return; }
+    try {
+      const r = await api("/api/circle/invite", { method: "POST", body: { name } });
+      const msg = "Join my Security Center circle: open " + location.origin + "/app , choose “invite code” and enter " + r.code;
+      $("invite-out").replaceChildren(el("p", { class: "small" }, "Give " + name + " this code. It works once, for a day:"), el("div", { class: "code" }, r.code),
+        navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: msg }).catch(() => {}) }, "Send it") : null);
+      $("invite-name").value = "";
+    } catch (e) { toast(e.message); }
+  });
+
+  // ---------------------------------------------------------------- more
+  async function loadMore() {
+    $("more-me").textContent = circle && circle.me ? "Linked as " + circle.me.name + " (" + (circle.me.role === "verifier" ? "verifier" : "protected") + ")" : "Linked";
+    try {
+      const r = await api("/api/corrections/mine");
+      const label = { false_alarm: "Flagged by mistake", missed: "Scam got through", problem: "App problem" };
+      $("fix-mine").replaceChildren(...(r.items.length ? r.items.map(c => el("li", {},
+        el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, label[c.verdict] || c.verdict), el("span", { class: "chip" }, c.status)),
+        c.note ? el("div", { class: "small" }, c.note) : null,
+        c.resolution ? el("div", { class: "small muted" }, "Answer: " + c.resolution) : null,
+        el("div", { class: "muted small" }, ago(c.ts)))) : [el("li", { class: "muted" }, "No reports yet.")]));
+    } catch (e) { $("fix-mine").replaceChildren(el("li", {}, e.message)); }
+    if (!circle) { try { circle = await api("/api/circle"); loadMoreName(); } catch (e) {} }
+  }
+  function loadMoreName() { if (circle && circle.me) $("more-me").textContent = "Linked as " + circle.me.name + " (" + (circle.me.role === "verifier" ? "verifier" : "protected") + ")"; }
+  $("fix-go").addEventListener("click", async () => {
+    const note = $("fix-note").value.trim();
+    if (!note) { toast("Add a few words about what happened."); return; }
+    try {
+      await api("/api/corrections", { method: "POST", body: { kind: $("fix-kind").value, verdict: $("fix-verdict").value, note, build: "web" } });
+      $("fix-note").value = "";
+      toast("Thanks. Your report was sent.");
+      loadMore();
+    } catch (e) { toast(e.message); }
+  });
+
+  // ---------------------------------------------------------------- start
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); } });
+  setInterval(() => { if (!document.hidden && token && (view === "home" || view === "circle")) (view === "home" ? loadHome : loadCircle)(); }, 30000);
+  if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => {});
+  show(token ? "home" : "link");
+})();
+</script>
+</body>
+</html>

@@ -109,6 +109,8 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     mount_netwatch(app, conn=ctx.db.conn, settings=s, require_auth=require_auth, notify=notify)
     from .admin import mount_admin
     mount_admin(app, ctx, require_auth)
+    from .webapp import mount_webapp
+    mount_webapp(app)                                  # the iPhone/browser app at /app
 
 
 def _escalate() -> set[str]:
