@@ -149,21 +149,22 @@ class GuardianStatus(Attachment):
     def readout(self, g: dict) -> tuple[str, tuple]:
         colour, head = self.state(g)
         t = (g or {}).get("totals") or {}
-        week = [f"{self._n(t.get('stopped'))} THREATS STOPPED"]
+        # this week, kept short so the readout fits its turn in the rotation
+        week = [f"{self._n(t.get('stopped'))} THREATS"]
         if t.get("scam_calls"):
             week.append(f"{self._n(t['scam_calls'])} SCAM CALLS")
         if t.get("ads_blocked"):
-            week.append(f"{self._n(t['ads_blocked'])} ADS BLOCKED")
+            week.append(f"{self._n(t['ads_blocked'])} ADS")
         if t.get("adult_blocked"):
-            week.append(f"{self._n(t['adult_blocked'])} ADULT SITES BLOCKED")
-        text = head if colour == "yellow" and head == "GUARDIAN OFFLINE" else f"{head} - " + " - ".join(week) + " THIS WEEK"
+            week.append(f"{self._n(t['adult_blocked'])} ADULT")
+        text = head if colour == "yellow" and head == "GUARDIAN OFFLINE" else f"{head} - " + " - ".join(week)
         return text, self.COLORS[colour]
 
     def render(self, ctx):
         text, rgb = self.readout(ctx.guardian)
         shield = glyphs.icon("shield", rgb)
-        frames = [shield] * 5 + glyphs.scroll(text, rgb)            # about 1.5 s of the coloured shield, then the readout
-        return Show(frames, fps=3, seconds=len(frames) / 3)
+        frames = [shield] * 10 + glyphs.scroll(text, rgb)           # about 1.5 s of the coloured shield, then the readout
+        return Show(frames, fps=glyphs.TEXT_FPS, seconds=len(frames) / glyphs.TEXT_FPS)
 
     def status(self, ctx):
         colour, head = self.state(ctx.guardian)
@@ -214,6 +215,8 @@ class SpeedLimit(Attachment):
         self.last_fix_at = 0.0
         self.search_since = time.time()
         self.track: deque = deque()            # (time, lat, lon) each time the position changed, last ~6 s
+        self.seen_fix_t = None                 # the last fix stamp seen, and when (Pi clock) it was seen
+        self.fix_seen_at = 0.0
 
     def _speed(self, ctx):
         g = ctx.gps
@@ -226,7 +229,11 @@ class SpeedLimit(Attachment):
             self.limits.use_overrides(ctx.images_dir.parent / "limits.json")
         g = ctx.gps
         # the worker can keep answering with an old position if the GPS module itself goes quiet
-        stale = g.get("fix_t") is not None and not g.get("simulated") and time.time() - float(g["fix_t"]) > 5
+        # The UNO Q stamps fixes with its own clock, which can be seconds off from the Pi's after a reboot, so a new
+        # stamp is noted on arrival here and staleness is judged on the Pi's clock: no new fix for 5 seconds.
+        if g.get("fix_t") is not None and g.get("fix_t") != self.seen_fix_t:
+            self.seen_fix_t, self.fix_seen_at = g.get("fix_t"), time.time()
+        stale = g.get("fix_t") is not None and not g.get("simulated") and time.time() - self.fix_seen_at > 5
         if not g.get("fix") or g.get("lat") is None or stale:
             self.info = {"fix": False, "sats": g.get("visible") or g.get("sats") or 0}
             self.track.clear()
@@ -321,7 +328,7 @@ class Ticker(Attachment):
         if not text:
             return None
         frames = glyphs.scroll(text, glyphs.hex_color(self.s("color")))
-        return Show(frames, fps=3, seconds=len(frames) / 3)
+        return Show(frames, fps=glyphs.TEXT_FPS, seconds=len(frames) / glyphs.TEXT_FPS)
 
 
 class Feed(Attachment):
@@ -363,7 +370,7 @@ class Feed(Attachment):
             return None
         text = f"{self.s('label')} {self.value}{self.s('suffix')}".strip()
         frames = glyphs.scroll(text, glyphs.hex_color(self.s("color")))
-        return Show(frames, fps=3, seconds=len(frames) / 3)
+        return Show(frames, fps=glyphs.TEXT_FPS, seconds=len(frames) / glyphs.TEXT_FPS)
 
     def status(self, ctx):
         return {"value": self.value, "error": self.last_error}

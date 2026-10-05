@@ -17,7 +17,14 @@ TINY = {
     "Y": [5, 5, 2, 2, 2], "Z": [7, 1, 2, 4, 7], ":": [0, 2, 0, 2, 0], "%": [5, 1, 2, 4, 5], "-": [0, 0, 7, 0, 0], ".": [0, 0, 0, 0, 2],
     "°": [2, 5, 2, 0, 0], "/": [1, 1, 2, 4, 4], "?": [7, 1, 2, 0, 2], "!": [2, 2, 2, 0, 2], "+": [0, 2, 7, 2, 0], "=": [0, 7, 0, 7, 0],
     "<": [1, 2, 4, 2, 1], ">": [4, 2, 1, 2, 4], "'": [2, 2, 0, 0, 0], "#": [5, 7, 5, 7, 5], "*": [5, 2, 7, 2, 5], "~": [0, 3, 6, 0, 0],
+    ",": [0, 0, 0, 2, 4], ";": [0, 2, 0, 2, 4], "(": [1, 2, 2, 2, 1], ")": [4, 2, 2, 2, 4], "&": [2, 5, 2, 5, 3], "$": [3, 6, 2, 3, 6],
+    "@": [2, 5, 7, 4, 3], "_": [0, 0, 0, 0, 7], '"': [5, 5, 0, 0, 0], "[": [3, 2, 2, 2, 3], "]": [6, 2, 2, 2, 6], "·": [0, 0, 2, 0, 0],
 }
+# 1-pixel-wide glyphs keep "I", "!", "." from leaving a wide hole in scrolled text
+NARROW = {"I": [1, 1, 1, 1, 1], "!": [1, 1, 1, 0, 1], ".": [0, 0, 0, 0, 1], ":": [0, 1, 0, 1, 0], "'": [1, 1, 0, 0, 0],
+          ",": [0, 0, 0, 1, 1], "1": [3, 1, 1, 1, 1]}
+LETTER_GAP = 2          # blank columns between letters: what makes small scrolling text readable
+WORD_GAP = 4
 
 # 5x7 digits for the speed-limit number: 7 rows of 5 bits
 BIG = {
@@ -123,16 +130,37 @@ def big_digits(img: Image.Image, text: str, x: int, y: int, color) -> None:
         x += 6
 
 
-def text_strip(text: str, color) -> Image.Image:
-    width = int(FONT.getlength(text)) if hasattr(FONT, "getlength") else FONT.getsize(text)[0]
-    strip = Image.new("RGB", (width + 2 * W, H))
-    ImageDraw.Draw(strip).text((W, 2), text, font=FONT, fill=tuple(color))
+def text_strip(text: str, color, y: int = 5) -> Image.Image:
+    """The text in the 3x5 font with LETTER_GAP between letters, padded so it scrolls in from the right edge and out
+    of the left. Rows y..y+4 (centred on the 16-row display by default)."""
+    cols: list[list[int]] = []                           # one 5-bit column (top bit first) per x
+    for ch in " ".join(str(text).upper().split()):
+        if ch == " ":
+            cols += [[0] * 5] * (WORD_GAP - LETTER_GAP)
+            continue
+        if ch in NARROW:
+            glyph, width = NARROW[ch], 1
+        else:
+            glyph, width = TINY.get(ch, TINY["?"]), 3
+        for gx in range(width):
+            cols.append([(row >> (width - 1 - gx)) & 1 for row in glyph])
+        cols += [[0] * 5] * LETTER_GAP
+    strip = Image.new("RGB", (len(cols) + 2 * W, H))
+    c = tuple(color)
+    for x, col in enumerate(cols):
+        for gy, on in enumerate(col):
+            if on:
+                strip.putpixel((W + x, y + gy), c)
     return strip
 
 
-def scroll(text: str, color, step: int = 2) -> list[Image.Image]:
+def scroll(text: str, color, step: int = 1) -> list[Image.Image]:
+    """Frames that move the text one pixel at a time (play them at TEXT_FPS)."""
     strip = text_strip(text, color)
     return [strip.crop((x, 0, x + W, H)) for x in range(0, strip.width - W + 1, step)]
+
+
+TEXT_FPS = 7.0          # 1 px per frame: the display redraws only the pixels that change, few with the small font
 
 
 def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = False, over_margin: float = 5,

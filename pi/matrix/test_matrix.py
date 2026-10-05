@@ -304,7 +304,7 @@ def test_stale_gps_never_shows_a_speed():
     ctx = att.Ctx(gps={"fix": 1, "lat": 34.7320, "lon": -86.58605, "mph": 40, "course": 0, "sats": 9, "fix_t": time.time()})
     asyncio.run(a.poll(ctx))
     assert a.info["fix"] and a.info["limit"] == 35
-    ctx.gps["fix_t"] = time.time() - 30                                  # the GPS stopped producing positions
+    a.fix_seen_at -= 30                                                  # no new fix stamp for 30 s (Pi clock)
     asyncio.run(a.poll(ctx))
     assert a.info["fix"] is False
     frame = a.render(ctx).frames[0]
@@ -457,7 +457,7 @@ def test_parked_rotation_readouts():
             "totals": {"stopped": 22, "ads_blocked": 10707, "adult_blocked": 8, "scam_calls": 0}}
     assert g.state(base) == ("green", "ALL CLEAR")
     text, rgb = g.readout(base)
-    assert text == "ALL CLEAR - 22 THREATS STOPPED - 10.7K ADS BLOCKED - 8 ADULT SITES BLOCKED THIS WEEK" and rgb == (0, 200, 80)
+    assert text == "ALL CLEAR - 22 THREATS - 10.7K ADS - 8 ADULT" and rgb == (0, 200, 80)
     assert g.state({**base, "pending_holds": 2}) == ("yellow", "2 SITES HELD FOR REVIEW")
     assert g.state({**base, "open_requests": 1}) == ("yellow", "1 QUESTION WAITING")
     assert g.state({**base, "alerts": 1, "pending_holds": 1})[0] == "red"
@@ -481,3 +481,35 @@ def test_layout_upgrade_adds_gps_readout(tmp_path):
     assert cfg["layout_version"] == att.LAYOUT_VERSION
     m2 = att.Manager(cfg, lambda: None, tmp_path)                              # only once
     assert [i["id"] for i in m2.items] == ["gps", "clock", "guardian", "speed"]
+
+
+def test_readable_scrolling_text():
+    strip = glyphs.text_strip("HI ALL", (255, 255, 255))
+    lit = lambda x: any(strip.getpixel((x, y)) != (0, 0, 0) for y in range(16))
+    cols = [x for x in range(strip.width) if lit(x)]
+    rows = {y for x in cols for y in range(16) if strip.getpixel((x, y)) != (0, 0, 0)}
+    assert rows == {5, 6, 7, 8, 9}                                          # 5 rows, centred
+    gaps, run = [], 0
+    for x in range(cols[0], cols[-1] + 1):
+        if lit(x):
+            if run:
+                gaps.append(run)
+            run = 0
+        else:
+            run += 1
+    assert min(gaps) >= 2 and max(gaps) == 4                                # 2 blank columns between letters, 4 between words
+    frames = glyphs.scroll("HELLO", (0, 255, 0))
+    assert len(frames) == glyphs.text_strip("HELLO", (0, 255, 0)).width - 15      # one frame per pixel of travel
+    changed = max(sum(a != b for a, b in zip(glyphs.pixels_of(f1), glyphs.pixels_of(f2))) for f1, f2 in zip(frames, frames[1:]))
+    assert changed <= 50                                                    # few pixels per step: under 0.2 s to redraw
+
+
+def test_stale_judged_on_the_pis_clock():
+    a = att.SpeedLimit("speed")
+    a.limits = finder()[0]
+    ctx = att.Ctx(gps={"fix": 1, "lat": 34.7320, "lon": -86.58605, "mph": 40, "course": 0, "sats": 9, "fix_t": 10.0})   # UNO Q clock far off
+    asyncio.run(a.poll(ctx))
+    assert a.info["fix"] and a.info["speed"] == 40                           # a stamp from another clock is not "old"
+    ctx.gps["fix_t"] = 11.0
+    asyncio.run(a.poll(ctx))
+    assert a.info["fix"]

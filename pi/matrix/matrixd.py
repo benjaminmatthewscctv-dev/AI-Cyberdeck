@@ -55,7 +55,7 @@ PORT = int(os.environ.get("MATRIX_PORT", "8095"))
 W = H = glyphs.W
 PIXEL_GAP_S = 0.004          # offe/mi-led-display measured ~360 pixels a second as reliable
 HEAL_PER_FRAME = 12
-MAX_FPS = 3.0
+MAX_FPS = 3.0                 # pictures and GIFs; scrolling text runs at glyphs.TEXT_FPS
 INIT = ["bcff010055", "bc00010155", "bc000d0d55"]    # power on, then graffiti mode
 ICON_NAMES = sorted(glyphs.ICONS)
 # the UNO Q over the USB cable (unoq-link.service keeps an adb forward here): tried first, it needs no network
@@ -166,7 +166,7 @@ class State:
         self.worker_url = ""
 
     def set_message(self, frames: list, seconds: float, fps: float = 1.0, kind: str = "message"):
-        self.message = {"kind": kind, "frames": frames, "fps": min(fps, MAX_FPS) if len(frames) > 1 else 1,
+        self.message = {"kind": kind, "frames": frames, "fps": min(fps, glyphs.TEXT_FPS) if len(frames) > 1 else 1,
                         "until": time.time() + max(1.0, min(seconds, 3600))}
         if self.mode == "off":
             self.mode = "idle"
@@ -292,7 +292,7 @@ async def render_loop(st: State, disp: Display, mgr: Manager, ctx: Ctx):
             if alert_on():
                 await disp.show(glyphs.icon("warning"))
                 await asyncio.sleep(1.5)
-                await play(disp, glyphs.scroll(st.alert["text"], (255, 30, 0)), MAX_FPS, lambda: False)
+                await play(disp, glyphs.scroll(st.alert["text"], (255, 30, 0)), glyphs.TEXT_FPS, lambda: False)
                 continue
             m = st.message
             if m and now < m["until"]:
@@ -501,7 +501,7 @@ def make_handler(cfg, st: State, disp: Display, mgr: Manager, ctx: Ctx, tok: str
                     if not text:
                         return self._send(400, {"error": "text is empty"})
                     frames = glyphs.scroll(text, glyphs.hex_color(body.get("color")))
-                    fps = min(MAX_FPS, 3.0 * max(0.25, min(float(body.get("speed", 1)), 4.0)))
+                    fps = min(glyphs.TEXT_FPS * 1.5, glyphs.TEXT_FPS * max(0.25, min(float(body.get("speed", 1)), 1.5)))
                     st.set_message(frames, max(float(body.get("seconds") or 0), len(frames) / fps), fps, "text")
                 elif path in ("/icon", "/api/icon"):
                     if body.get("name") not in glyphs.ICONS:
@@ -621,7 +621,7 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(cfg, st, disp, mgr, ctx, tok))
     Thread(target=srv.serve_forever, daemon=True).start()
     log.info("matrixd on :%d, command center at http://<this pi>:%d/", PORT, PORT)
-    st.set_message(glyphs.scroll("DECK ONLINE", (0, 200, 255)), 14, MAX_FPS, "text")
+    st.set_message(glyphs.scroll("DECK ONLINE", (0, 200, 255)), 14, glyphs.TEXT_FPS, "text")
     loop.create_task(poll_worker(cfg, st, ctx))
     loop.create_task(poll_guardian(cfg, st, ctx))
     loop.create_task(mgr.poll_loop(ctx))
