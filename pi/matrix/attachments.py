@@ -242,7 +242,7 @@ class SpeedLimit(Attachment):
         lat, lon = float(g["lat"]), float(g["lon"])
         mph = float(g.get("mph") or 0)
         if self.limits.needs_fetch(lat, lon):
-            asyncio.get_running_loop().run_in_executor(None, self.limits.fetch, lat, lon, mph * 0.44704)
+            asyncio.get_running_loop().run_in_executor(None, self.limits.fetch, lat, lon, mph * 0.44704, float(g.get("course") or 0))
         moving = mph > max(1.0, float(self.s("threshold_mph") or 5))
         if moving:
             self.moving_until = time.time() + 30                     # stay up through a red light

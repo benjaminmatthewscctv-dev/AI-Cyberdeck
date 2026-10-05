@@ -184,6 +184,15 @@ def speed_sign(limit: int | None, speed: float | None, *, estimated: bool = Fals
         if n == 0:
             d.line((4, 11, 11, 11), fill=(70, 70, 90))       # a flat dim line: nothing heard yet
         return img
+    if limit is None and speed is not None:
+        # no limit known here (no road nearby, map still loading): your speed is the big number, "MPH" under it
+        s = str(int(round(speed)))
+        if len(s) <= 2:
+            big_digits(img, s.rjust(2), 2, 2, (0, 220, 90))
+        else:
+            tiny(img, s, (W - tiny_width(s)) // 2, 4, (0, 220, 90))
+        tiny(img, "MPH", 2, 10, (110, 110, 110))
+        return img
     num = "--" if limit is None else str(int(limit))
     color = (255, 170, 0) if estimated else (255, 255, 255)
     if limit is None:

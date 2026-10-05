@@ -23,7 +23,9 @@ import urllib.request
 
 ROADS = ("motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|"
          "motorway_link|trunk_link|primary_link|secondary_link|tertiary_link")
-ENDPOINTS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+# public Overpass mirrors, tried in turn: one busy or slow server must not leave the car without limits
+ENDPOINTS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+             "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter")
 UA = "deck-matrix/0.2 (personal cyberdeck speed display)"
 # estimates when a road has no mapped limit (mph); every value can be overridden in the attachment's settings
 US_DEFAULTS = {"motorway": 70, "motorway_link": 45, "trunk": 55, "trunk_link": 45, "primary": 45, "primary_link": 35,
@@ -120,12 +122,12 @@ class SpeedLimits:
     # ------------------------------------------------------------ data
     @staticmethod
     def _overpass(lat: float, lon: float, radius: float) -> list[dict]:
-        q = f'[out:json][timeout:25];way(around:{int(radius)},{lat:.6f},{lon:.6f})[highway~"^({ROADS})$"];out tags geom;'
+        q = f'[out:json][timeout:20];way(around:{int(radius)},{lat:.6f},{lon:.6f})[highway~"^({ROADS})$"];out tags geom;'
         last = None
         for url in ENDPOINTS:
             try:
                 req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": q}).encode(), headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=35) as r:
+                with urllib.request.urlopen(req, timeout=20) as r:
                     return json.loads(r.read()).get("elements", [])
             except Exception as exc:          # try the next mirror
                 last = exc
@@ -137,25 +139,40 @@ class SpeedLimits:
         if self.center is None:
             return True
         x, y = _xy(self.center[0], lat, lon, self.center[1])
-        return math.hypot(x, y) > self.radius * 0.6 or time.time() - self.fetched_at > 1800
+        # the area is centred ahead of the car: fetch the next one before this one's far edge comes up
+        return math.hypot(x, y) > self.radius * 0.55 or time.time() - self.fetched_at > 1800
 
-    def fetch(self, lat: float, lon: float, speed_mps: float = 0.0) -> int:
-        """Blocking: run it in a thread. Returns how many roads are cached."""
+    def fetch(self, lat: float, lon: float, speed_mps: float = 0.0, course: float | None = None) -> int:
+        """Blocking: run it in a thread. Returns how many roads are cached. While moving, the area is centred up to
+        1.5 km ahead along the heading, so it lasts longer and the road you are about to drive is already loaded;
+        a modest radius keeps the download quick on a phone hotspot."""
         self.fetching = True
-        radius = max(1500.0, min(4000.0, speed_mps * 150))
+        radius = 1500.0 if speed_mps < 8 else 2500.0
+        clat, clon = lat, lon
+        if course is not None and speed_mps >= 8:
+            ahead = min(1500.0, speed_mps * 50)
+            br, d = math.radians(course), ahead / 6371000.0
+            la = math.radians(lat)
+            la2 = math.asin(math.sin(la) * math.cos(d) + math.cos(la) * math.sin(d) * math.cos(br))
+            lo2 = math.radians(lon) + math.atan2(math.sin(br) * math.sin(d) * math.cos(la), math.cos(d) - math.sin(la) * math.sin(la2))
+            clat, clon = math.degrees(la2), math.degrees(lo2)
+            radius = max(radius, ahead + 1500.0)                     # covers the car now; the next area comes 1.6 km past the centre
         try:
-            elements = self.fetcher(lat, lon, radius)
+            elements = self.fetcher(clat, clon, radius)
             ways = []
             for e in elements:
                 geom = e.get("geometry") or []
                 if e.get("type") != "way" or len(geom) < 2:
                     continue
                 ways.append({"id": e.get("id"), "tags": e.get("tags") or {}, "pts": [(p["lat"], p["lon"]) for p in geom]})
-            self.ways, self.center, self.radius, self.fetched_at, self.error = ways, (lat, lon), radius, time.time(), ""
+            self.ways, self.center, self.radius, self.fetched_at, self.error = ways, (clat, clon), radius, time.time(), ""
+            self.failures = 0
             return len(ways)
         except Exception as exc:
             self.error = str(exc)[:160]
-            self.retry_at = time.time() + 300             # offline: try again in five minutes, not on every fix
+            # try again soon while driving (30 s, then 1, 2, 4 minutes), never on every fix
+            self.failures = getattr(self, "failures", 0) + 1
+            self.retry_at = time.time() + min(300, 30 * 2 ** (self.failures - 1))
             return len(self.ways)
         finally:
             self.fetching = False

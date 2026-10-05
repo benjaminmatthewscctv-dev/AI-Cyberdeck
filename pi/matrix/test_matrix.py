@@ -513,3 +513,29 @@ def test_stale_judged_on_the_pis_clock():
     ctx.gps["fix_t"] = 11.0
     asyncio.run(a.poll(ctx))
     assert a.info["fix"]
+
+
+def test_map_ahead_and_quick_retries():
+    calls = []
+    s = SpeedLimits(fetcher=lambda lat, lon, r: (calls.append((lat, lon, r)), ROADS)[1])
+    s.fetch(34.73, -86.586, 31.0, course=0)                       # 70 mph heading north
+    lat, lon, r = calls[-1]
+    assert 34.73 + 1300 / 110540 < lat < 34.73 + 1600 / 110540 and abs(lon + 86.586) < 1e-4 and r == 3000
+    assert not s.needs_fetch(34.73, -86.586)                      # the car is still well inside the area
+    assert not s.needs_fetch(34.73 + 2500 / 110540, -86.586)      # 1 km past the centre: not yet
+    assert s.needs_fetch(34.73 + 3300 / 110540, -86.586)          # 1.8 km past the centre: next area
+    bad = SpeedLimits(fetcher=lambda *a: (_ for _ in ()).throw(RuntimeError("timed out")))
+    t0 = time.time()
+    bad.fetch(1, 2, 30.0, 90)
+    assert 25 < bad.retry_at - t0 < 35                            # first retry after 30 s, not 5 minutes
+    bad.retry_at = 0
+    bad.fetch(1, 2, 30.0, 90)
+    assert 55 < bad.retry_at - t0 < 65
+
+
+def test_unknown_limit_shows_big_speed():
+    img = glyphs.speed_sign(None, 71, estimated=False)
+    px = glyphs.pixels_of(img)
+    big = [p for i, p in enumerate(px) if 2 <= i // 16 <= 8 and p == (0, 220, 90)]
+    assert len(big) > 15                                           # 71 in the large digits, green
+    assert (110, 110, 110) in px                                   # "MPH" underneath
