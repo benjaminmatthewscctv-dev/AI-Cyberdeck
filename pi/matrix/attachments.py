@@ -165,7 +165,9 @@ class SpeedLimit(Attachment):
 
     async def poll(self, ctx):
         g = ctx.gps
-        if not g.get("fix") or g.get("lat") is None:
+        # the worker can keep answering with an old position if the GPS module itself goes quiet
+        stale = g.get("fix_t") is not None and not g.get("simulated") and time.time() - float(g["fix_t"]) > 5
+        if not g.get("fix") or g.get("lat") is None or stale:
             self.info = {"fix": False, "sats": g.get("visible") or g.get("sats") or 0}
             self.last_pos = None
             self._log(ctx, {})

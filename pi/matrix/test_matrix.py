@@ -241,8 +241,9 @@ def test_trip_log_and_summary(tmp_path):
     sign = a.render(ctx).frames[0]
     assert any(p == (255, 170, 0) for p in glyphs.pixels_of(sign))       # "S3" in amber
     lat = 34.7300
+    base = time.time()                                                   # fixes a second apart, starting now
     for i in range(6):                                                   # north along Main St at ~40 mph (17.9 m/s), a fix a second
-        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11, "fix_t": 1000.0 + i}
+        ctx.gps = {"fix": 1, "lat": lat, "lon": -86.58605, "mph": 40.0, "kmh": 64.4, "course": 0, "sats": 9, "visible": 11, "fix_t": base + i}
         asyncio.run(a.poll(ctx))
         lat += 17.9 / 110540
     asyncio.run(a.poll(ctx))                                             # polled again before a new fix: same answer, no spike
@@ -288,3 +289,41 @@ def test_dimming_api(server):
     assert call(base, "/api/dimming", {"mode": "loud"})[0] == 400
     assert call(base, "/api/brightness", {"value": 0.4})[0] == 200 and cfg["dimming"]["mode"] == "manual" and cfg["brightness"] == 0.4
     assert call(base, "/api/state")[1]["dimming"]["effective"] == 0.4
+
+
+def test_stale_gps_never_shows_a_speed():
+    a = att.SpeedLimit("speed")
+    a.limits = finder()[0]
+    a.settings["drive_mode"] = "on"
+    ctx = att.Ctx(gps={"fix": 1, "lat": 34.7320, "lon": -86.58605, "mph": 40, "course": 0, "sats": 9, "fix_t": time.time()})
+    asyncio.run(a.poll(ctx))
+    assert a.info["fix"] and a.info["limit"] == 35
+    ctx.gps["fix_t"] = time.time() - 30                                  # the GPS stopped producing positions
+    asyncio.run(a.poll(ctx))
+    assert a.info["fix"] is False
+    frame = a.render(ctx).frames[0]
+    assert glyphs.pixels_of(frame) == glyphs.pixels_of(glyphs.speed_sign(None, None, no_fix=True, sats=a.info.get("sats")))
+
+
+def test_worker_silence_drops_the_fix(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_get(url, headers=None, timeout=5):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"ok": True, "thermo": {}, "gps": {"fix": 1, "lat": 34.7, "lon": -86.5, "mph": 60, "last_fix": {"t": time.time()}}}
+        raise OSError("no route to host")
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(matrixd, "_get", fake_get)
+    monkeypatch.setattr(matrixd.time, "time", lambda: clock["t"])
+
+    async def fast_sleep(_):
+        clock["t"] += 1.0
+        if clock["t"] > 1010:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(matrixd.asyncio, "sleep", fast_sleep)
+    st, ctx = matrixd.State(), att.Ctx()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(matrixd.poll_worker({"worker": "http://a", "workers": ["http://a", "http://b"]}, st, ctx))
+    assert ctx.gps["fix"] == 0 and ctx.gps.get("stale") and not st.worker_ok

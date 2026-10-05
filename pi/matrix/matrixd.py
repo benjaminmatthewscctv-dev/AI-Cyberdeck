@@ -185,8 +185,11 @@ def move(lat, lon, course, metres):
 
 
 async def poll_worker(cfg: dict, st: State, ctx: Ctx):
-    """UNO Q sensors and GPS once a second (the worker itself reads them five times a second)."""
+    """UNO Q sensors and GPS once a second (the worker itself reads them five times a second). If the UNO Q stops
+    answering (it dropped off the hotspot, rebooted), the fix is dropped after 3 seconds: a driver must never see
+    the last speed frozen on the sign."""
     last = time.time()
+    last_ok = time.time()
     while True:
         now = time.time()
         try:
@@ -202,6 +205,7 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
             if s is None:
                 raise err or RuntimeError("no worker address")
             st.worker_ok = bool(s.get("ok"))
+            last_ok = now
             th = s.get("thermo") or {}
             if s.get("ok") and th.get("temperature") is not None:
                 ctx.sensors = {"temperature": th["temperature"], "humidity": th.get("humidity")}
@@ -213,6 +217,10 @@ async def poll_worker(cfg: dict, st: State, ctx: Ctx):
         except Exception as exc:
             st.worker_ok = False
             log.debug("worker: %s", exc)
+            if not st.sim and now - last_ok > 3 and ctx.gps.get("fix"):
+                ctx.gps = {"fix": 0, "lat": None, "lon": None, "mph": 0.0, "kmh": 0.0, "course": 0.0, "sats": 0,
+                           "visible": None, "stale": True, "simulated": False}
+                log.warning("UNO Q not answering: GPS dropped")
         sim = st.sim
         if sim:
             if sim.get("move") and sim.get("mph"):
