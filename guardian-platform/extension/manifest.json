@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "description": "Stops scam sites before they load, and holds suspicious pages for your trusted contact.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "tabs", "webNavigation", "alarms", "downloads"],
+  "permissions": ["storage", "tabs", "webNavigation", "alarms", "downloads", "contextMenus", "notifications"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [{

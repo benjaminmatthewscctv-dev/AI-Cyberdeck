@@ -1,4 +1,5 @@
 import { call, settings, registeredDomain } from "./api.js";
+import "./check-menu.js";                 // right-click "Check with Guardian"
 
 // ---------------------------------------------------------------- cache
 // Verdicts are cached per *host*, not per registered domain: on shared apexes (github.io, pages.dev,

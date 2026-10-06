@@ -159,6 +159,20 @@ class Api {
   Future<Map<String, dynamic>> correction(Map<String, dynamic> body) => _post('/api/corrections', body);
   Future<Map<String, dynamic>> correctionsMine() => _get('/api/corrections/mine');
 
+  // Everyday safety tools (guardian_features): payment pause, family safe word, "I got scammed" recovery,
+  // the "is this legit?" checker, and email breach watch. All use this phone's saved link token.
+  Future<Map<String, dynamic>> checkLegit(String content) => _post('/api/f/check', {'content': content});
+  Future<Map<String, dynamic>> payQuestions() => _get('/api/f/pay/questions');
+  Future<Map<String, dynamic>> payAssess(Map<String, bool> answers, String method, String amount) =>
+      _post('/api/f/pay/assess', {'answers': answers, 'method': method, 'amount': amount});
+  Future<Map<String, dynamic>> safewordStatus() => _get('/api/f/safeword');
+  Future<Map<String, dynamic>> safewordVerify(String word) => _post('/api/f/safeword/verify', {'word': word});
+  Future<Map<String, dynamic>> recoveryOptions() => _get('/api/f/recovery/options');
+  Future<Map<String, dynamic>> recoveryBuild(List<String> picks) => _post('/api/f/recovery', {'picks': picks});
+  Future<Map<String, dynamic>> recoveryStep(String plan, String step, bool done) =>
+      _post('/api/f/recovery/step', {'plan': plan, 'step': step, 'done': done});
+  Future<Map<String, dynamic>> watchEmail(String email) => _post('/api/f/breach/watch', {'email': email});
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// A bare request with the bearer header, for streamed downloads.

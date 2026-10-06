@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'caller_id.dart';
 import 'messages.dart';
+import 'protect_screen.dart';
 import 'scan.dart';
 import 'testing_phase.dart';
 import 'theme.dart';
@@ -146,6 +147,10 @@ class SettingsTabState extends State<SettingsTab> {
             subtitle: const Text('Filter scam websites in every app on this phone'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
+        ListTile(leading: const Icon(Icons.verified_user_outlined), title: const Text('Safety tools', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('Before you pay, the family safe word, and "I got scammed" steps'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectScreen(api: api)))),
       ])),
 
       const SectionHeader('Help it improve'),
