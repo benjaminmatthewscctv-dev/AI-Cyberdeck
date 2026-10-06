@@ -192,6 +192,14 @@
     <ul class="list" id="fix-mine"></ul>
   </div>
   <div class="card">
+    <h2>Watch my email</h2>
+    <p class="muted small">Get told if your email turns up in a new data leak, with what to do about it.</p>
+    <label for="breach-email">Email address</label>
+    <input id="breach-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
+    <div class="row" style="margin-top:10px"><button id="breach-go">Watch this email</button></div>
+    <div id="breach-out"></div>
+  </div>
+  <div class="card">
     <h2>This phone</h2>
     <p class="small" id="more-me"></p>
     <p class="muted small">Protection on the web (blocking scam sites and ads) comes from Tailscale on this phone. Keep Tailscale connected, at home and away.</p>
@@ -199,9 +207,40 @@
   </div>
 </main>
 
+<!-- protect: everyday safety tools -->
+<main id="v-protect" class="hidden">
+  <div class="card">
+    <h2>Before you pay</h2>
+    <p class="muted small">About to send money because someone asked you to? Answer a few quick questions first.</p>
+    <div id="pay-q"></div>
+    <label for="pay-method">How would you pay?</label>
+    <select id="pay-method"></select>
+    <label for="pay-amount">About how much?</label>
+    <select id="pay-amount"></select>
+    <div class="row" style="margin-top:12px"><button id="pay-go">Check before paying</button></div>
+    <div id="pay-out"></div>
+  </div>
+  <div class="card">
+    <h2>Is it really family?</h2>
+    <p class="muted small" id="sw-state">A caller says they're family and need money? Ask them your family safe word, then type what they said.</p>
+    <label for="sw-word">The word they said</label>
+    <input id="sw-word" autocomplete="off" autocapitalize="none" placeholder="Type what they told you">
+    <div class="row" style="margin-top:10px"><button id="sw-go">Check the word</button></div>
+    <div id="sw-out"></div>
+  </div>
+  <div class="card">
+    <h2>I got scammed</h2>
+    <p class="muted small">It happens to careful people every day. Pick what happened and you'll get the steps, most urgent first.</p>
+    <div id="rec-opts"></div>
+    <div class="row" style="margin-top:12px"><button id="rec-go">Show my steps</button></div>
+    <div id="rec-out"></div>
+  </div>
+</main>
+
 <nav id="nav" class="hidden" aria-label="Sections">
   <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Home</button>
   <button data-v="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Check</button>
+  <button data-v="protect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Protect</button>
   <button data-v="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 6-5s4 1 4 3"/></svg>Circle<span class="badge hidden" id="nav-badge"></span></button>
   <button data-v="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
 </nav>
@@ -290,18 +329,19 @@
   // ---------------------------------------------------------------- views
   function show(v) {
     view = v;
-    for (const id of ["link", "home", "check", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
+    for (const id of ["link", "home", "check", "protect", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
     $("nav").classList.toggle("hidden", v === "link");
     for (const b of document.querySelectorAll("nav button")) {
       const on = b.dataset.v === v;
       b.classList.toggle("on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
-    const titles = { link: "Security Center", home: "Security Center", check: "Check", circle: "Trusted circle", more: "More" };
+    const titles = { link: "Security Center", home: "Security Center", check: "Check", protect: "Protect", circle: "Trusted circle", more: "More" };
     $("title").textContent = titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
     window.scrollTo(0, 0);
     if (v === "home") loadHome();
+    if (v === "protect") loadProtect();
     if (v === "circle") loadCircle();
     if (v === "more") loadMore();
   }
@@ -536,6 +576,87 @@
       loadMore();
     } catch (e) { toast(e.message); }
   });
+  $("breach-go").addEventListener("click", async () => {
+    const email = $("breach-email").value.trim().toLowerCase();
+    if (!email.includes("@")) { toast("Enter your email address."); return; }
+    try {
+      const r = await api("/api/f/breach/watch", { method: "POST", body: { email } });
+      if (!r.available) { $("breach-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Watching this email"), el("div", { class: "small" }, r.message))); return; }
+      const bs = r.breaches || [];
+      $("breach-out").replaceChildren(el("div", { class: "verdict " + (bs.length ? "warn" : "ok") },
+        el("b", {}, bs.length ? bs.length + " known leak" + (bs.length === 1 ? "" : "s") : "No known leaks for this email"),
+        ...bs.slice(0, 5).map(b => el("div", { class: "small", style: "margin-top:6px" }, el("b", {}, b.title || b.name),
+          ...(b.advice || []).slice(0, 2).map(a => el("div", { class: "muted" }, "• " + a)))),
+        el("div", { class: "muted small", style: "margin-top:6px" }, "We'll tell you if a new one shows up.")));
+    } catch (e) { toast(e.message); }
+  });
+
+  // ---------------------------------------------------------------- protect (everyday tools)
+  let payQ = null;
+  const PAY_LABEL = { gift_card: "Gift cards", crypto: "Crypto", crypto_atm: "Bitcoin ATM", wire: "Wire transfer",
+    cash_mail: "Mailing cash", zelle: "Zelle", cash_app: "Cash App", venmo: "Venmo", check: "A check", card: "Debit or credit card", other: "Something else",
+    under_100: "Under $100", "100_999": "$100 to $999", "1000_4999": "$1,000 to $4,999", "5000_plus": "$5,000 or more" };
+  const cbRow = (attr, id, text) => el("label", { class: "row", style: "font-weight:500; align-items:flex-start; gap:10px; margin:8px 0" },
+    el("input", Object.assign({ type: "checkbox", style: "flex:0 0 auto; width:auto; margin-top:5px" }, { [attr]: id })), el("span", {}, text));
+
+  async function loadProtect() {
+    if (!payQ) {
+      try {
+        payQ = await api("/api/f/pay/questions");
+        $("pay-q").replaceChildren(...payQ.questions.map(q => cbRow("data-q", q.id, q.text)));
+        $("pay-method").replaceChildren(...payQ.methods.map(m => el("option", { value: m }, PAY_LABEL[m] || m)));
+        $("pay-amount").replaceChildren(...payQ.amounts.map(a => el("option", { value: a }, PAY_LABEL[a] || a)));
+      } catch (e) { $("pay-q").replaceChildren(el("p", { class: "small" }, e.message)); return; }
+    }
+    try {
+      const s = await api("/api/f/safeword");
+      $("sw-state").textContent = s.set
+        ? "A caller says they're family and need money? Ask them your family safe word, then type what they said."
+        : "No family safe word is set yet. Ask whoever looks after Security Center to set one on the dashboard.";
+      $("sw-go").disabled = !s.set;
+      $("sw-word").disabled = !s.set;
+    } catch (e) {}
+    try {
+      const o = await api("/api/f/recovery/options");
+      $("rec-opts").replaceChildren(...o.options.map(x => cbRow("data-rec", x.id, x.label)));
+    } catch (e) {}
+  }
+  $("pay-go").addEventListener("click", async () => {
+    const answers = {};
+    for (const cb of document.querySelectorAll("#pay-q input[data-q]")) answers[cb.getAttribute("data-q")] = cb.checked;
+    try {
+      const a = await api("/api/f/pay/assess", { method: "POST", body: { answers, method: $("pay-method").value, amount: $("pay-amount").value } });
+      const cls = a.decision === "stop" ? "bad" : a.decision === "slow_down" ? "warn" : "ok";
+      $("pay-out").replaceChildren(el("div", { class: "verdict " + cls }, el("b", {}, a.message),
+        a.reasons && a.reasons.length ? el("ul", { class: "small" }, a.reasons.map(r => el("li", {}, r))) : null));
+    } catch (e) { toast(e.message); }
+  });
+  $("sw-go").addEventListener("click", async () => {
+    const word = $("sw-word").value.trim();
+    if (!word) { toast("Type the word they told you."); return; }
+    try {
+      const r = await api("/api/f/safeword/verify", { method: "POST", body: { word } });
+      $("sw-out").replaceChildren(el("div", { class: "verdict " + (r.match ? "ok" : "bad") }, el("b", {}, r.message)));
+      $("sw-word").value = "";
+    } catch (e) { toast(e.message); }
+  });
+  $("rec-go").addEventListener("click", async () => {
+    const picks = [...document.querySelectorAll("#rec-opts input[data-rec]")].filter(c => c.checked).map(c => c.getAttribute("data-rec"));
+    if (!picks.length) { toast("Pick what happened first."); return; }
+    try { renderPlan(await api("/api/f/recovery", { method: "POST", body: { picks } })); } catch (e) { toast(e.message); }
+  });
+  function renderPlan(plan) {
+    $("rec-out").replaceChildren(el("div", { style: "margin-top:12px" },
+      el("h2", { style: "font-size:16px" }, plan.remaining + " step" + (plan.remaining === 1 ? "" : "s") + " left"),
+      el("ul", { class: "list" }, plan.steps.map(s => el("li", {},
+        el("label", { class: "row", style: "align-items:flex-start; gap:10px" },
+          el("input", Object.assign({ type: "checkbox", style: "flex:0 0 auto; width:auto; margin-top:5px",
+            onchange: ev => markStep(plan.plan, s.id, ev.target.checked) }, s.done ? { checked: "checked" } : {})),
+          el("span", {}, el("b", {}, (s.urgent ? "⚠ " : "") + s.title), el("div", { class: "muted small" }, s.detail))))))));
+  }
+  async function markStep(plan, step, done) {
+    try { renderPlan(await api("/api/f/recovery/step", { method: "POST", body: { plan, step, done } })); } catch (e) { toast(e.message); }
+  }
 
   // ---------------------------------------------------------------- start
   document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); } });
