@@ -1,0 +1,252 @@
+"""Mount every feature onto the existing Guardian FastAPI app.
+
+    from guardian_features.api import mount_features
+    features = mount_features(
+        app,
+        require_auth=require_auth,              # dashboard (adult child / admin) dependency
+        device_auth=device_auth,                # bearer-token dependency -> device id (from guardian_addons.tokens)
+        check_site=ctx.detector.check,          # same callable the add-ons use
+        lookup_caller=callers.lookup,           # optional, caller reputation
+        notify=notify,                          # async notify(device, category, message, escalate=False)
+        db_path=DATA_DIR / "features.db",
+    )
+    # in the app lifespan:  features.start()  /  await features.stop()
+
+Endpoints for phones & the extension (bearer token):
+    POST /api/f/check            {content, kind?}                  Is this legit?
+    POST /api/f/marketplace      {text, price?, typical?}          listing / rental check
+    GET  /api/f/pay/questions                                      payment pause questions
+    POST /api/f/pay/assess       {answers, method, amount}         go / slow_down / stop
+    GET  /api/f/safeword                                           is one set?
+    POST /api/f/safeword/verify  {word}                            caller said this — right?
+    POST /api/f/events           {events:[{kind, ts?}], tz?}       habit events (categories only)
+    GET  /api/f/recovery/options
+    POST /api/f/recovery         {picks:[...]}                     build checklist
+    POST /api/f/recovery/step    {plan, step, done}
+    POST /api/f/region           {region, label?}                  e.g. "Huntsville, AL"
+    GET  /api/f/brief                                              this week's local brief
+    POST /api/f/breach/watch     {email}                           start watching, returns current leaks
+Dashboard (session auth):
+    GET  /family                 family protection page
+    GET  /api/f/family           summary JSON
+    GET  /api/f/anomalies
+    POST /api/f/safeword         {word}                            set / change
+    GET  /api/f/ai/status        AI node reachable? queue depth
+    POST /api/f/brief/refresh    {region}
+"""
+from __future__ import annotations
+
+import inspect
+import logging
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+
+from . import brief as brief_mod
+from . import family, marketplace, payment_pause, recovery, safeword
+from .ai import AINode
+from .breach import BreachWatch
+from .checker import Checker
+from .habits import KINDS, Habits
+from .scanner import Scanner
+from .store import Store
+
+log = logging.getLogger("guardian.features")
+WEB = Path(__file__).parent / "web"
+
+
+async def _call(fn, *a, **k):
+    r = fn(*a, **k)
+    return await r if inspect.isawaitable(r) else r
+
+
+class Features:
+    def __init__(self, store, ai, habits, scanner, checker, breach):
+        self.store, self.ai, self.habits = store, ai, habits
+        self.scanner, self.checker, self.breach = scanner, checker, breach
+
+    def start(self):
+        self.scanner.start()
+
+    async def stop(self):
+        await self.scanner.stop()
+
+
+def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callable,
+                   check_site: Callable | None = None, lookup_caller: Callable | None = None,
+                   notify: Callable | None = None, household_of: Callable[[str], str] | None = None,
+                   db_path: str | Path = "data/features.db", ai: AINode | None = None,
+                   breach: BreachWatch | None = None, tz_offset_hours: int = -6) -> Features:
+    store = Store(db_path)
+    ai = ai if ai is not None else AINode()
+    habits = Habits(store, tz_offset_hours)
+    checker = Checker(ai, check_site, lookup_caller)
+    breach = breach or BreachWatch(store)
+    household_of = household_of or (lambda device: "home")
+
+    async def _notify(device: str, category: str, message: str, escalate: bool = False):
+        if notify:
+            try:
+                await _call(notify, device, category, message, escalate=escalate)
+            except Exception:  # noqa: BLE001
+                log.exception("notify failed")
+        else:
+            log.info("notify %s [%s]%s %s", device, category, " (escalate)" if escalate else "", message)
+
+    async def _push_brief(region: str, body: str):
+        for r in store.q("SELECT device FROM device_meta WHERE region=?", (region,)):
+            await _notify(r["device"], "weekly_brief", body)
+
+    scanner = Scanner(store, ai, _notify, breach, lambda region: brief_mod.build_brief(store, ai, region),
+                      _push_brief)
+    r = APIRouter()
+
+    # ---------------- device endpoints ----------------
+    @r.post("/api/f/check")
+    async def check(body: dict = Body(...), device: str = Depends(device_auth)):
+        content = str(body.get("content", "")).strip()
+        if not content:
+            raise HTTPException(400, "Nothing to check")
+        store.touch_device(device)
+        v = await checker.check(content, body.get("kind"))
+        store.log_check(device, "check", v)
+        if 25 <= v["score"] < 70 and not v.get("ai"):
+            scanner.enqueue(device, "check", content, v["score"])
+            v["deeper_look"] = "We'll take a closer look and let you know if anything changes."
+        v.pop("hard", None)
+        return v
+
+    @r.post("/api/f/marketplace")
+    async def market(body: dict = Body(...), device: str = Depends(device_auth)):
+        text = str(body.get("text", ""))
+        v = await marketplace.check_listing(ai, text, _num(body.get("price")), _num(body.get("typical")))
+        store.touch_device(device)
+        store.log_check(device, "marketplace", v)
+        if 25 <= v["score"] < 70 and not v.get("ai"):
+            scanner.enqueue(device, "marketplace", text, v["score"])
+        v.pop("hard", None)
+        return v
+
+    @r.get("/api/f/pay/questions")
+    async def pay_q(device: str = Depends(device_auth)):
+        return {"questions": [{"id": q["id"], "text": q["text"]} for q in payment_pause.QUESTIONS],
+                "methods": list(payment_pause.METHOD_RISK), "amounts": list(payment_pause.AMOUNT_RISK)}
+
+    @r.post("/api/f/pay/assess")
+    async def pay(body: dict = Body(...), device: str = Depends(device_auth)):
+        a = payment_pause.assess({k: bool(v) for k, v in (body.get("answers") or {}).items()},
+                                 str(body.get("method", "other")), str(body.get("amount", "100_999")))
+        store.touch_device(device)
+        store.log_check(device, "payment_pause", {"score": a["score"], "level": a["decision"], "category": a["category"]})
+        if a["notify_contact"]:
+            await _notify(device, a["category"], "A payment was paused because it had the signs of a scam. "
+                          "Please give them a call.", escalate=True)
+        a.pop("hard", None)
+        return a
+
+    @r.get("/api/f/safeword")
+    async def sw_status(device: str = Depends(device_auth)):
+        return safeword.status(store, household_of(device))
+
+    @r.post("/api/f/safeword/verify")
+    async def sw_verify(body: dict = Body(...), device: str = Depends(device_auth)):
+        res = safeword.verify(store, household_of(device), str(body.get("word", "")))
+        if not res["match"] and not res.get("message", "").startswith("No safe"):
+            await _notify(device, "family_emergency", "Someone calling claimed to be family but didn't know "
+                          "the safe word. Please check in.", escalate=True)
+        return res
+
+    @r.post("/api/f/events")
+    async def events(body: dict = Body(...), device: str = Depends(device_auth)):
+        found = []
+        for e in (body.get("events") or [])[:200]:
+            kind = e.get("kind")
+            if kind not in KINDS:
+                continue
+            a = habits.record(device, kind, e.get("ts"), body.get("tz"))
+            if a:
+                found.append(a)
+                await _notify(device, "unusual_activity", "Unusual activity: " + "; ".join(a["reasons"]) +
+                              ". Consider a quick call to check in.", escalate=a["score"] >= 70)
+        return {"anomalies": found}
+
+    @r.get("/api/f/recovery/options")
+    async def rec_opts(device: str = Depends(device_auth)):
+        return {"options": recovery.options()}
+
+    @r.post("/api/f/recovery")
+    async def rec(body: dict = Body(...), device: str = Depends(device_auth)):
+        plan = recovery.build(store, device, list(body.get("picks") or []))
+        if plan["steps"]:
+            await _notify(device, "recovery", "They started 'I got scammed' recovery steps in Guardian. "
+                          "A call from you would help right now.", escalate=True)
+        return plan
+
+    @r.post("/api/f/recovery/step")
+    async def rec_step(body: dict = Body(...), device: str = Depends(device_auth)):
+        return recovery.mark(store, device, str(body.get("plan", "")), str(body.get("step", "")),
+                             bool(body.get("done", True)))
+
+    @r.post("/api/f/region")
+    async def region(body: dict = Body(...), device: str = Depends(device_auth)):
+        reg = str(body.get("region", "")).strip()[:60]
+        store.touch_device(device, region=reg or None, label=(str(body["label"])[:40] if body.get("label") else None))
+        return {"ok": True, "region": reg}
+
+    @r.get("/api/f/brief")
+    async def get_brief(device: str = Depends(device_auth)):
+        reg = store.device_region(device)
+        if not reg:
+            return {"body": "Set your town in Guardian settings to get a local scam brief each week."}
+        return await brief_mod.build_brief(store, ai, reg)
+
+    @r.post("/api/f/breach/watch")
+    async def watch(body: dict = Body(...), device: str = Depends(device_auth)):
+        email = str(body.get("email", "")).strip().lower()
+        if "@" not in email:
+            raise HTTPException(400, "Enter an email address")
+        breach.watch(device, email)
+        found = await breach.lookup(email)
+        if found is None:
+            return {"watching": True, "available": False,
+                    "message": "Leak alerts aren't switched on for this Guardian yet."}
+        store.x("UPDATE breach_watch SET known=?, last_check=strftime('%s','now') WHERE email=?",
+                (Store.dumps(sorted(b["name"] for b in found)), email))
+        return {"watching": True, "available": True, "breaches": found}
+
+    # ---------------- dashboard endpoints ----------------
+    @r.get("/family", response_class=HTMLResponse)
+    async def family_page(_: Any = Depends(require_auth)):
+        return HTMLResponse((WEB / "family.html").read_text(encoding="utf-8"))
+
+    @r.get("/api/f/family")
+    async def fam(_: Any = Depends(require_auth)):
+        return family.summary(store, habits, "home")
+
+    @r.get("/api/f/anomalies")
+    async def anomalies(_: Any = Depends(require_auth)):
+        return {"anomalies": habits.recent_anomalies(days=30)}
+
+    @r.post("/api/f/safeword")
+    async def sw_set(body: dict = Body(...), _: Any = Depends(require_auth)):
+        return safeword.set_word(store, str(body.get("household", "home")), str(body.get("word", "")))
+
+    @r.get("/api/f/ai/status")
+    async def ai_status(_: Any = Depends(require_auth)):
+        return {"configured": ai.configured, "online": await ai.health(), "queue": scanner.pending()}
+
+    @r.post("/api/f/brief/refresh")
+    async def brief_refresh(body: dict = Body(...), _: Any = Depends(require_auth)):
+        return await brief_mod.build_brief(store, ai, str(body.get("region", "")), force=True)
+
+    app.include_router(r)
+    return Features(store, ai, habits, scanner, checker, breach)
+
+
+def _num(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family protection · Guardian</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#15253B; --muted:#4D5D72; --paper:#F2F5F7; --card:#FFFFFF; --line:#D5DDE5;
+  --safe:#2F7A57; --warn:#A86A12; --alert:#B42318; --quiet:#7A8797;
+  --r-big:14px; --r-small:6px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font:400 1.125rem/1.55 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1{font-size:2.25rem;line-height:1.15;margin:0 0 .35rem}
+h2{font-size:1.375rem;margin:2.75rem 0 .75rem}
+p.lede{color:var(--muted);margin:0 0 2rem;max-width:36rem}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+
+/* The one bold element: each person's status, set large in its own color. */
+.person{background:var(--card);border-left:10px solid var(--quiet);border-radius:var(--r-small);
+  padding:1.25rem 1.4rem;margin-bottom:1rem}
+.person[data-s=protected]{border-color:var(--safe)}
+.person[data-s=attention]{border-color:var(--alert)}
+.person[data-s=offline]{border-color:var(--warn)}
+.who{font-size:1.05rem;color:var(--muted);margin:0}
+.state{font-size:2rem;font-weight:700;line-height:1.2;margin:.1rem 0 .5rem}
+[data-s=protected] .state{color:var(--safe)} [data-s=attention] .state{color:var(--alert)}
+[data-s=offline] .state{color:var(--warn)}
+.person ul{margin:.4rem 0 0;padding-left:1.2rem} .person li{margin:.2rem 0}
+.small{font-size:.95rem;color:var(--muted)}
+.event{border-top:1px solid var(--line);padding:.9rem 0}
+.event:first-child{border-top:0}
+.event b{display:block}
+.panel{background:var(--card);border-radius:var(--r-big);padding:1.25rem 1.4rem}
+label{display:block;font-weight:700;margin-bottom:.35rem}
+input{font:inherit;width:100%;padding:.7rem .8rem;border:2px solid var(--line);border-radius:var(--r-small)}
+button{font:inherit;font-weight:700;background:var(--ink);color:#fff;border:0;border-radius:var(--r-small);
+  padding:.7rem 1.2rem;margin-top:.75rem;cursor:pointer}
+.msg{margin:.6rem 0 0}
+.empty{color:var(--muted)}
+pre.brief{white-space:pre-wrap;font:inherit;margin:0}
+@media (max-width:520px){h1{font-size:1.85rem}.state{font-size:1.6rem}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Your family's protection</h1>
+  <p class="lede">What Guardian stopped this week and anything out of the ordinary. You'll never see the sites people visit or who they talk to, only what kind of threat it was.</p>
+
+  <section id="people" aria-live="polite"><p class="empty">Loading…</p></section>
+
+  <h2>Unusual activity</h2>
+  <div class="panel" id="unusual"><p class="empty">Loading…</p></div>
+
+  <h2>Family safe word</h2>
+  <div class="panel">
+    <p id="sw-state" class="small" style="margin-top:0"></p>
+    <label for="sw">New safe word</label>
+    <input id="sw" type="password" autocomplete="off" placeholder="Two unrelated words, like 'purple tractor'">
+    <button id="sw-save">Save safe word</button>
+    <p class="msg small" id="sw-msg" role="status"></p>
+    <p class="small">Tell everyone in person. Guardian stores it scrambled and can't show it to anyone, including you.</p>
+  </div>
+
+  <h2>Home AI</h2>
+  <div class="panel"><p id="ai" class="small" style="margin:0">Checking…</p></div>
+</main>
+<script>
+const LABEL = {toll_smishing:"Fake toll texts", delivery_smishing:"Fake delivery texts", tech_support:"Fake tech support",
+  gift_card:"Gift card demands", account_takeover:"Requests for login codes", impersonation:"Impersonators",
+  family_emergency:"'Family emergency' calls", job_scam:"Job scams", prize:"Fake prizes", payment_scam:"Payment pressure",
+  marketplace_scam:"Fake sellers", rental_scam:"Fake rentals", callback_scam:"One-ring calls", phishing:"Fake sign-in pages"};
+const STATE = {protected:"Protected", attention:"Needs a call", offline:"Not connected"};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const when = t => t ? new Date(t*1000).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"}) : "never";
+const label = c => LABEL[c] || (c.startsWith("payment_") ? "Payment paused" : c.replace(/_/g," "));
+
+async function api(path, opts={}) {
+  const r = await fetch(path, {credentials:"same-origin", headers:{"content-type":"application/json"}, ...opts});
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in to the Security Center first." : "Couldn't load. Try refreshing.");
+  return r.json();
+}
+
+async function load() {
+  try {
+    const f = await api("/api/f/family");
+    const people = document.getElementById("people");
+    people.innerHTML = f.members.length ? f.members.map(m => {
+      const stopped = m.stopped_this_week.map(s => `<li>${esc(label(s.category))}: ${s.count}</li>`).join("");
+      const h = m.habits;
+      return `<article class="person" data-s="${esc(m.status)}">
+        <p class="who">${esc(m.label)}</p>
+        <p class="state">${STATE[m.status]}</p>
+        ${stopped ? `<p class="small" style="margin:0">Stopped this week</p><ul>${stopped}</ul>` : `<p class="small" style="margin:0">Nothing needed stopping this week.</p>`}
+        ${m.payment_stops ? `<p><b>${m.payment_stops} payment${m.payment_stops>1?"s":""} paused</b> because they looked like scams.</p>` : ""}
+        ${m.recovery_open ? `<p><b>Working through recovery steps.</b> A call would help.</p>` : ""}
+        <p class="small">${h.learning ? "Still learning their usual routine." : (h.usual_hours.length ? "Usually active " + esc(h.usual_hours.join(", ")) + "." : "")} Last seen ${when(m.last_seen)}.</p>
+      </article>`;
+    }).join("") : `<p class="empty">No devices yet. Add one from the Security Center, then it will show up here.</p>`;
+    document.getElementById("sw-state").textContent = f.safe_word.set
+      ? "A safe word is set. Saving a new one replaces it." : "No safe word yet. Set one so callers can prove they're family.";
+
+    const a = await api("/api/f/anomalies");
+    const u = document.getElementById("unusual");
+    u.innerHTML = a.anomalies.length ? a.anomalies.slice(0,8).map(x => `<div class="event">
+        <b>${esc(x.reasons.join("; "))}</b>
+        <span class="small">${when(x.ts)}${x.explained ? " · " + esc(x.explained) : ""}</span></div>`).join("")
+      : `<p class="empty" style="margin:0">Nothing out of the ordinary in the last 30 days.</p>`;
+  } catch (e) {
+    document.getElementById("people").innerHTML = `<p>${esc(e.message)}</p>`;
+  }
+  try {
+    const s = await api("/api/f/ai/status");
+    document.getElementById("ai").textContent = !s.configured ? "Not connected. Guardian is using its built-in rules only."
+      : s.online ? `Online. ${s.queue} item${s.queue===1?"":"s"} waiting for a closer look.`
+      : `Offline. ${s.queue} item${s.queue===1?"":"s"} will be checked when it's back. Protection continues on built-in rules.`;
+  } catch { document.getElementById("ai").textContent = "Couldn't check."; }
+}
+
+document.getElementById("sw-save").addEventListener("click", async () => {
+  const msg = document.getElementById("sw-msg"), input = document.getElementById("sw");
+  try {
+    const r = await api("/api/f/safeword", {method:"POST", body:JSON.stringify({word: input.value})});
+    msg.textContent = r.ok ? "Safe word saved." + (r.tips.length ? " Tip: " + r.tips.join(" ") : "") : r.issues.join(" ");
+    if (r.ok) { input.value = ""; load(); }
+  } catch (e) { msg.textContent = e.message; }
+});
+load();
+</script>
+</body>
+</html>

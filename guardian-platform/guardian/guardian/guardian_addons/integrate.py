@@ -12,7 +12,7 @@ import socket
 from typing import Callable
 
 import httpx
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 
 from .api import mount_addons
 from .ingest import mount_ingest
@@ -111,6 +111,38 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     mount_admin(app, ctx, require_auth)
     from .webapp import mount_webapp
     mount_webapp(app)                                  # the iPhone/browser app at /app
+
+    # everyday features: "is this legit?" checker, family dashboard, payment pause, family safe word,
+    # weekly local brief, "I got scammed" recovery, breach alerts, and habit-based anomaly detection.
+    # Rules answer on their own; the optional AI node (AI_NODE_URL) only adds depth in the background.
+    from ..guardian_features.api import mount_features
+    from ..guardian_features.ai import AINode
+    from .tokens import TokenStore
+    _tokens = app.state.addons["tokens"]
+    _callers = app.state.addons["callers"]
+
+    async def device_auth(authorization: str = Header(default="")) -> str:
+        tok = authorization.split(" ", 1)[1].strip() if authorization.startswith("Bearer ") else None
+        if not _tokens.lookup(tok):
+            raise HTTPException(401, "This device is not linked to Security Center")
+        return TokenStore._hash(tok)                   # stable per-phone key, identical on both nodes, not the token
+
+    def features_notify(device: str, category: str, message: str, escalate: bool = False) -> None:
+        notify("Security Center", message)             # reuse the trusted-contact push (always high priority)
+
+    features = mount_features(
+        app, require_auth=require_auth, device_auth=device_auth,
+        check_site=check_site, lookup_caller=_callers.lookup, notify=features_notify,
+        db_path=os.path.join(str(s.data_dir), "features.db"), ai=AINode())
+    app.state.features = features
+
+    @app.on_event("startup")
+    async def _features_start():               # noqa: ANN202 — the background scanner needs a running loop
+        features.start()
+
+    @app.on_event("shutdown")
+    async def _features_stop():                # noqa: ANN202
+        await features.stop()
 
 
 def _escalate() -> set[str]:
