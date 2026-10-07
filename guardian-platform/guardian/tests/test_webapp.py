@@ -90,6 +90,15 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/corrections/mine": ("GET", "/api/corrections/mine"),
     "/api/ext/check": ("POST", "/api/ext/check"),
     "/api/ext/policy": ("GET", "/api/ext/policy"),
+    # Protect tab + breach watch (guardian_features)
+    "/api/f/pay/questions": ("GET", "/api/f/pay/questions"),
+    "/api/f/pay/assess": ("POST", "/api/f/pay/assess"),
+    "/api/f/safeword": ("GET", "/api/f/safeword"),
+    "/api/f/safeword/verify": ("POST", "/api/f/safeword/verify"),
+    "/api/f/recovery/options": ("GET", "/api/f/recovery/options"),
+    "/api/f/recovery": ("POST", "/api/f/recovery"),
+    "/api/f/recovery/step": ("POST", "/api/f/recovery/step"),
+    "/api/f/breach/watch": ("POST", "/api/f/breach/watch"),
 }
 
 

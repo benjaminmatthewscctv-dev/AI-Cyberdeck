@@ -168,6 +168,21 @@ def create_app(ctx: Context) -> FastAPI:
             "feeds": {"known_bad": len(ctx.feeds.bad_hosts), "updated_at": ctx.feeds.updated_at},
         }
 
+    @app.get("/api/admin/events", dependencies=[Depends(require_auth)])
+    def admin_events(status: str | None = None, q: str = "", limit: int = 200):
+        """The full detection log for the admin app: every block/hold newest first, filterable by status and text
+        (/api/overview only carries the latest 40). Same privacy rule as the dashboard: non-scam blocks keep the
+        address private unless SHOW_ALL_BLOCKED_DOMAINS is on (event_view)."""
+        if status and status not in ("pending", "blocked", "approved", "denied"):
+            raise HTTPException(400, "status is pending, blocked, approved or denied")
+        limit = max(1, min(int(limit), 500))
+        rows = [event_view(e) for e in ctx.db.list_events(status, limit)]
+        needle = q.strip().lower()[:253]
+        if needle:
+            rows = [r for r in rows
+                    if needle in " ".join(str(x) for x in (r["domain"], r["device"], r["category"], r["label"]) if x).lower()]
+        return {"events": rows, "total": len(rows)}
+
     # -- holds ----------------------------------------------------------
     @app.post("/api/events/{event_id}/approve", dependencies=[Depends(require_auth)])
     def approve(event_id: int, body: DecisionBody):

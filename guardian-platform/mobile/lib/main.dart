@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'admin_tab.dart';
 import 'api.dart';
 import 'caller_id.dart';
 import 'calls.dart';
@@ -177,6 +178,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
             onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
             onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); }),
+        AdminTab(api: api),
       ];
       return Scaffold(
         body: pages[_tab],
@@ -190,6 +192,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 selectedIcon: Badge(isLabelVisible: circle.attention > 0, label: Text('${circle.attention}'), child: const Icon(Icons.diversity_3)),
                 label: 'Circle'),
             const NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Settings'),
+            const NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: 'Admin'),
           ]),
       );
     });

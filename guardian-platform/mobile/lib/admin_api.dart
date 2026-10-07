@@ -1,0 +1,144 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
+
+/// Admin session for the dashboard/admin endpoints (detection log, overrides, lists, categories, callers,
+/// device tokens, circle management).
+///
+/// Signs in with the admin password once and keeps ONLY the session cookie (the node issues a 7-day
+/// `guardian_session` cookie); the password is never stored. Admin sessions are per node, so this client is
+/// bound to one node: the app's primary (the home PC) by default.
+class AdminApi {
+  final Api api;
+  String server = '';
+  String cookie = '';
+  AdminApi(this.api);
+
+  bool get signedIn => cookie.isNotEmpty && server.isNotEmpty;
+
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    server = p.getString('admin_server') ?? '';
+    cookie = p.getString('admin_cookie') ?? '';
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('admin_server', server);
+    await p.setString('admin_cookie', cookie);
+  }
+
+  Map<String, String> get _h => {
+        'content-type': 'application/json',
+        if (cookie.isNotEmpty) 'cookie': 'guardian_session=$cookie',
+      };
+
+  /// Sign in to [node] (default: the app's primary node). Throws [ApiError] with a plain message.
+  Future<void> signIn(String password, {String? node}) async {
+    final base = node ?? (api.primary.isNotEmpty ? api.primary : api.server);
+    if (base.isEmpty) throw ApiError('Link this phone first so the app knows your node.');
+    http.Response r;
+    try {
+      r = await http
+          .post(Uri.parse('$base/api/login'),
+              headers: {'content-type': 'application/json'}, body: jsonEncode({'password': password}))
+          .timeout(const Duration(seconds: 8));
+    } on SocketException {
+      throw ApiError('The node did not answer.');
+    } on TimeoutException {
+      throw ApiError('The node did not answer.');
+    } on http.ClientException {
+      throw ApiError('The node did not answer.');
+    }
+    if (r.statusCode == 401) throw ApiError('Wrong admin password.');
+    if (r.statusCode >= 400) throw ApiError('Sign-in failed (${r.statusCode}).');
+    final m = RegExp(r'guardian_session=([^;]+)').firstMatch(r.headers['set-cookie'] ?? '');
+    if (m == null) throw ApiError('The node did not return a session.');
+    server = base;
+    cookie = m.group(1)!;
+    await _save();
+  }
+
+  Future<void> signOut() async {
+    try {
+      if (signedIn) await http.post(Uri.parse('$server/api/logout'), headers: _h).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    cookie = '';
+    await _save();
+  }
+
+  Future<dynamic> _send(String method, String path, [Map<String, dynamic>? body]) async {
+    if (!signedIn) throw ApiError('Sign in as admin first.');
+    final uri = Uri.parse('$server$path');
+    http.Response r;
+    try {
+      final f = switch (method) {
+        'POST' => http.post(uri, headers: _h, body: jsonEncode(body ?? <String, dynamic>{})),
+        'DELETE' => http.delete(uri, headers: _h),
+        _ => http.get(uri, headers: _h),
+      };
+      r = await f.timeout(const Duration(seconds: 10));
+    } on SocketException {
+      throw ApiError('The node did not answer.');
+    } on TimeoutException {
+      throw ApiError('The node did not answer.');
+    } on http.ClientException {
+      throw ApiError('The node did not answer.');
+    }
+    if (r.statusCode == 401) {
+      cookie = '';
+      await _save();
+      throw ApiError('Admin session expired. Sign in again.');
+    }
+    if (r.statusCode >= 400) {
+      String? detail;
+      try {
+        detail = (jsonDecode(r.body) as Map)['detail']?.toString();
+      } catch (_) {}
+      throw ApiError(detail ?? 'Server error ${r.statusCode}');
+    }
+    return r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body);
+  }
+
+  Future<Map<String, dynamic>> _get(String p) async => (await _send('GET', p)) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> _post(String p, [Map<String, dynamic>? b]) async =>
+      (await _send('POST', p, b)) as Map<String, dynamic>;
+  Future<void> _delete(String p) => _send('DELETE', p);
+
+  // ---- node + detection log
+  Future<Map<String, dynamic>> status() => _get('/api/admin/status');
+  Future<Map<String, dynamic>> overview() => _get('/api/overview');
+  Future<Map<String, dynamic>> events({String? status, String q = '', int limit = 300}) => _get(
+      '/api/admin/events?limit=$limit${status != null ? '&status=$status' : ''}${q.isNotEmpty ? '&q=${Uri.encodeQueryComponent(q)}' : ''}');
+  Future<Map<String, dynamic>> shadow({int days = 14, String? verdict}) =>
+      _get('/api/center/shadow?days=$days${verdict != null ? '&verdict=$verdict' : ''}');
+  Future<void> shadowVerdict(int rowId, String verdict) => _post('/api/center/shadow/$rowId/verdict', {'verdict': verdict});
+  Future<void> approve(int eventId, Map<String, dynamic> body) => _post('/api/events/$eventId/approve', body);
+  Future<void> deny(int eventId) => _post('/api/events/$eventId/deny');
+
+  // ---- customization
+  Future<List<dynamic>> overrides() async => (await _send('GET', '/api/overrides')) as List<dynamic>;
+  Future<void> addOverride(String domain, String action) => _post('/api/overrides', {'domain': domain, 'action': action});
+  Future<void> deleteOverride(int id) => _delete('/api/overrides/$id');
+  Future<Map<String, dynamic>> list(String name) => _get('/api/admin/lists/$name');
+  Future<void> editList(String name, {List<String> add = const [], List<String> remove = const []}) =>
+      _post('/api/admin/lists/$name', {'add': add, 'remove': remove});
+  Future<Map<String, dynamic>> categories() => _get('/api/admin/categories');
+  Future<void> toggleCategory(String key, bool enabled) => _post('/api/admin/categories/$key', {'enabled': enabled});
+  Future<Map<String, dynamic>> callers() => _get('/api/admin/callers');
+  Future<void> callerOverride(String number, String category, String note) =>
+      _post('/api/admin/callers/override', {'number': number, 'category': category, 'note': note});
+  Future<void> deleteCallerOverride(String nhash) => _delete('/api/admin/callers/override/$nhash');
+
+  // ---- users: device tokens + trusted circle
+  Future<List<dynamic>> tokens() async => (await _send('GET', '/api/devices/tokens')) as List<dynamic>;
+  Future<Map<String, dynamic>> mintToken(String name, String kind) => _post('/api/devices/tokens', {'name': name, 'kind': kind});
+  Future<void> revokeToken(int id) => _delete('/api/devices/tokens/$id');
+  Future<Map<String, dynamic>> circle() => _get('/api/admin/circle');
+  Future<Map<String, dynamic>> invite(String name) => _post('/api/admin/circle/invite', {'name': name});
+  Future<void> setRole(int deviceId, String role) => _post('/api/admin/circle/members/$deviceId/role', {'role': role});
+  Future<void> removeMember(int deviceId) => _delete('/api/admin/circle/members/$deviceId');
+}
