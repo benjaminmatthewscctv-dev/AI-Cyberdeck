@@ -26,7 +26,7 @@ log = logging.getLogger("guardian.addons")
 def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     from .. import domains   # guardian.domains
     s = ctx.settings
-    shadow = ShadowStore(ctx.db.conn, ctx.db)
+    shadow = ShadowStore(ctx.db.conn_shared, ctx.db)
     if shadow_enabled():
         shadow.install(ctx.detector)          # resolver scores but never blocks
         log.warning("SHADOW MODE: nothing will be blocked; would-be blocks land in Security Center")
@@ -83,30 +83,30 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
         except RuntimeError:
             pass
 
-    mount_addons(app, ctx, require_auth=require_auth, check_site=check_site, notify=notify, conn=ctx.db.conn)
-    stores = mount_ingest(app, conn=ctx.db.conn, require_auth=require_auth, notify=notify,
+    mount_addons(app, ctx, require_auth=require_auth, check_site=check_site, notify=notify, conn=ctx.db.conn_shared)
+    stores = mount_ingest(app, conn=ctx.db.conn_shared, require_auth=require_auth, notify=notify,
                           http=getattr(ctx.detector, "api_client", None) or getattr(ctx.notifier, "client", None),
                           household_key=os.environ.get("GUARDIAN_HOUSEHOLD_KEY") or s.session_secret)
     app.state.clusters = stores["clusters"]
     app.state.ingest = stores["ingest"]
     mount_shadow(app, shadow, require_auth)
-    acct = mount_accounts(app, conn=ctx.db.conn, session_secret=s.session_secret,
+    acct = mount_accounts(app, conn=ctx.db.conn_shared, session_secret=s.session_secret,
                           base_url=s.dashboard_url or (f"https://{s.public_host}" if s.public_host else ""),
                           http=getattr(ctx.detector, "api_client", None), notify=notify, require_admin=require_auth)
     app.state.accounts = acct["accounts"]
-    app.state.partner = mount_partner(app, conn=ctx.db.conn, feeds=ctx.feeds, clusters=stores["clusters"], require_auth=require_auth,
+    app.state.partner = mount_partner(app, conn=ctx.db.conn_shared, feeds=ctx.feeds, clusters=stores["clusters"], require_auth=require_auth,
                                       block_threshold=s.block_threshold, public_host=s.public_host,
                                       ingest_store=stores["ingest"], corpus_getter=lambda: stores["ingest"].blob_get("corpus"))
     _mount_doh(app, s)
     from .circle import mount_circle
-    mount_circle(app, conn=ctx.db.conn, db=ctx.db, tokens=app.state.addons["tokens"], require_auth=require_auth, notify=notify,
+    mount_circle(app, conn=ctx.db.conn_shared, db=ctx.db, tokens=app.state.addons["tokens"], require_auth=require_auth, notify=notify,
                  node=os.environ.get("GUARDIAN_NODE_NAME", "guardian"))
     from .categories import mount_categories
-    mount_categories(app, conn=ctx.db.conn, settings=s, require_auth=require_auth)
+    mount_categories(app, conn=ctx.db.conn_shared, settings=s, require_auth=require_auth)
     from .corrections import mount_corrections
     from .netwatch import mount_netwatch
-    mount_corrections(app, conn=ctx.db.conn, tokens=app.state.addons["tokens"], require_auth=require_auth)
-    mount_netwatch(app, conn=ctx.db.conn, settings=s, require_auth=require_auth, notify=notify)
+    mount_corrections(app, conn=ctx.db.conn_shared, tokens=app.state.addons["tokens"], require_auth=require_auth)
+    mount_netwatch(app, conn=ctx.db.conn_shared, settings=s, require_auth=require_auth, notify=notify)
     from .admin import mount_admin
     mount_admin(app, ctx, require_auth)
     from .webapp import mount_webapp

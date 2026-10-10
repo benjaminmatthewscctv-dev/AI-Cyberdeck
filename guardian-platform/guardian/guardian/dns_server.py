@@ -212,16 +212,87 @@ async def _tcp_client(handler: DNSHandler, reader: asyncio.StreamReader, writer:
         writer.close()
 
 
+PROBE_EVERY_S = 30          # each listener checks itself this often
+PROBE_TIMEOUT_S = 2.0
+
+
+PROBE_STRIKES = 2           # consecutive failed probes before a re-bind (filters a transient upstream hiccup)
+
+
+def _probe_query() -> bytes:
+    """A minimal A query for the canary name (answered locally outside shadow mode, forwarded in it)."""
+    q = struct.pack("!HHHHHH", 0x4753, 0x0100, 1, 0, 0, 0)
+    for part in next(iter(CANARY)).strip(".").split("."):
+        q += bytes([len(part)]) + part.encode()
+    return q + b"\0" + struct.pack("!HH", 1, 1)
+
+
+async def probe_listener(bind: str, port: int, timeout: float = PROBE_TIMEOUT_S) -> bool:
+    """Send one query to our own listener and wait for any reply."""
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future = loop.create_future()
+
+    class _Probe(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            if not fut.done():
+                fut.set_result(True)
+
+        def error_received(self, exc):
+            if not fut.done():
+                fut.set_result(False)
+
+    try:
+        transport, _ = await loop.create_datagram_endpoint(_Probe, remote_addr=(bind, port))
+    except OSError:
+        return False
+    try:
+        transport.sendto(_probe_query())
+        return await asyncio.wait_for(fut, timeout)
+    except (asyncio.TimeoutError, OSError):
+        return False
+    finally:
+        transport.close()
+
+
 async def start_dns(handler: DNSHandler, bind: str, port: int):
     loop = asyncio.get_running_loop()
     udp, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(handler), local_addr=(bind, port))
     tcp = await asyncio.start_server(lambda r, w: _tcp_client(handler, r, w), bind, port)
     log.info("DNS listening on %s:%d (UDP+TCP)", bind, port)
+    live = {"udp": udp, "tcp": tcp}
 
-    async def stats_loop():
+    async def rebind():
+        """A listener bound to one address dies silently when that interface drops and comes back (the home
+        PC's LAN address did exactly that, leaving the house without its second resolver): close what is left
+        and bind again. Raises OSError while the address itself is gone; the caller just tries again later."""
+        for name in ("udp", "tcp"):
+            try:
+                live[name].close()
+            except Exception:  # noqa: BLE001 - a dead transport may refuse; nothing to keep
+                pass
+        live["udp"], _ = await loop.create_datagram_endpoint(lambda: _UDPServer(handler), local_addr=(bind, port))
+        live["tcp"] = await asyncio.start_server(lambda r, w: _tcp_client(handler, r, w), bind, port)
+        log.warning("DNS listener on %s:%d had stopped answering; bound again", bind, port)
+
+    async def background():
+        tick, strikes = 0, 0
         while True:
             await asyncio.sleep(15)
             handler.flush_stats()
+            tick += 1
+            if tick % (PROBE_EVERY_S // 15):
+                continue
+            if await probe_listener(bind, port):
+                strikes = 0
+                continue
+            strikes += 1
+            if strikes < PROBE_STRIKES:
+                continue
+            try:
+                await rebind()
+                strikes = 0
+            except OSError as exc:
+                log.warning("DNS listener on %s:%d is not answering and cannot bind yet: %s", bind, port, exc)
 
-    stats_task = asyncio.create_task(stats_loop())
+    stats_task = asyncio.create_task(background())
     return udp, tcp, stats_task

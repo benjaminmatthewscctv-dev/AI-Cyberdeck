@@ -344,7 +344,7 @@ def _sentinel_status() -> dict:
 def mount_admin(app: FastAPI, ctx, require_auth: Callable) -> dict:
     s = ctx.settings
     db = ctx.db
-    conn: sqlite3.Connection = db.conn
+    conn = db.conn_shared                      # the lock-serialized connection (see guardian.db.LockedConnection)
     conn.executescript(SCHEMA)
     conn.commit()
     runner = JobRunner(ROOT)

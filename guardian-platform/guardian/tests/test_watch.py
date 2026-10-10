@@ -24,6 +24,12 @@ ATOM = """<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2
 <title>Got a call from "my bank" today</title></entry></feed>"""
 
 
+from datetime import datetime, timedelta, timezone
+# the community post must be "this week" whenever the suite runs, not only the week the fixture was written
+_RECENT = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+ATOM = ATOM.replace("2026-09-30T14:02:11+00:00", _RECENT)
+
+
 def _app(tmp_path, monkeypatch=None, community=True):
     import os
     os.environ["GUARDIAN_NODE_NAME"] = f"node-{tmp_path.name}"

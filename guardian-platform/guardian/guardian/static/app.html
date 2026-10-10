@@ -301,16 +301,23 @@
         body: o.body ? JSON.stringify(o.body) : undefined, cache: "no-store", signal: ctrl.signal });
     } finally { clearTimeout(timer); }
   }
+  const GATEWAY_DOWN = new Set([502, 503, 504]);   // the node's proxy answered, but the app behind it is down
+  let primaryRetryAt = 0;                           // while on a backup node: when to try the primary again
   async function api(path, opts) {
     const o = opts || {};
     const headers = { "content-type": "application/json" };
     if (token) headers.authorization = "Bearer " + token;
+    // Prefer the primary: after a failover, try it first again every 30 s so phones drift back once it recovers
+    // (otherwise one blip would move every phone to the backup for good).
+    let start = activeIdx;
+    if (activeIdx !== 0 && Date.now() >= primaryRetryAt) { start = 0; primaryRetryAt = Date.now() + 30000; }
     let reached = false, authFailedEverywhere = token ? true : false;
     for (let i = 0; i < servers.length; i++) {
-      const idx = (activeIdx + i) % servers.length;
+      const idx = (start + i) % servers.length;
       let r;
       try { r = await fetchNode(servers[idx], path, o, headers); }
       catch (e) { continue; }                                          // unreachable/timeout: try the next node
+      if (GATEWAY_DOWN.has(r.status)) { continue; }                    // proxy up, app down: same as unreachable
       reached = true;
       // A 401 from one node can just mean it has not synced this phone's link yet (nodes sync every few
       // minutes); only treat it as unlinked when every reachable node rejects the token.

@@ -48,13 +48,25 @@ class Api {
 
   Map<String, String> get _h => {'content-type': 'application/json', 'authorization': 'Bearer $token'};
 
-  /// Try the active node, then the others. Only network failures fail over; an HTTP error is an answer.
+  /// The node's proxy answered but the app behind it is down: treated like no answer, so the next node is tried.
+  static const _gatewayDown = {502, 503, 504};
+  DateTime _primaryRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Try the active node, then the others. Network failures and gateway errors fail over; any other HTTP
+  /// error is an answer. After a failover the primary is retried first every 30 s, so the phone drifts back to
+  /// it once it recovers instead of staying on the backup for good.
   Future<http.Response> _send(Future<http.Response> Function(String base) f, {Duration timeout = const Duration(seconds: 5)}) async {
     if (servers.isEmpty) throw ApiError('This phone is not linked to Security Center.');
+    var start = _active;
+    if (_active != 0 && DateTime.now().isAfter(_primaryRetryAt)) {
+      start = 0;
+      _primaryRetryAt = DateTime.now().add(const Duration(seconds: 30));
+    }
     for (var i = 0; i < servers.length; i++) {
-      final idx = (_active + i) % servers.length;
+      final idx = (start + i) % servers.length;
       try {
         final r = await f(servers[idx]).timeout(timeout);
+        if (_gatewayDown.contains(r.statusCode)) continue;
         _active = idx;
         return r;
       } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }

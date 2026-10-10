@@ -69,11 +69,94 @@ def today() -> str:
     return time.strftime("%Y-%m-%d")
 
 
+class _Rows:
+    """A fully fetched result that looks enough like a cursor for the add-ons: fetchone/fetchall/fetchmany,
+    iteration, lastrowid, rowcount and description - all captured while the connection lock was held."""
+    __slots__ = ("_rows", "_i", "lastrowid", "rowcount", "description")
+
+    def __init__(self, cur: sqlite3.Cursor):
+        self.description = cur.description
+        self.lastrowid = cur.lastrowid
+        self.rowcount = cur.rowcount
+        self._rows = cur.fetchall() if cur.description is not None else []
+        self._i = 0
+
+    def fetchall(self):
+        out = self._rows[self._i:]
+        self._i = len(self._rows)
+        return out
+
+    def fetchone(self):
+        if self._i >= len(self._rows):
+            return None
+        row = self._rows[self._i]
+        self._i += 1
+        return row
+
+    def fetchmany(self, size: int = 1):
+        out = self._rows[self._i:self._i + size]
+        self._i += len(out)
+        return out
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        row = self.fetchone()
+        if row is None:
+            raise StopIteration
+        return row
+
+    def close(self) -> None:
+        pass
+
+
+class LockedConnection:
+    """The one sqlite connection, serialized. FastAPI runs sync endpoints in a thread pool and every add-on shares
+    the core connection, which one thread must not touch while another is mid-statement (under load that
+    surfaces as "sqlite3.InterfaceError: bad parameter or other API misuse", seen on the deck hub in a stress
+    test). Every call takes the DB's re-entrant lock and results are fetched before it is released, so no cursor
+    is ever read while another thread executes."""
+
+    def __init__(self, conn: sqlite3.Connection, lock: "threading.RLock"):
+        self._conn, self._lock = conn, lock
+
+    def execute(self, sql: str, args=()) -> _Rows:
+        with self._lock:
+            return _Rows(self._conn.execute(sql, args))
+
+    def executemany(self, sql: str, seq) -> _Rows:
+        with self._lock:
+            return _Rows(self._conn.executemany(sql, seq))
+
+    def executescript(self, sql: str) -> "LockedConnection":
+        with self._lock:
+            self._conn.executescript(sql)
+        return self
+
+    def commit(self) -> None:
+        with self._lock:
+            self._conn.commit()
+
+    def rollback(self) -> None:
+        with self._lock:
+            self._conn.rollback()
+
+    def cursor(self) -> "LockedConnection":
+        return self                                   # the same locked surface; add-ons do not use cursors directly
+
+    def __getattr__(self, name):                      # row_factory, in_transaction, backup, ...
+        return getattr(self._conn, name)
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
-        self.lock = threading.Lock()
+        # re-entrant: an add-on holding the lock may call back into DB methods without deadlocking
+        self.lock = threading.RLock()
+        # what the add-ons get instead of the raw connection (see LockedConnection)
+        self.conn_shared = LockedConnection(self.conn, self.lock)
         with self.lock:
             if str(path) != ":memory:":
                 self.conn.execute("PRAGMA journal_mode=WAL")
