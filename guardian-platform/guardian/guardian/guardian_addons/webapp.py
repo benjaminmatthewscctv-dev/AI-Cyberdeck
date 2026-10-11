@@ -23,13 +23,12 @@ from fastapi.responses import FileResponse, Response
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
-# The HTTPS node URLs the web app may talk to, primary first. The home PC leads; the deck hub (and any
-# other node) follow and take over only when the PC does not answer. Set GUARDIAN_WEBAPP_NODES on every
-# node to the SAME ordered, comma-separated list so each one serves the same failover order and allows
-# the others as cross-origin API callers. The data behind them is identical (the nodes replicate).
+# The HTTPS node URLs the web app may talk to, primary first. With more than one node, set
+# GUARDIAN_WEBAPP_NODES on every node to the SAME ordered, comma-separated list so each serves the same
+# failover order and allows the others as cross-origin API callers (the nodes replicate, so the data behind
+# them is identical). Since 2026-10-11 the home PC is the only host (the deck hub was repurposed).
 DEFAULT_NODES = [
-    "https://laptop-r4uvue36.tail06adb8.ts.net",   # home PC: primary
-    "https://deckhub.tail06adb8.ts.net",           # deck hub (Pi 5): supporting / overflow
+    "https://laptop-r4uvue36.tail06adb8.ts.net",   # home PC: the host
 ]
 
 
