@@ -5,18 +5,26 @@
 # the PC wakes from a long sleep:
 #   powershell -ExecutionPolicy Bypass -File ensure-running.ps1            start what is missing
 #   powershell -ExecutionPolicy Bypass -File ensure-running.ps1 -Install   also add the Startup shortcut
-# Every run appends to <Home_>\logs\ensure-running.log, so a task that fails can be diagnosed.
+# Every run appends to <Home_>\logs\ensure-running.log AND to C:\Windows\Temp\guardian-ensure-running.log
+# (a path SYSTEM can always write), so a task that fails can be diagnosed even when the first cannot be written.
 param([switch]$Install, [string]$Home_ = "$env:LOCALAPPDATA\guardian-sentinel")
 $ErrorActionPreference = "Stop"
-$py = Join-Path $Home_ "venv\Scripts\pythonw.exe"
+$fallbackLog = "C:\Windows\Temp\guardian-ensure-running.log"
+$homeLog = Join-Path $Home_ "logs\ensure-running.log"
+function Note([string]$msg) {
+    $line = "{0} [{1}] {2}" -f (Get-Date -Format s), [Environment]::UserName, $msg
+    foreach ($p in @($fallbackLog, $homeLog)) { try { Add-Content -Path $p -Value $line -ErrorAction Stop } catch {} }
+    Write-Output $msg
+}
+
+$py = Join-Path $Home_ "venv\Scripts\pythonw.exe"           # windowless, for interactive sessions
+$pyConsole = Join-Path $Home_ "venv\Scripts\python.exe"     # for session 0 (a boot task): no window station there
 $launch = Join-Path $PSScriptRoot "launch.py"
 # the owning user's profile: derived from Home_ (…\<user>\AppData\Local\guardian-sentinel), because under
 # SYSTEM $env:USERPROFILE is the system profile and the sentinel's link marker would never be found
 $userProfile = Split-Path (Split-Path (Split-Path $Home_))
-$interactive = [Environment]::UserInteractive          # false in session 0 (a boot-time task)
-
-try { Start-Transcript -Path (Join-Path $Home_ "logs\ensure-running.log") -Append | Out-Null } catch {}
-Write-Output ("--- {0} as {1}, interactive={2}" -f (Get-Date -Format s), [Environment]::UserName, $interactive)
+$interactive = [Environment]::UserInteractive
+Note ("--- start: interactive={0} home={1} script={2}" -f $interactive, $Home_, $PSCommandPath)
 
 function Running([string]$what) {
     # match the argument right after launch.py: the install folder is itself called "guardian-sentinel".
@@ -25,30 +33,34 @@ function Running([string]$what) {
            Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" })
 }
 function Start-Part([string]$what, [string]$arg) {
-    if (Running $what) { Write-Output "$what already running"; return }
+    if (Running $what) { Note "$what already running"; return }
     $args_ = @("`"$launch`"", $what, "`"$arg`"")
     if ($interactive) {
-        Start-Process -FilePath $py -ArgumentList $args_ -WorkingDirectory $Home_ -WindowStyle Hidden
+        $p = Start-Process -FilePath $py -ArgumentList $args_ -WorkingDirectory $Home_ -WindowStyle Hidden -PassThru
     } else {
-        # session 0 has no window station to hide a window in: -WindowStyle would throw there
-        Start-Process -FilePath $py -ArgumentList $args_ -WorkingDirectory $Home_
+        $p = Start-Process -FilePath $pyConsole -ArgumentList $args_ -WorkingDirectory $Home_ -PassThru
     }
-    Write-Output "$what started"
+    Note ("{0} started (pid {1})" -f $what, $p.Id)
 }
 
-Start-Sleep -Seconds 1
-Start-Part "server" (Join-Path $Home_ "server.env")
-if (Test-Path (Join-Path $userProfile ".guardian-agent")) { Start-Part "sentinel" $Home_ }   # only once the sentinel has been linked
+try {
+    Start-Sleep -Seconds 1
+    Start-Part "server" (Join-Path $Home_ "server.env")
+    if (Test-Path (Join-Path $userProfile ".guardian-agent")) { Start-Part "sentinel" $Home_ }   # only once the sentinel has been linked
 
-if ($Install) {
-    $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Guardian Security Center.lnk"
-    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-    $s.TargetPath = "powershell.exe"
-    # a short wait lets the boot/logon tasks go first, so this only fills in for a task that did not fire
-    $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"Start-Sleep 45; & '$PSCommandPath'`""
-    $s.WindowStyle = 7
-    $s.Description = "Starts the Guardian server and sentinel if they are not running"
-    $s.Save()
-    Write-Output "startup shortcut: $lnk"
+    if ($Install) {
+        $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Guardian Security Center.lnk"
+        $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        $s.TargetPath = "powershell.exe"
+        # a short wait lets the boot/logon tasks go first, so this only fills in for a task that did not fire
+        $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"Start-Sleep 45; & '$PSCommandPath'`""
+        $s.WindowStyle = 7
+        $s.Description = "Starts the Guardian server and sentinel if they are not running"
+        $s.Save()
+        Note "startup shortcut: $lnk"
+    }
+    Note "--- done"
+} catch {
+    Note ("ERROR: {0} | at {1}" -f $_.Exception.Message, $_.InvocationInfo.PositionMessage -replace '\s+', ' ')
+    exit 1
 }
-try { Stop-Transcript | Out-Null } catch {}
