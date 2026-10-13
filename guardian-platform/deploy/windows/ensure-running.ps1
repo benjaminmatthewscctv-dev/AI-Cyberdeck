@@ -7,7 +7,10 @@
 #   powershell -ExecutionPolicy Bypass -File ensure-running.ps1 -Install   also add the Startup shortcut
 # Every run appends to <Home_>\logs\ensure-running.log AND to C:\Windows\Temp\guardian-ensure-running.log
 # (a path SYSTEM can always write), so a task that fails can be diagnosed even when the first cannot be written.
-param([switch]$Install, [string]$Home_ = "$env:LOCALAPPDATA\guardian-sentinel")
+# Default install: E:\Guardian\sentinel - a real path. The earlier %LOCALAPPDATA% install was created from inside
+# the Claude desktop app's sandbox, which virtualizes AppData\Local: those files exist only inside its package
+# store and the scheduler (as SYSTEM or the user) could not find them ("The system cannot find the file specified").
+param([switch]$Install, [string]$Home_ = $(if (Test-Path "E:\Guardian\sentinel\venv") { "E:\Guardian\sentinel" } else { "$env:LOCALAPPDATA\guardian-sentinel" }))
 $ErrorActionPreference = "Stop"
 $fallbackLog = "C:\Windows\Temp\guardian-ensure-running.log"
 $homeLog = Join-Path $Home_ "logs\ensure-running.log"
