@@ -47,17 +47,35 @@ async def run() -> None:
     await wg.setup()
 
     handler = DNSHandler(s, detector, registry, db)
-    bound = 0
+    bound, pending = 0, []
     for bind in (s.dns_binds or [s.dns_bind]):    # several addresses when something else owns 0.0.0.0:53 (Windows ICS)
         try:
             await start_dns(handler, bind, s.dns_port)
             bound += 1
         except OSError as exc:
-            # an address that is not up yet (Tailscale still connecting, DHCP lease changed): keep serving
-            # the others; systemd/Task Scheduler restarts us if nothing could bind at all
-            log.warning("DNS bind %s:%d failed: %s", bind, s.dns_port, exc)
+            # an address that is not up yet (at boot the LAN or Tailscale may come up after us; a DHCP lease
+            # changed): keep serving the others and keep trying this one; exit only if nothing could bind at all,
+            # so systemd/Task Scheduler restarts us
+            log.warning("DNS bind %s:%d failed: %s (will keep trying)", bind, s.dns_port, exc)
+            pending.append(bind)
     if not bound:
         raise SystemExit("no DNS address could be bound")
+
+    async def bind_later(addrs: list[str]) -> None:
+        """Bind the addresses that were not up at start, every 30 s until each one is (since 2026-10-13 this PC
+        is the house's only resolver: a LAN address missed at boot must not stay silent until someone restarts)."""
+        while addrs:
+            await asyncio.sleep(30)
+            for bind in list(addrs):
+                try:
+                    await start_dns(handler, bind, s.dns_port)
+                    addrs.remove(bind)
+                    log.info("DNS bind %s:%d succeeded on retry", bind, s.dns_port)
+                except OSError as exc:
+                    log.debug("DNS bind %s:%d still failing: %s", bind, s.dns_port, exc)
+
+    if pending:
+        asyncio.create_task(bind_later(pending))
 
     log.info("AI review: %s", f"{s.llm_provider} / {s.llm_model}" if judge.enabled else "off")
     log.info("Alerts: %s", "on" if notifier.enabled else "off (set NTFY_URL)")
