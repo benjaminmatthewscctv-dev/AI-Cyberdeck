@@ -4,7 +4,10 @@
 //   * HID keyboard + mouse  -> the touch screen is an on-screen keyboard and a trackpad for the UNO Q's Linux desktop
 //   * CDC serial            -> a line protocol to the "deckd" service on the UNO Q (voice audio, GPS, macro buttons, status)
 //
-// Pages (tabs along the top):  KEYS  PAD  VOICE  DECK  INFO
+// Pages (tabs along the top):  STATS  KEYS  PAD  VOICE  DECK  APPS  INFO
+//   STATS  the front statistics display: up to 4 pages of 8 tiles whose titles, labels and values come from deckd (config.yaml
+//          "stats:"), fed by the UNO Q (sensors, its GPS, the AI) and the Pi 5 (roadwatch, radar). Swipe left/right to change
+//          page, tap a tile to run the action deckd attached to it. This is the start page.
 //   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
 //   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
 //   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply)
@@ -15,11 +18,13 @@
 //   GIGA -> Q   H,deck_input,<version>                     hello (at boot and in answer to "?")
 //               G,<fix>,<lat>,<lon>,<alt_m>,<sats>,<knots>,<course>,<hhmmss>,<ddmmyy>     once per second
 //               V,START,<DICTATE|ASK>,<rate>   A,<base64 s16le pcm>   V,STOP
-//               E,BTN,<n>      E,TTS_STOP      E,PAGE,<name>
+//               E,BTN,<n>      E,TTS_STOP      E,PAGE,<name>      E,STATS,<page>  (swiped to a stats page)   E,TILE,<page>,<tile>  (tapped)
 //   Q -> GIGA   T,<text>            type text through the HID keyboard (\n \t \\ escapes)
 //               K,<usage>,<mods>    raw HID key (hex)          M,<dx>,<dy>,<buttons>,<wheel>   mouse
 //               S,<text>            status line                R,<text>   assistant reply shown on the VOICE page
 //               B,<n>,<label>       label of macro button n    P  keep-alive      ?  request hello
+//               X,<page>,T,<title>  title of stats page 0-3    X,<page>,<tile>,<label>,<value>   one tile (0-7); the value may hold
+//                                   commas, and a leading '!' '~' '^' colours it bad / warning / good
 //
 // GPS: GPS TX -> any hardware RX pin (0, 19, 17 or 15). The port and baud rate are found automatically; both NMEA text and
 // u-blox UBX binary are decoded. The current module is a u-blox sending UBX at 115200 on pin 0 (RX0).
@@ -34,7 +39,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.15"
+#define FW_VERSION   "0.16"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -120,8 +125,8 @@ static void textAt(const char *s, int x, int y, const GFXfont *f, uint16_t col) 
 }
 
 // ---------------------------------------------------------------- pages
-static const char *pageName[PG_COUNT] = { "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
-static Page page = PG_KEYS;
+static const char *pageName[PG_COUNT] = { "STATS", "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
+static Page page = PG_STATS;
 static char statusLine[64] = "waiting for UNO Q";
 static char replyText[600] = "";
 static uint32_t lastRxMs = 0;
@@ -211,7 +216,7 @@ static void sendKey(const Key &key) {
 }
 
 // ---------------------------------------------------------------- top bar
-#define TAB_W 88
+#define TAB_W 76
 static void drawBar() {
   tft.fillRect(0, 0, W, BAR_H, C_PANEL);
   for (int i = 0; i < PG_COUNT; i++) {
@@ -307,8 +312,44 @@ static void drawApps() {
   }
 }
 
+// ---------------------------------------------------------------- stats pages (the front display): content comes from deckd as X lines
+#define ST_PAGES 4
+#define ST_TILES 8
+#define ST_HEAD  30
+struct Tile { char label[16]; char value[24]; };
+static struct { char title[16]; Tile t[ST_TILES]; } stats[ST_PAGES];
+static int statPage = 0, heldTile = -1; static uint32_t statsRxMs = 0;
+static bool tDown = false;                                                 // finger on the screen (touch handling, further down)
+static bool statsFresh() { return statsRxMs && millis() - statsRxMs < 6000; }
+static void tileRect(int i, int *x, int *y, int *w, int *h) { *w = W / 4; *h = (H - BAR_H - ST_HEAD) / 2; *x = (i % 4) * *w; *y = BAR_H + ST_HEAD + (i / 4) * *h; }
+static void drawTile(int i, bool pressed) {
+  int x, y, w, h; tileRect(i, &x, &y, &w, &h); const Tile &t = stats[statPage].t[i];
+  tft.fillRect(x, y, w, h, C_BG);
+  if (!t.label[0] && !t.value[0]) return;                                 // an unused tile stays blank
+  tft.fillRoundRect(x + 4, y + 4, w - 8, h - 8, 10, pressed ? C_KEY_HI : C_PANEL);
+  textAt(t.label, x + 14, y + 30, &FreeSans9pt7b, C_DIM);
+  const char *v = t.value; uint16_t col = statsFresh() ? C_TEXT : C_DIM;
+  if (*v == '!') { col = C_BAD; v++; } else if (*v == '~') { col = C_WARN; v++; } else if (*v == '^') { col = C_OK; v++; }
+  int n = strlen(v), size = n <= 6 ? 4 : n <= 9 ? 3 : n <= 15 ? 2 : 1;      // big digits for short values, smaller text for words
+  tft.setFont(); tft.setTextSize(size); tft.setTextColor(col);
+  tft.setCursor(x + (w - n * 6 * size) / 2, y + 42 + (h - 42 - 8 * size) / 2); tft.print(v);
+}
+static void drawStatsHead() {
+  tft.fillRect(0, BAR_H, W, ST_HEAD, C_BG);
+  textAt(stats[statPage].title[0] ? stats[statPage].title : "STATS", 14, BAR_H + 22, &FreeSansBold12pt7b, C_ACC);
+  for (int i = 0; i < ST_PAGES; i++) tft.fillCircle(W / 2 - (ST_PAGES - 1) * 11 + i * 22, BAR_H + 15, i == statPage ? 6 : 3, i == statPage ? C_ACC : C_DIM);
+  const char *s = statsFresh() ? "live" : netCtrlUp ? "waiting for stats" : "no deckd link";
+  textAt(s, W - 150, BAR_H + 22, &FreeSans9pt7b, statsFresh() ? C_OK : C_BAD);
+}
+static void drawStats() { tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG); drawStatsHead(); for (int i = 0; i < ST_TILES; i++) drawTile(i, false); }
+static void statsSwipe(int dir) {
+  statPage = (statPage + dir + ST_PAGES) % ST_PAGES; tft.startBuffering(); drawStats(); tft.endBuffering();
+  char l[20]; snprintf(l, sizeof l, "E,STATS,%d", statPage); linkLine(l);
+}
+static int tileAt(Pt p) { if (p.y < BAR_H + ST_HEAD) return -1; int i = p.x / (W / 4) + ((p.y - BAR_H - ST_HEAD) / ((H - BAR_H - ST_HEAD) / 2)) * 4; return i >= 0 && i < ST_TILES ? i : -1; }
+
 // ---------------------------------------------------------------- GPS
-static struct { int fix; double lat, lon; float alt, knots, course; int sats; char hms[8], dmy[8]; uint32_t sentences, lastMs; } gps;
+static struct { int fix; double lat, lon; float alt, knots, course, hdop; int sats, vis; char hms[8], dmy[8]; uint32_t sentences, lastMs; } gps;
 static double nmeaDeg(const char *v, const char *hemi) {
   if (!*v) return 0; double d = atof(v); int deg = (int)(d / 100); double r = deg + (d - deg * 100) / 60.0;
   return (*hemi == 'S' || *hemi == 'W') ? -r : r;
@@ -331,6 +372,10 @@ static void gpsSentence(char *s) {
     if (*f[2] == 'A') { gps.lat = nmeaDeg(f[3], f[4]); gps.lon = nmeaDeg(f[5], f[6]); gps.knots = atof(f[7]); gps.course = atof(f[8]); if (!gps.fix) gps.fix = 1; }
     else gps.fix = 0;
     strncpy(gps.hms, f[1], 6); gps.hms[6] = 0; strncpy(gps.dmy, f[9], 6); gps.dmy[6] = 0;
+  } else if (!strcmp(type, "GSV") && n >= 4) {
+    gps.vis = atoi(f[3]);                                              // satellites in view (per constellation: the largest talker wins)
+  } else if (!strcmp(type, "GSA") && n >= 18) {
+    if (*f[16]) gps.hdop = atof(f[16]);
   }
 }
 // u-blox binary (UBX) decoder: drone-style GPS modules ship with NMEA switched off and send NAV-* frames instead.
@@ -339,12 +384,12 @@ static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
   gps.sentences++; gps.lastMs = millis();
   if (cls != 0x01) return;
   if (id == 0x02 && len >= 28) { gps.lon = ubxI4(p + 4) * 1e-7; gps.lat = ubxI4(p + 8) * 1e-7; gps.alt = ubxI4(p + 16) / 1000.0f; }
-  else if (id == 0x06 && len >= 52) { gps.fix = (p[10] == 2 || p[10] == 3) && (p[11] & 1) ? 1 : 0; gps.sats = p[47]; }
+  else if (id == 0x06 && len >= 52) { gps.fix = (p[10] == 2 || p[10] == 3) && (p[11] & 1) ? 1 : 0; gps.sats = p[47]; gps.hdop = (p[44] | (p[45] << 8)) * 0.01f; }
   else if (id == 0x03 && len >= 16) { gps.fix = (p[4] == 2 || p[4] == 3) && (p[5] & 1) ? 1 : 0; }
   else if (id == 0x12 && len >= 36) { gps.knots = (uint32_t)ubxI4(p + 20) * 0.0194384f; gps.course = ubxI4(p + 24) * 1e-5f; }
   else if (id == 0x21 && len >= 20 && (p[19] & 0x04)) { snprintf(gps.hms, sizeof gps.hms, "%02d%02d%02d", p[16], p[17], p[18]); snprintf(gps.dmy, sizeof gps.dmy, "%02d%02d%02d", p[15], p[14], (p[12] | (p[13] << 8)) % 100); }
   else if (id == 0x07 && len >= 92) {
-    gps.fix = (p[20] == 2 || p[20] == 3) && (p[21] & 1) ? 1 : 0; gps.sats = p[23];
+    gps.fix = (p[20] == 2 || p[20] == 3) && (p[21] & 1) ? 1 : 0; gps.sats = p[23]; gps.hdop = (p[76] | (p[77] << 8)) * 0.01f;
     gps.lon = ubxI4(p + 24) * 1e-7; gps.lat = ubxI4(p + 28) * 1e-7; gps.alt = ubxI4(p + 36) / 1000.0f;
     gps.knots = ubxI4(p + 60) * 0.00194384f; gps.course = ubxI4(p + 64) * 1e-5f;
     snprintf(gps.hms, sizeof gps.hms, "%02d%02d%02d", p[8], p[9], p[10]); snprintf(gps.dmy, sizeof gps.dmy, "%02d%02d%02d", p[7], p[6], (p[4] | (p[5] << 8)) % 100);
@@ -409,7 +454,7 @@ static void drawInfo() {
   textAt("AI Cyberdeck input console  v" FW_VERSION, 16, BAR_H + 34, &FreeSansBold12pt7b, C_ACC);
   snprintf(b, sizeof b, "UNO Q link: %s", linked() ? "connected" : "no traffic from deckd"); textAt(b, 16, BAR_H + 74, &FreeSans9pt7b, C_TEXT);
   bool alive = gps.lastMs && millis() - gps.lastMs < 3000;
-  snprintf(b, sizeof b, "GPS: %s   sentences %lu   satellites %d", !alive ? "scanning UARTs for NMEA..." : gps.fix ? "FIX" : "searching", (unsigned long)gps.sentences, gps.sats); textAt(b, 16, BAR_H + 104, &FreeSans9pt7b, alive ? (gps.fix ? C_OK : C_WARN) : C_BAD);
+  snprintf(b, sizeof b, "GPS: %s   sentences %lu   satellites %d used / %d in view   HDOP %.1f", !alive ? "scanning UARTs for NMEA..." : gps.fix ? "FIX" : "searching", (unsigned long)gps.sentences, gps.sats, gps.vis, gps.hdop); textAt(b, 16, BAR_H + 104, &FreeSans9pt7b, alive ? (gps.fix ? C_OK : C_WARN) : C_BAD);
   snprintf(b, sizeof b, "lat %.6f   lon %.6f   alt %.0f ft", gps.lat, gps.lon, gps.alt * 3.28084f); textAt(b, 16, BAR_H + 134, &FreeSans9pt7b, C_TEXT);
   snprintf(b, sizeof b, "speed %.1f mph   course %.0f   UTC %s  date %s", gps.knots * 1.15078f, gps.course, gps.hms, gps.dmy); textAt(b, 16, BAR_H + 164, &FreeSans9pt7b, C_TEXT);
   snprintf(b, sizeof b, "uptime %lu s", (unsigned long)(millis() / 1000)); textAt(b, 16, BAR_H + 194, &FreeSans9pt7b, C_DIM);
@@ -422,7 +467,7 @@ static void drawInfo() {
 static void drawPage() {
   tft.startBuffering();
   drawBar();
-  if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
+  if (page == PG_STATS) drawStats(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
   tft.endBuffering();
 }
 
@@ -486,6 +531,14 @@ static void handleLine(char *l) {
       if (n == 1) { appCount = atoi(f[0]); if (appCount > 10) appCount = 10; if (appCount < 0) appCount = 0; appArmed = -1; }
       else if (n == 4) { int i = atoi(f[0]); if (i >= 0 && i < 10) { strncpy(appList[i].id, f[1], 33); appList[i].id[33] = 0; strncpy(appList[i].target, f[2], 7); appList[i].target[7] = 0; strncpy(appList[i].name, f[3], 23); appList[i].name[23] = 0; } }
       if (page == PG_APPS) { tft.startBuffering(); drawApps(); tft.endBuffering(); } } break;
+    case 'X': {                                                        // X,<page>,T,<title>   or   X,<page>,<tile>,<label>,<value...>
+      char *f[3]; int n = 0; f[n++] = a; for (char *q = a; *q && n < 3; q++) if (*q == ',') { *q = 0; f[n++] = q + 1; }
+      if (n < 3) break; int p = atoi(f[0]); if (p < 0 || p >= ST_PAGES) break; statsRxMs = millis();
+      if (f[1][0] == 'T') { strncpy(stats[p].title, f[2], 15); stats[p].title[15] = 0; if (page == PG_STATS && p == statPage && !tDown) { tft.startBuffering(); drawStatsHead(); tft.endBuffering(); } break; }
+      int i = atoi(f[1]); if (i < 0 || i >= ST_TILES) break;
+      char *v = strchr(f[2], ','); if (!v) break; *v++ = 0;
+      strncpy(stats[p].t[i].label, f[2], 15); stats[p].t[i].label[15] = 0; strncpy(stats[p].t[i].value, v, 23); stats[p].t[i].value[23] = 0;
+      if (page == PG_STATS && p == statPage && !tDown) { tft.startBuffering(); drawTile(i, false); tft.endBuffering(); } } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
   }
 }
@@ -511,7 +564,7 @@ static void serialPoll() {
 }
 
 // ---------------------------------------------------------------- touch handling
-static bool tDown = false; static int tCount = 0, tMaxCount = 0; static Pt tStart, tLast, tNow; static uint32_t tDownMs, tSeenMs; static float tTravel;
+static int tCount = 0, tMaxCount = 0; static Pt tStart, tLast, tNow; static uint32_t tDownMs, tSeenMs; static float tTravel;
 static int heldRow = -1, heldKey = -1; static uint32_t repeatAt = 0;
 static int heldDeck = -1; static int padZone = 0;      // 1 pad, 2 scroll strip, 3 buttons
 static float scrollAcc = 0, mvx = 0, mvy = 0;
@@ -538,7 +591,11 @@ static void setPage(Page p) {
 
 static void onDown(Pt p) {
   if (p.y < BAR_H) { int t = p.x / TAB_W; if (t < PG_COUNT && t != page) setPage((Page)t); return; }
-  if (page == PG_KEYS) {
+  if (page == PG_STATS) {
+    heldTile = tileAt(p);
+    if (heldTile >= 0 && (stats[statPage].t[heldTile].label[0] || stats[statPage].t[heldTile].value[0])) { tft.startBuffering(); drawTile(heldTile, true); tft.endBuffering(); }
+    else heldTile = -1;
+  } else if (page == PG_KEYS) {
     int r, k; if (!findKey(p, &r, &k)) return;
     const Key &key = rows[r][k];
     int mi = key.code == K_CTRL ? 0 : key.code == K_SHIFT ? 1 : key.code == K_ALT ? 2 : key.code == K_SUPER ? 3 : -1;
@@ -593,6 +650,13 @@ static void onMove(Pt p, Pt prev, int fingers) {
 }
 static void onUp() {
   uint32_t held = millis() - tDownMs;
+  if (page == PG_STATS) {
+    int dx = tLast.x - tStart.x, dy = tLast.y - tStart.y;
+    if (heldTile >= 0) { tft.startBuffering(); drawTile(heldTile, false); tft.endBuffering(); }
+    if (held < 800 && (dx > 70 || dx < -70) && dy < 90 && dy > -90) statsSwipe(dx < 0 ? 1 : -1);          // swipe left = next page
+    else if (heldTile >= 0 && held < 600 && tTravel < 14) { char l[24]; snprintf(l, sizeof l, "E,TILE,%d,%d", statPage, heldTile); linkLine(l); }
+    heldTile = -1;
+  }
   if (page == PG_KEYS && heldRow >= 0) { tft.startBuffering(); drawKey(heldRow, heldKey, false); tft.endBuffering(); heldRow = heldKey = -1; }
   if (page == PG_PAD && padZone == 1 && held < 220 && tTravel < 12) { if (tMaxCount >= 2) hid.click(MOUSE_RIGHT); else hid.click(MOUSE_LEFT); }
   if (page == PG_VOICE && voice != V_IDLE && voiceDownMs) {
@@ -649,10 +713,11 @@ void loop() {
       if (!gpsLocked && gpsPins[0]) { char h[140]; snprintf(h, sizeof h, "D,gpspins,%s", gpsPins); linkLine(h); } }
     if (voice == V_IDLE) { char u[140]; snprintf(u, sizeof u, "D,usb,%d,%lu,%lu,%lu,%s", (int)netInfo.gauge, (unsigned long)netInfo.frames, (unsigned long)netInfo.lastFrameMs, (unsigned long)netInfo.lastFrameBytes, gaugeHost.seen); linkLine(u); }
     if (voice == V_IDLE) {
-      char b[160]; snprintf(b, sizeof b, "G,%d,%.6f,%.6f,%.1f,%d,%.2f,%.1f,%s,%s", gps.lastMs && millis() - gps.lastMs < 3000 ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy);
+      char b[180]; snprintf(b, sizeof b, "G,%d,%.6f,%.6f,%.1f,%d,%.2f,%.1f,%s,%s,%d,%.1f", gps.lastMs && millis() - gps.lastMs < 3000 ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy, gps.vis, gps.hdop);
       linkLine(b);
     }
     if (page == PG_INFO && !tDown) { tft.startBuffering(); drawInfo(); tft.endBuffering(); }
+    if (page == PG_STATS && !tDown) { tft.startBuffering(); drawStatsHead(); tft.endBuffering(); }
   }
   if (millis() - lastBar > 1000) { lastBar = millis(); if (linked() != wasLinked) { wasLinked = linked(); tft.startBuffering(); drawBar(); tft.endBuffering(); } }
 }

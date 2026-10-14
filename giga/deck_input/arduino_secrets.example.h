@@ -11,6 +11,10 @@
 // deckd refuses WiFi clients while its token is empty, and the ESP32 satellite uses it on every request.
 #define DECK_TOKEN "change-me"
 
+// Optional, gauge link (DiaGauge-FX/link) only: the WPA2 password of its own "Gauge-Link" network, opened when none of the
+// networks above can be joined (8-63 characters). Without it the link uses DECK_TOKEN (if 8+ characters), else "gaugelink".
+// #define LINK_AP_PASS "change-me-too"
+
 // Leave empty to find the UNO Q automatically (deckd announces itself by UDP broadcast). Or set a fixed address, e.g. "192.168.1.184".
 #define DECK_HOST ""
 #define DECK_CTRL_PORT 47801
