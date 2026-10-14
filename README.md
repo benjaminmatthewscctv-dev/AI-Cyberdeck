@@ -118,8 +118,8 @@ built without breaking what already runs:
 |---|---|---|
 | `pi/deckrouter/` | One OpenAI-compatible endpoint every device talks to. Sizes each request and sends it to the Pi's own coding model, or over Tailscale to the home PC when it is too large. | **written and tested** (routing decisions and failover verified on hardware) |
 | Coding model on the Pi | llama.cpp on the Pi's CPU; a 7B Q4 coder fits 8 GB. NVMe makes loading quick. | waiting on the Pi |
-| `unoq/worker/` | The UNO Q keeps the hardware bolted to it (Modulino sensors) and serves it over HTTP, so deckd no longer has to be on that board. | next |
-| deckd moves to the Pi | The Pi gets the gauge display (its USB-A ports supply power, unlike the UNO Q), the GIGA link, the A/V satellite, the app store. | after the worker split |
+| `unoq/worker/` | The UNO Q keeps the hardware bolted to it (Modulino sensors, its u-blox GPS) and serves it over HTTP on :8090, so deckd no longer has to be on that board. deckd reads it through `sensors.worker_url`. | **done, verified on hardware** (watchdog escalates to a reflash) |
+| deckd moves to the Pi | The Pi gets the gauge display (its USB-A ports supply power, unlike the UNO Q), the GIGA link, the A/V satellite, the app store. `sensors.worker_url` then points at the UNO Q. | next: staged in `~/deckd` on the Pi, waits for the display to move across |
 | 7" display source switch | The GIGA chooses whether the Pi's screen shows the Pi's own desktop or the UNO Q's, over VNC on the LAN rather than the 8 fps JPEG path. | after deckd moves |
 
 Routing is decided by measurable properties - prompt size, requested output, whether an image is attached - never by guessing intent, and
