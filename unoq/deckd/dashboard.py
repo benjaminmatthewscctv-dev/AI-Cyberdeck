@@ -151,6 +151,12 @@ class Renderer:
             a = math.radians(i * 90); d.text((cx + math.sin(a) * (r + 14) - 6, cy - math.cos(a) * (r + 14) - 9), n, font=font(16, True), fill=c["dim"])
         a = math.radians(g.get("course", 0) or 0); d.line([cx, cy, cx + math.sin(a) * r * 0.85, cy - math.cos(a) * r * 0.85], fill=c["accent"], width=5)
         d.text((24, 190), "UTC %s   %s" % (g.get("utc", ""), g.get("date", "")), font=font(15), fill=c["dim"])
+        g2 = self.state.get("gps_giga", {}); x = self.state.get("xref", {})                 # the second receiver, on the GIGA's RX pin
+        if g2:
+            spread = x.get("distance_m"); fix2 = int(g2.get("fix") or 0)
+            d.text((24, 214), "GIGA receiver: %s   sats %s/%s   HDOP %s   spread %s" % (
+                "fix" if fix2 > 0 else "no fix" if fix2 == 0 else "no data", g2.get("sats", "-"), g2.get("visible", "-"), g2.get("hdop", "-"),
+                ("%.0f m (%s)" % (spread, x.get("agree", ""))) if spread is not None else x.get("agree", "-")), font=font(15), fill=c["text" if fix2 > 0 else "dim"])
 
     def page_system(self, d):
         c = self.theme(); self.header(d, "SYSTEM"); s = self.state.get("sys", {}); links = self.state.get("links", {})

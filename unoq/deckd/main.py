@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import load_config, State, SysMon
 from links import Gauge, GigaLink
 from sensors import Sensors
+from stats import StatsFeed
 from uinput import UInput
 from netserver import NetServer
 from dashboard import Renderer
@@ -31,9 +32,10 @@ class Deck:
         self.ota = Ota(self.cfg, self.state, self.gauge, self.net, self.av); self.renderer = Renderer(self.cfg, self.state, self.ota)
         self.apps = Apps(self.cfg, self.state, self.ota, self.giga, self.av); self.renderer.av = self.av
         self.giga.on_event = self.on_event; self.giga.on_audio = self.on_audio
+        self.stats = StatsFeed(self.cfg, self.state, self.giga)
 
     def start(self):
-        SysMon(self.state).start(); Sensors(self.cfg, self.state).start(); self.av.start(); self.giga.start(); self.net.start(); self.gauge.start()
+        SysMon(self.state).start(); Sensors(self.cfg, self.state).start(); self.av.start(); self.giga.start(); self.net.start(); self.gauge.start(); self.stats.start()
         threading.Thread(target=self.housekeeping, daemon=True).start()
         threading.Thread(target=self.brain.set_profile, args=(self.cfg["ai"]["default_profile"],), daemon=True).start()
 
@@ -76,6 +78,10 @@ class Deck:
             self.action(b.get("action", ""))
         elif kind == "TTS_STOP": self.voice.stop()
         elif kind == "APP": self.apps.launch(arg)
+        elif kind == "TILE":                                                  # a tapped stats tile runs the action from config.yaml, if it has one
+            p, _, t = arg.partition(","); act = self.stats.tile_action(p, t)
+            if act: self.action(act)
+        elif kind == "STATS": self.state.set("ui.stats_page", arg)
 
     def action(self, act):
         verb, _, arg = act.partition(":")
@@ -119,7 +125,7 @@ class Deck:
     def reload(self):
         new = load_config()
         for k in [k for k in self.cfg if k not in new]: self.cfg.pop(k, None)
-        self.cfg.update(new); self.giga.labels_sent = False                  # keys are replaced one by one, never all missing at once; self.toast("configuration reloaded")
+        self.cfg.update(new); self.giga.labels_sent = False; self.giga.stats_sent = False                  # keys are replaced one by one, never all missing at once; self.toast("configuration reloaded")
 
 
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>AI Cyberdeck</title>

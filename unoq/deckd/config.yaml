@@ -62,6 +62,59 @@ buttons:                     # exactly 12 - the GIGA's DECK page is a 4x3 grid a
   - { label: Mute voice, action: "tts:mute" }
   - { label: GPS,        action: "page:gps" }
 
+# The GIGA Display Shield's STATS pages (deck_input 0.16+): up to 4 pages of 8 tiles, swipe left/right between pages, tap a tile to
+# run its "action" (same verbs as the macro buttons). "source" is a dotted path into the live state, like the dashboard widgets:
+#   gps.*       the UNO Q's u-blox (worker)          gps_giga.*  the receiver on the GIGA's own RX pin (the Road Scout board)
+#   xref.*      the two receivers compared            road.*      roadwatch on the Pi 5 (stats_sources)     radar.*  the radar bridge
+# Options: fmt "{:.0f}" ("{}/{}" with "extra"), unit, kind fix|bool|text|age, warn_below/above, bad_below/above, good_above/below,
+# bad_if_set (text), true_text/false_text (bool). Values show in colour: red = bad, amber = warning, green = good.
+stats_sources:
+  road:  { url: "http://deckhub:8096/status", every: 2 }     # ALPR / Flock awareness: counts only, needs no token
+  radar: { url: "", every: 1 }                                # the radar detector bridge once it exists: any JSON, e.g. {band, strength, alert}
+stats_rate: { period: 1.0 }
+
+stats:
+  - title: GPS
+    tiles:
+      - { label: UNO Q fix,   source: gps.fix,        kind: fix, action: "page:gps" }
+      - { label: UNO Q sats,  source: gps.sats,       extra: gps.visible, fmt: "{}/{}" }
+      - { label: signal,      source: gps.best_cno,   fmt: "{:.0f}", unit: " dB", warn_below: 30, bad_below: 20 }
+      - { label: speed,       source: gps.mph,        fmt: "{:.0f}", unit: " mph" }
+      - { label: GIGA fix,    source: gps_giga.fix,   kind: fix }
+      - { label: GIGA sats,   source: gps_giga.sats,  extra: gps_giga.visible, fmt: "{}/{}" }
+      - { label: GIGA HDOP,   source: gps_giga.hdop,  fmt: "{:.1f}", warn_above: 2.5, bad_above: 5 }
+      - { label: fix spread,  source: xref.distance_m, fmt: "{:.0f}", unit: " m", warn_above: 10, bad_above: 30 }
+  - title: ROAD
+    tiles:
+      - { label: ALPR ahead,  source: road.counts.map,  bad_above: 0 }
+      - { label: Flock radio, source: road.counts.ble,  bad_above: 0 }
+      - { label: Flock WiFi,  source: road.counts.wifi, bad_above: 0 }
+      - { label: IR flash,    source: road.counts.ir,   bad_above: 0 }
+      - { label: radar,       source: radar.alert,      kind: text, bad_if_set: true }
+      - { label: radar band,  source: radar.band,       kind: text }
+      - { label: moving,      source: road.moving,      kind: bool }
+      - { label: radios heard, source: road.heard_now.ble, extra: road.heard_now.wifi, fmt: "{}/{}" }
+  - title: SYSTEM
+    tiles:
+      - { label: UNO Q CPU,   source: sys.cpu,   fmt: "{:.0f}", unit: "%", warn_above: 80, bad_above: 95 }
+      - { label: UNO Q RAM,   source: sys.mem,   fmt: "{:.0f}", unit: "%", warn_above: 85 }
+      - { label: SoC temp,    source: sys.temp_f, fmt: "{:.0f}", unit: " F", warn_above: 160, bad_above: 185 }
+      - { label: AI,          source: ai.status, kind: text, action: "page:chat" }
+      - { label: profile,     source: ai.profile, kind: text }
+      - { label: gauge link,  source: links.gauge, kind: bool, true_text: up, false_text: down, action: "page:dashboard" }
+      - { label: Pi roadwatch, source: road.ok,  kind: bool, true_text: up, false_text: down }
+      - { label: uptime,      source: sys.uptime, fmt: "{}", unit: " s" }
+  - title: SENSORS
+    tiles:
+      - { label: air,         source: thermo.temperature_f, fmt: "{:.1f}", unit: " F", action: "page:sensors" }
+      - { label: humidity,    source: thermo.humidity, fmt: "{:.0f}", unit: "%" }
+      - { label: heading,     source: gps.heading, extra: gps.cardinal, fmt: "{:.0f} {}" }
+      - { label: roll,        source: move.roll,  fmt: "{:.0f}" }
+      - { label: pitch,       source: move.pitch, fmt: "{:.0f}" }
+      - { label: GIGA GPS port, source: giga_gps.port, kind: text }
+      - { label: GIGA GPS baud, source: giga_gps.baud, fmt: "{}" }
+      - { label: sentences,   source: giga_gps.sentences, fmt: "{}" }
+
 ai:
   endpoint: "http://127.0.0.1:8081"      # llama.cpp llama-server (OpenAI-compatible API)
   manage_server: true                     # deckd starts/stops llama-server itself when the profile changes (one model in RAM at a time)

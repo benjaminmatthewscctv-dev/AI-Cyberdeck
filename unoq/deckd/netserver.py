@@ -74,7 +74,7 @@ class NetServer:
         send_lock = threading.Lock()
         def sender(line):
             with send_lock: conn.sendall((line + "\n").encode("ascii", "replace"))
-        self.giga.net_sender = sender; self.giga.labels_sent = False
+        self.giga.net_sender = sender; self.giga.labels_sent = False; self.giga.stats_sent = False
         self.state.set("links.giga", True); self.state.set("links.giga_via", "wifi " + addr[0])
         conn.settimeout(3.0); buf = b""; last_ping = 0
         try:

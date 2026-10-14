@@ -13,6 +13,7 @@ powered USB hub ──upstream──► UNO Q USB-C        (the hub MUST be powe
    ├── DiaGauge display USB-C   data + power     ~7 fps, 66 ms per frame
    └── ESP32 AV satellite       power only       (it talks to the deck over WiFi)
 GPS TX ──► GIGA pin 0 (RX0)     (any RX pin works: port, baud and protocol are auto-detected; NMEA and u-blox UBX)
+                                the UNO Q has its own u-blox on its D0/D1 (worker); the GIGA's receiver is the second one (gps_giga)
 UNO Q Qwiic ── Modulino Thermo ── Modulino Movement
 GIGA R1 + Display Shield: WiFi only, powered from its own USB-C or a hub port
 ```
@@ -53,6 +54,13 @@ All paths and commands are in `config.yaml`.
 
 ## Using it
 
+* **STATS** (the start page) - the GIGA's screen as the deck's front statistics display: four swipeable pages of eight tiles
+  (GPS, ROAD, SYSTEM, SENSORS by default). What they show is decided on the hub: `stats:` in `config.yaml` names a live-state
+  path, format, unit and colour thresholds per tile, and `stats_sources:` pulls other boards' JSON into that state (roadwatch on
+  the Pi 5 under `road.*`, the radar detector bridge under `radar.*`). deckd sends only the tiles that change, once a second.
+  Swipe left/right to change page; tap a tile to run its `action` (same verbs as the macro buttons). The GPS page shows both
+  receivers side by side - the UNO Q's u-blox and the one on the GIGA's own RX pin (the Road Scout board) - and the distance
+  between their fixes (`xref.*`). `deckctl.py state` lists the same tile strings under `stats.pages`.
 * **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
 * **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
   gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.

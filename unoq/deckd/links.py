@@ -82,7 +82,7 @@ class GigaLink(threading.Thread):
         super().__init__(daemon=True); self.cfg = cfg; self.state = state; self.ser = None
         self.tx = queue.Queue(); self.on_event = lambda kind, arg: None; self.on_audio = lambda mode, pcm, rate: None
         self._rec_mode = None; self._rec = bytearray(); self._rate = 16000; self.labels_sent = False
-        self.net_sender = None; self.uinput = None
+        self.net_sender = None; self.uinput = None; self.stats_sent = False
 
     # ---- sending
     @staticmethod
@@ -117,12 +117,16 @@ class GigaLink(threading.Thread):
             if self._rec_mode:
                 try: self._rec += base64.b64decode(rest)
                 except Exception: pass
-        elif kind == "G":
+        elif kind == "G":                                                   # the receiver on the GIGA's own RX pin (the Road Scout board)
             f = rest.split(",")
             if len(f) >= 9:
-                try: self.state.update("gps", {"fix": int(f[0]), "lat": float(f[1]), "lon": float(f[2]), "alt": float(f[3]), "sats": int(f[4]),
-                                                "knots": float(f[5]), "course": float(f[6]), "utc": f[7], "date": f[8],
-                                                "mph": float(f[5]) * 1.15078, "kmh": float(f[5]) * 1.852, "alt_ft": float(f[3]) * 3.28084})
+                try:
+                    g = {"fix": int(f[0]), "lat": float(f[1]), "lon": float(f[2]), "alt": float(f[3]), "sats": int(f[4]),
+                         "knots": float(f[5]), "course": float(f[6]), "utc": f[7], "date": f[8],
+                         "mph": float(f[5]) * 1.15078, "kmh": float(f[5]) * 1.852, "alt_ft": float(f[3]) * 3.28084, "source": "giga"}
+                    if len(f) >= 11: g["visible"] = int(f[9]); g["hdop"] = float(f[10])           # deck_input 0.16+: satellites in view, HDOP
+                    self.state.update("gps_giga", g)
+                    if self.state.get("gps.source") != "uno-q": self.state.update("gps", g)       # no UNO Q receiver: the GIGA's is the deck's GPS
                 except ValueError: pass
         elif kind == "V":
             f = rest.split(",")
@@ -140,7 +144,7 @@ class GigaLink(threading.Thread):
             if len(f) >= 6 and f[0] == "usb": self.state.update("giga_usb", {"gauge": f[1] == "1", "frames": int(f[2]), "frame_ms": int(f[3]), "frame_bytes": int(f[4]), "devices": f[5].strip()})
             elif f[0] == "gpspins": self.state.set("giga_gps_pins", ",".join(f[1:]))
             elif len(f) >= 6 and f[0] == "gps": self.state.update("giga_gps", {"locked": f[1] == "1", "port": f[2], "baud": int(f[3]), "sentences": int(f[4]), "raw_bytes": int(f[5])})
-        elif kind == "H": self.state.set("links.giga_version", rest); self.labels_sent = False
+        elif kind == "H": self.state.set("links.giga_version", rest); self.labels_sent = False; self.stats_sent = False
 
     def run(self):
         buf = b""; last_ping = 0
