@@ -89,4 +89,36 @@ class DeckhubTest {
     @Test fun missingTokenIsExplained() {
         assertEquals("enter the deck token first", Deckhub.connect(listOf("127.0.0.1"), " "))
     }
+
+    /** The gauge link speaks the same protocol; a second instance on any free port, like the one in the display. */
+    @Test fun gaugeLinkInstanceBusyAndMultiLineReplies() {
+        val s = ServerSocket(0, 4, java.net.InetAddress.getLoopbackAddress())
+        var first = true
+        thread(isDaemon = true) {
+            while (!s.isClosed) {
+                val c = try { s.accept() } catch (e: Exception) { break }
+                val i = BufferedInputStream(c.getInputStream()); val o = c.getOutputStream()
+                fun line(): String? { val sb = StringBuilder(); while (true) { val b = i.read(); if (b < 0) return null; if (b == 10) return sb.toString(); sb.append(b.toChar()) } }
+                line()
+                if (first) { first = false; o.write("!busy: a PC is using the link's USB port\n".toByteArray()); c.close(); continue }
+                o.write("OK gauge-link 0.3\n".toByteArray())
+                // Ck: many lines, joined with " | " by the link - longer than the old 1 KB line limit
+                val ck = (1..40).joinToString(" | ") { "k ch$it kPa 0 700 sig Custom channel number $it" } + " | k end"
+                while (true) { val l = line() ?: break; if (l == "R") break; if (l == "CCk") o.write("$ck\n".toByteArray()) }
+                c.close()
+            }
+        }
+        val link = object : FrameService("the gauge link", s.localPort, listOf("127.0.0.1"), "is the phone on the gauge's WiFi?") {}
+        try {
+            assertEquals("the gauge link is busy: a PC is using the link's USB port", link.connect(listOf("127.0.0.1"), "t"))
+            assertNull(link.connect(listOf("127.0.0.1"), "t"))
+            assertEquals("OK gauge-link 0.3", link.greeting)
+            val ch = VehicleData.parseChannels(link.command("Ck"))!!
+            assertEquals(40, ch.size); assertEquals("ch40", ch.last().key)
+            link.release(); assertFalse(link.isOpen)
+            s.close(); Thread.sleep(50)
+            val err = link.connect(listOf("127.0.0.1"), "t")
+            assertTrue(err, err!!.startsWith("could not reach the gauge link") && err.endsWith("is the phone on the gauge's WiFi?"))
+        } finally { link.release(); s.close() }
+    }
 }

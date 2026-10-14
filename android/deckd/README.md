@@ -4,7 +4,7 @@ One app, updated over the air from deckhub, holding the tools used while buildin
 
 | | |
 |---|---|
-| **Gauge Display** | the DiaGauge display: USB or deckhub (WiFi) connection, second screen, mirroring, photos and text, display controls, display firmware. Formerly the Gauge Link app (DiaGauge-FX/android, frozen at 1.3). |
+| **Gauge Display** | the DiaGauge display: USB, deckhub (WiFi) or gauge link (WiFi, in the car) connection, second screen, mirroring, photos and text, display controls, the vehicle card, display and link firmware. Formerly the Gauge Link app (DiaGauge-FX/android, frozen at 1.3). |
 | **Health Link** | wearable readings from Health Connect (Samsung Health, Ultrahuman, ...) to deckhub's health-ingest, as timestamped ground truth for the WiFi sensing (`pi/health`). Formerly its own app (android/health-link, frozen at 0.2). |
 | **Deck pages** | the camera live view (:8001) and the CSI dashboard (:8000) over Tailscale. |
 
@@ -20,6 +20,9 @@ settings do not carry over (it was a separate app): enter the deck token once in
 access again; the first sync re-sends 30 days, which deckhub de-duplicates. Then uninstall the old Health Link app.
 
 Build: `./gradlew assembleRelease` (JAVA_HOME = Android Studio's jbr). Signing: `keystore.properties` (gitignored) names the key.
+
+**Dev build.** `./gradlew assembleDebug` makes `app/build/outputs/apk/debug/app-debug.apk`: id `com.cyberdeck.gaugelink.dev`, "DeckD dev"
+in the launcher, version `x.y-dev`. It installs next to the release app (own settings, debug key) and never updates itself.
 
 ## Gauge Display - drive the DiaGauge display from a phone or tablet
 
@@ -38,7 +41,11 @@ The display can only have one host at a time, so unplug it from the UNO Q / Pi f
 
 | | |
 |---|---|
-| **Deckhub (WiFi)** | The gauge is normally the Pi's second screen. Under Display, pick **Deckhub (WiFi)**, enter the deck token once and tap **Take over the gauge**: mirroring, the second screen, photos, text and display controls then go to the gauge through deckhub (TCP 47830, over the deck's WiFi or Tailscale). **Release** gives it back to the Pi's desktop. Firmware updates still need the USB cable. |
+| **Deckhub (WiFi)** | The gauge is normally the Pi's second screen. Under Display, pick **Deckhub (WiFi)**, enter the deck token once and tap **Take over the gauge**: mirroring, the second screen, photos, text and display controls then go to the gauge through deckhub (TCP 47830, over the deck's WiFi or Tailscale). **Release** gives it back to the Pi's desktop. Firmware updates need the USB cable or the gauge link. |
+| **Gauge link (WiFi)** | In the car, with no Pi: the Nano ESP32 inside the display joins the phone's hotspot (or runs its own `Gauge-Link` network at 192.168.4.1) and speaks the same frame protocol on TCP 47830. Pick **Gauge link (WiFi)**, enter the deck token and tap **Connect** - it tries the typed address, `gauge-link.local`, `192.168.4.1`, then looks for `_gaugelink._tcp` with mDNS. Everything above works over it; the line under the buttons is the link's `/status` (version, WiFi mode, network, address, the display firmware it sees). On `Gauge-Link` (no internet) Android may ask whether to stay connected - say yes; the app binds its connections to that WiFi so they do not leak out over mobile data. |
+| **Gauge link updates** | With the link route picked, the **Gauge link** section updates the display over WiFi: pick a `.bin`, use the copy saved from deckhub, download deckhub's newest, or **Get** one from any address (e.g. a build served from the PC over Tailscale). The same checks as a USB update run first; the app lets go of the frame service, POSTs the file to `/display/flash` (or **Write through the bootloader**, `/display/flash-bootloader`) and follows the link's job on `/status` until the display is back. Keep the ignition on while it programs. **Recover** writes back the link's known-good image; **Reset the display** resets it. **Update the link…** sends the Nano's own `gauge_link.ino.bin` to `/link/update` and waits for it to return with its new version. |
+| **Gauge link over USB** | Flash the Nano ESP32 itself with no WiFi, token or PC: plug the Nano's own USB-C into the phone (OTG), pick `gauge_link.ino.bin` (or **Get** it from an address) and tap **Flash the Nano**. The app walks the serial control lines through esptool's reset pattern so the sketch restarts into the ESP32-S3 ROM bootloader (303A:0009), asks once more for USB access, then (`EspRom.kt`) writes the sketch into the app slot that is *not* running, checks it by MD5, and only then writes the boot record (otadata) for it into the other sector and resets the Nano - a cable pulled half-way leaves the old sketch booting. A Nano whose sketch no longer starts: bridge B1 to GND, tap reset, remove the bridge (it shows as 303A:1001) and flash the same way. Tested against a simulated ROM in `EspRomTest`. |
+| **Vehicle** | Display firmware 1.4+ (DiaGauge-FX/VEHICLE.md), on any route: live tiles with a bar for every channel with a reading (`Cv` twice a second while the screen is open; labels and ranges from `Ck`), metric or imperial (also sets the gauge page, `Cu`), OBD-II polling on/off (`Co`), the drive lock (`Cl`), **Show gauges on the display** (`G8`), the six gauge-page channels (`Cg`) and custom CAN signals (`Ca`/`Cr`, saved to the microSD with `Cw`). Older firmware is never sent `Cv` - it would read it as "CAN off". While the drive lock holds, mirroring and the second screen stop sending and say *Paused while the vehicle is moving*; they resume when the car has stopped. |
 | **Second screen** | The display becomes its own 800x480 screen running a web browser, so the phone stays free for other apps. The app shows the live picture; tap and drag on it to click and scroll, and type into the page from the phone. Quick links for a clock, YouTube, Google and the deck's dashboard. |
 | **Mirror this screen** | Your phone's screen on the display, up to 8 fps. **Fill** (no black bars, edges cropped), **Fit** (everything visible) or **Stretch** - switchable while it runs. On Android 14+ pick "A single app" in the prompt to show just one app. |
 | **Choose a photo** | Any photo, EXIF rotation respected, using the same Fill / Fit / Stretch choice. |
@@ -124,6 +131,9 @@ Requires Android 8.0 or newer and a phone that supports USB host (almost all do)
 
 ## Layout
 
+- `Display.kt` - the three routes; `FrameService` is the frame protocol shared by deckhub and the gauge link (two instances).
+- `LinkHttp.kt` - the gauge link's HTTP API (status, remote flashing, link update), finding it (WiFi binding, mDNS).
+- `Vehicle.kt` - `Cv`/`Ck`/`Co` parsing, units and custom-signal commands (tested by `VehicleDataTest`), and the drive-lock state.
 - `GaugeLink.kt` - the USB serial link and the display's protocol (commands, frames, acknowledgements). No driver library: the display
   is plain CDC-ACM, so it is two bulk endpoints and two control requests.
 - `Frames.kt` - fitting pictures to 800x480, JPEG encoding, text cards.

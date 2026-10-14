@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dev build sits next to the release DeckD on the same phone; this is how to tell them apart in the launcher. -->
+    <string name="app_name">DeckD dev</string>
+</resources>

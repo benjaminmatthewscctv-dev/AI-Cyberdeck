@@ -23,8 +23,8 @@ android {
         applicationId = "com.cyberdeck.gaugelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.0"
+        versionCode = 9
+        versionName = "2.2"
     }
 
     signingConfigs {
@@ -39,6 +39,12 @@ android {
     }
 
     buildTypes {
+        // A debug build installs NEXT TO the release app instead of over it: its own id (com.cyberdeck.gaugelink.dev), its own
+        // settings, "DeckD dev" in the launcher (src/debug/res). It is signed with the debug key, so it never updates the release app.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
@@ -70,4 +76,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // the real org.json for unit tests: android.jar only has stubs, and GaugeLinkHttp.parseStatus is tested on a PC
+    testImplementation("org.json:json:20240303")
 }

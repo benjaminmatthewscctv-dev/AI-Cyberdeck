@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The DiaGauge FX display running our firmware: STMicroelectronics virtual COM port 0483:5740 (decimal 1155:22336). -->
+<!-- Plugging one of these in offers to open the app (and opening it that way grants USB access in the same step):
+     the DiaGauge FX display running our firmware, STMicroelectronics virtual COM port 0483:5740 (decimal 1155:22336);
+     the gauge link's Arduino Nano ESP32 running its sketch, 2341:0070 (9025:112);
+     the same Nano in its ESP32-S3 ROM bootloader, 303A:0009 on USB-OTG and 303A:1001 on USB-Serial/JTAG (12346:9, 12346:4097). -->
 <resources>
     <usb-device vendor-id="1155" product-id="22336" />
+    <usb-device vendor-id="9025" product-id="112" />
+    <usb-device vendor-id="12346" product-id="9" />
+    <usb-device vendor-id="12346" product-id="4097" />
 </resources>

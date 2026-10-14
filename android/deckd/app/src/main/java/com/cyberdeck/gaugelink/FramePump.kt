@@ -14,8 +14,14 @@ import android.media.ImageReader
  *    display simply keeps showing the last frame.
  *
  * `mode` and `rotate` are read every frame, so the phone can change them while it runs.
+ *
+ * In the car the display has a drive lock: above walking speed it drops pictures and shows its gauges. The pump asks the display
+ * (`Cv`, about once a second, when its firmware has vehicle support) and sends nothing while the lock holds, so a moving car is not
+ * streaming video to a screen that is not showing it - and the phone can say why the picture stopped.
  */
 class FramePump(private val threadName: String) {
+    companion object { const val PAUSED = "Paused while the vehicle is moving" }
+
     @Volatile var status = ""; private set
     @Volatile var fps = 0f; private set
     @Volatile var lastFrameMs = 0L; private set
@@ -49,9 +55,23 @@ class FramePump(private val threadName: String) {
         var shot: Bitmap? = null
         var frame: Bitmap? = null
         var fails = 0
+        var paused = false
+        var lastJpg: ByteArray? = null
         val stamps = ArrayDeque<Long>()
         while (running) {
             val t0 = System.currentTimeMillis()
+            if (Vehicle.supported == true && t0 - Vehicle.lastPoll > 1000) runCatching { Vehicle.poll() }
+            if (Vehicle.lock) {
+                status = PAUSED; fps = 0f; paused = true
+                runCatching { ir.acquireLatestImage()?.close() }          // keep the capture flowing; nothing is sent
+                Thread.sleep(250); continue
+            }
+            if (paused) {
+                // the display went to its gauges while locked, and a still picture produces no new image: put the last one back
+                paused = false
+                lastJpg?.let { runCatching { Display.sendFrame(it) } }
+                status = "live"
+            }
             val img = try { ir.acquireLatestImage() } catch (e: Exception) { null }
             if (img == null) { Thread.sleep(15); continue }
             val result: GaugeLink.FrameResult
@@ -72,7 +92,8 @@ class FramePump(private val threadName: String) {
                 if (keepPreview) preview = frame!!.copy(Bitmap.Config.ARGB_8888, false)
                 val jpg = Frames.jpeg(frame!!, quality)
                 size = jpg.size
-                result = Display.sendFrame(jpg)            // this phone's USB, or deckhub's gauge over WiFi
+                lastJpg = jpg
+                result = Display.sendFrame(jpg)            // this phone's USB, deckhub's gauge, or the gauge link over WiFi
             } catch (e: Exception) {
                 status = "capture error: ${e.message?.take(60)}"     // one bad frame must not end the session
                 Thread.sleep(200); continue

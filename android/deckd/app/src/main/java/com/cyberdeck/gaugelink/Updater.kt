@@ -45,6 +45,9 @@ object Updater {
 
     /** The newest release on the server if it is newer than this app, null if this app is up to date. Blocking: call off the main thread. */
     fun check(ctx: Context): Release? {
+        // the dev build has its own application id: a release APK cannot install over it, so it never offers one
+        if (BuildConfig.APPLICATION_ID != "com.cyberdeck.gaugelink")
+            throw IllegalStateException("this is the dev build (${BuildConfig.APPLICATION_ID}) - it does not update itself; install new dev builds by hand")
         val urls = customUrl(ctx).let { if (it.isNotEmpty()) listOf(it) else DEFAULT_URLS }
         var last: Exception? = null
         for (u in urls) {
