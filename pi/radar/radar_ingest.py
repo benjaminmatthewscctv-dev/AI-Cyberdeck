@@ -265,7 +265,7 @@ def bridge_status():
     return {"ok": age is not None and age < 10, "band": band, "freq": BAND_GHZ.get(band), "strength": strength, "strength_pct": strength, "direction": "",
             "alert": alert, "mode": mode, "muted": muted, "age_s": round(age, 1) if age is not None else None,
             "band_raw": band_raw, "synth_mhz": o.get("synth"), "lock": o.get("lock"), "rssi_v": o.get("rssi_v"), "rssi_max_v": o.get("rssi_max_v"),
-            "rssi_pulses": o.get("rssi_pulses"), "laser_v": o.get("laser_v"), "laser_max_v": o.get("laser_max_v"), "laser_pulses": o.get("laser_pulses"), "laser_blind": o.get("laser_blind"), "floor_v": round(floor, 3) if floor is not None else None,
+            "rssi_pulses": o.get("rssi_pulses"), "laser_v": o.get("laser_v"), "laser_max_v": o.get("laser_max_v"), "laser_pulses": o.get("laser_pulses"), "laser_duty": o.get("laser_duty"), "laser_blind": o.get("laser_blind"), "floor_v": round(floor, 3) if floor is not None else None,
             "class": cls, "src": src, "sim": bool(o.get("sim")), "frames": frames, "alerts_today": alerts, "last_event": ev, "port": port,
             "capture": cap_label, "drive": drive_label, "volume": volume_get(), "relay": dict(relay),
             "udp_from": bridge.get("udp_from"), "udp_age_s": round(time.time() - bridge["udp_at"], 1) if bridge.get("udp_at") else None,

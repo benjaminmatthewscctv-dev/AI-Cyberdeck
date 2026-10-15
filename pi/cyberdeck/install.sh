@@ -12,7 +12,8 @@ python3 -c "import serial, yaml" 2>/dev/null || { echo "needs python3-serial and
 cp "$HERE"/cyberdeck.service "$HERE"/cyberdeck-front.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user disable --now deck-front.service 2>/dev/null || true
-systemctl --user enable --now cyberdeck.service
+systemctl --user enable cyberdeck.service cyberdeck-front.service >/dev/null 2>&1 || true
+systemctl --user restart cyberdeck.service                      # restart, not enable --now: a running app would keep the old code
 sleep 3
-systemctl --user enable --now cyberdeck-front.service
+systemctl --user restart cyberdeck-front.service
 echo "cyberdeck: $(systemctl --user is-active cyberdeck.service), window: $(systemctl --user is-active cyberdeck-front.service), state: http://127.0.0.1:8130/state"
