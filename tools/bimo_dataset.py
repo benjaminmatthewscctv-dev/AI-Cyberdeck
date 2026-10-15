@@ -37,7 +37,7 @@ def load(path):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--pull", action="store_true"); ap.add_argument("--out", default=os.path.join(ROOT, "data", "bimo"))
-    ap.add_argument("--base", default="qwen3.5:9b"); ap.add_argument("--examples", type=int, default=12)
+    ap.add_argument("--base", default=os.environ.get("BIMO_BASE", "qwen3.5:9b")); ap.add_argument("--examples", type=int, default=12)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     if a.pull:
         for name, cmd in PULL:
@@ -46,6 +46,12 @@ def main():
                 open(os.path.join(a.out, "raw_%s.jsonl" % name), "w", encoding="utf-8").write(out); print("pulled", name, len(out.splitlines()), "lines")
             except Exception as e: print("pull", name, "failed:", e)
     rows = {}
+    mind_db = os.environ.get("BIMO_MIND_DB", r"E:\HOME-LLM\mind\mind.db")              # the mind's episodes: every surface, newest source
+    if os.path.exists(mind_db):
+        import sqlite3
+        for t, surface, speaker, user, assistant in sqlite3.connect(mind_db).execute("SELECT t, surface, speaker, user, assistant FROM episodes"):
+            rows[(round(float(t or 0)), user)] = {"t": t, "where": surface, "speaker": speaker, "user": user, "assistant": assistant}
+        print("mind episodes:", len(rows))
     for f in sorted(os.listdir(a.out)):
         if f.startswith("raw_") and f.endswith(".jsonl"):
             for r in load(os.path.join(a.out, f)):
@@ -53,6 +59,9 @@ def main():
     rows = [rows[k] for k in sorted(rows)]
     cfg = yaml.safe_load(open(os.path.join(ROOT, "unoq", "deckd", "config.yaml"), encoding="utf-8"))
     system = str(cfg["ai"]["profiles"]["bimo"]["system"]).strip()
+    mind_cfg = os.environ.get("BIMO_MIND_CFG", r"E:\HOME-LLM\mind\config.json")       # the mind's shared persona for the baked model
+    if os.path.exists(mind_cfg):
+        mc = json.load(open(mind_cfg, encoding="utf-8-sig")); system = ("You are the household's companion AI. " + str(mc.get("persona_core", ""))).strip()
     with open(os.path.join(a.out, "train.jsonl"), "w", encoding="utf-8") as f:
         for r in rows: f.write(json.dumps({"messages": [{"role": "system", "content": system}, {"role": "user", "content": r["user"]}, {"role": "assistant", "content": r["assistant"]}]}, ensure_ascii=False) + "\n")
     q = lambda s: str(s).replace('"', "'").replace("\n", " ")
