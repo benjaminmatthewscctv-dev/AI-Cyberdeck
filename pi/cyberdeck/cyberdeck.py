@@ -11,6 +11,8 @@ Everything hangs off this Pi by USB and is powered by it; this app is the hub fo
   Rad         the Nano ESP32 radar detector, wireless: frames reach the radar bridge (radar_ingest.py, :8097, this Pi) over UDP.
   the PC      BIMO's mind (:8121), his voice (Kokoro :8098) and ears (Whisper :8099), reached from THIS Pi over Tailscale - the one
               Tailscale link the deck relies on; the UNO Q's own is the fallback.
+  the map     God's Eye View (pi/godseye/, upstream untouched) at 127.0.0.1:4173: the MAP tab frames it, nav.py drives it - the
+              deck's GPS on the globe, driving directions spoken through the deck's voice, and the globe's tools offered to the mind.
 
 The window (chromium, :8130) and the GIGA render the same state: `stats.pages` and `radar_view`, built here by the very same
 stats.py / radar.py that deckd uses. Actions are the same verbs everywhere (RADAR buttons, VOL, macro buttons).
@@ -22,10 +24,11 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from core import State
 from stats import StatsFeed
+from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs
 try: import serial
 except ImportError: serial = None
 
-VERSION = "0.1"
+VERSION = "0.2"
 NAMES = {"pi": "cyberdeck", "giga": "cyberbuff", "unoq": "deck hub", "nano": "Rad"}
 
 
@@ -163,7 +166,9 @@ class Sources(threading.Thread):
 
 # ---------------------------------------------------------------- voice: the PC's ears, BIMO's mind, BIMO's voice, this Pi's speaker
 class Voice:
-    def __init__(self, cfg, state, giga): self.cfg = cfg; self.state = state; self.giga = giga; self.player = None; self.lock = threading.Lock()
+    def __init__(self, cfg, state, giga):
+        self.cfg = cfg; self.state = state; self.giga = giga; self.player = None; self.lock = threading.Lock()
+        self.tool_specs = None; self.run_tool = None                       # set by Deck: the globe's tools + navigation
     def pc(self, key): return str(self.cfg.get("pc", {}).get(key) or "").rstrip("/")
 
     def transcribe(self, pcm, rate):
@@ -173,11 +178,27 @@ class Voice:
         except Exception as e: self.state.set("voice.error", "stt: %s" % str(e)[:60]); return ""
 
     def ask(self, text):
+        """one question to the mind; it may call tools the deck runs (the globe's, navigation) before it answers - up to 4 rounds"""
         self.state.chat_add("user", text); self.state.set("ai.status", "thinking"); self.state.set("ui.page", "chat")
-        body = {"messages": [{"role": "user", "content": text}], "max_tokens": 320, "user": str(self.cfg.get("speaker") or "")}
+        tools = (self.tool_specs() if self.tool_specs else []) or None
+        msgs = [{"role": "user", "content": text}]; reply = ""
+        hdr = {"X-BiMo-Surface": "deck", "X-BiMo-Speaker": str(self.cfg.get("speaker") or "")}
         try:
-            d = http_json(self.pc("mind") + "/v1/chat/completions", body=body, headers={"X-BiMo-Surface": "deck", "X-BiMo-Speaker": str(self.cfg.get("speaker") or "")}, timeout=240)
-            reply = str(d["choices"][0]["message"]["content"]).strip()
+            for _ in range(5):
+                body = {"messages": msgs, "max_tokens": 320, "user": str(self.cfg.get("speaker") or "")}
+                if tools: body["tools"] = tools
+                d = http_json(self.pc("mind") + "/v1/chat/completions", body=body, headers=hdr, timeout=240)
+                m = d["choices"][0]["message"]; calls = m.get("tool_calls") or []
+                if not calls: reply = str(m.get("content") or "").strip(); break
+                msgs.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": calls})
+                for c in calls:
+                    fn = c.get("function") or {}
+                    try: args = json.loads(fn.get("arguments") or "{}") if isinstance(fn.get("arguments"), str) else (fn.get("arguments") or {})
+                    except ValueError: args = {}
+                    self.state.set("ai.status", "using %s" % fn.get("name", "tool")[:24])
+                    res = self.run_tool(fn.get("name", ""), args) if self.run_tool else {"error": "no tools here"}
+                    msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": fn.get("name", ""), "content": json.dumps(res, default=str)[:6000]})
+            else: reply = "I got lost in my own tools; ask me again."
         except Exception as e:
             reply = "I can't reach the mind right now (%s)." % str(e)[:50]
         self.state.chat_add("assistant", reply); self.state.set("ai.status", "ready"); self.giga.reply(reply)
@@ -218,14 +239,48 @@ class Deck:
         self.voice = Voice(self.cfg, self.state, self.giga)
         self.stats = StatsFeed(self.cfg, self.state, self.giga)
         self.sources = Sources(self.cfg, self.state)
+        self.gev = GevClient(str((self.cfg.get("godseye") or {}).get("url") or "http://127.0.0.1:4173"))
+        self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
+        self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
+
+    def say_nav(self, text):
+        """a turn instruction: shown on cyberbuff and the window, spoken unless the voice is muted; never queued behind a long answer"""
+        if not text: return
+        self.state.set("nav.said", text); self.giga.status(("NAV " + text)[:60])
+        if not self.state.get("voice.muted"): threading.Thread(target=self.voice.say, args=(text,), daemon=True).start()
+
+    def tool_specs(self):
+        gcfg = self.cfg.get("godseye") or {}
+        specs = list(DECK_TOOLS) if gcfg.get("nav_tools", True) else []
+        if gcfg.get("ai_tools", True) and self.state.get("gev.ok"): specs += gev_tool_specs(self.gev, int(gcfg.get("ai_tool_limit", 32)))
+        return specs
+
+    def run_tool(self, name, args):
+        if name == "navigate_to":
+            if args.get("lat") is not None and args.get("lon") is not None: return {"result": self.nav.go({"lat": args["lat"], "lon": args["lon"]}, args.get("destination"))}
+            return {"result": self.nav.go(str(args.get("destination") or ""))} if args.get("destination") else {"error": "destination required"}
+        if name == "stop_navigation": return {"result": self.nav.stop()}
+        if name == "where_am_i": return self.nav.where()
+        try: res = self.gev.call(name, args)
+        except Exception as e: return {"error": "map tool failed: %s" % str(e)[:80]}
+        view = ((res.get("data") or {}).get("view")) if isinstance(res.get("data"), dict) else None
+        if name == "show_in_gods_eye_view" and isinstance(view, dict): self.nav.request_view(view); res["shown"] = "on the deck's MAP tab"
+        return res
 
     def start(self):
-        self.giga.start(); self.sources.start(); self.stats.start()
+        self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start()
         threading.Thread(target=self.housekeeping, daemon=True).start()
         threading.Thread(target=self.serve, daemon=True).start()
 
     def housekeeping(self):
+        n = 0
         while True:
+            if n % 5 == 0:                                                   # the globe: is it up (its tools are offered to the mind only when it is)
+                self.state.set("gev.ok", self.gev.alive()); self.state.set("gev.url", self.gev.base)
+                if self.state.get("gev.ok"):
+                    try: self.state.set("gev.tools", len(self.gev.tools()))
+                    except Exception as e: self.state.set("gev.tools", 0); self.state.set("gev.error", str(e)[:60])
+            n += 1
             if self.state.get("links.giga") and not self.giga.labels_sent:
                 self.giga.labels_sent = True; self.giga.labels(self.cfg.get("buttons", [])); self.giga.stats_sent = False
             if self.state.get("links.giga"):
@@ -255,6 +310,12 @@ class Deck:
         if verb == "ask": return threading.Thread(target=self.voice.ask, args=(arg,), daemon=True).start()
         if verb == "stats": return self.state.set("ui.stats_page", arg)
         if verb == "tts" and arg == "mute": m = not self.state.get("voice.muted"); self.state.set("voice.muted", m); self.voice.stop(); return self.toast("voice muted" if m else "voice on")
+        if verb == "nav":                                                    # nav:stop | nav:home | nav:<place or address> | nav:repeat
+            if arg == "stop": return self.toast(self.nav.stop())
+            if arg == "repeat": n = self.state.get("nav") or {}; return self.say_nav("%s, in %s." % (n.get("step_text"), n.get("step_dist")) if n.get("active") and n.get("step_text") not in (None, "--") else "No route is running.")
+            dest = str((self.cfg.get("nav") or {}).get("home") or "") if arg == "home" else arg
+            if not dest: return self.toast("no home set in cyberdeck.yaml (nav.home)")
+            return threading.Thread(target=lambda: self.say_nav(self.nav.go(dest)), daemon=True).start()
         if verb == "sh":
             out = subprocess.run(arg, shell=True, capture_output=True, text=True, timeout=60).stdout.strip()[-300:]; return self.toast(out or "done")
 
@@ -266,7 +327,7 @@ class Deck:
         s = self.state.snapshot() if hasattr(self.state, "snapshot") else {}
         return {"ok": True, "names": NAMES, "version": VERSION, "pages": (s.get("stats") or {}).get("pages") or [], "radar": s.get("radar_view") or {},
                 "links": s.get("links") or {}, "ai": s.get("ai") or {}, "voice": {k: (s.get("voice") or {}).get(k) for k in ("status", "muted", "error")},
-                "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "t": time.time()}
+                "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {}, "t": time.time()}
 
     @staticmethod
     def deck_net():
@@ -285,7 +346,12 @@ class Deck:
                     except OSError: return self._json(404, {"error": "front.html missing"})
                     self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
                 if self.path.startswith("/state"): return self._json(200, deck.view())
-                self._json(404, {"error": "GET / or /state; POST /action {verb} or /ask {text}"})
+                if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
+                if self.path.startswith("/gev/view"): return self._json(200, deck.nav.view())
+                if self.path.startswith("/gev/tools"):
+                    try: return self._json(200, {"ok": True, "tools": [{"name": t["name"], "title": t.get("title"), "description": str(t.get("description") or "")[:200]} for t in deck.gev.tools()]})
+                    except Exception as e: return self._json(503, {"ok": False, "error": str(e)[:100]})
+                self._json(404, {"error": "GET / /state /nav /gev/view /gev/tools; POST /action {verb} | /ask {text} | /nav/go {to} | /nav/stop | /gev/tool {name, arguments}"})
             def do_POST(self):
                 n = int(self.headers.get("Content-Length") or 0)
                 try: body = json.loads(self.rfile.read(n) or b"{}")
@@ -299,6 +365,16 @@ class Deck:
                     text = str(body.get("text") or "").strip()
                     if not text: return self._json(400, {"error": "text required"})
                     threading.Thread(target=deck.voice.ask, args=(text,), daemon=True).start(); return self._json(200, {"ok": True})
+                if self.path.startswith("/nav/go"):                           # {to: "place or address"} or {lat, lon, label}
+                    if body.get("lat") is not None and body.get("lon") is not None: msg = deck.nav.go({"lat": body["lat"], "lon": body["lon"]}, body.get("label"))
+                    elif str(body.get("to") or "").strip(): msg = deck.nav.go(str(body["to"]).strip())
+                    else: return self._json(400, {"error": "to, or lat and lon, required"})
+                    deck.say_nav(msg); return self._json(200, {"ok": deck.state.get("nav.active", False), "message": msg})
+                if self.path.startswith("/nav/stop"): m = deck.nav.stop(); deck.toast(m); return self._json(200, {"ok": True, "message": m})
+                if self.path.startswith("/gev/tool"):                         # the globe's tools, or the deck's, for scripts and the mind's helpers
+                    name = str(body.get("name") or "")
+                    if not name: return self._json(400, {"error": "name required"})
+                    return self._json(200, deck.run_tool(name, body.get("arguments") or {}))
                 self._json(404, {})
         port = int(self.cfg.get("window", {}).get("port") or 8130)
         ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()

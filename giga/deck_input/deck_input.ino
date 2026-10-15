@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.25"
+#define FW_VERSION   "0.26"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -328,7 +328,7 @@ static void drawApps() {
 }
 
 // ---------------------------------------------------------------- stats pages (the front display): content comes from deckd as X lines
-#define ST_PAGES 4
+#define ST_PAGES 5                          // 0.26: a fifth page (NAV - the drive, mapped) beside GPS / ROAD / SYSTEM / SENSORS
 #define ST_TILES 8
 #define ST_HEAD  30
 struct Tile { char label[16]; char value[24]; };

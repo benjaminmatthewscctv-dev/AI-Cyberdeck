@@ -61,6 +61,14 @@
   .btns { display:flex; gap:6px; height:66px; padding-top:8px; }
   .btn { flex:1; border-radius:12px; background:var(--key); display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; cursor:pointer; user-select:none; }
   .btn:active { background:#5a8cd2; } .btn.warn { background:var(--warn); color:var(--bg); }
+  /* map */
+  #map iframe { flex:1; width:100%; border:0; border-radius:clamp(6px,1.5vw,12px); background:#000; min-height:0; }
+  .navbar { display:flex; gap:6px; align-items:center; height:clamp(26px,9vh,40px); margin-bottom:4px; }
+  .navbar input { flex:1; min-width:0; background:var(--panel); color:var(--text); border:1px solid var(--key); border-radius:8px; padding:4px 10px; font-size:clamp(10px,1.8vw,14px); height:100%; }
+  .navbar .btn { flex:0 0 auto; padding:0 clamp(8px,2vw,16px); height:100%; }
+  .turn { display:flex; align-items:center; gap:10px; background:var(--panel); border-radius:8px; padding:3px 10px; margin-bottom:4px; min-height:clamp(22px,8vh,36px); font-size:clamp(10px,2vw,16px); }
+  .turn b { font-size:clamp(12px,2.6vw,20px); color:var(--acc); } .turn .dist { font-weight:700; font-variant-numeric:tabular-nums; } .turn .eta { margin-left:auto; color:var(--dim); font-size:clamp(9px,1.7vw,13px); }
+  .turn.off { background:var(--warn); color:var(--bg); } .turn.off b { color:var(--bg); }
   .toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:var(--key); padding:8px 16px; border-radius:8px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
   .toast.show { opacity:1; }
 </style>
@@ -70,6 +78,7 @@
   <div class="tab on" data-tab="stats">STATS</div>
   <div class="tab" data-tab="radar">RADAR</div>
   <div class="tab" data-tab="rad">RAD</div>
+  <div class="tab" data-tab="map">MAP</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -98,10 +107,15 @@
   </div>
   <div style="display:flex;gap:6px;padding-top:6px"><input id="cmd" placeholder="console: help, sens 6, sf 1 24150 K, wifi on, save ..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="send" style="flex:0 0 90px">SEND</div></div>
 </div>
+<div class="page" id="map">
+  <div class="navbar"><input id="dest" placeholder="destination: address, place, or lat,lon"><div class="btn" id="go">GO</div><div class="btn" id="navstop">STOP</div><div class="btn" id="follow" title="chase camera">FOLLOW</div><span id="gevst" style="font-size:clamp(9px,1.6vw,12px);color:var(--dim);white-space:nowrap"></span></div>
+  <div class="turn" id="turn"><b id="tstep">no route</b><span class="dist" id="tdist"></span><span class="eta" id="teta"></span></div>
+  <iframe id="globe" title="God's Eye View" allow="geolocation; fullscreen" referrerpolicy="no-referrer"></iframe>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 // The same two pages cyberbuff (the GIGA) shows, rendered from the cyberdeck app's live state (/state) on this Pi; buttons go to /action.
-let page = 0, pages = [], stale = true, radar = {}, muted = false;
+let page = 0, pages = [], stale = true, radar = {}, muted = false, gev = {};
 const $ = id => document.getElementById(id);
 function colour(v) { return v.startsWith('!') ? 'bad' : v.startsWith('~') ? 'warn' : v.startsWith('^') ? 'good' : ''; }
 function splitUnit(v) { const m = v.match(/^(-?[\d.\/:]*\d)\s*(.*)$/); return m ? [m[1], m[2]] : [v, '']; }
@@ -139,7 +153,7 @@ function drawRadar() {
 async function poll() {
   try {
     const r = await fetch('/state', {cache: 'no-store'}); const s = await r.json();
-    pages = s.pages || []; radar = s.radar || {}; stale = !s.ok; $('dot').className = 'dot' + (s.ok ? ' ok' : '');
+    pages = s.pages || []; radar = s.radar || {}; stale = !s.ok; gev = s.gev || {}; $('dot').className = 'dot' + (s.ok ? ' ok' : '');
     $('st').textContent = s.ok ? ((s.links||{}).giga ? 'cyberbuff usb' : 'cyberbuff off') : (s.error || 'no app'); $('net').textContent = s.deck_net ? `deck-net ${s.deck_net}` : '';
   } catch (e) { stale = true; $('dot').className = 'dot'; $('st').textContent = 'bridge?'; }
   drawStats(); drawRadar();
@@ -188,6 +202,38 @@ document.querySelectorAll('#rad .btn[data-cmd]').forEach(b => b.onclick = () => 
 $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) { radCmd(c); $('cmd').value = ''; } };
 $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('send').onclick(); });
 setInterval(pollRad, 3000); setTimeout(pollRad, 500);
+// ---- MAP: God's Eye View (upstream, on this Pi at :4173) in embed mode; the deck posts views (camera + pins + route) from /gev/view
+let gevReady = false, gevSrc = '', lastPost = 0, lastCam = null, lastReq = 0, followCam = true, viewId = 0;
+const globe = $('globe');
+window.addEventListener('message', e => { if (e.source === globe.contentWindow && e.data && e.data.type === 'gev:ready') { gevReady = true; lastCam = null; $('gevst').textContent = 'globe ready'; } });
+function camMoved(a, b) { if (!a || !b) return true; const d = Math.hypot((a.lat - b.lat) * 110540, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)); const h = Math.abs(((a.heading_deg - b.heading_deg) + 540) % 360 - 180); return d > 12 || h > 15 || Math.abs(a.altitude_m - b.altitude_m) > 80; }
+function postView(view) { viewId += 1; globe.contentWindow.postMessage({type: 'gev:view', id: viewId, view}, '*'); lastPost = Date.now(); }
+async function pollMap() {
+  if (!$('map').classList.contains('on')) return;
+  let v; try { v = await (await fetch('/gev/view', {cache: 'no-store'})).json(); } catch (e) { return; }
+  const n = v.nav || {}; const t = $('turn'); t.classList.toggle('off', !!n.off_route);
+  if (n.active) { $('tstep').textContent = n.step_text && n.step_text !== '--' ? n.step_text : (n.status || 'routing'); $('tdist').textContent = n.step_dist && n.step_dist !== '--' ? 'in ' + n.step_dist : ''; $('teta').textContent = (n.remaining ? n.remaining + ' left' : '') + (n.eta ? ' · ETA ' + n.eta : '') + (n.dest ? ' · ' + n.dest : ''); }
+  else { $('tstep').textContent = v.fix ? 'no route' : 'no GPS fix'; $('tdist').textContent = ''; $('teta').textContent = n.said ? n.said : ''; }
+  if (!gevSrc && gev.url) { gevSrc = gev.url + '/?embed=1'; globe.src = gevSrc; $('gevst').textContent = 'loading globe'; }
+  if (!gevReady) return;
+  // a view the mind asked for (show_in_gods_eye_view) is applied once; otherwise the drive's chase view, when it has moved enough
+  if (v.requested && v.requested.seq !== lastReq) { lastReq = v.requested.seq; postView(v.requested.view); lastCam = null; $('gevst').textContent = 'showing the mind\'s view'; return; }
+  if (!v.camera) return;
+  const view = {camera: v.camera, layers: v.layers || [], annotations: v.annotations || []};
+  if (!followCam && n.active && lastCam) view.camera = lastCam;
+  const due = Date.now() - lastPost > (n.active ? 3000 : 20000);
+  if (due && (camMoved(view.camera, lastCam) || (v.annotations || []).length !== (window._lastAnn || 0))) { postView(view); lastCam = view.camera; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = n.active ? 'following' : 'on the map'; }
+}
+$('go').onclick = async () => {
+  const q = $('dest').value.trim(); if (!q) return; const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  $('tstep').textContent = 'routing...';
+  try { const r = await (await fetch('/nav/go', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(m ? {lat: +m[1], lon: +m[2]} : {to: q})})).json(); toast(r.message || r.error || 'ok'); } catch (e) { toast('deck app?'); }
+};
+$('dest').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').onclick(); });
+$('navstop').onclick = async () => { try { const r = await (await fetch('/nav/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json(); toast(r.message || 'stopped'); } catch (e) { toast('deck app?'); } };
+$('follow').onclick = () => { followCam = !followCam; $('follow').style.background = followCam ? 'var(--key)' : 'var(--warn)'; $('follow').style.color = followCam ? '' : 'var(--bg)'; toast(followCam ? 'chase camera' : 'camera free'); };
+setInterval(pollMap, 1000);
+
 
 </script>
 </body>

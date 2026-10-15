@@ -19,6 +19,21 @@ voice:
 window:
   port: 8130
 
+# God's Eye View on this Pi (pi/godseye/setup.sh): the MAP tab frames it, the mind gets its tools
+godseye:
+  url: "http://127.0.0.1:4173"
+  ai_tools: true                                          # offer the globe's MCP tools to the mind on ASK AI (flights, quakes, weather, places, routes, show on map...)
+  ai_tool_limit: 32
+  nav_tools: true                                         # navigate_to / stop_navigation / where_am_i
+  layers: []                                              # globe layers kept on in the MAP tab, e.g. [flights, earthquakes]
+
+# the drive: driving directions spoken through the deck's voice, the route on the MAP tab and the NAV page
+nav:
+  profile: car                                            # car | bike | foot (OSRM)
+  units: us                                               # us (miles, feet) | metric
+  home: ""                                                # "nav:home" button / "take me home": an address or place name
+  follow: true                                            # MAP tab chase camera behind the deck while a route runs
+
 # the RADAR page's buttons and the alert audio: the radar bridge on this Pi
 radar:
   bridge_url: "http://127.0.0.1:8097"
@@ -71,8 +86,19 @@ stats:
       - { label: Rad frames,  source: radar.frames, fmt: "{}" }
       - { label: Rad labels,  source: radar.labels, fmt: "{}" }
 
+  - title: NAV
+    tiles:
+      - { label: next,        source: nav.step_text,  kind: text }
+      - { label: in,          source: nav.step_dist,  kind: text }
+      - { label: remaining,   source: nav.remaining,  kind: text }
+      - { label: ETA,         source: nav.eta,        kind: text }
+      - { label: destination, source: nav.dest,       kind: text }
+      - { label: route,       source: nav.status,     kind: text }
+      - { label: speed,       source: gps.mph,        fmt: "{:.0f}", unit: " mph" }
+      - { label: map,         source: gev.ok,         kind: bool, true_text: up, false_text: down }
+
 # cyberbuff's DECK page: 12 macro buttons (label + action). Verbs: radar:<MUTE|TEST|FALSE|CLEAR|VOLUP|VOLDN>, stats:<page>,
-# say:<text>, ask:<text>, tts:mute, sh:<command on this Pi>
+# say:<text>, ask:<text>, tts:mute, sh:<command on this Pi>, nav:<stop|home|repeat|place or address>
 buttons:
   - { label: Mute Rad,     action: "radar:MUTE" }
   - { label: Test Rad,     action: "radar:TEST" }
@@ -82,7 +108,7 @@ buttons:
   - { label: Vol +,        action: "radar:VOLUP" }
   - { label: Mute voice,   action: "tts:mute" }
   - { label: GPS page,     action: "stats:0" }
-  - { label: Road page,    action: "stats:1" }
   - { label: Say status,   action: "ask:Give me a one-sentence status of the deck right now." }
-  - { label: Time,         action: "ask:What time is it, in one short sentence?" }
-  - { label: Deck net,     action: "sh:deck-net status 2>&1 | head -1" }
+  - { label: Nav repeat,   action: "nav:repeat" }
+  - { label: Nav stop,     action: "nav:stop" }
+  - { label: Nav home,     action: "nav:home" }

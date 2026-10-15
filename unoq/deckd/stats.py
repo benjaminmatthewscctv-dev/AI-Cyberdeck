@@ -16,7 +16,7 @@ own RX pin (gps_giga.*, the Road Scout board): distance between the two fixes, w
 import json, math, threading, time, urllib.error, urllib.request
 from radar import RadarModel
 
-PAGES, TILES = 4, 8
+PAGES, TILES = 5, 8
 LABEL_MAX, VALUE_MAX, TITLE_MAX = 15, 23, 15
 
 
