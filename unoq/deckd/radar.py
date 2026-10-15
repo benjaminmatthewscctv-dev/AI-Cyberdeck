@@ -7,13 +7,14 @@ The bridge (stats_sources.radar in config.yaml) can publish any JSON; whatever i
                  history (newest first)                                  - the same picture the web dashboard and deckctl see
   Y lines        Y,<key>,<value> to the GIGA, only what changed: band freq str dir alert age count mute mode src h0..h3
 
-Touch verbs from the GIGA (E,RADAR,<verb>):  MUTE toggles the mute flag (and POSTs to radar.mute_url when one is configured),
-TEST shows a simulated Ka alert for 12 s so the page can be checked without a detector, CLEAR empties the history.
+Touch verbs from the GIGA (E,RADAR,<verb>):  MUTE toggles the mute flag (and POSTs it to the bridge), TEST shows a simulated Ka
+alert for 12 s and asks the bridge to sound its tone, CLEAR empties the history, VOLUP / VOLDN move the bridge's alert volume by 10.
+The bridge is radar.bridge_url in config.yaml, or the stats_sources.radar.url with /status taken off; radar.mute_url overrides /mute.
 """
 import json, re, threading, time, urllib.request
 
 HISTORY = 4
-KEYS = ("band", "freq", "str", "dir", "alert", "age", "count", "mute", "mode", "src") + tuple("h%d" % i for i in range(HISTORY))
+KEYS = ("band", "freq", "str", "dir", "alert", "age", "count", "mute", "mode", "src", "vol") + tuple("h%d" % i for i in range(HISTORY))
 BANDS = {"X": "X", "K": "K", "KA": "Ka", "LASER": "Laser", "L": "Laser", "KU": "Ku", "POP": "POP"}
 
 
@@ -42,7 +43,7 @@ def normalize(get, prefix="radar"):
     if isinstance(alert, bool): alert = "ALERT" if alert else ""
     alert = str(alert or "").strip()
     return {"band": BANDS.get(band, band[:5]) if band else "", "freq_ghz": round(freq, 3) if freq is not None else None,
-            "strength": strength_pct(g("strength", "level", "signal", "bars", "rssi")),
+            "strength": int(max(0, min(100, _num(g("strength_pct")) or 0))) if g("strength_pct") is not None else strength_pct(g("strength", "level", "signal", "bars", "rssi")),
             "direction": str(g("direction", "dir") or "").strip().lower()[:6], "alert": alert[:40],
             "mode": str(g("mode") or "").strip()[:10], "muted": bool(g("muted", "mute") or False)}
 
@@ -51,7 +52,16 @@ class RadarModel:
     def __init__(self, cfg, state):
         self.cfg = cfg; self.state = state; self.lock = threading.Lock()
         self.history = []; self.count = 0; self.last_alert = 0.0; self.muted = False
-        self.test_until = 0.0; self._alert_key = None; self._day = time.strftime("%j")
+        self.test_until = 0.0; self._alert_key = None; self._day = time.strftime("%j"); self.volume = None
+
+    def bridge_url(self, path):
+        r = self.cfg.get("radar") or {}
+        if path == "/mute" and r.get("mute_url"): return str(r["mute_url"])
+        base = str(r.get("bridge_url") or "")
+        if not base:
+            u = str(((self.cfg.get("stats_sources") or {}).get("radar") or {}).get("url") or "")
+            base = u[:-len("/status")] if u.endswith("/status") else u
+        return base.rstrip("/") + path if base else ""
 
     # ---- the picture
     def view(self, now=None):
@@ -76,6 +86,11 @@ class RadarModel:
         elif key: self.last_alert = now
         self._alert_key = key
         v["muted"] = self.muted or v["muted"]
+        bv = get("radar.volume")
+        if bv is not None and self.volume is None:
+            try: self.volume = int(bv)
+            except (TypeError, ValueError): pass
+        v["volume"] = self.volume
         v.update({"source": source, "last_alert": self.last_alert, "count": self.count, "history": list(self.history)})
         return v
 
@@ -85,7 +100,8 @@ class RadarModel:
         d = {"band": view["band"] or "--", "freq": "%.3f" % view["freq_ghz"] if view["freq_ghz"] is not None else "--",
              "str": str(view["strength"]), "dir": view["direction"] or "--", "alert": view["alert"],
              "age": str(int(now - view["last_alert"])) if view["last_alert"] else "--", "count": str(view["count"]),
-             "mute": "1" if view["muted"] else "0", "mode": view["mode"] or "--", "src": view["source"]}
+             "mute": "1" if view["muted"] else "0", "mode": view["mode"] or "--", "src": view["source"],
+             "vol": str(view["volume"]) if view.get("volume") is not None else "--"}
         for i in range(HISTORY):
             if i < len(view["history"]):
                 h = view["history"][i]; d["h%d" % i] = "%s %s %d%% %ds ago" % (h["band"], "%.3f GHz" % h["freq_ghz"] if h["freq_ghz"] is not None else "", h["strength"], int(now - h["t"]))
@@ -95,7 +111,7 @@ class RadarModel:
 
     def tick(self):
         v = self.view()
-        self.state.set("radar_view", {k: v[k] for k in ("band", "freq_ghz", "strength", "direction", "alert", "mode", "muted", "source", "last_alert", "count")})
+        self.state.set("radar_view", {k: v[k] for k in ("band", "freq_ghz", "strength", "direction", "alert", "mode", "muted", "source", "last_alert", "count", "volume")})
         self.state.set("radar_view.history", [dict(h) for h in v["history"]])
         return v
 
@@ -104,10 +120,20 @@ class RadarModel:
         verb = (verb or "").strip().upper()
         if verb == "MUTE":
             self.muted = not self.muted
-            url = str((self.cfg.get("radar") or {}).get("mute_url") or "")
+            url = self.bridge_url("/mute")
             if url: threading.Thread(target=self._post, args=(url, {"muted": self.muted}), daemon=True).start()
             return "radar muted" if self.muted else "radar unmuted"
-        if verb == "TEST": self.test_until = time.time() + 12; return "radar test alert"
+        if verb == "TEST":
+            self.test_until = time.time() + 12
+            url = self.bridge_url("/test")
+            if url: threading.Thread(target=self._post, args=(url, {"band": "Ka"}), daemon=True).start()
+            return "radar test alert"
+        if verb in ("VOLUP", "VOLDN"):
+            url = self.bridge_url("/volume")
+            if not url: return "no radar bridge to set the volume on"
+            r = self._post(url, {"delta": 10 if verb == "VOLUP" else -10})
+            if r is None or "volume" not in r: return "radar bridge did not answer"
+            self.volume = int(r["volume"]); return "radar volume %d%%" % self.volume
         if verb == "CLEAR":
             with self.lock: self.history.clear()
             self.count = 0; self.last_alert = 0.0; self._alert_key = None; self.test_until = 0.0; return "radar history cleared"
@@ -117,5 +143,5 @@ class RadarModel:
     def _post(url, body):
         try:
             req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
-            urllib.request.urlopen(req, timeout=3).read()
-        except Exception: pass
+            with urllib.request.urlopen(req, timeout=3) as r: return json.loads(r.read() or b"{}")
+        except Exception: return None

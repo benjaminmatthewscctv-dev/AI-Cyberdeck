@@ -9,7 +9,8 @@
 //          "stats:"), fed by the UNO Q (sensors, its GPS, the AI) and the Pi 5 (roadwatch, radar). Swipe left/right to change
 //          page or tap a page dot, tap a tile to run the action deckd attached to it. This is the start page.
 //   RADAR  the radar detector: band, frequency, signal bar, direction, the alert banner and the last alerts (Y lines from deckd,
-//          fed by the radar bridge under radar.*). Buttons: MUTE, TEST ALERT (12 s simulated Ka), CLEAR -> E,RADAR,<verb>.
+//          fed by the radar bridge under radar.*). Buttons: VOL -, VOL +, MUTE, TEST (12 s simulated Ka + the bridge's tone),
+//          CLEAR -> E,RADAR,<VOLDN|VOLUP|MUTE|TEST|CLEAR>. The bridge's alert volume comes back as Y,vol,<0-100>.
 //   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
 //   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
 //   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply)
@@ -21,14 +22,14 @@
 //               G,<fix>,<lat>,<lon>,<alt_m>,<sats>,<knots>,<course>,<hhmmss>,<ddmmyy>     once per second
 //               V,START,<DICTATE|ASK>,<rate>   A,<base64 s16le pcm>   V,STOP
 //               E,BTN,<n>      E,TTS_STOP      E,PAGE,<name>      E,STATS,<page>  (swiped to a stats page)   E,TILE,<page>,<tile>  (tapped)
-//               E,RADAR,<MUTE|TEST|CLEAR>   a RADAR page button
+//               E,RADAR,<VOLDN|VOLUP|MUTE|TEST|CLEAR>   a RADAR page button
 //   Q -> GIGA   T,<text>            type text through the HID keyboard (\n \t \\ escapes)
 //               K,<usage>,<mods>    raw HID key (hex)          M,<dx>,<dy>,<buttons>,<wheel>   mouse
 //               S,<text>            status line                R,<text>   assistant reply shown on the VOICE page
 //               B,<n>,<label>       label of macro button n    P  keep-alive      ?  request hello
 //               X,<page>,T,<title>  title of stats page 0-3    X,<page>,<tile>,<label>,<value>   one tile (0-7); the value may hold
 //                                   commas, and a leading '!' '~' '^' colours it bad / warning / good
-//               Y,<key>,<value>     RADAR page field: band freq str(0-100) dir alert age count mute mode src(live|offline|none|test) h0..h3
+//               Y,<key>,<value>     RADAR page field: band freq str(0-100) dir alert age count mute mode src(live|offline|none|test) vol h0..h3
 //
 // GPS: GPS TX -> any hardware RX pin (0, 19, 17 or 15). The port and baud rate are found automatically; both NMEA text and
 // u-blox UBX binary are decoded. The current module is a u-blox sending UBX at 115200 on pin 0 (RX0).
@@ -43,7 +44,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.18"
+#define FW_VERSION   "0.19"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -379,16 +380,17 @@ static int tileAt(Pt p) { if (p.y < BAR_H + ST_HEAD) return -1; int i = p.x / (W
 // ---------------------------------------------------------------- radar page: Y lines from deckd (radar.py), three buttons back
 #define RD_HIST 4
 #define RD_BTN_H 84
-static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
+static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], vol[6], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
+#define RD_BTNS 5
 static int heldRadarBtn = -1;
 static bool radarFresh() { return radar.rxMs && millis() - radar.rxMs < 6000; }
-static const char *radarBtnLabel(int i) { return i == 0 ? (radar.mute ? "UNMUTE" : "MUTE") : i == 1 ? "TEST ALERT" : "CLEAR"; }
-static void radarBtnRect(int i, int *x, int *y, int *w, int *h) { *w = W / 3; *h = RD_BTN_H; *x = i * *w; *y = H - RD_BTN_H; }
+static const char *radarBtnLabel(int i) { return i == 0 ? "VOL -" : i == 1 ? "VOL +" : i == 2 ? (radar.mute ? "UNMUTE" : "MUTE") : i == 3 ? "TEST" : "CLEAR"; }
+static void radarBtnRect(int i, int *x, int *y, int *w, int *h) { *w = W / RD_BTNS; *h = RD_BTN_H; *x = i * *w; *y = H - RD_BTN_H; }
 static void drawRadarBtn(int i, bool pressed) {
-  int x, y, w, h; radarBtnRect(i, &x, &y, &w, &h);
-  uint16_t fill = pressed ? C_KEY_HI : (i == 0 && radar.mute) ? C_WARN : C_KEY;
+  int x, y, w, h; radarBtnRect(i, &x, &y, &w, &h); bool muteOn = i == 2 && radar.mute;
+  uint16_t fill = pressed ? C_KEY_HI : muteOn ? C_WARN : C_KEY;
   tft.fillRect(x, y, w, h, C_BG); tft.fillRoundRect(x + 6, y + 6, w - 12, h - 12, 12, fill);
-  textCentered(radarBtnLabel(i), x, y, w, h, &FreeSansBold12pt7b, (i == 0 && radar.mute && !pressed) ? C_BG : C_TEXT);
+  textCentered(radarBtnLabel(i), x, y, w, h, &FreeSansBold12pt7b, (muteOn && !pressed) ? C_BG : C_TEXT);
 }
 static void drawRadar() {
   tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
@@ -420,7 +422,8 @@ static void drawRadar() {
     if (rear) tft.fillTriangle(ax, ay + 14, ax - 16, ay - 10, ax + 16, ay - 10, dc); else tft.fillTriangle(ax, ay - 14, ax - 16, ay + 10, ax + 16, ay + 10, dc);
     const char *dt = front ? "FRONT" : rear ? "REAR" : (radar.dir[0] && strcmp(radar.dir, "--")) ? radar.dir : "direction --";
     textCentered(dt, 8, ay + 18, 292, 24, &FreeSans9pt7b, (front || rear) ? C_TEXT : C_DIM); }
-  { char b[40]; snprintf(b, sizeof b, "mode %s", radar.mode[0] ? radar.mode : "--"); textAt(b, 24, cy + ch - 14, &FreeSans9pt7b, C_DIM); }
+  { char b[48]; snprintf(b, sizeof b, "mode %s     vol %s%s", radar.mode[0] ? radar.mode : "--", radar.vol[0] ? radar.vol : "--", (radar.vol[0] && strcmp(radar.vol, "--")) ? "%" : "");
+    textAt(b, 24, cy + ch - 14, &FreeSans9pt7b, radar.mute ? C_WARN : C_DIM); }
   // signal card (right, top)
   int sx = 308, sw = W - 316, sh = 120;
   tft.fillRoundRect(sx, cy, sw, sh, 12, C_PANEL);
@@ -437,13 +440,13 @@ static void drawRadar() {
   bool any = false;
   for (int i = 0; i < RD_HIST; i++) if (radar.hist[i][0]) { any = true; textAt(radar.hist[i], sx + 16, ry + 50 + i * 24, &FreeSans9pt7b, i == 0 ? C_TEXT : C_DIM); }
   if (!any) textAt("nothing yet", sx + 16, ry + 50, &FreeSans9pt7b, C_DIM);
-  for (int i = 0; i < 3; i++) drawRadarBtn(i, heldRadarBtn == i);
+  for (int i = 0; i < RD_BTNS; i++) drawRadarBtn(i, heldRadarBtn == i);
   radar.dirty = false;
 }
 static void radarField(const char *k, const char *v) {
   radar.rxMs = millis(); radar.dirty = true;
   #define RDS(name, f) if (!strcmp(k, name)) { strncpy(radar.f, v, sizeof radar.f - 1); radar.f[sizeof radar.f - 1] = 0; return; }
-  RDS("band", band) RDS("freq", freq) RDS("dir", dir) RDS("alert", alert) RDS("mode", mode) RDS("src", src) RDS("age", age) RDS("count", count)
+  RDS("band", band) RDS("freq", freq) RDS("dir", dir) RDS("alert", alert) RDS("mode", mode) RDS("src", src) RDS("age", age) RDS("count", count) RDS("vol", vol)
   #undef RDS
   if (!strcmp(k, "str")) { radar.str = atoi(v); if (radar.str < 0) radar.str = 0; if (radar.str > 100) radar.str = 100; return; }
   if (!strcmp(k, "mute")) { radar.mute = atoi(v); return; }
@@ -700,7 +703,7 @@ static void setPage(Page p) {
 static void onDown(Pt p) {
   if (p.y < BAR_H) { int t = p.x / TAB_W; if (t < PG_COUNT && t != page) setPage((Page)t); return; }
   if (page == PG_RADAR) {
-    if (p.y >= H - RD_BTN_H) { heldRadarBtn = p.x / (W / 3); if (heldRadarBtn > 2) heldRadarBtn = 2; tft.startBuffering(); drawRadarBtn(heldRadarBtn, true); tft.endBuffering(); }
+    if (p.y >= H - RD_BTN_H) { heldRadarBtn = p.x / (W / RD_BTNS); if (heldRadarBtn >= RD_BTNS) heldRadarBtn = RD_BTNS - 1; tft.startBuffering(); drawRadarBtn(heldRadarBtn, true); tft.endBuffering(); }
     return;
   }
   if (page == PG_STATS) {
@@ -772,7 +775,7 @@ static void onUp() {
   }
   if (page == PG_RADAR && heldRadarBtn >= 0) {
     int b = heldRadarBtn; heldRadarBtn = -1; tft.startBuffering(); drawRadarBtn(b, false); tft.endBuffering();
-    if (held < 1500 && tTravel < 30) { static const char *verbs[3] = { "MUTE", "TEST", "CLEAR" }; char l[20]; snprintf(l, sizeof l, "E,RADAR,%s", verbs[b]); linkLine(l); }
+    if (held < 1500 && tTravel < 30) { static const char *verbs[RD_BTNS] = { "VOLDN", "VOLUP", "MUTE", "TEST", "CLEAR" }; char l[20]; snprintf(l, sizeof l, "E,RADAR,%s", verbs[b]); linkLine(l); }
   }
   if (page == PG_KEYS && heldRow >= 0) { tft.startBuffering(); drawKey(heldRow, heldKey, false); tft.endBuffering(); heldRow = heldKey = -1; }
   if (page == PG_PAD && padZone == 1 && held < 220 && tTravel < 12) { if (tMaxCount >= 2) hid.click(MOUSE_RIGHT); else hid.click(MOUSE_LEFT); }

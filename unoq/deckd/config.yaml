@@ -76,7 +76,8 @@ stats_rate: { period: 1.0 }
 # the alert, and the last alerts. Its MUTE button POSTs {"muted": true|false} to mute_url when the bridge has one; TEST shows a
 # 12 s simulated Ka alert; CLEAR empties the history. tools/sim_radar.py is a pretend bridge for checking the page without the detector.
 radar:
-  mute_url: ""
+  bridge_url: ""           # the radar bridge on the Pi 5 (pi/radar/radar_ingest.py), e.g. "http://deckhub:8097"; blank = derived from
+  mute_url: ""             #   stats_sources.radar.url. The deck's MUTE, TEST, VOL - / VOL + buttons go to it (/mute, /test, /volume).
 
 stats:
   - title: GPS

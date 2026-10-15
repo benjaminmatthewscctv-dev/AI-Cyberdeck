@@ -89,6 +89,7 @@ def test_radar_normalises_bridge_json_and_builds_lines():
     v = radar.normalize(st.get)
     assert v["band"] == "Ka" and v["freq_ghz"] == 34.7 and v["strength"] == 78 and v["direction"] == "front" and v["alert"] == "ALERT"
     assert radar.strength_pct(0.5) == 50 and radar.strength_pct(100) == 100 and radar.strength_pct(-75) == 50 and radar.strength_pct("x") == 0
+    sp = State(); sp.set("radar.strength", 6); sp.set("radar.strength_pct", 6); assert radar.normalize(sp.get)["strength"] == 6    # an explicit percentage is never rescaled
     cfg = {"stats_sources": {"radar": {"url": "http://bridge/status"}}}
     m = radar.RadarModel(cfg, st); st.set("radar.ok", True)
     view = m.tick()
@@ -103,6 +104,12 @@ def test_radar_normalises_bridge_json_and_builds_lines():
     assert m2.event("MUTE") == "radar muted" and m2.view()["muted"] is True and m2.event("MUTE") == "radar unmuted"
     assert m2.event("TEST") == "radar test alert" and m2.view()["band"] == "Ka" and m2.view()["source"] == "test"
     assert m2.event("CLEAR") == "radar history cleared" and m2.view()["count"] == 0 and m2.event("nope") == ""
+    assert m2.event("VOLUP") == "no radar bridge to set the volume on" and "Y,vol,--" in m2.lines(m2.view())[0]
+    m3 = radar.RadarModel({"stats_sources": {"radar": {"url": "http://bridge:8097/status"}}, "radar": {}}, State())
+    assert m3.bridge_url("/volume") == "http://bridge:8097/volume" and m3.bridge_url("/mute") == "http://bridge:8097/mute"
+    m4 = radar.RadarModel({"radar": {"bridge_url": "http://pi:1/", "mute_url": "http://other/m"}}, State())
+    assert m4.bridge_url("/test") == "http://pi:1/test" and m4.bridge_url("/mute") == "http://other/m"
+    st4 = State(); st4.set("radar.volume", 70); m5 = radar.RadarModel({"radar": {}}, st4); assert m5.view()["volume"] == 70 and "Y,vol,70" in m5.lines(m5.view())[0]
 
 
 def test_feed_sends_radar_lines_with_the_tiles():

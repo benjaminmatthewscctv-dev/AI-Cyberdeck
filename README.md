@@ -70,6 +70,14 @@ All paths and commands are in `config.yaml`.
   `stats_sources.radar.url` at it to check the page. Until a bridge is configured the page says so and the ROAD tiles show "--".
   STATS tiles show a status stripe (red / amber / green) on their left edge, big digits with a smaller unit, and the page dots at the
   top are tappable as well as swipeable.
+  **The real detector** is the Road Scout radar front end on a Nano ESP32 plugged into the Pi 5 (`~/deck/sketches/roadscout_esp32`
+  there). `pi/radar/radar_ingest.py` is the Pi's single reader of its JSON frames (alert / capture / drive logs under `~/radar_log`
+  and `~/radar_data`) and now also the bridge: `GET :8097/status` is what deckd polls (band, frequency, a strength percentage over the
+  per-band RSSI floor it learns while quiet, the alert, raw volts and counters), `GET /events` the last alerts. Alerts sound on the
+  Pi's Codec Zero speaker: each band has its own beep pattern (X 660 Hz, K 880, Ka 1320, laser a long 1760, untuned 740) from
+  `alert_start` to `alert_end`. The deck's **VOL -** / **VOL +** move the tone level (`POST /volume`, software gain, other audio
+  untouched, kept in `~/radar_data/.volume`), **MUTE** silences it (`POST /mute`), **TEST** also plays two seconds of the Ka tone
+  (`POST /test`). On the UNO Q, `~/.config/deckd/config.yaml` points `stats_sources.radar.url` at `http://deckhub:8097/status`.
 * **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
 * **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
   gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.
