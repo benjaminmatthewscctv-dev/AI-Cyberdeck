@@ -44,6 +44,9 @@
 #include "PluggableUSBHID.h"
 #include "USBMouseKeyboard.h"
 #include "types.h"
+// a USB host talking the protocol (the Pi 5 app) owns the control link: declared before net.h, which checks it
+static uint32_t serialHostMs = 0;
+static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
 #define FW_VERSION   "0.24"
@@ -68,8 +71,6 @@ DeckHID usbhid;
 // USB first (2026-10-15, the build where everything hangs off the Pi 5 "cyberdeck"): when a host on the USB-C serial port is
 // talking the protocol (its keep-alives arrive), every line goes there and the WiFi control link to deckd is left down; WiFi is
 // the fallback when no USB host has spoken for 10 s. The service link (frames, OTA) stays on WiFi either way.
-static uint32_t serialHostMs = 0;
-static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 static void linkLine(const char *line) { if (serialHostUp() && Serial) Serial.println(line); else if (netCtrlUp) netSend(line); else if (Serial) Serial.println(line); }
 class Input {
   uint8_t held = 0;
