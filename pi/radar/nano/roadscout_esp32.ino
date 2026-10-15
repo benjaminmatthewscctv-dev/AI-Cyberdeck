@@ -98,10 +98,17 @@ double parkMHz=4000.0;                 // where the LO sits when a slot has no r
 float marginV=0.10f;                   // threshold FLOOR (volts) - never alert below this
 float kSigma=6.0f;                      // CFAR: alert threshold = max(marginV, kSigma * per-band noise deviation)
 int   learnFrames=0;                    // >0 while (re)learning the floor; autosaves tuning to NVS when it hits 0
-const int RSSI_PERSIST=2, LASER_PERSIST=1, ALERT_END_FRAMES=3;
-float laserBase=0.12f; int laserPersist=0;
-float LASER_JUMP=0.30f;
-bool laserEn=false;   // OFF by default: the raw photodiode saturates on ambient/room light (no pulse-discrimination front end yet) -> `laser on` for road testing
+const int RSSI_PERSIST=2, LASER_PERSIST=2, ALERT_END_FRAMES=3;
+// LASER (2026-10-15, "laser2"): a lidar gun is a train of short IR pulses; sunlight and room light are a steady level. The decision
+// is the PULSE content of one sample window - the peak over the window's own mean, and how many samples sit above it - never the
+// level against a remembered baseline (the old rule: base 0.12 V, diode at 2 V in daylight -> "hit" on the first frame, and the
+// baseline was only allowed to learn while NOT hit, so it stayed latched at 100 % for as long as there was light).
+float laserBase=0.12f; int laserPersist=0;      // laserBase = ambient level, always tracked; reported, not the trigger
+float LASER_JUMP=0.30f;                         // pulse excursion over the window mean that counts
+const int LASER_MIN_PULSES=2;                   // samples above mean+LASER_JUMP in one window before it is a hit
+const int LASER_BLIND_RAW=3700;                 // window mean this close to the ADC ceiling = the diode is saturated by ambient light
+float laserAc=0; bool laserBlind=false;
+bool laserEn=false;   // OFF by default until the pulse rule is proven on the road (`laser on` / `laser off`, saved)
 bool  alertOn=false; uint32_t alertStart=0; char alertBand[8]="?"; char alertSrc[8]="-"; int clearRun=0; float alertPeak=0;
 float simRssi=0, simLaser=0; bool simOn=false;
 
@@ -124,13 +131,22 @@ static Burst burst(int pin, int ms, float ratio, float pulseThr){
   Burst b; b.mean=rawV(n?sum/n:0,ratio); b.mx=rawV(mx,ratio); b.pulses=pul; return b;
 }
 
+// the laser window keeps its samples (30 ms at 2.5 kHz = 75) so the pulse count can be taken against the window's OWN mean
+static Burst laserBurst(int pin,int ms,float ratio,float jump,int* rawMean){
+  static int s[160]; uint32_t t0=micros(), period=400, next=t0; int n=0;
+  while((micros()-t0) < (uint32_t)ms*1000 && n<160){ while((int32_t)(micros()-next)<0){} next+=period; s[n++]=analogRead(pin); }
+  long sum=0; int mx=0; for(int i=0;i<n;i++){ sum+=s[i]; if(s[i]>mx)mx=s[i]; }
+  int mean=n?(int)(sum/n):0; int thr=mean+(int)(jump/((VFS/4095.0f)*ratio)); int pul=0; for(int i=0;i<n;i++) if(s[i]>thr) pul++;
+  *rawMean=mean; Burst b; b.mean=rawV(mean,ratio); b.mx=rawV(mx,ratio); b.pulses=pul; return b;
+}
+
 static void emit(const char* band,bool lock,Burst&rs,Burst&ls,float af,float vt,bool alert,const char*src,const char*cls){
   if(jsonOn){
-    char js[320];
+    char js[400];
     snprintf(js,sizeof js,
      "{\"t\":%lu,\"band\":\"%s\",\"lock\":%d,\"synth\":%.1f,\"rssi_v\":%.3f,\"rssi_max_v\":%.3f,\"rssi_pulses\":%d,"
-     "\"laser_v\":%.3f,\"laser_max_v\":%.3f,\"af_v\":%.3f,\"vtune_v\":%.2f,\"alert\":%d,\"src\":\"%s\",\"class\":\"%s\"%s}",
-     (unsigned long)millis(),band,lock?1:0,pll.factual/1e6,rs.mean,rs.mx,rs.pulses,ls.mean,ls.mx,af,vt,alert?1:0,src,cls,simOn?",\"sim\":true":"");
+     "\"laser_v\":%.3f,\"laser_max_v\":%.3f,\"laser_pulses\":%d,\"laser_blind\":%d,\"af_v\":%.3f,\"vtune_v\":%.2f,\"alert\":%d,\"src\":\"%s\",\"class\":\"%s\"%s}",
+     (unsigned long)millis(),band,lock?1:0,pll.factual/1e6,rs.mean,rs.mx,rs.pulses,ls.mean,ls.mx,ls.pulses,laserBlind?1:0,af,vt,alert?1:0,src,cls,simOn?",\"sim\":true":"");
     Serial.println(js);
     if(wifiUp){ udp.beginPacket(udpIP,udpPort); udp.print(js); udp.endPacket(); }
   }
@@ -145,10 +161,10 @@ static void emitLine(const String& js){ Serial.println(js); if(wifiUp){ udp.begi
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
-    ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
+    ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
     ",\"alert\":"+String(alertOn?1:0)+",\"alert_band\":\""+String(alertBand)+"\",\"wifi_want\":"+String(wifiWant?1:0)+",\"wifi_up\":"+String(wifiUp?1:0)+
     ",\"ssid\":\""+String(wifiUp?WiFi.SSID():String(""))+"\",\"ip\":\""+String(wifiUp?WiFi.localIP().toString():String(""))+"\",\"rssi_dbm\":"+String(wifiUp?WiFi.RSSI():0)+
     ",\"nets\":[\""+String(ssid)+"\",\""+String(ssid2)+"\"],\"udp\":\""+udpIP.toString()+":"+String(udpPort)+"\",\"ble\":"+String(bleConn?1:0)+",\"heap\":"+String(ESP.getFreeHeap())+",\"bands\":[";
@@ -169,9 +185,9 @@ static void doFrame(){
 
   float pulseThr = (b.base>0?b.base:1.0f) + 0.20f;            // count only excursions above the floor
   Burst rs=burst(PIN_RSSI,100,DIV,pulseThr);
-  Burst ls=burst(PIN_LASER,20,DIV,LASER_JUMP);
+  int lsRaw=0; Burst ls=laserBurst(PIN_LASER,30,DIV,LASER_JUMP,&lsRaw);
   float af=readVcal(PIN_AF,1.0f), vt=readVcal(PIN_VTUNE,VTR);
-  if(simOn){ rs.mx+=simRssi; rs.mean+=simRssi*0.3f; ls.mx+=simLaser; }
+  if(simOn){ rs.mx+=simRssi; rs.mean+=simRssi*0.3f; ls.mx+=simLaser; if(simLaser>LASER_JUMP) ls.pulses+=LASER_MIN_PULSES+3; }
 
   // adaptive baselines (track when quiet)
   // CFAR on the frame PEAK: base = mean of rs.mx, dev = mean-abs-deviation of rs.mx
@@ -186,9 +202,10 @@ static void doFrame(){
   if(rssiHit) b.persist++; else b.persist=0;
   b.voteV = d;
 
-  float laserExcess = fabs(ls.mx - laserBase);
-  bool laserHit = laserExcess > LASER_JUMP;
-  if(!laserHit) laserBase += 0.05f*(ls.mean-laserBase);
+  laserBase += 0.05f*(ls.mean-laserBase);                          // ambient light level: always learns, never the trigger
+  laserAc = ls.mx - ls.mean;                                        // pulse excursion inside this window
+  laserBlind = lsRaw > LASER_BLIND_RAW;                             // saturated by ambient light: report it, do not alert
+  bool laserHit = !laserBlind && laserAc > LASER_JUMP && ls.pulses >= LASER_MIN_PULSES;
   if(laserHit) laserPersist++; else laserPersist=0;
 
   const char* src="-"; const char* cls="clear"; bool alert=false;
@@ -289,7 +306,7 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c.startsWith("floor ")){ marginV=c.substring(6).toFloat(); Serial.printf("floor=%.3f V\n",marginV); saveNVS(); }
   else if(c=="tune"){ int n=nBands>0?nBands:1; Serial.printf("kSigma=%.1f floor=%.3f laser=%d learn=%d\n",kSigma,marginV,laserEn,learnFrames);
     for(int i=0;i<n;i++){ float t=marginV; if(kSigma*bands[i].dev>t)t=kSigma*bands[i].dev; Serial.printf(" [%d]%s base=%.3f dev=%.3f thr=%.3f\n",i,bands[i].name[0]?bands[i].name:"untuned",bands[i].base,bands[i].dev,t); } }
-  else if(c=="laser on"){ laserEn=true; saveNVS(); Serial.println("laser ON"); }
+  else if(c=="laser on"){ laserEn=true; saveNVS(); Serial.println("laser ON (pulse rule: peak over window mean > LASER_JUMP with >=2 samples, 2 frames; 'blinded' when saturated)"); }
   else if(c=="laser off"){ laserEn=false; saveNVS(); Serial.println("laser OFF"); }
   else if(c.startsWith("sim rssi ")){ simRssi=c.substring(9).toFloat(); simOn=true; Serial.printf("sim rssi %.2f\n",simRssi); }
   else if(c.startsWith("sim laser ")){ simLaser=c.substring(10).toFloat(); simOn=true; Serial.printf("sim laser %.2f\n",simLaser); }

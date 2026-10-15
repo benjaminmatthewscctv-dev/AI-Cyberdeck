@@ -353,9 +353,16 @@ class Deck:
                     except Exception as e: return self._json(503, {"ok": False, "error": str(e)[:100]})
                 self._json(404, {"error": "GET / /state /nav /gev/view /gev/tools; POST /action {verb} | /ask {text} | /nav/go {to} | /nav/stop | /gev/tool {name, arguments}"})
             def do_POST(self):
-                n = int(self.headers.get("Content-Length") or 0)
-                try: body = json.loads(self.rfile.read(n) or b"{}")
+                n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n) if n else b""
+                try: body = json.loads(raw or b"{}")
                 except ValueError: body = {}
+                if not isinstance(body, dict): body = {}
+                # a destination may also come as ?to=... or as a plain-text body (PowerShell strips the quotes out of JSON)
+                import urllib.parse as _up
+                qs = _up.parse_qs(_up.urlsplit(self.path).query)
+                for k in ("to", "text", "lat", "lon", "label", "verb", "name"):
+                    if k in qs and k not in body: body[k] = qs[k][0]
+                if raw and not body and self.path.startswith(("/nav/go", "/ask")): body = {"to" if self.path.startswith("/nav/go") else "text": raw.decode("utf-8", "ignore").strip().strip('"')}
                 if self.path.startswith("/action"):
                     verb = str(body.get("verb") or "").upper()
                     if verb in ("VOLUP", "VOLDN", "MUTE", "TEST", "FALSE", "CLEAR"): return self._json(200, {"ok": True, "message": deck.stats.radar.event(verb)})

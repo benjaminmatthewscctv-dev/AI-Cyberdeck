@@ -182,7 +182,7 @@ async function pollRad() {
       kv('synth lock', g.lock != null ? (g.lock ? 'locked' : 'unlocked') : (lf.lock != null ? (lf.lock ? 'locked' : 'unlocked') : '--'), (g.lock ?? lf.lock) ? 'good' : 'warn'),
       kv('RSSI now', lf.rssi_v != null ? `${lf.rssi_v} V (max ${lf.rssi_max_v})` : '--'),
       kv('threshold', g.k_sigma != null ? `k ${g.k_sigma}, floor ${g.margin_v} V${g.learn ? ', learning ' + g.learn : ''}` : '--'),
-      kv('laser', g.laser_en != null ? (g.laser_en ? `on, base ${g.laser_base} V` : 'off') : '--', g.laser_en ? 'good' : ''),
+      kv('laser', g.laser_en != null ? (g.laser_en ? (g.laser_blind ? `on, BLINDED (ambient ${g.laser_base} V)` : `on, ambient ${g.laser_base} V, pulse ${g.laser_ac != null ? g.laser_ac : '--'} V`) : `off (ambient ${g.laser_base} V)`) : '--', g.laser_blind ? 'warn' : g.laser_en ? 'good' : ''),
       kv('alert', g.alert ? `ON ${g.alert_band}` : (lf.alert ? 'ON' : 'no'), (g.alert || lf.alert) ? 'bad' : ''),
       kv('uptime / heap', g.up_s != null ? `${Math.round(g.up_s / 60)} min, ${Math.round((g.heap || 0) / 1024)} kB` : (hb.up_s != null ? `${Math.round(hb.up_s / 60)} min` : '--')),
       kv('heartbeat', d.heartbeat_age_s != null ? `${d.heartbeat_age_s}s ago` : 'none yet', d.heartbeat_age_s != null && d.heartbeat_age_s < 45 ? 'good' : ''),
