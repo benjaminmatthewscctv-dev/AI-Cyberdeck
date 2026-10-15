@@ -163,7 +163,7 @@ static void emitLine(const String& js){ Serial.println(js); if(wifiUp){ udp.begi
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
@@ -296,9 +296,18 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c.startsWith("f ")){ tuneTo(c.substring(2).toFloat()); Serial.printf("tune %.1f lock=%d\n",pll.factual/1e6,bus.locked()); }
   else if(c.startsWith("park ")){ parkMHz=c.substring(5).toFloat(); tuneTo(parkMHz); Serial.printf("park %.0f\n",parkMHz); }
   else if(c.startsWith("sweep ")){ float a,b,s; sscanf(c.c_str(),"sweep %f %f %f",&a,&b,&s); if(s<1)s=25;
-    for(float m=a;m<=b;m+=s){ tuneTo(m); delay(15); float rv=readVcal(PIN_RSSI,DIV); Serial.printf("%.0f MHz lock=%d RSSI=%.3f\n",m,bus.locked(),rv);} }
+    // BAND CALIBRATION (2026-10-15): park the LO on each step and take the frame PEAK (a 40 ms burst, like a real frame - a CW/FMCW
+    // source such as a 24 GHz presence sensor shows as a raised peak); every step and the best step go out as JSON events on serial
+    // AND UDP so the deck can run the sweep with Rad at the windshield and read the answer from the bridge's event log.
+    float bestM=0,bestV=-1,sum=0; int n=0; sweepAuto=false;
+    for(float m=a;m<=b;m+=s){ tuneTo(m); delay(15); Burst sv=burst(PIN_RSSI,40,DIV,9.9f); sum+=sv.mx; n++;
+      if(sv.mx>bestV){bestV=sv.mx;bestM=m;}
+      emitLine(String("{\"event\":\"sweep\",\"mhz\":")+String(m,0)+",\"lock\":"+String(bus.locked()?1:0)+",\"rssi\":"+String(sv.mean,3)+",\"peak\":"+String(sv.mx,3)+"}"); }
+    emitLine(String("{\"event\":\"sweep_done\",\"from\":")+String(a,0)+",\"to\":"+String(b,0)+",\"step\":"+String(s,0)+",\"best_mhz\":"+String(bestM,0)+",\"best_peak\":"+String(bestV,3)+",\"mean_peak\":"+String(n?sum/n:0,3)+"}");
+    sweepAuto=true; }
   else if(c.startsWith("sf ")){ int sl; float mhz; char nm[8]={0}; sscanf(c.c_str(),"sf %d %f %7s",&sl,&mhz,nm);
-    if(sl>=0&&sl<MAX_BANDS){ if(sl>=nBands)nBands=sl+1; bands[sl]={}; strncpy(bands[sl].name,nm[0]?nm:"?",7); bands[sl].freqMHz=mhz; Serial.printf("slot %d = %.1f MHz %s\n",sl,mhz,bands[sl].name);} }
+    if(sl>=0&&sl<MAX_BANDS){ if(sl>=nBands)nBands=sl+1; bands[sl]={}; strncpy(bands[sl].name,nm[0]?nm:"?",7); bands[sl].freqMHz=mhz; Serial.printf("slot %d = %.1f MHz %s\n",sl,mhz,bands[sl].name);
+      emitLine(String("{\"event\":\"slot\",\"slot\":")+String(sl)+",\"mhz\":"+String(mhz,1)+",\"name\":\""+String(bands[sl].name)+"\"}"); } }
   else if(c.startsWith("s ")){ int sl,bits; unsigned long hex; char nm[8]={0}; sscanf(c.c_str(),"s %d %lx %d %7s",&sl,&hex,&bits,nm);
     if(sl>=0&&sl<MAX_BANDS){ if(sl>=nBands)nBands=sl+1; bands[sl]={}; strncpy(bands[sl].name,nm[0]?nm:"?",7); bands[sl].rawWord=hex; bands[sl].bits=bits; Serial.printf("slot %d raw=0x%lx bits=%d %s\n",sl,hex,bits,bands[sl].name);} }
   else if(c.startsWith("del ")){ int sl=c.substring(4).toInt(); if(sl>=0&&sl<nBands){ for(int i=sl;i<nBands-1;i++)bands[i]=bands[i+1]; nBands--; Serial.printf("deleted %d\n",sl);} }
