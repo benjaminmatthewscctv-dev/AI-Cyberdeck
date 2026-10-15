@@ -152,7 +152,7 @@ ai:
       system: "You are the assistant of a handheld cyberdeck used for field work: testing equipment on site, running the owner's tools and projects. Be concise and practical; replies are shown on a small screen and spoken aloud. /no_think"
     # --- BIMO: the household companion's model and personality, through the deck (see "bimo:" below for the feed back to him)
     bimo:
-      endpoint: "http://100.101.188.108:11434"   # the home PC over Tailscale: the same address at home and in the field
+      endpoint: "http://100.101.188.108:8121"    # BIMO's mind on the home PC (E:\HOME-LLM\mind, Tailscale): his model + shared memory + agents
       model: "qwen3.5:9b"
       fallback: home
       max_tokens: 320
@@ -199,7 +199,7 @@ voice:
   dictate_append: " "                     # typed after each dictated phrase
 
 bimo:                        # feed the deck's conversations back to BIMO (unoq/deckd/bimo.py)
-  brain_url: "http://100.81.177.23:8092"  # his brain on his Pi (Tailscale); POST /deck/exchange -> his conversation memory + ~/bimo/data/deck_exchanges.jsonl
+  brain_url: "http://100.101.188.108:8121"  # BIMO's mind on the home PC: POST /deck/exchange -> shared memory, mirrored to his Pi's /deck/exchange
   feed: true
   token: ""                 # X-BiMo-Token for his services (webguard.issue("deck", days) on his Pi) - set it in ~/.config/deckd/config.yaml, never here
   speaker: Ben
