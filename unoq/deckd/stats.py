@@ -13,7 +13,7 @@ The RADAR page of the display is fed from the same radar.* values by radar.py (Y
 Two receivers are cross-referenced under xref.*: the UNO Q's u-blox (gps.*, from the worker) and whatever GPS hangs off the GIGA's
 own RX pin (gps_giga.*, the Road Scout board): distance between the two fixes, which one has a fix, satellites of each.
 """
-import json, math, threading, time, urllib.request
+import json, math, threading, time, urllib.error, urllib.request
 from radar import RadarModel
 
 PAGES, TILES = 4, 8
@@ -121,19 +121,39 @@ class StatsFeed(threading.Thread):
         self.radar = RadarModel(cfg, state); self.radar_sent = None       # the RADAR page: Y lines, same resend rule as the tiles
         self.radar_view = self.radar.view()
 
+    def radar_bases(self):
+        """where the radar bridge may be, best first: the address that worked last, the one its beacon came from (the boards
+        share a network even when the Tailscale name does not resolve), then the configured URL's base, then DeckNet's Pi"""
+        cfg_url = str(((self.cfg.get("stats_sources") or {}).get("radar") or {}).get("url") or "")
+        cfg_base = cfg_url[:-len("/status")] if cfg_url.endswith("/status") else cfg_url.rstrip("/")
+        fresh = time.time() - float(self.state.get("radar.beacon_at") or 0) < 30
+        out = []
+        for b in (self.state.get("radar.base"), self.state.get("radar.beacon") if fresh else None, cfg_base, "http://10.42.0.1:8097"):
+            if b and b not in out: out.append(b)
+        return out
+
     def pull_sources(self):
         now = time.time()
         for name, src in (self.cfg.get("stats_sources") or {}).items():
             url = str(src.get("url") or "")
             if not url or now < self._due.get(name, 0): continue
             self._due[name] = now + float(src.get("every", 2))
-            try:
-                req = urllib.request.Request(url, headers={"X-Deck-Token": str(src.get("token") or "")} if src.get("token") else {})
-                with urllib.request.urlopen(req, timeout=float(src.get("timeout", 3))) as r: d = json.load(r)
-                for k, v in flatten(d, name).items(): self.state.set(k, v)
-                self.state.set(name + ".ok", True); self.state.set(name + ".at", now); self.state.set(name + ".error", "")
-            except Exception as ex:
-                self.state.set(name + ".ok", False); self.state.set(name + ".error", str(ex)[:60])
+            urls = [b + "/status" for b in self.radar_bases()] if name == "radar" else [url]
+            err = ""
+            for u in urls:
+                try:
+                    req = urllib.request.Request(u, headers={"X-Deck-Token": str(src.get("token") or "")} if src.get("token") else {})
+                    with urllib.request.urlopen(req, timeout=float(src.get("timeout", 3))) as r: d = json.load(r)
+                    for k, v in flatten(d, name).items(): self.state.set(k, v)
+                    self.state.set(name + ".ok", True); self.state.set(name + ".at", now); self.state.set(name + ".error", "")
+                    if name == "radar": self.state.set("radar.base", u[:-len("/status")]); self.state.set("radar.detector_silent", False)
+                    err = ""; break
+                except urllib.error.HTTPError as ex:                        # the bridge answered (503 = the detector is silent): keep its address
+                    err = "bridge: %s" % ex.code
+                    if name == "radar": self.state.set("radar.base", u[:-len("/status")]); self.state.set("radar.detector_silent", ex.code == 503)
+                    break
+                except Exception as ex: err = str(ex)[:60]
+            if err: self.state.set(name + ".ok", False); self.state.set(name + ".error", err)
 
     def cross_reference(self):
         self.state.update("xref", xref(self.state.get("gps", {}) or {}, self.state.get("gps_giga", {}) or {}))

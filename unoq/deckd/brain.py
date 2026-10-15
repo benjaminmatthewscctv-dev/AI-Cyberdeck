@@ -169,6 +169,7 @@ class Voice:
 
     def _play(self, path):
         url = str(self.cfg["voice"].get("play_url") or "")
+        if url and self.state.get("radar.base"): url = str(self.state.get("radar.base")).rstrip("/") + "/play"   # the bridge address that answered last
         if url:                                                              # the Pi 5's speaker (the radar bridge's /play): its mixer is the deck's one volume
             try:
                 with open(path, "rb") as f: wav = f.read()

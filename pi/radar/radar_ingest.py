@@ -489,6 +489,22 @@ def relay_tcp(port):
             logline("ingest.log", "%s relay: deckd unreachable for %s (%s)" % (ts(), addr[0], e)); c.close()
 
 import socket
+def bridge_beacon():
+    """deckd finds this bridge by address on whatever network both boards share (the Tailscale name fails when Tailscale is
+    down in the field): BRIDGE,<port> on UDP 47800, the port deckd already listens to for its own discovery"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    msg = ("BRIDGE,%d" % BRIDGE_PORT).encode()
+    while True:
+        targets = {"255.255.255.255"}
+        try:
+            for line in subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True, timeout=3).stdout.splitlines():
+                if " brd " in line: targets.add(line.split(" brd ")[1].split()[0])
+        except Exception: pass
+        for t in targets:
+            try: s.sendto(msg, (t, 47800))
+            except OSError: pass
+        time.sleep(2.0)
+threading.Thread(target=bridge_beacon, daemon=True).start()
 threading.Thread(target=relay_udp, daemon=True).start()
 for _p in RELAY_PORTS: threading.Thread(target=relay_tcp, args=(_p,), daemon=True).start()
 threading.Thread(target=udp_frames, daemon=True).start()

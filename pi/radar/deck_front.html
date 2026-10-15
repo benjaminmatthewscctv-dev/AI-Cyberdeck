@@ -113,7 +113,7 @@ function drawStats() {
 }
 function drawRadar() {
   const r = radar || {}; const alerting = !!r.alert; const src = r.source || 'none';
-  $('rsrc').textContent = src === 'none' ? 'no radar bridge configured' : src === 'offline' ? 'bridge offline' : src === 'test' ? 'TEST alert' : 'live';
+  $('rsrc').textContent = src === 'none' ? 'no radar bridge configured' : src === 'offline' ? 'bridge offline' : src === 'silent' ? 'detector silent' : src === 'test' ? 'TEST alert' : 'live';
   $('rsrc').style.color = src === 'live' ? (alerting ? 'var(--bad)' : 'var(--ok)') : 'var(--warn)';
   const b = $('banner'); b.className = 'banner' + (alerting ? ' alert' : '');
   b.textContent = alerting ? 'ALERT   ' + r.alert : (r.count ? `no alert   -   ${r.count} today` : 'no alert');

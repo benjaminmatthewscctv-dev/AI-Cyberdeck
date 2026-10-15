@@ -398,12 +398,12 @@ static void drawRadarBtn(int i, bool pressed) {
 }
 static void drawRadar() {
   tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
-  bool live = radarFresh() && strcmp(radar.src, "offline") && strcmp(radar.src, "none");
+  bool live = radarFresh() && strcmp(radar.src, "offline") && strcmp(radar.src, "none") && strcmp(radar.src, "silent");
   bool alerting = radar.alert[0] != 0;
   // header
   textAt("RADAR", 14, BAR_H + 22, &FreeSansBold12pt7b, C_ACC); tft.fillRect(14, BAR_H + 27, 74, 2, C_ACC);
   const char *st = !radarFresh() ? (netCtrlUp ? "waiting for deckd" : "no deckd link") : !strcmp(radar.src, "none") ? "no radar bridge configured" :
-                   !strcmp(radar.src, "offline") ? "bridge offline" : !strcmp(radar.src, "test") ? "TEST alert" : "live";
+                   !strcmp(radar.src, "offline") ? "bridge offline" : !strcmp(radar.src, "silent") ? "detector silent" : !strcmp(radar.src, "test") ? "TEST alert" : "live";
   uint16_t sc = live ? (alerting ? C_BAD : C_OK) : C_WARN;
   tft.fillCircle(W - 230, BAR_H + 15, 5, sc); textAt(st, W - 218, BAR_H + 21, &FreeSans9pt7b, sc);
   // alert banner

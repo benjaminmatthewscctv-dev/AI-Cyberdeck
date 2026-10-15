@@ -57,7 +57,7 @@ class RadarModel:
     def bridge_url(self, path):
         r = self.cfg.get("radar") or {}
         if path == "/mute" and r.get("mute_url"): return str(r["mute_url"])
-        base = str(r.get("bridge_url") or "")
+        base = str(self.state.get("radar.base") or r.get("bridge_url") or "")   # the address that answered last wins over the config
         if not base:
             u = str(((self.cfg.get("stats_sources") or {}).get("radar") or {}).get("url") or "")
             base = u[:-len("/status")] if u.endswith("/status") else u
@@ -74,7 +74,7 @@ class RadarModel:
             v.update({"band": "Ka", "freq_ghz": 34.7, "strength": min(100, 40 + int((self.test_until - now) * 5)), "direction": "front",
                       "alert": "TEST Ka 34.7 GHz", "mode": v["mode"] or "test"}); source = "test"
         elif not configured: source = "none"
-        elif get("radar.ok") is False: source = "offline"
+        elif get("radar.ok") is False: source = "silent" if get("radar.detector_silent") else "offline"   # silent = bridge up, no frames from the Nano
         else: source = "live"
         if time.strftime("%j") != self._day: self._day = time.strftime("%j"); self.count = 0
         key = (v["band"], v["freq_ghz"]) if v["alert"] or (v["band"] and v["strength"] > 0) else None

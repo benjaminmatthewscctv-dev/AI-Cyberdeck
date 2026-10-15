@@ -66,6 +66,9 @@ class NetServer:
                 try:
                     data, addr = lst.recvfrom(64)
                     if data.startswith(b"DECK?"): lst.sendto(msg, addr); self.state.set("links.probe", "answered %s" % addr[0])
+                    elif data.startswith(b"BRIDGE,"):                      # the Pi's radar bridge announcing itself: use it by address
+                        try: self.state.set("radar.beacon", "http://%s:%d" % (addr[0], int(data.decode().split(",")[1]))); self.state.set("radar.beacon_at", time.time())
+                        except (ValueError, IndexError): pass
                 except socket.timeout: break
                 except OSError: break
             if lst is None: time.sleep(1.0)
