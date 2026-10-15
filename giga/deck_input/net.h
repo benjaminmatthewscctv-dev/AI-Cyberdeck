@@ -1,5 +1,11 @@
-// WiFi transport. A background thread joins one of the networks in arduino_secrets.h, finds deckd on the UNO Q (UDP beacon or the
-// fixed DECK_HOST), and keeps two TCP connections open:
+// WiFi transport. A background thread joins one of the networks in arduino_secrets.h, finds deckd on the UNO Q, and keeps two TCP
+// connections open. Finding deckd works on any network the GIGA can join - home WiFi, the phone's hotspot, a hotel network - in
+// this order, so a changed address never needs a reflash (2026-10-15):
+//   1. DECK_HOST when set (a fixed address)          2. deckd's UDP beacon on 47800 (one a second, broadcast)
+//   3. the GIGA's own "DECK?" probe, broadcast every 2 s - deckd answers it unicast, which gets through access points that
+//      swallow broadcasts            4. the address that worked last time          5. the DECK_HOSTS list from arduino_secrets.h
+//   6. a sweep of the GIGA's own /24 on the control port (a few hosts per pass, ~40 s for the whole subnet) when nothing else has
+//      answered for 20 s. The INFO page's WiFi line says which step it is on.
 //   control  - the same line protocol as on USB serial, plus "I,..." input events that deckd injects into Linux through uinput
 //   service  - deckd sends "F<len>\n" + a JPEG; the thread forwards it to the DiaGauge on the USB-A host port and answers ".\n"
 //              "T\n" turns the connection into a transparent tunnel to the gauge's serial port (remote deck.py, gauge firmware update)
@@ -60,6 +66,12 @@ static WiFiClient ctrlClient; static SvcSock dispClient;
 static WiFiUDP beacon;
 static GaugeHost gaugeHost;
 static IPAddress deckAddr; static uint16_t deckCtrlPort = 0, deckDispPort = 0; static bool deckKnown = false;
+static IPAddress lastGood; static bool lastGoodValid = false;        // the deckd address that answered last (survives a dropped link)
+static uint32_t unlinkedSince = 0, lastProbe = 0, lastCand = 0; static int candIdx = 0, sweepIdx = 0;
+#ifndef DECK_HOSTS
+#define DECK_HOSTS
+#endif
+static const char *const deckHosts[] = { DECK_HOSTS "" };            // optional addresses to try, from arduino_secrets.h (trailing "" ends the list)
 static uint8_t frameBuf[FRAME_MAX];                                // internal RAM on purpose: the external SDRAM is shared with the display and corrupted transfers
 static rtos::Thread netThread(osPriorityNormal, 32 * 1024, NULL, "net");
 
@@ -85,16 +97,54 @@ static bool netJoin() {
   return false;
 }
 
+static bool deckAnswers(IPAddress ip, int timeoutMs) {                // a quick TCP knock on deckd's control port
+  char a[20]; snprintf(a, sizeof a, "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+  TCPSocket s; if (s.open(WiFi.getNetwork()) != NSAPI_ERROR_OK) return false;
+  s.set_timeout(timeoutMs); bool ok = s.connect(SocketAddress(a, DECK_CTRL_PORT)) == NSAPI_ERROR_OK; s.close();
+  return ok;
+}
+static void deckFound(IPAddress ip, int cp, int dp) {
+  deckAddr = ip; deckCtrlPort = cp; deckDispPort = dp; deckKnown = true; lastGood = ip; lastGoodValid = true; sweepIdx = 0;
+  snprintf(netInfo.host, sizeof netInfo.host, "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+}
+static void netProbe() {                                              // "DECK?" to the whole network: deckd replies to the sender
+  IPAddress ip = WiFi.localIP(), mask = WiFi.subnetMask(); IPAddress bcast(ip[0] | ~mask[0], ip[1] | ~mask[1], ip[2] | ~mask[2], ip[3] | ~mask[3]);
+  const char *q = "DECK?";
+  beacon.beginPacket(IPAddress(255, 255, 255, 255), BEACON_PORT); beacon.write((const uint8_t *)q, 5); beacon.endPacket();
+  beacon.beginPacket(bcast, BEACON_PORT); beacon.write((const uint8_t *)q, 5); beacon.endPacket();
+}
 static void netFindDeck() {
   static const char fixed[] = DECK_HOST;
-  if (fixed[0] && deckAddr.fromString(fixed)) { deckCtrlPort = DECK_CTRL_PORT; deckDispPort = DECK_CTRL_PORT + 1; deckKnown = true; }
-  else {
-    if (beacon.parsePacket() <= 0) return;
-    char b[64]; int n = beacon.read(b, sizeof b - 1); if (n <= 0) return; b[n] = 0;
-    int cp = 0, dp = 0;
-    if (sscanf(b, "DECKD,%d,%d", &cp, &dp) == 2) { deckAddr = beacon.remoteIP(); deckCtrlPort = cp; deckDispPort = dp; deckKnown = true; }
+  if (fixed[0] && deckAddr.fromString(fixed)) { deckCtrlPort = DECK_CTRL_PORT; deckDispPort = DECK_CTRL_PORT + 1; deckKnown = true; snprintf(netInfo.host, sizeof netInfo.host, "%s", fixed); return; }
+  if (!unlinkedSince) unlinkedSince = millis();
+  // 2. the beacon, or deckd's answer to our probe
+  if (beacon.parsePacket() > 0) {
+    char b[64]; int n = beacon.read(b, sizeof b - 1); if (n > 0) { b[n] = 0; int cp = 0, dp = 0;
+      if (sscanf(b, "DECKD,%d,%d", &cp, &dp) == 2) { deckFound(beacon.remoteIP(), cp, dp); return; } }
   }
-  if (deckKnown) snprintf(netInfo.host, sizeof netInfo.host, "%d.%d.%d.%d", deckAddr[0], deckAddr[1], deckAddr[2], deckAddr[3]);
+  uint32_t now = millis();
+  if (now - lastProbe > 2000) { lastProbe = now; netProbe(); strcpy(netInfo.note, "looking for deckd (beacon + probe)"); }
+  if (now - lastCand < 1500) return;                                   // one knock per pass, so the thread stays responsive
+  lastCand = now;
+  // 4. the address that worked last time
+  if (lastGoodValid && (candIdx % 3) == 0 && deckAnswers(lastGood, 400)) { deckFound(lastGood, DECK_CTRL_PORT, DECK_CTRL_PORT + 1); return; }
+  // 5. the configured list
+  int nHosts = 0; while (deckHosts[nHosts][0]) nHosts++;
+  if (nHosts) {
+    IPAddress h; const char *name = deckHosts[candIdx % nHosts];
+    if (h.fromString(name) && deckAnswers(h, 400)) { deckFound(h, DECK_CTRL_PORT, DECK_CTRL_PORT + 1); return; }
+  }
+  candIdx++;
+  // 6. the subnet sweep, after 20 s with no answer
+  if (now - unlinkedSince > 20000) {
+    IPAddress me = WiFi.localIP();
+    for (int k = 0; k < 6; k++) {
+      sweepIdx = sweepIdx % 254 + 1; IPAddress h(me[0], me[1], me[2], sweepIdx);
+      if (h == me) continue;
+      snprintf(netInfo.note, sizeof netInfo.note, "searching the network for deckd %d/254", sweepIdx);
+      if (deckAnswers(h, 150)) { deckFound(h, DECK_CTRL_PORT, DECK_CTRL_PORT + 1); return; }
+    }
+  }
 }
 
 static bool readExact(SvcSock &c, uint8_t *dst, uint32_t len, uint32_t timeoutMs) {
@@ -197,8 +247,8 @@ static void netTask() {
       lastTry = millis();
       if (!netCtrlUp) {
         ctrlClient.stop();
-        if (ctrlClient.connect(deckAddr, deckCtrlPort)) { ctrlClient.print("HELLO," DECK_TOKEN ",ctrl\n"); netCtrlUp = true; strcpy(netInfo.note, "linked over WiFi"); }
-        else { deckKnown = false; strcpy(netInfo.note, "deckd not answering"); }
+        if (ctrlClient.connect(deckAddr, deckCtrlPort)) { ctrlClient.print("HELLO," DECK_TOKEN ",ctrl\n"); netCtrlUp = true; unlinkedSince = 0; strcpy(netInfo.note, "linked over WiFi"); }
+        else { deckKnown = false; unlinkedSince = millis(); strcpy(netInfo.note, "deckd not answering"); }
       }
       if (deckKnown && !dispClient.connected()) {
         dispClient.stop();

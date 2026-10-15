@@ -2,7 +2,7 @@
   control (port N)    line protocol, the same as over USB serial, plus  I,K / I,M / I,C / I,D  input events -> uinput
   service (port N+1)  deckd -> GIGA:  F<len> + JPEG (forwarded to the gauge),  T (transparent tunnel to the gauge),  O<len>,<crc> + .bin (GIGA OTA)
 Both connections must start with  HELLO,<token>,<ctrl|service>. With an empty net.token the listener stays off."""
-import socket, threading, time, hmac, zlib
+import socket, threading, time, hmac, zlib, subprocess
 
 
 def _quickack(sock):
@@ -39,13 +39,36 @@ class NetServer:
         threading.Thread(target=self._beacon, daemon=True).start()
         self.state.set("links.net", "listening")
 
+    def _broadcasts(self):
+        """255.255.255.255 plus every interface's own broadcast address (a hotspot may drop the limited broadcast)"""
+        out = {"255.255.255.255"}
+        try:
+            for line in subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True, timeout=3).stdout.splitlines():
+                if " brd " in line: out.add(line.split(" brd ")[1].split()[0])
+        except Exception: pass
+        return out
+
     def _beacon(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         msg = ("DECKD,%d,%d" % (self.port, self.port + 1)).encode()
+        # the GIGA's "DECK?" probe is answered straight back to the sender: unicast gets through access points that swallow broadcasts
+        try:
+            lst = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); lst.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); lst.bind(("0.0.0.0", 47800)); lst.settimeout(1.0)
+        except OSError as e: lst = None; self.state.set("links.probe", "off: %s" % e)
+        targets, refreshed = set(), 0
         while True:
-            try: s.sendto(msg, ("255.255.255.255", 47800))
-            except OSError: pass
-            time.sleep(1.0)
+            if time.time() - refreshed > 30: targets = self._broadcasts(); refreshed = time.time()
+            for t in targets:
+                try: s.sendto(msg, (t, 47800))
+                except OSError: pass
+            t0 = time.time()
+            while lst is not None and time.time() - t0 < 1.0:
+                try:
+                    data, addr = lst.recvfrom(64)
+                    if data.startswith(b"DECK?"): lst.sendto(msg, addr); self.state.set("links.probe", "answered %s" % addr[0])
+                except socket.timeout: break
+                except OSError: break
+            if lst is None: time.sleep(1.0)
 
     def _accept(self, srv, handler):
         while True:

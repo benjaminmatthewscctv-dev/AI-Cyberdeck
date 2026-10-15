@@ -24,7 +24,12 @@ attached dead - a **powered** hub is required, and it also keeps the UNO Q itsel
 reports no alternate modes, so there is no DisplayPort output on this board.
 
 
-The GIGA finds deckd by UDP broadcast and opens two TCP connections to it:
+The GIGA finds deckd on whatever network it is on - home WiFi or the phone's hotspot - and opens two TCP connections to it. It listens
+for deckd's UDP beacon, broadcasts its own `DECK?` probe (deckd answers it unicast, which gets through access points that swallow
+broadcasts), retries the address that worked last, knocks on the optional `DECK_HOSTS` list from `arduino_secrets.h`, and after
+20 s sweeps its own /24 on the control port (deck_input 0.21). The INFO page says which step it is on. What it cannot do is join a
+network it has no password for: every network the deck uses on the road (the phone hotspot included) belongs in `WIFI_NETWORKS`,
+and the UNO Q needs the same network added with `nmcli` - the GIGA has no Tailscale of its own, so deckd must be on the same WiFi.
 
 * **control** – key/mouse events (injected into Linux through `/dev/uinput`), voice audio, GPS, macro buttons, status text
 * **service** – dashboard frames (JPEG → forwarded to the gauge over USB), a transparent tunnel to the gauge, the GIGA's own OTA images

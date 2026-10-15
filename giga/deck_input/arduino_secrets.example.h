@@ -17,4 +17,7 @@
 
 // Leave empty to find the UNO Q automatically (deckd announces itself by UDP broadcast). Or set a fixed address, e.g. "192.168.1.184".
 #define DECK_HOST ""
+// Optional: addresses to knock on when neither the beacon nor the "DECK?" probe is answered (an access point that swallows
+// broadcasts) - the UNO Q's home address, a reserved hotspot address. Without it the GIGA sweeps its own /24. Quoted, comma after each:
+// #define DECK_HOSTS "192.168.1.184", "10.57.95.10",
 #define DECK_CTRL_PORT 47801
