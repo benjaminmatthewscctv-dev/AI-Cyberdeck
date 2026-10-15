@@ -2,12 +2,14 @@
 and the voice pipeline (whisper.cpp for speech-to-text, piper for text-to-speech)."""
 import http.client, os, re, json, time, base64, threading, subprocess, tempfile, wave, shlex, urllib.request, urllib.error
 from core import expand
+from bimo import BimoFeed
 
 
 class Brain:
     def __init__(self, cfg, state, on_reply=None, av=None):
         self.av = av; self.cfg = cfg; self.state = state; self.on_reply = on_reply or (lambda text, final: None)
         self.proc = None; self.profile = None; self.history = []; self.lock = threading.Lock()
+        self.feed = BimoFeed(cfg, state)                                  # every answered ask goes to BIMO's memory and dataset
 
     # ---- server / profiles
     def _prof(self): return self.cfg["ai"]["profiles"].get(self.profile or "", {})
@@ -66,7 +68,12 @@ class Brain:
     def _system(self):
         prof = self.cfg["ai"]["profiles"].get(self.profile or "", {}); text = prof.get("system", "")
         if self.cfg["ai"].get("context_from_sensors"):
-            s = self.state.snapshot(); bits = [time.strftime("local time %H:%M, %A %d %B %Y")]
+            s = self.state.snapshot()
+            try:                                                         # the board's clock is UTC: say the owner's local time (ui.timezone)
+                import datetime, zoneinfo
+                now = datetime.datetime.now(zoneinfo.ZoneInfo(str(self.cfg["ui"].get("timezone") or "UTC")))
+            except Exception: now = datetime.datetime.now()
+            bits = [now.strftime("local time %H:%M, %A %d %B %Y")]
             us = str(self.cfg["ui"].get("units", "us")).lower() != "metric"
             if "temperature" in s["thermo"]: bits.append(("air %.1f F" % s["thermo"].get("temperature_f", 0) if us else "air %.1f C" % s["thermo"]["temperature"]) + ", %.0f%% RH" % s["thermo"].get("humidity", 0))
             if s["gps"].get("fix", 0) > 0: bits.append("GPS %.5f,%.5f alt " % (s["gps"]["lat"], s["gps"]["lon"]) + ("%.0f ft" % s["gps"].get("alt_ft", 0) if us else "%.0f m" % s["gps"].get("alt", 0)))
@@ -84,14 +91,22 @@ class Brain:
         msgs = [{"role": "system", "content": self._system()}] + self.history[-12:] + [{"role": "user", "content": content}]
         payload = {"messages": msgs, "stream": True, "max_tokens": self._prof().get("max_tokens", self.cfg["ai"].get("max_tokens", 384)), "temperature": 0.4}
         if self._prof().get("model") and self._prof().get("endpoint"): payload["model"] = self._prof()["model"]
-        req = urllib.request.Request(self._endpoint() + "/v1/chat/completions", json.dumps(payload).encode(), self._headers())
+        native = self._prof().get("think") is False                       # Ollama's own API: the only way to switch a thinking model's reasoning off
+        if native:
+            payload = {"model": payload.get("model"), "messages": msgs, "stream": True, "think": False,
+                       "options": {"num_predict": payload["max_tokens"], "temperature": payload["temperature"]}}
+        req = urllib.request.Request(self._endpoint() + ("/api/chat" if native else "/v1/chat/completions"), json.dumps(payload).encode(), self._headers())
         self.state.set("ai.status", "thinking"); text = ""; t0 = time.time(); n = 0; last_push = 0
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
                 for raw in r:
                     line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:") or line.endswith("[DONE]"): continue
-                    delta = json.loads(line[5:])["choices"][0].get("delta", {}).get("content") or ""
+                    if native:
+                        if not line: continue
+                        delta = (json.loads(line).get("message") or {}).get("content") or ""
+                    else:
+                        if not line.startswith("data:") or line.endswith("[DONE]"): continue
+                        delta = json.loads(line[5:])["choices"][0].get("delta", {}).get("content") or ""
                     if not delta: continue
                     text += delta; n += 1; self.state.chat_update_last(text); self.state.set("ai.tokens_per_s", n / max(0.2, time.time() - t0))
                     if time.time() - last_push > 1.0: last_push = time.time(); self.on_reply(text, False)
@@ -99,6 +114,7 @@ class Brain:
         text = re.sub(r"(?s)<think>.*?</think>\s*", "", text).strip() or text.strip()     # reasoning models: keep the answer, drop the thinking
         self.state.chat_update_last(text); self.state.set("ai.status", "ready")
         self.history += [{"role": "user", "content": prompt}, {"role": "assistant", "content": text}]
+        if not image_jpeg: self.feed.record(prompt, text, speaker=str(self.cfg.get("bimo", {}).get("speaker") or ""))
         self.on_reply(text, True); return text
 
     def snapshot(self, prompt):
@@ -137,13 +153,31 @@ class Voice:
         except Exception as e: self.state.set("voice.stt", "command"); self.state.set("voice.error", "whisper: %s" % e)
 
     def _synthesize(self, text, path):
+        url = str(self.cfg["voice"].get("tts_url") or "")
+        if url:                                                              # BIMO's own voice (Kokoro on the home PC): the same voice everywhere
+            try:
+                body = json.dumps({"text": text[:600], "voice": self.cfg["voice"].get("tts_voice") or "bm_george", "speed": float(self.cfg["voice"].get("tts_speed") or 1.0)}).encode()
+                with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": "application/json"}), timeout=20) as r: wav = r.read()
+                if wav[:4] == b"RIFF":
+                    with open(path, "wb") as f: f.write(wav)
+                    self.state.set("voice.engine", "kokoro @ " + url.split("//")[-1].split("/")[0]); return
+            except Exception as e: self.state.set("voice.error", "tts_url: %s" % str(e)[:80])
         if self.piper is not None:
             with wave.open(path, "wb") as w: self.piper.synthesize_wav(text, w)
+            self.state.set("voice.engine", "piper (in memory)")
         else: subprocess.run(expand(self.cfg["voice"]["tts_cmd"]).replace("{wav}", path), shell=True, input=text, text=True, capture_output=True, timeout=120, check=True)
 
     def _play(self, path):
-        if self.av is not None and self.av.online: self.av.play_wav(path)                          # the ESP32 satellite is the deck's speaker
+        url = str(self.cfg["voice"].get("play_url") or "")
+        if url:                                                              # the Pi 5's speaker (the radar bridge's /play): its mixer is the deck's one volume
+            try:
+                with open(path, "rb") as f: wav = f.read()
+                with urllib.request.urlopen(urllib.request.Request(url, wav, {"Content-Type": "audio/wav"}), timeout=60) as r:
+                    if json.loads(r.read() or b"{}").get("played"): self.state.set("voice.speaker", "pi5"); return
+            except Exception as e: self.state.set("voice.error", "play_url: %s" % str(e)[:80])
+        if self.av is not None and self.av.online: self.av.play_wav(path); self.state.set("voice.speaker", "satellite")   # the ESP32 satellite
         else:
+            self.state.set("voice.speaker", "local")
             self.player = subprocess.Popen(expand(self.cfg["voice"]["play_cmd"]).replace("{wav}", path), shell=True); self.player.wait()
 
     def transcribe(self, pcm, rate):

@@ -82,6 +82,9 @@ class Deck:
             p, _, t = arg.partition(","); act = self.stats.tile_action(p, t)
             if act: self.action(act)
         elif kind == "STATS": self.state.set("ui.stats_page", arg)
+        elif kind == "VOL":                                                   # VOL - / VOL + on the VOICE page: the Pi 5's one speaker level
+            msg = self.stats.radar.event("VOLUP" if arg.upper().startswith("UP") else "VOLDN")
+            if msg: self.toast(msg)
         elif kind == "RADAR":                                                 # the RADAR page buttons: MUTE / TEST / CLEAR
             msg = self.stats.radar.event(arg)
             if msg: self.toast(msg)

@@ -78,6 +78,17 @@ All paths and commands are in `config.yaml`.
   `alert_start` to `alert_end`. The deck's **VOL -** / **VOL +** move the tone level (`POST /volume`, software gain, other audio
   untouched, kept in `~/radar_data/.volume`), **MUTE** silences it (`POST /mute`), **TEST** also plays two seconds of the Ka tone
   (`POST /test`). On the UNO Q, `~/.config/deckd/config.yaml` points `stats_sources.radar.url` at `http://deckhub:8097/status`.
+* **ASK AI speaks with BIMO's personality and feeds him** (2026-10-14). The default profile `bimo` runs on BIMO's own model
+  (qwen3.5:9b on the home PC's Ollama, thinking off through Ollama's native API) with his character written for the deck: warm,
+  curious, playful, a little cheeky, personable, insightful and on the person's side - and a standing rule never to bring up the
+  robot, his body or his origin story unless someone directly asks who or what he is. Every answered ask is appended to
+  `~/deck-data/bimo_exchanges.jsonl` on the UNO Q and POSTed to his brain's `/deck/exchange` (`bimo:` in config.yaml; the
+  X-BiMo-Token from `webguard.issue("deck", days)` on his Pi lives in `~/.config/deckd/config.yaml`), which puts both turns into
+  his conversation memory and `~/bimo/data/deck_exchanges.jsonl` on his Pi - the dataset his model is built from. Replies are
+  voiced by BIMO's Kokoro voice on the home PC (`voice.tts_url`, piper as the fallback) and played on the Pi 5's speaker
+  (`voice.play_url` -> the radar bridge's `/play`); the Pi's Codec Zero mixer is the deck's one volume, moved with **VOL -** /
+  **VOL +** on the VOICE and RADAR pages (deck_input 0.20) and kept across reboots. `ui.timezone` gives the AI the owner's local
+  time; the board's own clock is UTC.
 * **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
 * **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
   gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.

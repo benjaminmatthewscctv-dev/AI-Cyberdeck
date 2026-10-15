@@ -14,8 +14,11 @@
 #       GET /status  -> {band, freq, strength 0-100, direction, alert, mode, muted, ...detail}  (503 when the Nano is silent > 10 s)
 #       GET /events  -> the last 30 alert_start / alert_end events
 #       POST /mute   -> {"muted": true|false} remembered in ~/radar_data/.muted (the GIGA's MUTE button, through deckd)
-#       GET/POST /volume -> {"volume": 0-100} or {"delta": +-10}: the alert tone level (software gain, ~/radar_data/.volume)
+#       GET/POST /volume -> {"volume": 0-100} or {"delta": +-10}: THE Pi's speaker level - the Codec Zero's Lineout mixer, so it
+#                      applies to everything that plays here (radar tones, the deck's spoken replies); kept in ~/radar_data/.volume
+#                      and re-applied when this starts
 #       POST /test   -> {"band": "Ka"}: two seconds of that band's tone, to hear the level
+#       POST /play   -> a WAV body (audio/wav): played on the speaker, one at a time (deckd sends its spoken replies here)
 #   - AUDIO: every alert_start plays the band's beep pattern on the Codec Zero speaker until alert_end (X 660 Hz, K 880, Ka 1320,
 #     laser a long 1760 Hz tone, untuned 740), silent while muted or at volume 0.
 # Start/stop with the `radar-cap` / `radar-drive` helpers. Stdlib only, self-healing.
@@ -162,10 +165,31 @@ def volume_get():
     try: return max(0, min(100, int(open(VOLFILE).read().strip())))
     except Exception: return 60
 
+MIXER = os.environ.get("RADAR_MIXER", "Lineout")                      # the Codec Zero's output control (card 2, see pi/setup-audio.sh)
+MIXER_CARD = os.environ.get("RADAR_MIXER_CARD", "2")
+MIXER_FLOOR = 40                                                         # 0 % on the deck = this mixer %, so "quiet" is still audible
+
+def volume_apply(v):
+    """the deck's 0-100 -> the mixer (40..100 %), so one level covers everything the Pi plays"""
+    pct = MIXER_FLOOR + (100 - MIXER_FLOOR) * max(0, min(100, int(v))) // 100
+    for args in (["amixer", "-q", "-c", MIXER_CARD, "sset", MIXER, "%d%%" % pct], ["amixer", "-q", "sset", "Master", "%d%%" % pct]):
+        try:
+            if subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode == 0: return True
+        except Exception: pass
+    return False
+
 def volume_set(v):
     v = max(0, min(100, int(v)))
     with open(VOLFILE, "w") as f: f.write(str(v))
+    volume_apply(v)
     return v
+
+play_lock = threading.Lock()
+def play_bytes(wav):
+    """speech from deckd: one clip at a time, through the same mixer as the alert tones"""
+    path = os.path.join(DATA, "play_%d.wav" % (threading.get_ident() % 4))
+    with open(path, "wb") as f: f.write(wav)
+    with play_lock: return play_file(path)
 
 def is_muted():
     try: return open(MUTEFILE).read().strip() == "1"
@@ -199,7 +223,7 @@ def audio_loop():
     t0 = time.time()
     while not audio["stop"].is_set() and time.time() - t0 < 90:                            # never beeps for more than 90 s on one alert
         if is_muted() or volume_get() == 0: time.sleep(0.3); continue
-        play_file(tone_file(audio["band"], volume_get()))
+        play_file(tone_file(audio["band"], 100))                                                  # the mixer sets the level
     audio["thread"] = None
 
 def audio_start(band):
@@ -212,7 +236,7 @@ def audio_stop(): audio["stop"].set()
 def audio_test(band="Ka", seconds=2.0):
     def run():
         t0 = time.time()
-        while time.time() - t0 < seconds and not is_muted(): play_file(tone_file(band, volume_get()))
+        while time.time() - t0 < seconds and not is_muted(): play_file(tone_file(band, 100))
     threading.Thread(target=run, daemon=True).start()
 
 class BridgeHandler(BaseHTTPRequestHandler):
@@ -245,6 +269,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try: band = str(json.loads(self.rfile.read(n) or b"{}").get("band") or "Ka")
             except ValueError: band = "Ka"
             audio_test(band if band in TONES else "Ka", 2.0); return self._send(200, {"test": band, "volume": volume_get(), "muted": is_muted()})
+        if self.path.startswith("/play"):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n < 44 or n > 20_000_000: return self._send(400, {"error": "a WAV body is required"})
+            wav = self.rfile.read(n)
+            if wav[:4] != b"RIFF": return self._send(400, {"error": "not a WAV"})
+            ok = play_bytes(wav); return self._send(200 if ok else 500, {"played": ok, "bytes": n, "volume": volume_get()})
         self._send(404, {})
 
 def bridge_serve():
@@ -253,6 +283,7 @@ def bridge_serve():
         except Exception as e: logline("ingest.log", "%s bridge port %d: %s" % (ts(), BRIDGE_PORT, e)); time.sleep(10)
 
 threading.Thread(target=bridge_serve, daemon=True).start()
+volume_apply(volume_get())                                                # the saved level survives a reboot
 logline("ingest.log", "%s ingest+relay+capture+drive+bridge start (bridge on :%d)" % (ts(), BRIDGE_PORT))
 last_status = 0; last_relay = 0; last_flagchk = 0
 cap_label = None; drive_label = None; giga = None

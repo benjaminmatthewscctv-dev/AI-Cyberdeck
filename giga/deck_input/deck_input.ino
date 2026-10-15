@@ -13,7 +13,8 @@
 //          CLEAR -> E,RADAR,<VOLDN|VOLUP|MUTE|TEST|CLEAR>. The bridge's alert volume comes back as Y,vol,<0-100>.
 //   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
 //   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
-//   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply)
+//   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply
+//          through the Pi 5's speaker); VOL - / VOL + at the bottom set that speaker's level (E,VOL,DOWN|UP; shown from Y,vol)
 //   DECK   12 macro buttons whose labels and actions are defined on the UNO Q (config.yaml)
 //   INFO   GPS fix, link state, counters
 //
@@ -44,7 +45,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.19"
+#define FW_VERSION   "0.20"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -284,11 +285,13 @@ static void drawVoiceLevel() {
   int w = voiceLevel * 780 / 100; if (w > 780) w = 780;
   if (voice != V_IDLE) tft.fillRect(10, BAR_H + 190, w, 16, w > 600 ? C_WARN : C_OK);
 }
+#define VOL_ROW_H 66
+static void drawVoiceVolume();
 static void drawVoiceReply() {
-  tft.fillRect(0, BAR_H + 214, W, H - BAR_H - 214, C_BG);
-  drawWrapped(replyText[0] ? replyText : "hold a button to talk (or tap once to latch, tap again to finish)", 12, BAR_H + 220, 64, 10, replyText[0] ? C_TEXT : C_DIM);
+  tft.fillRect(0, BAR_H + 214, W, H - BAR_H - 214 - VOL_ROW_H, C_BG);
+  drawWrapped(replyText[0] ? replyText : "hold a button to talk (or tap once to latch, tap again to finish)", 12, BAR_H + 220, 64, 8, replyText[0] ? C_TEXT : C_DIM);
 }
-static void drawVoice() { tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG); drawVoiceButtons(); drawVoiceLevel(); drawVoiceReply(); }
+static void drawVoice() { tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG); drawVoiceButtons(); drawVoiceLevel(); drawVoiceReply(); drawVoiceVolume(); }
 
 // ---------------------------------------------------------------- deck (macro) page
 static char btnLabel[12][20] = { "Dashboard", "Chat", "Coder", "Vision", "Sensors", "GPS map", "Terminal", "New chat", "Snapshot", "Mute voice", "Theme", "Restart AI" };
@@ -451,6 +454,18 @@ static void radarField(const char *k, const char *v) {
   if (!strcmp(k, "str")) { radar.str = atoi(v); if (radar.str < 0) radar.str = 0; if (radar.str > 100) radar.str = 100; return; }
   if (!strcmp(k, "mute")) { radar.mute = atoi(v); return; }
   if (k[0] == 'h' && k[1] >= '0' && k[1] < '0' + RD_HIST && !k[2]) { int i = k[1] - '0'; strncpy(radar.hist[i], v, sizeof radar.hist[i] - 1); radar.hist[i][sizeof radar.hist[i] - 1] = 0; }
+}
+static void drawVoiceVolume() {                                            // VOL - | the Pi 5 speaker level | VOL +   (same level as the RADAR page)
+  int y = H - VOL_ROW_H;
+  tft.fillRect(0, y, W, VOL_ROW_H, C_BG);
+  tft.fillRoundRect(10, y + 6, 180, VOL_ROW_H - 12, 12, C_KEY); textCentered("VOL -", 10, y + 6, 180, VOL_ROW_H - 12, &FreeSansBold12pt7b, C_TEXT);
+  tft.fillRoundRect(W - 190, y + 6, 180, VOL_ROW_H - 12, 12, C_KEY); textCentered("VOL +", W - 190, y + 6, 180, VOL_ROW_H - 12, &FreeSansBold12pt7b, C_TEXT);
+  int v = (radar.vol[0] && strcmp(radar.vol, "--")) ? atoi(radar.vol) : -1;
+  int bx = 210, bw = W - 420, by = y + VOL_ROW_H / 2 - 7;
+  tft.fillRoundRect(bx, by, bw, 14, 7, C_PANEL);
+  if (v >= 0) tft.fillRoundRect(bx, by, bw * v / 100 < 14 ? 14 : bw * v / 100, 14, 7, radar.mute ? C_WARN : C_ACC);
+  char b[32]; snprintf(b, sizeof b, v >= 0 ? "speaker %d%%%s" : "speaker --", v, radar.mute ? "  (muted)" : "");
+  textCentered(b, bx, y + 2, bw, 26, &FreeSans9pt7b, C_DIM);
 }
 static void radarRefresh() {                                              // at most 4 redraws a second, never under a finger
   static uint32_t lastMs = 0;
@@ -649,7 +664,8 @@ static void handleLine(char *l) {
       char *v = strchr(f[2], ','); if (!v) break; *v++ = 0;
       strncpy(stats[p].t[i].label, f[2], 15); stats[p].t[i].label[15] = 0; strncpy(stats[p].t[i].value, v, 23); stats[p].t[i].value[23] = 0;
       if (page == PG_STATS && p == statPage && !tDown) { tft.startBuffering(); drawTile(i, false); tft.endBuffering(); } } break;
-    case 'Y': { char *c = strchr(a, ','); if (!c) break; *c++ = 0; radarField(a, c); } break;
+    case 'Y': { char *c = strchr(a, ','); if (!c) break; *c++ = 0; radarField(a, c);
+                if (page == PG_VOICE && !tDown && (!strcmp(a, "vol") || !strcmp(a, "mute"))) { tft.startBuffering(); drawVoiceVolume(); tft.endBuffering(); } } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
   }
 }
@@ -734,6 +750,7 @@ static void onDown(Pt p) {
     } else padZone = p.x >= W - PAD_SCROLL_W ? 2 : 1;
     scrollAcc = mvx = mvy = 0;
   } else if (page == PG_VOICE) {
+    if (p.y >= H - VOL_ROW_H) { if (p.x < 200) linkLine("E,VOL,DOWN"); else if (p.x >= W - 200) linkLine("E,VOL,UP"); return; }
     if (p.y < BAR_H + 190) {
       if (p.x >= 630) { if (voice != V_IDLE) voiceStop(); linkLine("E,TTS_STOP"); }
       else if (voice != V_IDLE) voiceStop();                                   // a tap while latched ends the recording

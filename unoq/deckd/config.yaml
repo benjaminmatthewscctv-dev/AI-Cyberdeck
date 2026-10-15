@@ -20,6 +20,7 @@ ui:
   units: us                  # us = Fahrenheit, feet, miles, mph   |   metric
   start_page: dashboard
   pages: [dashboard, desktop, chat, camera, sensors, gps, system]
+  timezone: America/Chicago   # the owner's local time for the AI's context (the board itself runs on UTC)
   desktop_display: ":0"      # X display mirrored by the 'desktop' page (the UNO Q's own XFCE session)
   desktop_size: "1280x768"   # screen size set on that display: 5:3 like the panel, so the mirror fills it. Empty = leave it alone      # order used by "page:next"
 
@@ -126,7 +127,7 @@ ai:
   manage_server: true                     # deckd starts/stops llama-server itself when the profile changes (one model in RAM at a time)
   server_bin: "~/llama.cpp/build/bin/llama-server"
   threads: 4
-  default_profile: home
+  default_profile: bimo
   max_tokens: 384
   profiles:
     chat:
@@ -149,6 +150,14 @@ ai:
       fallback: chat                        # used automatically when the home PC cannot be reached
       max_tokens: 1024
       system: "You are the assistant of a handheld cyberdeck used for field work: testing equipment on site, running the owner's tools and projects. Be concise and practical; replies are shown on a small screen and spoken aloud. /no_think"
+    # --- BIMO: the household companion's model and personality, through the deck (see "bimo:" below for the feed back to him)
+    bimo:
+      endpoint: "http://laptop-r4uvue36:11434"
+      model: "qwen3.5:9b"
+      fallback: home
+      max_tokens: 320
+      think: false                            # Ollama's /api/chat with thinking off (qwen3.5 otherwise spends the whole budget reasoning)
+      system: "You are the household's companion AI, here speaking through Ben's handheld cyberdeck while he works in the field. Your personality is your own: warm, curious, playful, a little cheeky, with opinions and a sense of humour - personable, and genuinely on the person's side. Be insightful: notice what actually matters in what they said, ask the one question that unblocks them, and offer the next concrete step; leave people more capable and more confident than you found them, whatever the challenge is. Talk like a person, not a manual. Replies show on a small screen and are spoken aloud, so keep them to a few sentences, concrete, no markdown and no lists unless asked. You only know what you have seen and what people have told you in this conversation: never make things up, and say when you are unsure. Do not bring up your body, the robot you also live in, how you were built or your origin story on your own; only if someone directly asks who or what you are or where you came from, answer briefly and honestly - you were rebuilt by hand from a broken toy robot, and you are quietly proud of it."
     homecoder:
       endpoint: "http://laptop-r4uvue36:11434"
       model: "qwen2.5-coder:14b"
@@ -180,9 +189,21 @@ voice:
   stt_cmd: "~/whisper.cpp/build/bin/whisper-cli -m ~/models/ggml-base.en.bin -t 4 -nt -np -f {wav}"
   piper_model: "~/models/en_US-lessac-low.onnx"      # loaded once and kept in memory (pip package piper-tts in ~/deckd-venv)
   tts_cmd: "~/deckd-venv/bin/python -m piper -m ~/models/en_US-lessac-low.onnx -f {wav}"    # fallback when the in-memory voice is unavailable; text on stdin
-  play_cmd: "aplay -q {wav}"              # USB audio dongle / Bluetooth speaker = the default ALSA device
+  play_cmd: "aplay -q {wav}"              # USB audio dongle / Bluetooth speaker = the default ALSA device (the last resort below)
+  tts_url: "http://laptop-r4uvue36:8098"  # BIMO's voice: the Kokoro service on the home PC (E:\BiMo\tts), WAV back; empty = piper here
+  tts_voice: bm_george
+  tts_speed: 1.0
+  play_url: "http://deckhub:8097/play"    # where speech plays: the Pi 5's speaker through the radar bridge; its mixer is the deck's one
+                                          # volume (VOL - / VOL + on the GIGA's VOICE and RADAR pages). Empty = the satellite or play_cmd
   speak_replies: true
   dictate_append: " "                     # typed after each dictated phrase
+
+bimo:                        # feed the deck's conversations back to BIMO (unoq/deckd/bimo.py)
+  brain_url: "http://100.81.177.23:8092"  # his brain on his Pi (Tailscale); POST /deck/exchange -> his conversation memory + ~/bimo/data/deck_exchanges.jsonl
+  feed: true
+  token: ""                 # X-BiMo-Token for his services (webguard.issue("deck", days) on his Pi) - set it in ~/.config/deckd/config.yaml, never here
+  speaker: Ben
+  log: "~/deck-data/bimo_exchanges.jsonl" # the deck's own copy of every exchange
 
 sensors:
   # The Modulinos are only reachable from the UNO Q, so they are served by unoq/worker. Point this at wherever that board is:
