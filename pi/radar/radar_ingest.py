@@ -114,7 +114,63 @@ BAND_GHZ = {"X": 10.525, "K": 24.15, "Ka": 34.7, "Ku": 13.45}          # centre 
 SPAN_V = 1.5                                                            # RSSI volts over the learned floor that count as 100 %
 # The bar is for the eye; the Nano decides alerts with its own CFAR threshold (kSigma, `sens` on its console; radar_tune.py), so
 # showing 0 % while quiet takes nothing away from weak, distant signals - they still raise alert_start when they clear that threshold.
-bridge = {"frame": None, "event": None, "at": 0.0, "frames": 0, "alerts": 0, "day": day(), "floor": {}, "port": None, "events": [], "udp_from": None, "udp_at": 0.0}
+bridge = {"frame": None, "event": None, "at": 0.0, "frames": 0, "alerts": 0, "day": day(), "floor": {}, "port": None, "events": [], "udp_from": None, "udp_at": 0.0,
+          "serial_at": 0.0, "stamps": [], "hb": None, "hb_at": 0.0, "boot": None, "boot_at": 0.0, "wifi": None, "diag": None, "diag_at": 0.0, "cmd_log": []}
+
+def note_transport(via):
+    """which link delivered the latest frame, and a rate (frames per minute over the last 60 s)"""
+    now = time.time()
+    if via == "udp": bridge["udp_at"] = now
+    else: bridge["serial_at"] = now
+    st = bridge["stamps"]; st.append(now); del st[:-600]
+    while st and now - st[0] > 60: st.pop(0)
+
+def note_diag_event(o):
+    """heartbeats, boots, wifi events and diag answers from Rad, on either link"""
+    now = time.time()
+    if o.get("diag"): bridge["diag"] = o; bridge["diag_at"] = now; return True
+    ev = o.get("event")
+    if ev == "hb": bridge["hb"] = o; bridge["hb_at"] = now; return True
+    if ev == "boot": bridge["boot"] = o; bridge["boot_at"] = now
+    if ev == "wifi": bridge["wifi"] = o
+    return False
+
+def rad_diag():
+    """everything the deck knows about Rad: link, freshness, rate, its own diag answer, heartbeat, boot, and a verdict"""
+    now = time.time(); age = now - bridge["at"] if bridge["at"] else None
+    udp_age = now - bridge["udp_at"] if bridge["udp_at"] else None; ser_age = now - bridge["serial_at"] if bridge["serial_at"] else None
+    hb_age = now - bridge["hb_at"] if bridge["hb_at"] else None; link = "udp" if (udp_age is not None and (ser_age is None or udp_age < ser_age)) else ("serial" if ser_age is not None else "none")
+    rate = len([t for t in bridge["stamps"] if now - t <= 60])
+    if age is None: verdict, why = "never seen", "no frame has arrived on serial or UDP since the bridge started"
+    elif age < 10: verdict, why = "scanning", "frames arriving over %s, %d per minute" % (link, rate)
+    elif hb_age is not None and hb_age < 45: verdict, why = "alive, not scanning", "heartbeats arrive but no frames: the detector loop is stalled or json output is off (`json`)"
+    elif age < 120: verdict, why = "silent", "no frames for %.0f s: WiFi dropped, serial unplugged, or Rad is rebooting" % age
+    else: verdict, why = "off or unreachable", "no frames or heartbeats for %.0f s: Rad is powered off, out of WiFi range, or asleep" % age
+    d = bridge["diag"] or {}
+    return {"verdict": verdict, "why": why, "link": link, "frame_age_s": round(age, 1) if age is not None else None, "udp_age_s": round(udp_age, 1) if udp_age is not None else None,
+            "serial_age_s": round(ser_age, 1) if ser_age is not None else None, "serial_port": bridge["port"] if ser_age is not None and ser_age < 30 else None,
+            "udp_from": bridge["udp_from"], "frames_per_min": rate, "frames_total": bridge["frames"], "heartbeat": bridge["hb"], "heartbeat_age_s": round(hb_age, 1) if hb_age is not None else None,
+            "boot": bridge["boot"], "boot_age_s": round(now - bridge["boot_at"], 1) if bridge["boot_at"] else None, "wifi_event": bridge["wifi"],
+            "diag": d, "diag_age_s": round(now - bridge["diag_at"], 1) if bridge["diag_at"] else None, "last_frame": bridge["frame"], "floor": dict(bridge["floor"]),
+            "cmd_log": bridge["cmd_log"][-10:], "alerts_today": bridge["alerts"], "last_event": bridge["event"]}
+
+def rad_send(cmd):
+    """a console line to Rad: over serial when its port is open here, else over UDP to the address its frames come from"""
+    cmd = str(cmd).strip()[:180]
+    if not cmd: return {"error": "empty"}
+    sent = None
+    if bridge["port"] and bridge["serial_at"] and time.time() - bridge["serial_at"] < 30:
+        try:
+            with open(bridge["port"], "w") as w: w.write(cmd + "\n")
+            sent = "serial"
+        except OSError as e: sent = None
+    if sent is None and bridge["udp_from"]:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto((cmd + "\n").encode(), (bridge["udp_from"], 5005)); s.close(); sent = "udp"
+        except OSError: sent = None
+    bridge["cmd_log"].append({"t": ts(), "cmd": cmd, "via": sent}); del bridge["cmd_log"][:-50]
+    logline("ingest.log", "%s rad cmd via %s: %s" % (ts(), sent, cmd))
+    return {"ok": sent is not None, "via": sent, "cmd": cmd} if sent else {"ok": False, "error": "Rad is not reachable on serial or UDP"}
 
 def deck_net_mode():
     try: return open("/run/deck-net/mode").read().strip()
@@ -154,10 +210,11 @@ def udp_frames():
         try:
             data, addr = s.recvfrom(2048); line = data.decode(errors="ignore").strip()
             if not line.startswith("{"): continue
-            o = json.loads(line); bridge["udp_from"] = addr[0]; bridge["udp_at"] = time.time()
+            o = json.loads(line); bridge["udp_from"] = addr[0]
+            if note_diag_event(o): continue
             if "event" in o: bridge_event(o); logline("events_%s.log" % day(), "%s %s" % (ts(), json.dumps(o)))
             elif "band" in o:
-                bridge_frame(o); note_alert_frame(o)
+                note_transport("udp"); bridge_frame(o); note_alert_frame(o)
                 if o.get("alert"): logline("alerts_%s.csv" % day(), "%s,%s" % (ts(), line))
         except Exception as e: logline("ingest.log", "%s udp frames: %s" % (ts(), e)); time.sleep(1)
 
@@ -212,6 +269,7 @@ def bridge_status():
             "class": cls, "src": src, "sim": bool(o.get("sim")), "frames": frames, "alerts_today": alerts, "last_event": ev, "port": port,
             "capture": cap_label, "drive": drive_label, "volume": volume_get(), "relay": dict(relay),
             "udp_from": bridge.get("udp_from"), "udp_age_s": round(time.time() - bridge["udp_at"], 1) if bridge.get("udp_at") else None,
+            "link": rad_diag()["link"], "verdict": rad_diag()["verdict"],
             "labels": (sum(1 for _ in open(LABELS)) if os.path.exists(LABELS) else 0), "deck_net": deck_net_mode()}
 
 
@@ -369,6 +427,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except OSError: return self._send(404, {"error": "deck_front.html missing beside radar_ingest.py"})
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         if self.path.startswith("/front/state"): return self._send(200, front_state())
+        if self.path.startswith("/diag"): return self._send(200, rad_diag())
         self._send(404, {"error": "GET /status /events /labels /front, GET/POST /volume, POST /mute /test /play /label /front/action"})
     def do_POST(self):
         if self.path.startswith("/mute"):
@@ -395,6 +454,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except ValueError: body = {}
             v = str(body.get("verdict") or "false").lower(); v = "false" if v.startswith("f") else "true"
             r = label_alert(v, body.get("note") or ""); return self._send(200 if r.get("ok") else 400, r)
+        if self.path.startswith("/rad/cmd"):
+            n = int(self.headers.get("Content-Length") or 0)
+            try: body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError: body = {}
+            r = rad_send(body.get("cmd") or "")
+            if r.get("ok") and str(body.get("cmd") or "").strip() == "diag":          # wait briefly for Rad's answer and hand it back
+                t0 = time.time(); was = bridge["diag_at"]
+                while time.time() - t0 < 2.5 and bridge["diag_at"] == was: time.sleep(0.1)
+                r["diag"] = bridge["diag"] if bridge["diag_at"] != was else None; r["answered"] = bridge["diag_at"] != was
+            return self._send(200 if r.get("ok") else 503, r)
         if self.path.startswith("/front/action"):
             n = int(self.headers.get("Content-Length") or 0)
             try: verb = str(json.loads(self.rfile.read(n) or b"{}").get("verb") or "").upper()
@@ -546,6 +615,7 @@ while True:
                     try:
                         with open(DRIVEFILE) as df: drive_label = df.read().strip() or None
                     except Exception: drive_label = None
+                if note_diag_event(o): continue
                 if "event" in o:
                     bridge_event(o)
                     logline("events_%s.log" % day(), "%s %s" % (ts(), json.dumps(o)))
@@ -560,7 +630,7 @@ while True:
                             logline("ingest.log", "%s drive encounter -> %s" % (ts(), os.path.basename(p)))
                         enc = None
                 elif "band" in o:
-                    bridge_frame(o); note_alert_frame(o)
+                    note_transport("serial"); bridge_frame(o); note_alert_frame(o)
                     if cap_label: cap_frame(o, cap_label)                 # full-frame dataset
                     # track strongest slot (freq) during an open drive encounter
                     if enc is not None and o.get("alert"):

@@ -69,6 +69,7 @@
 <div class="tabs">
   <div class="tab on" data-tab="stats">STATS</div>
   <div class="tab" data-tab="radar">RADAR</div>
+  <div class="tab" data-tab="rad">RAD</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -87,6 +88,15 @@
     <div class="btn" data-act="VOLDN">VOL -</div><div class="btn" data-act="VOLUP">VOL +</div><div class="btn" id="mute" data-act="MUTE">MUTE</div>
     <div class="btn" data-act="TEST">TEST</div><div class="btn" data-act="FALSE">FALSE</div><div class="btn" data-act="CLEAR">CLEAR</div>
   </div>
+</div>
+<div class="page" id="rad">
+  <div class="head"><h1>RAD</h1><span id="verdict" style="margin-left:14px;font-size:clamp(11px,2.2vw,16px);font-weight:600"></span><span id="why" style="margin-left:auto;font-size:clamp(9px,1.6vw,12px);color:var(--dim)"></span></div>
+  <div class="grid" id="radgrid" style="grid-template-rows:repeat(2,1fr);"></div>
+  <div class="card" style="margin-top:6px;flex:0 0 auto;max-height:34%;overflow:auto"><div class="lab">Bands / slots <span id="bandnote" style="text-transform:none;letter-spacing:0"></span></div><table id="bands" style="width:100%;font-size:clamp(9px,1.6vw,13px);border-collapse:collapse;margin-top:4px"></table></div>
+  <div class="btns" style="height:clamp(28px,11vh,52px)">
+    <div class="btn" data-cmd="diag">REFRESH</div><div class="btn" data-cmd="net">NET</div><div class="btn" data-cmd="tune">TUNE</div><div class="btn" data-cmd="band list">BANDS</div><div class="btn" data-cmd="laser on">LASER ON</div><div class="btn" data-cmd="laser off">LASER OFF</div>
+  </div>
+  <div style="display:flex;gap:6px;padding-top:6px"><input id="cmd" placeholder="console: help, sens 6, sf 1 24150 K, wifi on, save ..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="send" style="flex:0 0 90px">SEND</div></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -141,6 +151,45 @@ $('dots').onclick = e => { if (e.target.dataset.i != null) { page = +e.target.da
 let sx = null; $('stats').addEventListener('pointerdown', e => sx = e.clientX); $('stats').addEventListener('pointerup', e => { if (sx != null && Math.abs(e.clientX - sx) > 70 && pages.length) { page = (page + (e.clientX < sx ? 1 : -1) + pages.length) % pages.length; drawStats(); } sx = null; });
 document.querySelectorAll('.btn').forEach(b => b.onclick = async () => { try { const r = await fetch('/front/action', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verb: b.dataset.act})}); const j = await r.json(); toast(j.message || j.error || 'ok'); } catch (e) { toast('bridge?'); } poll(); });
 poll(); setInterval(poll, 1000);
+// ---- RAD diagnostics: the bridge's /diag (what Rad sees, which link, is it alive) and a console to Rad over serial or UDP
+const BRIDGE = (location.port === '8097') ? '' : ('http://' + location.hostname + ':8097');
+function kv(label, v, cls) { return `<div class="tile ${cls || ''}"><div class="lab">${label}</div><div class="val text">${v == null ? '--' : v}</div></div>`; }
+async function pollRad() {
+  if (!$('rad').classList.contains('on')) return;
+  try {
+    const d = await (await fetch(BRIDGE + '/diag', {cache: 'no-store'})).json(); const g = d.diag || {}; const hb = d.heartbeat || {};
+    const vcls = d.verdict === 'scanning' ? 'good' : d.verdict === 'silent' || d.verdict === 'alive, not scanning' ? 'warn' : 'bad';
+    $('verdict').textContent = d.verdict; $('verdict').style.color = vcls === 'good' ? 'var(--ok)' : vcls === 'warn' ? 'var(--warn)' : 'var(--bad)'; $('why').textContent = d.why || '';
+    const age = d.frame_age_s; const lf = d.last_frame || {};
+    $('radgrid').innerHTML = [
+      kv('link', d.link + (age != null ? ` ${age}s` : ''), age != null && age < 10 ? 'good' : 'bad'),
+      kv('frames / min', d.frames_per_min, d.frames_per_min > 0 ? 'good' : ''),
+      kv('wifi', g.wifi_up ? `${g.ssid} ${g.rssi_dbm} dBm` : (d.udp_from ? 'udp from ' + d.udp_from : 'down'), g.wifi_up || d.udp_from ? 'good' : 'warn'),
+      kv('ip / udp', g.ip ? `${g.ip} -> ${g.udp}` : (d.udp_from || '--')),
+      kv('synth lock', g.lock != null ? (g.lock ? 'locked' : 'unlocked') : (lf.lock != null ? (lf.lock ? 'locked' : 'unlocked') : '--'), (g.lock ?? lf.lock) ? 'good' : 'warn'),
+      kv('RSSI now', lf.rssi_v != null ? `${lf.rssi_v} V (max ${lf.rssi_max_v})` : '--'),
+      kv('threshold', g.k_sigma != null ? `k ${g.k_sigma}, floor ${g.margin_v} V${g.learn ? ', learning ' + g.learn : ''}` : '--'),
+      kv('laser', g.laser_en != null ? (g.laser_en ? `on, base ${g.laser_base} V` : 'off') : '--', g.laser_en ? 'good' : ''),
+      kv('alert', g.alert ? `ON ${g.alert_band}` : (lf.alert ? 'ON' : 'no'), (g.alert || lf.alert) ? 'bad' : ''),
+      kv('uptime / heap', g.up_s != null ? `${Math.round(g.up_s / 60)} min, ${Math.round((g.heap || 0) / 1024)} kB` : (hb.up_s != null ? `${Math.round(hb.up_s / 60)} min` : '--')),
+      kv('heartbeat', d.heartbeat_age_s != null ? `${d.heartbeat_age_s}s ago` : 'none yet', d.heartbeat_age_s != null && d.heartbeat_age_s < 45 ? 'good' : ''),
+      kv('boot / BLE / sim', `${d.boot_age_s != null ? Math.round(d.boot_age_s / 60) + ' min' : '--'} / ${g.ble ? 'app' : 'no'} / ${g.sim ? 'SIM' : 'real'}`, g.sim ? 'warn' : ''),
+    ].join('');
+    $('radgrid').style.gridTemplateRows = 'repeat(3,1fr)';
+    const bands = g.bands || []; $('bandnote').textContent = bands.length ? ` (${bands.length} slots, parked ${g.park_mhz} MHz)` : ' - none tuned: every alert is "untuned" (see BANDS.md)';
+    $('bands').innerHTML = '<tr style="color:var(--dim)"><td>slot</td><td>name</td><td>MHz</td><td>floor V</td><td>dev</td><td>alert over</td></tr>' + bands.map(b => `<tr><td>${b.slot}</td><td>${b.name}</td><td>${b.mhz}</td><td>${b.base}</td><td>${b.dev}</td><td>${b.thr}</td></tr>`).join('');
+  } catch (e) { $('verdict').textContent = 'bridge unreachable'; $('verdict').style.color = 'var(--bad)'; }
+}
+async function radCmd(cmd) {
+  try { const r = await (await fetch(BRIDGE + '/rad/cmd', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd})})).json(); toast(r.ok ? `sent over ${r.via}${r.answered === false ? ' (no answer yet)' : ''}` : (r.error || 'failed')); }
+  catch (e) { toast('bridge unreachable'); }
+  setTimeout(pollRad, 1200);
+}
+document.querySelectorAll('#rad .btn[data-cmd]').forEach(b => b.onclick = () => radCmd(b.dataset.cmd));
+$('send').onclick = () => { const c = $('cmd').value.trim(); if (c) { radCmd(c); $('cmd').value = ''; } };
+$('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('send').onclick(); });
+setInterval(pollRad, 3000); setTimeout(pollRad, 500);
+
 </script>
 </body>
 </html>

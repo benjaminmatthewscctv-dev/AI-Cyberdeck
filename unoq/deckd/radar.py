@@ -14,7 +14,7 @@ The bridge is radar.bridge_url in config.yaml, or the stats_sources.radar.url wi
 import json, re, threading, time, urllib.request
 
 HISTORY = 4
-KEYS = ("band", "freq", "str", "dir", "alert", "age", "count", "mute", "mode", "src", "vol") + tuple("h%d" % i for i in range(HISTORY))
+KEYS = ("band", "freq", "str", "dir", "alert", "age", "count", "mute", "mode", "src", "vol", "link") + tuple("h%d" % i for i in range(HISTORY))
 BANDS = {"X": "X", "K": "K", "KA": "Ka", "LASER": "Laser", "L": "Laser", "KU": "Ku", "POP": "POP"}
 
 
@@ -96,12 +96,13 @@ class RadarModel:
 
     def lines(self, view, previous=None):
         """the D lines for the GIGA: all of them when previous is None, otherwise only the ones that changed. Returns (lines, sent-dict)"""
-        now = time.time()
+        now = time.time(); get = self.state.get
         d = {"band": view["band"] or "--", "freq": "%.3f" % view["freq_ghz"] if view["freq_ghz"] is not None else "--",
              "str": str(view["strength"]), "dir": view["direction"] or "--", "alert": view["alert"],
              "age": str(int(now - view["last_alert"])) if view["last_alert"] else "--", "count": str(view["count"]),
              "mute": "1" if view["muted"] else "0", "mode": view["mode"] or "--", "src": view["source"],
-             "vol": str(view["volume"]) if view.get("volume") is not None else "--"}
+             "vol": str(view["volume"]) if view.get("volume") is not None else "--",
+             "link": "%s %ss" % (get("radar.link") or "--", get("radar.age_s") if get("radar.age_s") is not None else "--") if get("radar.link") else "--"}
         for i in range(HISTORY):
             if i < len(view["history"]):
                 h = view["history"][i]; d["h%d" % i] = "%s %s %d%% %ds ago" % (h["band"], "%.3f GHz" % h["freq_ghz"] if h["freq_ghz"] is not None else "", h["strength"], int(now - h["t"]))

@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.24"
+#define FW_VERSION   "0.25"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -390,7 +390,7 @@ static int tileAt(Pt p) { if (p.y < BAR_H + ST_HEAD) return -1; int i = p.x / (W
 // ---------------------------------------------------------------- radar page: Y lines from deckd (radar.py), three buttons back
 #define RD_HIST 4
 #define RD_BTN_H 84
-static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], vol[6], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
+static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], vol[6], link[16], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
 #define RD_BTNS 6
 static int heldRadarBtn = -1;
 static bool radarFresh() { return radar.rxMs && millis() - radar.rxMs < 6000; }
@@ -411,7 +411,8 @@ static void drawRadar() {
   const char *st = !radarFresh() ? (netCtrlUp ? "waiting for deckd" : "no deckd link") : !strcmp(radar.src, "none") ? "no radar bridge configured" :
                    !strcmp(radar.src, "offline") ? "bridge offline" : !strcmp(radar.src, "silent") ? "detector silent" : !strcmp(radar.src, "test") ? "TEST alert" : "live";
   uint16_t sc = live ? (alerting ? C_BAD : C_OK) : C_WARN;
-  tft.fillCircle(W - 230, BAR_H + 15, 5, sc); textAt(st, W - 218, BAR_H + 21, &FreeSans9pt7b, sc);
+  char stl[48]; snprintf(stl, sizeof stl, "%s%s%s", st, (radar.link[0] && strcmp(radar.link, "--")) ? "  Rad " : "", (radar.link[0] && strcmp(radar.link, "--")) ? radar.link : "");   // e.g. "live  Rad udp 0.3s"
+  tft.fillCircle(W - 300, BAR_H + 15, 5, sc); textAt(stl, W - 288, BAR_H + 21, &FreeSans9pt7b, sc);
   // alert banner
   int by = BAR_H + 34;
   tft.fillRoundRect(8, by, W - 16, 46, 10, alerting ? C_BAD : C_PANEL);
@@ -456,7 +457,7 @@ static void drawRadar() {
 static void radarField(const char *k, const char *v) {
   radar.rxMs = millis(); radar.dirty = true;
   #define RDS(name, f) if (!strcmp(k, name)) { strncpy(radar.f, v, sizeof radar.f - 1); radar.f[sizeof radar.f - 1] = 0; return; }
-  RDS("band", band) RDS("freq", freq) RDS("dir", dir) RDS("alert", alert) RDS("mode", mode) RDS("src", src) RDS("age", age) RDS("count", count) RDS("vol", vol)
+  RDS("band", band) RDS("freq", freq) RDS("dir", dir) RDS("alert", alert) RDS("mode", mode) RDS("src", src) RDS("age", age) RDS("count", count) RDS("vol", vol) RDS("link", link)
   #undef RDS
   if (!strcmp(k, "str")) { radar.str = atoi(v); if (radar.str < 0) radar.str = 0; if (radar.str > 100) radar.str = 100; return; }
   if (!strcmp(k, "mute")) { radar.mute = atoi(v); return; }

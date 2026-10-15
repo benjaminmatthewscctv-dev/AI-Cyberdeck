@@ -139,6 +139,26 @@ static void emit(const char* band,bool lock,Burst&rs,Burst&ls,float af,float vt,
 
 bool bleConn=false; static void bleNotify(const char* s);   // BLE: defined below, used by doFrame
 
+uint32_t frameCount=0, lastHb=0; char udpCmd[200]; uint32_t bootMs=0; static void handle(String c);
+static void emitLine(const String& js){ Serial.println(js); if(wifiUp){ udp.beginPacket(udpIP,udpPort); udp.print(js); udp.endPacket(); } }
+// DIAGNOSTICS (owner 2026-10-15): `diag` answers with everything about this board as one JSON line - on serial AND to the bridge over
+// UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
+// even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
+static void diag(){
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+    ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
+    ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
+    ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
+    ",\"alert\":"+String(alertOn?1:0)+",\"alert_band\":\""+String(alertBand)+"\",\"wifi_want\":"+String(wifiWant?1:0)+",\"wifi_up\":"+String(wifiUp?1:0)+
+    ",\"ssid\":\""+String(wifiUp?WiFi.SSID():String(""))+"\",\"ip\":\""+String(wifiUp?WiFi.localIP().toString():String(""))+"\",\"rssi_dbm\":"+String(wifiUp?WiFi.RSSI():0)+
+    ",\"nets\":[\""+String(ssid)+"\",\""+String(ssid2)+"\"],\"udp\":\""+udpIP.toString()+":"+String(udpPort)+"\",\"ble\":"+String(bleConn?1:0)+",\"heap\":"+String(ESP.getFreeHeap())+",\"bands\":[";
+  for(int i=0;i<nBands;i++){ Band& b=bands[i]; float t=marginV; if(kSigma*b.dev>t)t=kSigma*b.dev;
+    js+=String(i?",":"")+"{\"slot\":"+String(i)+",\"name\":\""+String(b.name[0]?b.name:"untuned")+"\",\"mhz\":"+String(b.freqMHz,1)+",\"base\":"+String(b.base,3)+",\"dev\":"+String(b.dev,3)+",\"thr\":"+String(t,3)+"}"; }
+  js+="]}"; emitLine(js); }
+static void heartbeat(){ if(millis()-lastHb<30000) return; lastHb=millis();
+  emitLine(String("{\"event\":\"hb\",\"up_s\":")+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+",\"lock\":"+String(bus.locked()?1:0)+",\"alert\":"+String(alertOn?1:0)+",\"wifi\":"+String(wifiUp?1:0)+",\"heap\":"+String(ESP.getFreeHeap())+"}"); }
+static void udpCommands(){ if(!wifiUp) return; int n=udp.parsePacket(); if(n<=0) return; int len=udp.read(udpCmd,sizeof(udpCmd)-1); if(len<=0) return; udpCmd[len]=0;
+  String c(udpCmd); c.trim(); if(c.length()) handle(c); }
 static void doFrame(){
   Band& b = bands[curBand];
   if(b.bits>0 && b.rawWord){ bus.sendAndWait(b.rawWord,b.bits); delay(PLL_SETTLE_MS); }
@@ -287,7 +307,8 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c=="save"){ saveNVS(); }
   else if(c=="load"){ loadNVS(); Serial.println("loaded"); }
   else if(c=="wipe"){ prefs.begin("radar",false); prefs.clear(); prefs.end(); nBands=0; Serial.println("wiped"); }
-  else if(c=="help"){ Serial.println("r p i f<MHz> park sweep sf s del band cal sens sim wifi udp net mon json save load wipe"); }
+  else if(c=="diag"){ diag(); }
+  else if(c=="help"){ Serial.println("r p i f<MHz> park sweep sf s del band cal sens sim wifi udp net mon json save load wipe diag"); }
   else Serial.printf("? %s\n",c.c_str());
 }
 
@@ -301,7 +322,7 @@ void setup(){
   loadNVS();
   if(wifiWant) wifiConnect();
   bleSetup();
-  Serial.println("{\"event\":\"boot\",\"fw\":\"roadscout_esp32 lean+ble\"}");
+  bootMs=millis(); emitLine("{\"event\":\"boot\",\"fw\":\"roadscout_esp32 lean+ble+diag\"}");
   Serial.println("cmds: help");
 }
 
@@ -309,5 +330,6 @@ void loop(){
   while(Serial.available()){ char ch=Serial.read(); if(ch=='\n'||ch=='\r'){ handle(cmd); cmd=""; } else cmd+=ch; }
   if(blePending){ blePending=false; String c=blePendingCmd; blePendingCmd=""; handle(c); }   // commands from the phone app
   if(wifiWant && WiFi.status()!=WL_CONNECTED){ wifiUp=false; if(millis()>wifiRetryAt) wifiConnect(); }   // dropped: try again every 30 s
-  doFrame();
+  udpCommands(); heartbeat();
+  doFrame(); frameCount++;
 }
