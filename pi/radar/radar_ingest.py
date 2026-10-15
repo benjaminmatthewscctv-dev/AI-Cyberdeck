@@ -158,7 +158,7 @@ def bridge_status():
             "band_raw": band_raw, "synth_mhz": o.get("synth"), "lock": o.get("lock"), "rssi_v": o.get("rssi_v"), "rssi_max_v": o.get("rssi_max_v"),
             "rssi_pulses": o.get("rssi_pulses"), "laser_v": o.get("laser_v"), "laser_max_v": o.get("laser_max_v"), "floor_v": round(floor, 3) if floor is not None else None,
             "class": cls, "src": src, "sim": bool(o.get("sim")), "frames": frames, "alerts_today": alerts, "last_event": ev, "port": port,
-            "capture": cap_label, "drive": drive_label, "volume": volume_get()}
+            "capture": cap_label, "drive": drive_label, "volume": volume_get(), "relay": dict(relay)}
 
 
 # ---------------------------------------------------------------- alert audio on the Codec Zero speaker (aplay, software gain)
@@ -294,6 +294,70 @@ def bridge_serve():
         try: ThreadingHTTPServer(("0.0.0.0", BRIDGE_PORT), BridgeHandler).serve_forever()
         except Exception as e: logline("ingest.log", "%s bridge port %d: %s" % (ts(), BRIDGE_PORT, e)); time.sleep(10)
 
+
+# ---------------------------------------------------------------- deck relay: the GIGA reaches deckd through this Pi when they are on
+# different networks (the phone hotspot carries the home network's name, so at home the boards can split between the two access
+# points; broadcasts cross between them, unicast does not). The GIGA's "DECK?" probe is answered with THIS Pi's address when deckd's
+# own beacon comes from outside this Pi's subnet, and its two TCP ports are piped to deckd over Tailscale. Idle when deckd is local.
+DECKD_TS = os.environ.get("DECKD_TS", "100.124.191.33")                   # the UNO Q on the tailnet
+RELAY_PORTS = (47801, 47802)
+relay = {"beacon_from": "", "beacon_at": 0.0, "answered": 0, "pipes": 0, "last": ""}
+
+def _same_subnet(ip):
+    try:
+        mine = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=3).stdout.split()[3]
+        import ipaddress; return ipaddress.ip_address(ip) in ipaddress.ip_network(mine, strict=False)
+    except Exception: return True
+
+def _deckd_reachable():
+    try:
+        s = socket.create_connection((DECKD_TS, RELAY_PORTS[0]), timeout=3); s.close(); return True
+    except OSError: return False
+
+def relay_udp():
+    import socket as _s
+    srv = _s.socket(_s.AF_INET, _s.SOCK_DGRAM); srv.setsockopt(_s.SOL_SOCKET, _s.SO_REUSEADDR, 1); srv.bind(("0.0.0.0", 47800))
+    while True:
+        try:
+            data, addr = srv.recvfrom(64)
+            if data.startswith(b"DECKD"): relay["beacon_from"] = addr[0]; relay["beacon_at"] = time.time(); continue
+            if not data.startswith(b"DECK?") or addr[0] == my_ip(): continue
+            local_deckd = relay["beacon_from"] and time.time() - relay["beacon_at"] < 5 and _same_subnet(relay["beacon_from"])
+            if local_deckd or not _deckd_reachable(): continue
+            srv.sendto(b"DECKD,%d,%d" % RELAY_PORTS, addr); relay["answered"] += 1; relay["last"] = "%s %s" % (ts(), addr[0])
+        except Exception as e: logline("ingest.log", "%s relay udp: %s" % (ts(), e)); time.sleep(2)
+
+def my_ip():
+    try: return subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=3).stdout.split()[3].split("/")[0]
+    except Exception: return ""
+
+def _pipe(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d: break
+            b.sendall(d)
+    except OSError: pass
+    finally:
+        for x in (a, b):
+            try: x.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+
+def relay_tcp(port):
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("0.0.0.0", port)); srv.listen(2)
+    while True:
+        c, addr = srv.accept()
+        try:
+            up = socket.create_connection((DECKD_TS, port), timeout=5)
+            for s_ in (c, up): s_.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            relay["pipes"] += 1; logline("ingest.log", "%s relay: %s -> deckd:%d" % (ts(), addr[0], port))
+            threading.Thread(target=_pipe, args=(c, up), daemon=True).start(); threading.Thread(target=_pipe, args=(up, c), daemon=True).start()
+        except OSError as e:
+            logline("ingest.log", "%s relay: deckd unreachable for %s (%s)" % (ts(), addr[0], e)); c.close()
+
+import socket
+threading.Thread(target=relay_udp, daemon=True).start()
+for _p in RELAY_PORTS: threading.Thread(target=relay_tcp, args=(_p,), daemon=True).start()
 threading.Thread(target=bridge_serve, daemon=True).start()
 volume_apply(volume_get())                                                # the saved level survives a reboot
 logline("ingest.log", "%s ingest+relay+capture+drive+bridge start (bridge on :%d)" % (ts(), BRIDGE_PORT))

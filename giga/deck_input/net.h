@@ -67,6 +67,9 @@ static WiFiUDP beacon;
 static GaugeHost gaugeHost;
 static IPAddress deckAddr; static uint16_t deckCtrlPort = 0, deckDispPort = 0; static bool deckKnown = false;
 static IPAddress lastGood; static bool lastGoodValid = false;        // the deckd address that answered last (survives a dropped link)
+static IPAddress badAddr; static uint32_t badUntil = 0;              // an address whose beacon arrives but whose port never answers (a bridged
+                                                                     // broadcast from another subnet) is ignored for 30 s, so the next answer wins
+static bool shunned(IPAddress ip) { return badUntil && millis() < badUntil && ip == badAddr; }
 static uint32_t unlinkedSince = 0, lastProbe = 0, lastCand = 0; static int candIdx = 0, sweepIdx = 0;
 #ifndef DECK_HOSTS
 #define DECK_HOSTS
@@ -120,7 +123,7 @@ static void netFindDeck() {
   // 2. the beacon, or deckd's answer to our probe
   if (beacon.parsePacket() > 0) {
     char b[64]; int n = beacon.read(b, sizeof b - 1); if (n > 0) { b[n] = 0; int cp = 0, dp = 0;
-      if (sscanf(b, "DECKD,%d,%d", &cp, &dp) == 2) { deckFound(beacon.remoteIP(), cp, dp); return; } }
+      if (sscanf(b, "DECKD,%d,%d", &cp, &dp) == 2 && !shunned(beacon.remoteIP())) { deckFound(beacon.remoteIP(), cp, dp); return; } }
   }
   uint32_t now = millis();
   if (now - lastProbe > 2000) { lastProbe = now; netProbe(); strcpy(netInfo.note, "looking for deckd (beacon + probe)"); }
@@ -248,7 +251,7 @@ static void netTask() {
       if (!netCtrlUp) {
         ctrlClient.stop();
         if (ctrlClient.connect(deckAddr, deckCtrlPort)) { ctrlClient.print("HELLO," DECK_TOKEN ",ctrl\n"); netCtrlUp = true; unlinkedSince = 0; strcpy(netInfo.note, "linked over WiFi"); }
-        else { deckKnown = false; unlinkedSince = millis(); strcpy(netInfo.note, "deckd not answering"); }
+        else { deckKnown = false; unlinkedSince = millis(); badAddr = deckAddr; badUntil = millis() + 30000; snprintf(netInfo.note, sizeof netInfo.note, "%d.%d.%d.%d not answering, looking on", deckAddr[0], deckAddr[1], deckAddr[2], deckAddr[3]); }
       }
       if (deckKnown && !dispClient.connected()) {
         dispClient.stop();

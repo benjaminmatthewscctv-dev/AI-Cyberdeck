@@ -45,7 +45,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.21"
+#define FW_VERSION   "0.22"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
