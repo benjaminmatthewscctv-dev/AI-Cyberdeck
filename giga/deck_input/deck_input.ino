@@ -39,7 +39,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.16"
+#define FW_VERSION   "0.17"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -571,7 +571,7 @@ static float scrollAcc = 0, mvx = 0, mvy = 0;
 static uint32_t voiceDownMs = 0;
 
 static Pt mapTouch(const GDTpoint_t &p) {
-  Pt q; q.x = p.y; q.y = 479 - p.x;
+  Pt q; q.x = 799 - p.y; q.y = p.x;                                           // rotation 3: the panel is turned 180 degrees (rotation 1 was q.x = p.y; q.y = 479 - p.x)
 #if TOUCH_FLIP
   q.x = 799 - q.x; q.y = 479 - q.y;
 #endif
@@ -688,7 +688,7 @@ void setup() {
   gpsOpen();
   C_BG = rgb(10, 14, 20); C_KEY = rgb(38, 48, 62); C_KEY_HI = rgb(90, 140, 210); C_KEY_MOD = rgb(70, 60, 110); C_TEXT = rgb(235, 240, 245);
   C_DIM = rgb(120, 135, 150); C_ACC = rgb(60, 200, 190); C_OK = rgb(70, 210, 110); C_WARN = rgb(240, 180, 50); C_BAD = rgb(225, 70, 70); C_PANEL = rgb(22, 28, 38);
-  tft.begin(); tft.setRotation(1); tft.setTextWrap(false);
+  tft.begin(); tft.setRotation(3); tft.setTextWrap(false);                  // 3 = the shield mounted upside down on the deck (was 1)
   touch.begin();
   PDM.onReceive(onPDM); PDM.setBufferSize(1024);
   if (!PDM.begin(1, AUDIO_RATE)) strcpy(statusLine, "mic failed");
