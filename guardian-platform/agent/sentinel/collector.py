@@ -145,15 +145,35 @@ def outbound_sessions(pid: int) -> list[str]:
 
 
 # ---------------------------------------------------------------- windows
+_pid_names: dict[int, str] = {}
+
+
+def _pid_name(pid: int | None) -> str:
+    """Process name for a pid, cached: the title poll runs every few seconds over every window."""
+    if not pid:
+        return ""
+    if pid not in _pid_names:
+        try:
+            _pid_names[pid] = psutil.Process(pid).name().lower()
+        except psutil.Error:
+            _pid_names[pid] = ""
+        if len(_pid_names) > 2000:
+            _pid_names.clear()
+    return _pid_names.get(pid, "")
+
+
 def window_titles() -> list[dict]:
-    """[{title, process}] for visible windows. Titles are redacted before leaving this function."""
+    """[{title, process, pid}] for visible windows. Titles are redacted before leaving this function;
+    `process` is the owning exe name ("chrome.exe", "anydesk.exe"), so a browser tab *about* a remote
+    tool can be told from the tool's own window."""
     out = []
     if OS == "Windows":
         try:
             import pygetwindow as gw
             for w in gw.getAllWindows():
                 if w.title and w.visible:
-                    out.append({"title": redact(w.title).text[:160], "process": ""})
+                    pid = _hwnd_pid(getattr(w, "_hWnd", 0))
+                    out.append({"title": redact(w.title).text[:160], "process": _pid_name(pid), "pid": pid})
         except Exception:
             pass
     return out
@@ -272,6 +292,9 @@ class NavFeed:
             return {"t": t, "kind": "field_focus", "field": f if f in ("password", "account", "card", "ssn", "otp", "routing") else "other"}
         if kind == "alert_page":
             return {"t": t, "kind": "window", "title": redact(str(body.get("title", ""))).text[:160], "process": "browser"}
+        if kind == "screen_share":
+            # the extension saw a tab titled "<site> is sharing your screen" / "Stop sharing"
+            return {"t": t, "kind": "screen_share", "title": redact(str(body.get("title", ""))).text[:160], "process": "browser"}
         return None
 
     def stop(self) -> None:

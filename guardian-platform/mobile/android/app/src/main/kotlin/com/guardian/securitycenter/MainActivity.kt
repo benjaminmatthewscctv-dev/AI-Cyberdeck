@@ -2,7 +2,9 @@ package com.guardian.securitycenter
 
 import android.app.role.RoleManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,6 +15,8 @@ class MainActivity : FlutterActivity() {
     private var watch: MethodChannel? = null
     private var launchMessage: String? = null
     private var launchShared: String? = null
+    private var launchImage: String? = null
+    private var launchKidCard: Boolean = false
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -54,6 +58,9 @@ class MainActivity : FlutterActivity() {
         watch = wc
         launchMessage = intent?.getStringExtra(FlaggedMessages.EXTRA_ID)
         launchShared = sharedText(intent)
+        launchImage = sharedImage(intent)
+        launchKidCard = intent?.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false) == true
+        SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
         wc.setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> result.success(MessageWatch.enabled(this))
@@ -64,16 +71,44 @@ class MainActivity : FlutterActivity() {
                 "riskyApps" -> result.success(WatchedApps.risky(this))
                 "setMuted" -> { WatchedApps.setMuted(this, (call.arguments as? List<*>)?.map { it.toString() } ?: emptyList()); result.success(null) }
                 "launch" -> {
-                    result.success(mapOf("message" to launchMessage, "shared" to launchShared))
-                    launchMessage = null; launchShared = null
+                    result.success(mapOf("message" to launchMessage, "shared" to launchShared, "sharedImage" to launchImage, "kidCard" to launchKidCard))
+                    launchMessage = null; launchShared = null; launchImage = null; launchKidCard = false
                 }
+                // area 3: SIM swap alerts (Settings toggle; Flutter asks for READ_PHONE_STATE first)
+                "simWatchStatus" -> result.success(mapOf("on" to SimCanary.enabled(this), "permitted" to SimCanary.permitted(this)))
+                "simWatch" -> { SimCanary.setEnabled(this, call.argument<Boolean>("on") ?: false); result.success(null) }
+                // area 5: mirror of the child-phone profile for the notification listener
+                "setChild" -> { KidsMode.set(this, call.argument<Boolean>("on") ?: false, (call.argument<Number>("limit") ?: 20).toDouble()); result.success(null) }
+                // area 4: compare enabled accessibility services with the baseline now
+                "accessibilityCheck" -> { AccessibilityWatch.check(this); result.success(null) }
                 else -> result.notImplemented()
             }
         }
     }
 
+    /** A scammer's "allow accessibility" is usually granted while the app is in the background: look on every return. */
+    override fun onResume() {
+        super.onResume()
+        try { AccessibilityWatch.check(this); SimCanary.start(this) } catch (_: Throwable) { }
+    }
+
     private fun sharedText(i: Intent?): String? =
         if (i?.action == Intent.ACTION_SEND && i.type == "text/plain") i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000) else null
+
+    /** A picture shared in ("Share" → Security Center): copied into this app's cache so Flutter can read it after the grant lapses. */
+    private fun sharedImage(i: Intent?): String? {
+        if (i?.action != Intent.ACTION_SEND || i.type?.startsWith("image/") != true) return null
+        @Suppress("DEPRECATION")
+        val uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM)) ?: return null
+        return try {
+            val dir = File(cacheDir, "shared").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
+            val out = File(dir, "shared_${System.currentTimeMillis()}.img")
+            contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { o -> input.copyTo(o) } } ?: return null
+            if (out.length() > 12L * 1024 * 1024) { out.delete(); return null }      // the phone shrinks it, but not a 40 MB RAW
+            out.absolutePath
+        } catch (_: Exception) { null }
+    }
 
     /** A notification tap or a share while the app is already running. */
     override fun onNewIntent(intent: Intent) {
@@ -82,6 +117,8 @@ class MainActivity : FlutterActivity() {
         intent.getStringExtra(SuspectCalls.EXTRA_ID)?.let { calls?.invokeMethod("open", it) }
         intent.getStringExtra(FlaggedMessages.EXTRA_ID)?.let { watch?.invokeMethod("message", it) }
         sharedText(intent)?.let { watch?.invokeMethod("shared", it) }
+        sharedImage(intent)?.let { watch?.invokeMethod("sharedImage", it) }
+        if (intent.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false)) watch?.invokeMethod("kidCard", null)
     }
 
     private fun hasRole(): Boolean {

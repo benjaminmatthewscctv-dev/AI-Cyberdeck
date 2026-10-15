@@ -5,6 +5,7 @@
     python -m sentinel status                                               baseline + last sessions
     python -m sentinel mode enforce|shadow
     python -m sentinel test-session                                         feed a synthetic scam and show what would be sent
+    python -m sentinel test-overlay                                         show the remote-access interrupt screen (no server)
 
 Runs as the logged-in user (no admin needed). Windows: put a shortcut to `pythonw -m sentinel run`
 in shell:startup, or register a scheduled task at logon. Everything lives in ~/.guardian-agent/.
@@ -15,23 +16,30 @@ import argparse
 import json
 import logging
 import queue
+import socket
 import sys
 import time
 from collections import deque
 from pathlib import Path
 
-from . import capture, collector
+from . import capture, collector, interrupt
 from .baseline import Baseline
 from .config import HOME, Config
-from .rules import RuleState
+from .rules import REMOTE_TOOLS, RuleState
 from .session import Session, Submitter, build_submission
 
 log = logging.getLogger("sentinel")
 
+LAST_COMPUTER_EVENT = HOME / "last_computer_event.json"
+_REPORT_AGAIN_S = 10 * 60          # the same remote tool / share is reported once per ten minutes
+_TITLE_POLL_S = 5.0
+
 
 class Agent:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, dry_run: bool = False):
         self.cfg = cfg
+        self.dry_run = dry_run                      # test-session: build computer events, send none
+        self.dry_events: list[dict] = []
         self.baseline = Baseline.load(HOME / "baseline.json", cfg.learn_days)
         self.rules = RuleState(self.baseline)
         self.submitter = Submitter(cfg, HOME)
@@ -44,6 +52,13 @@ class Agent:
         # the last few minutes of context, so a session that opens on the download still contains
         # the search that led there. Kept in memory only, never written while no session is open.
         self.recent: deque[dict] = deque(maxlen=60)
+        # area 4: the remote-access interrupt
+        self.machine = socket.gethostname()
+        self.overlay = interrupt.Overlay()
+        self._reported: dict[tuple, float] = {}        # (kind, tool/title) -> when it was last reported
+        self._titles: list[dict] = []                   # last window-title poll, for the call_active hint
+        self._seen_titles: set[str] = set()
+        self._last_titles = 0.0
 
     # ---------------------------------------------------------------- core
     def handle(self, ev: dict) -> None:
@@ -53,6 +68,7 @@ class Agent:
             events += e2
             trigger = trigger or t2
         now = float(ev.get("t", time.time()))
+        was_danger = bool(self.session and self.session.danger)
         if trigger and not self.session:
             self.session = Session(opened=now)
             log.info("session opened by %s (%s)", ev.get("kind"), events[0].get("rule") if events else "anomaly")
@@ -78,11 +94,105 @@ class Agent:
             for e in events:
                 if e.get("kind") in ("search", "nav", "download", "process", "field_focus", "window"):
                     self.recent.append(e)
+        self.area4(ev, events, trigger, now, was_danger)
+
+    # ---------------------------------------------------------------- area 4: remote-access interrupt
+    def area4(self, ev: dict, events: list[dict], trigger: str | None, now: float, was_danger: bool) -> None:
+        """Tell the server about a remote tool / screen share / money site under remote control and put
+        the interrupt screen up when it (or enforce mode, for danger) says so."""
+        kind = ev.get("kind")
+        if kind == "screen_share" or (kind == "window" and interrupt.SCREEN_SHARE.search(ev.get("title", "") or "")):
+            self.report("screen_share", tool=ev.get("process") or None, key=ev.get("title", ""), now=now)
+        if trigger == "danger" and not was_danger:
+            tool = self._live_tool()
+            self.report("danger", tool=tool.get("tool"), signed=tool.get("signed"), money_site=True, now=now)
+        elif trigger == "open":
+            tool = self._remote_tool_event(events)
+            if tool:
+                self.report("remote_tool", tool=tool["tool"], signed=tool.get("signed"), pid=tool.get("pid"), now=now)
+
+    @staticmethod
+    def _tool_name(text: str) -> str | None:
+        m = REMOTE_TOOLS.search(text or "")
+        return m.group(1).lower().replace(" ", "") if m else None
+
+    def _remote_tool_event(self, events: list[dict]) -> dict | None:
+        """The remote-tool process or window that caused this trigger, as {tool, signed, pid}."""
+        for e in events:
+            rule = e.get("rule") or ""
+            if e.get("kind") == "process" and rule.startswith("H1"):
+                return {"tool": self._tool_name(f"{e.get('name', '')} {e.get('path', '')}") or e.get("name", ""),
+                        "signed": e.get("signed"), "pid": e.get("pid")}
+            if e.get("kind") == "window" and rule == "H1w":
+                return {"tool": self._tool_name(e.get("title", "")), "signed": None, "pid": e.get("pid")}
+        return None
+
+    def _live_tool(self) -> dict:
+        """The remote tool currently running (for a danger event), or {} when none is known."""
+        for e in self.rules.remote_pids.values():
+            return {"tool": self._tool_name(f"{e.get('name', '')} {e.get('path', '')}") or e.get("name"), "signed": e.get("signed")}
+        return {}
+
+    def _context(self, now: float, money_site: bool) -> dict:
+        events = list(self.recent) + (self.session.events if self.session else [])
+        return {"call_active": interrupt.call_active_hint([w.get("title", "") for w in self._titles]),
+                "suspicious_site_min": interrupt.suspicious_site_minutes(events, now),
+                "money_site": money_site}
+
+    def report(self, kind: str, tool: str | None = None, signed: bool | None = None, pid: int | None = None,
+               money_site: bool = False, key: str | None = None, now: float | None = None) -> dict | None:
+        """One computer event -> server -> maybe the overlay. Never raises, never blocks for long."""
+        now = now or time.time()
+        dedupe = (kind, key or tool or "")
+        if now - self._reported.get(dedupe, 0) < _REPORT_AGAIN_S:
+            return None
+        self._reported[dedupe] = now
+        context = self._context(now, money_site)
+        body = interrupt.event_body(self.machine, kind, tool, signed, context)
+        if self.dry_run:
+            self.dry_events.append(body)
+            return None
+        reply = interrupt.report_event(self.submitter, self.machine, kind, tool, signed, context)
+        interrupt.remember(LAST_COMPUTER_EVENT, body, reply)
+        if self.session:
+            self.session.add({"t": now, "kind": "computer_event", "event": kind, "tool": tool or "",
+                              "score": (reply or {}).get("score"), "interrupt": bool((reply or {}).get("interrupt"))})
+        if interrupt.should_interrupt(reply, kind, self.cfg.enforce):
+            pids = sorted({p for p in self.rules.remote_pids} | ({int(pid)} if pid else set()))
+            how = self.overlay.show(interrupt.message_for(reply, kind), interrupt.contact_for(reply), pids,
+                                    post=lambda k, t=tool: self.followup(k, t), kind=kind)
+            log.warning("interrupt %s for %s (%s)", how, kind, tool or "-")
+        return reply
+
+    def followup(self, kind: str, tool: str | None) -> None:
+        """'ended' / 'user_started' from the overlay buttons (runs on a short-lived thread)."""
+        reply = interrupt.report_event(self.submitter, self.machine, kind, tool)
+        interrupt.remember(LAST_COMPUTER_EVENT, interrupt.event_body(self.machine, kind, tool), reply)
+
+    def poll_titles(self, now: float) -> None:
+        """Every few seconds: new window titles that name a remote tool or a screen share go through the
+        rules. Everything else on screen is ignored — this is not a window logger."""
+        if now - self._last_titles < _TITLE_POLL_S:
+            return
+        self._last_titles = now
+        self._titles = collector.window_titles()
+        current: set[str] = set()
+        for w in self._titles:
+            title = w.get("title", "")
+            current.add(title)
+            if title in self._seen_titles:
+                continue
+            if interrupt.SCREEN_SHARE.search(title):
+                self.handle({"t": now, "kind": "screen_share", "title": title, "process": w.get("process", ""), "pid": w.get("pid")})
+            elif REMOTE_TOOLS.search(title):
+                self.handle({"t": now, "kind": "window", "title": title, "process": w.get("process", ""), "pid": w.get("pid")})
+        self._seen_titles = current
 
     def tick(self) -> None:
         now = time.time()
         for ev in self.procs.poll():
             self.handle(ev)
+        self.poll_titles(now)
         for pid in list(self.rules.remote_pids):
             if pid not in self.procs.known:
                 self.rules.note_exit(pid)
@@ -185,6 +295,35 @@ def cmd_status(a):
         for l in lines:
             d = json.loads(l)
             print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(d['ts']))}  score {d['score']:3d}  {d['sequence']:14s}  {', '.join(d['tags'][:5])}")
+    last = interrupt.last_event(LAST_COMPUTER_EVENT)
+    if last:
+        ev, reply = last.get("event") or {}, last.get("reply")
+        print(f"\nlast computer event: {time.strftime('%Y-%m-%d %H:%M', time.localtime(last.get('ts', 0)))}  "
+              f"{ev.get('kind', '?')}  tool {ev.get('tool') or '-'}  signed {ev.get('signed', '?')}")
+        if reply:
+            print(f"  server: score {reply.get('score')}  interrupt {reply.get('interrupt')}  contact {(reply.get('contact') or {}).get('name') or '-'}")
+            if reply.get("message"):
+                print(f"  message: {reply['message']}")
+        else:
+            print("  server: no reply (not linked or unreachable)")
+    else:
+        print("\nlast computer event: none")
+
+
+def cmd_test_overlay(a):
+    """Show the interrupt screen with sample words. Nothing is sent and nothing is terminated — the
+    'End session' button only switches to the call-now view."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    ov = interrupt.Overlay()
+    if not ov.available:
+        raise SystemExit("tkinter is not available in this Python; the overlay would only be logged here")
+    posted = []
+    how = ov.show("A remote-control program (AnyDesk) started on this computer while you were on the phone. "
+                  "If someone told you to install it, that is a scam.",
+                  {"name": a.contact, "phone": a.phone}, pids=[], post=posted.append, kind="remote_tool")
+    print(f"overlay {how}; press one of the two buttons to close it")
+    ov.wait()
+    print(f"closed. the sentinel would have posted: {posted or ['nothing']}")
 
 
 def cmd_mode(a):
@@ -200,7 +339,7 @@ def cmd_test_session(a):
     """Synthetic scam through the real rule engine, baseline and submission builder — nothing is sent."""
     cfg = Config.load()
     cfg.mode = "shadow"
-    ag = Agent(cfg)
+    ag = Agent(cfg, dry_run=True)
     ag.baseline.started = 0                                    # pretend learning is over
     t = time.time()
     for ev in [
@@ -216,7 +355,8 @@ def cmd_test_session(a):
         ag.handle(ev)
     sub = build_submission(cfg, ag.session)
     print(json.dumps({"score": sub.score, "sequence": sub.sequence, "tags": sub.tags, "indicators": sub.indicators,
-                      "envelope_bytes": len(sub.envelope or ""), "would_send": cfg.enforce}, indent=2))
+                      "envelope_bytes": len(sub.envelope or ""), "would_send": cfg.enforce,
+                      "computer_events": ag.dry_events}, indent=2))
 
 
 def main(argv=None):
@@ -231,6 +371,8 @@ def main(argv=None):
     p = sub.add_parser("mode"); p.add_argument("mode", choices=["shadow", "enforce"])
     p.add_argument("--capture", type=lambda v: v.lower() in ("1", "true", "yes"), default=None); p.set_defaults(fn=cmd_mode)
     sub.add_parser("test-session").set_defaults(fn=cmd_test_session)
+    p = sub.add_parser("test-overlay", help="show the remote-access interrupt screen with sample words (no server)")
+    p.add_argument("--contact", default="Sam"); p.add_argument("--phone", default="256-555-0142"); p.set_defaults(fn=cmd_test_overlay)
     sub.add_parser("hook", help="print the browser-extension hook secret").set_defaults(fn=cmd_hook)
     a = ap.parse_args(argv)
     a.fn(a)

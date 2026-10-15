@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -38,6 +40,18 @@ import kotlin.concurrent.thread
 class MessageWatch : NotificationListenerService() {
     private val seen = LinkedHashSet<Int>()
     private val calls = HashMap<String, Long>()
+    private val timer = Handler(Looper.getMainLooper())
+
+    /** This service lives as long as notification access is on, so it is also where the phone-side watchers tick. */
+    private val tick = object : Runnable {
+        override fun run() {
+            try { AccessibilityWatch.check(this@MessageWatch); SimCanary.start(this@MessageWatch) } catch (_: Throwable) { }
+            timer.postDelayed(this, PERIOD_MS)
+        }
+    }
+
+    override fun onListenerConnected() { super.onListenerConnected(); timer.removeCallbacks(tick); timer.post(tick) }
+    override fun onDestroy() { timer.removeCallbacks(tick); super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         try { handle(sbn) } catch (_: Throwable) { /* another app's odd notification must never crash the listener */ }
@@ -45,9 +59,11 @@ class MessageWatch : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         val pkg = sbn.packageName
-        if (pkg == packageName || !WatchedApps.isOn(this, pkg)) return
+        if (pkg == packageName) return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (pkg in KidsMode.STORES) { purchase(pkg, n.extras); return }          // a store receipt on a child's phone, nothing else
+        if (!WatchedApps.isOn(this, pkg)) return
         val label = WatchedApps.label(pkg)
         if (n.category == Notification.CATEGORY_CALL) {
             voipCall(sbn.key, label, n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "")
@@ -94,6 +110,32 @@ class MessageWatch : NotificationListenerService() {
         SuspectCalls.record(this, t, "allow", "unknown", "$label call")
     }
 
+    /**
+     * Area 5: Google Play's own "You bought…" / receipt notifications on a child's phone. Only the amount and
+     * the item name leave the phone; the parent is told when it passes the limit, and the child sees a calm card.
+     */
+    private fun purchase(pkg: String, ex: Bundle) {
+        if (!KidsMode.child(this)) return
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val text = lastText(ex)
+        val all = "$title $text".trim()
+        if (all.length < 6 || !KidsMode.PURCHASE_WORDS.containsMatchIn(all)) return
+        val (amount, currency) = KidsMode.amount(all) ?: return
+        val h = (pkg + all).hashCode()
+        synchronized(seen) { if (!seen.add(h)) return; if (seen.size > 300) seen.remove(seen.first()) }
+        val app = KidsMode.itemName(title, text)
+        thread {
+            try {
+                val r = PhoneAlerts.post(this, "/api/f/kids/purchase", JSONObject().put("app", app).put("amount", amount).put("currency", currency)) ?: return@thread
+                if (r.optBoolean("alert")) {
+                    PhoneAlerts.notify(this, ("buy$h").hashCode(), "About that purchase",
+                        r.optString("message").ifEmpty { "A purchase of $amount $currency was just made on this phone. Your parent has been told. Tap to see why that matters." },
+                        openKidCard = true)
+                }
+            } catch (_: Throwable) { }
+        }
+    }
+
     private fun lastText(ex: Bundle): String {
         @Suppress("DEPRECATION")
         val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
@@ -102,6 +144,7 @@ class MessageWatch : NotificationListenerService() {
     }
 
     companion object {
+        const val PERIOD_MS = 5 * 60_000L
         val LINK = Regex("""https?://\S+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|xyz|top|site|online|shop|link|click|live|app|co|io|us|cc|me|ly|vip|icu)(?:/\S*)?""", RegexOption.IGNORE_CASE)
 
         fun hostOf(u: String): String = try { URL(if (u.startsWith("http", true)) u else "https://$u").host.lowercase() } catch (_: Exception) { "" }
@@ -173,6 +216,43 @@ object WatchedApps {
         val a = JSONArray()
         for ((pkg, label) in APPS) a.put(JSONObject().put("pkg", pkg).put("label", label).put("installed", installed(ctx, pkg)).put("on", isOn(ctx, pkg)))
         return a.toString()
+    }
+}
+
+/**
+ * Area 5: the child-phone profile, mirrored from the node (Settings → "This is a child's phone") so the
+ * listener knows to read store receipts. The node keeps the real profile and the purchase limit.
+ */
+object KidsMode {
+    private const val PREFS = "sc_kids"
+    val STORES = setOf("com.android.vending")
+    val PURCHASE_WORDS = Regex("""\b(purchase|purchased|bought|receipt|order|payment|charged|subscription|renew|renewed|thank you for)\b""", RegexOption.IGNORE_CASE)
+    private val MONEY = Regex("""(?:(\$|USD|US\$|€|EUR|£|GBP)\s?(\d{1,5}(?:,\d{3})*(?:\.\d{2})?))|(?:(\d{1,5}(?:,\d{3})*(?:\.\d{2})?)\s?(USD|dollars|EUR|GBP))""", RegexOption.IGNORE_CASE)
+
+    fun child(ctx: Context): Boolean = ctx.getSharedPreferences(PREFS, 0).getBoolean("child", false)
+    fun set(ctx: Context, on: Boolean, limit: Double) =
+        ctx.getSharedPreferences(PREFS, 0).edit().putBoolean("child", on).putFloat("limit", limit.toFloat()).apply()
+
+    /** "$12.99", "USD 4.99", "4.99 USD" → (12.99, "USD"); null when no amount is in the text. */
+    fun amount(text: String): Pair<Double, String>? {
+        val m = MONEY.find(text) ?: return null
+        val raw = (m.groupValues[2].ifEmpty { m.groupValues[3] }).replace(",", "")
+        val cur = (m.groupValues[1].ifEmpty { m.groupValues[4] }).uppercase()
+        val v = raw.toDoubleOrNull() ?: return null
+        val code = when (cur) { "$", "US$", "DOLLARS" -> "USD"; "€" -> "EUR"; "£" -> "GBP"; else -> cur }
+        return Pair(v, code)
+    }
+
+    /** The item or app named in the receipt, with the money taken out; falls back to the store name. */
+    fun itemName(title: String, text: String): String {
+        val t = title.replace(MONEY, "").replace(Regex("""\s+"""), " ").trim(' ', ':', '-', '·')
+        val body = text.replace(MONEY, "").replace(Regex("""\s+"""), " ").trim()
+        val pick = when {
+            t.isNotEmpty() && !PURCHASE_WORDS.containsMatchIn(t) -> t
+            body.isNotEmpty() -> body
+            else -> t
+        }
+        return pick.take(60).ifEmpty { "Google Play" }
     }
 }
 

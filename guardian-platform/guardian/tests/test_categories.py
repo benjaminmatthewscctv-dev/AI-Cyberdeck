@@ -58,7 +58,7 @@ def test_counts_only(tmp_path):
     for _ in range(3):
         s.count("ads")
     s.count("adult")
-    assert s.totals() == {"ads": 3, "adult": 1}
+    assert s.totals() == {"ads": 3, "adult": 1, "gaming_scams": 0}
     s.count("ads")
     assert s.totals()["ads"] == 4
     dump = "\n".join(s.conn.iterdump())
@@ -80,7 +80,7 @@ def app(tmp_path):
 def test_admin_routes_site_check_and_dashboard(app):
     c, db, h = app
     v = c.get("/api/admin/categories").json()["categories"]
-    assert [x["key"] for x in v] == ["ads", "adult"] and not any(x["enabled"] for x in v)
+    assert [x["key"] for x in v] == ["ads", "adult", "gaming_scams"] and not any(x["enabled"] for x in v)
     v = c.post("/api/admin/categories/ads", json={"enabled": True}).json()["categories"]
     assert v[0]["enabled"] and v[0]["entries"] == 0                          # the test node is offline: no download on switch-on
     assert c.post("/api/admin/categories/ads/refresh").json() == {"ok": True, "entries": 1203}

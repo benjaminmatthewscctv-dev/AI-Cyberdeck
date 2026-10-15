@@ -39,6 +39,16 @@ Push only, one server, mTLS client certificate, spooled locally if the box is un
 If the server's analysis key ever changes, the agent refuses to send until you re-link — a
 swapped key is exactly what a compromised server would try.
 
+## Remote-access interrupt (area 4)
+A remote-control tool, a screen share, or a money site opened under remote control is reported to the
+server (`POST /api/f/computers/event`: machine name, tool, signed?, and a small context — nothing else).
+When the reply says `interrupt`, or in enforce mode for the money-site case, a full-screen message
+appears with two big buttons: **End session and call <contact>** (stops the tool's processes, posts
+`ended`, shows the contact's number large) and **I started this myself** (posts `user_started`).
+`python -m sentinel test-overlay` shows that screen with sample words and sends nothing;
+`python -m sentinel status` prints the last computer event. Without tkinter (trimmed Python, headless
+Linux) the message is only logged.
+
 ## Install
 ```
 pip install -r requirements.txt

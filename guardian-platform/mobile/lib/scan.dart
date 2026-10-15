@@ -36,7 +36,7 @@ class ScanScreen extends StatelessWidget {
           _ => 'The camera could not be started (${error.errorDetails?.message ?? error.errorCode.name}). Type the code in Settings.',
         }, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
         const SizedBox(height: 16),
-        if (error.errorCode == MobileScannerErrorCode.permissionDenied) FilledButton(onPressed: openAppSettings, child: const Text('Open app settings')),
+        if (error.errorCode == MobileScannerErrorCode.permissionDenied) const FilledButton(onPressed: openAppSettings, child: Text('Open app settings')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back')),
       ])))));
 }

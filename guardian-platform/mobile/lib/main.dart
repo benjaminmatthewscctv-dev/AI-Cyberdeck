@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'admin_tab.dart';
@@ -10,9 +11,11 @@ import 'circle.dart';
 import 'corrections.dart';
 import 'cues.dart';
 import 'home_tab.dart';
+import 'kids.dart';
 import 'learned_cues.dart';
 import 'listen_along.dart';
 import 'messages.dart';
+import 'photo_check.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 import 'updater.dart';
@@ -58,6 +61,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() => ready = true); _checkUpdate(); circle.refresh();
       final s = _pendingShared; _pendingShared = null;
       if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
+      final i = _pendingImage; _pendingImage = null;
+      if (i != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedImage(i));
+      if (_pendingKidCard) { _pendingKidCard = false; WidgetsBinding.instance.addPostFrameCallback((_) => _openKidCard()); }
     });
     CallerId.bind(_onIncoming);
     WidgetsBinding.instance.addObserver(this);
@@ -68,8 +74,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (await Permission.notification.isDenied) await Permission.notification.request();
     });
     messages.load().then((_) async {
-      final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared);
-      if (l.shared != null) { _openShared(l.shared!); } else if (l.message != null) { _openMessages(); }
+      final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared, onSharedImage: _openSharedImage, onKidCard: _openKidCard);
+      if (l.shared != null) { _openShared(l.shared!); } else if (l.sharedImage != null) { _openSharedImage(l.sharedImage!); }
+      else if (l.kidCard) { _openKidCard(); } else if (l.message != null) { _openMessages(); }
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
     // the circle is how a verifier hears about a risky call: keep it fresh while the app is in front
@@ -140,6 +147,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// Text shared in from another app ("Share" -> Security Center).
   void _openShared(String text) { if (mounted && ready) { _openCheck(text); } else { _pendingShared = text; } }
   String? _pendingShared;
+
+  /// A picture shared in (a screenshot of a text, a photo of a letter): Android copied it to the app's cache.
+  Future<void> _openSharedImage(String path) async {
+    if (!mounted || !ready) { _pendingImage = path; return; }
+    try {
+      final bytes = await File(path).readAsBytes();
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(builder: (c) => ImageCheckScreen(api: api, bytes: bytes, kind: 'auto',
+          onAsk: (text) { Navigator.of(c).pop(); _ask(kind: 'message', text: 'Is this safe? $text'); })));
+    } catch (_) { _say('The shared picture could not be opened.'); }
+  }
+  String? _pendingImage;
+
+  /// A purchase alert fired on a child's phone: show the calm card.
+  void _openKidCard() {
+    if (!mounted || !ready) { _pendingKidCard = true; return; }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => KidCardScreen(api: api)));
+  }
+  bool _pendingKidCard = false;
 
   Future<void> _openMessages() async {
     await messages.sync();

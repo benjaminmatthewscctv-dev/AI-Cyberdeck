@@ -71,6 +71,27 @@
   .hidden { display: none !important; }
   .toast { position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); background: var(--fg); color: var(--bg); padding: 12px 14px; border-radius: 12px; text-align: center; z-index: 5; }
   .code { font: 600 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-align: center; padding: 12px; background: var(--chip); border-radius: 12px; user-select: all; }
+  /* six protection areas */
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  fieldset { border: 0; margin: 10px 0 0; padding: 0; }
+  fieldset legend { font-weight: 600; font-size: 15px; margin-bottom: 6px; padding: 0; }
+  .seg { display: flex; gap: 8px; }
+  .seg label { flex: 1 1 0; margin: 0; display: flex; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-weight: 500; cursor: pointer; }
+  .seg input { width: auto; margin: 0; flex: none; }
+  .seg label:has(input:checked) { border-color: var(--accent); background: var(--ok-bg); }
+  .banner { background: var(--bad); color: #fff; border-radius: 16px; padding: 14px 16px; }
+  .banner b { display: block; font-size: 18px; }
+  .banner a { color: #fff; }
+  a.btn { display: block; text-align: center; text-decoration: none; font-weight: 600; border-radius: 12px; padding: 12px 16px; background: var(--accent); color: var(--accent-fg); }
+  .thumb { max-width: 100%; max-height: 160px; border-radius: 12px; display: block; margin-top: 10px; border: 1px solid var(--line); }
+  .gist { background: var(--chip); border-radius: 12px; padding: 10px 12px; margin-top: 8px; font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+  .light { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; background: var(--muted); }
+  .light.ok { background: var(--ok); } .light.warn { background: var(--warn); } .light.bad { background: var(--bad); }
+  .check-item { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; font-weight: 500; }
+  .check-item input { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 2px; }
+  .inline { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .inline input { flex: 1 1 auto; } .inline button { flex: 0 0 auto; }
+  .tight { margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -126,6 +147,39 @@
       <button id="check-go">Check</button>
     </div>
     <div id="check-out"></div>
+  </div>
+  <div class="card">
+    <h2>Photograph a text, email or letter</h2>
+    <p class="muted small">Take a photo or pick a screenshot. The home PC reads it and tells you what it is. The picture is read once and not kept.</p>
+    <fieldset>
+      <legend>What is it?</legend>
+      <div class="seg" role="radiogroup" aria-label="What is in the picture">
+        <label><input type="radio" name="img-kind" value="screenshot" checked> A text or email</label>
+        <label><input type="radio" name="img-kind" value="letter"> A letter or bill</label>
+      </div>
+    </fieldset>
+    <input id="img-camera" class="vh" type="file" accept="image/*" capture="environment" aria-label="Take a photo">
+    <input id="img-pick" class="vh" type="file" accept="image/*" aria-label="Choose a picture or screenshot">
+    <div class="row" style="margin-top:12px">
+      <button id="img-camera-go">Take a photo</button>
+      <button id="img-pick-go" class="ghost">Choose a screenshot</button>
+    </div>
+    <div id="img-out" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <h2>Paste a letter or bill</h2>
+    <p class="muted small">Type or paste what a letter, bill or notice says, including any phone number or payment instructions. Security Center compares it with how the real agency or company works.</p>
+    <label for="doc-kind">It looks like</label>
+    <select id="doc-kind">
+      <option value="letter">A letter or notice (IRS, Social Security, Medicare, DMV…)</option>
+      <option value="invoice">A bill or invoice</option>
+      <option value="servicer_change">A "your mortgage or loan has moved" notice</option>
+      <option value="check">A check someone sent me</option>
+    </select>
+    <label for="doc-text">What it says</label>
+    <textarea id="doc-text" placeholder="e.g. Final notice: your Social Security number has been suspended. Call 888-555-0199 within 24 hours"></textarea>
+    <div class="row" style="margin-top:10px"><button id="doc-go">Check this letter</button></div>
+    <div id="doc-out" aria-live="polite"></div>
   </div>
   <div class="card small muted">Not sure even after checking? Ask your circle: someone you trust will look at it and answer.</div>
 </main>
@@ -209,6 +263,12 @@
 
 <!-- protect: everyday safety tools -->
 <main id="v-protect" class="hidden">
+  <div class="banner hidden" id="pay-armed" role="alert"></div>
+  <div class="card hidden" id="season-card">
+    <h2>Tax season checklist</h2>
+    <p class="muted small">Scammers pretend to be the IRS most between January and April. The real IRS writes first; it never calls, texts or emails out of the blue, and never asks for gift cards.</p>
+    <ul class="list" id="season-list"></ul>
+  </div>
   <div class="card">
     <h2>Before you pay</h2>
     <p class="muted small">About to send money because someone asked you to? Answer a few quick questions first.</p>
@@ -234,6 +294,57 @@
     <div id="rec-opts"></div>
     <div class="row" style="margin-top:12px"><button id="rec-go">Show my steps</button></div>
     <div id="rec-out"></div>
+  </div>
+  <div class="card">
+    <h2>Account health</h2>
+    <div id="acct-status" class="status" style="margin-bottom:8px"></div>
+    <div id="acct-list"></div>
+    <p class="muted small" id="acct-sim">If this phone suddenly loses service while the Wi-Fi still works, someone may have moved your number to their SIM card. Security Center warns your circle; call your carrier from another phone straight away.</p>
+  </div>
+  <div class="card">
+    <h2>Known payees</h2>
+    <p class="muted small">The people and companies you pay, with the phone number and account you already trust. When a "new" bill or a "we've moved" notice turns up, check it against this list before you pay.</p>
+    <ul class="list" id="payee-list"></ul>
+    <label for="payee-name">Add a payee</label>
+    <input id="payee-name" autocomplete="organization" placeholder="e.g. Huntsville Utilities">
+    <div class="row tight">
+      <input id="payee-phone" type="tel" inputmode="tel" autocomplete="off" placeholder="Phone (optional)" aria-label="Payee phone">
+      <input id="payee-last4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Account last 4 (optional)" aria-label="Payee account, last 4 digits">
+    </div>
+    <div class="row tight"><button id="payee-add">Save payee</button></div>
+    <h2 style="margin-top:18px">Is this payee new?</h2>
+    <p class="muted small">Got a bill, a "new account number" or a "send payments here now" notice? Type what it says and compare.</p>
+    <label for="verify-name">Who it says to pay</label>
+    <input id="verify-name" autocomplete="off" placeholder="Name on the bill or notice">
+    <div class="row tight">
+      <input id="verify-phone" type="tel" inputmode="tel" autocomplete="off" placeholder="Phone on it (optional)" aria-label="Phone number on the notice">
+      <input id="verify-last4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Account last 4 (optional)" aria-label="Account number on the notice, last 4 digits">
+    </div>
+    <div class="row tight"><button id="verify-go">Compare with what I have</button></div>
+    <div id="verify-out" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <h2>Checks I mailed</h2>
+    <p class="muted small" id="checks-tip">Write down each check you mail. When it clears, enter the amount the bank shows; if it's different, the check was altered.</p>
+    <ul class="list" id="checks-list"></ul>
+    <label for="check-payee">Log a check</label>
+    <input id="check-payee" autocomplete="off" placeholder="Who it's made out to">
+    <div class="row tight">
+      <input id="check-amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Amount" aria-label="Check amount">
+      <input id="check-date" type="date" aria-label="Date mailed">
+    </div>
+    <div class="row tight"><button id="check-add">Save check</button></div>
+  </div>
+  <div class="card">
+    <h2>Protected computers</h2>
+    <p class="muted small">Family computers running Guardian. If a remote-control tool starts during a phone call, the screen is interrupted and payments pause for a day.</p>
+    <ul class="list" id="comp-list"></ul>
+  </div>
+  <div class="card">
+    <h2>Home devices</h2>
+    <p class="muted small">Everything on your home network that Security Center can see: TVs, cameras, speakers, plugs. Green means normal. Give each one a name you'll recognise.</p>
+    <ul class="list" id="dev-list"></ul>
+    <p class="muted small hidden" id="dev-admin-note">Sign in to the Security Center admin page on this device to cut a device off from the internet.</p>
   </div>
 </main>
 
@@ -303,6 +414,25 @@
   }
   const GATEWAY_DOWN = new Set([502, 503, 504]);   // the node's proxy answered, but the app behind it is down
   let primaryRetryAt = 0;                           // while on a backup node: when to try the primary again
+  // The server's error text: {detail: "..."} (FastAPI), {detail: {message}} or {message: "..."} (the six areas).
+  function errMsg(data, status) {
+    if (data && typeof data.message === "string") return data.message;
+    const d = data && data.detail;
+    if (d && typeof d === "object" && typeof d.message === "string") return d.message;
+    if (d) return String(d);
+    return "Server error " + status;
+  }
+  // Same-origin request with the admin session cookie (no bearer token, no failover): only for the few things a
+  // phone may do when its owner is also signed in to the admin page, such as quarantining a home device.
+  async function adminApi(path, opts) {
+    const o = opts || {};
+    const r = await fetch(location.origin + path, { method: o.method || "GET", credentials: "same-origin", cache: "no-store",
+      headers: { "content-type": "application/json" }, body: o.body ? JSON.stringify(o.body) : undefined });
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    if (!r.ok) { const err = new Error(r.status === 401 || r.status === 403 ? "Sign in to the Security Center admin page first." : errMsg(data, r.status)); err.status = r.status; throw err; }
+    return data;
+  }
   async function api(path, opts) {
     const o = opts || {};
     const headers = { "content-type": "application/json" };
@@ -317,7 +447,10 @@
       let r;
       try { r = await fetchNode(servers[idx], path, o, headers); }
       catch (e) { continue; }                                          // unreachable/timeout: try the next node
-      if (GATEWAY_DOWN.has(r.status)) { continue; }                    // proxy up, app down: same as unreachable
+      // Proxy up, app down: same as unreachable. The app itself answers 503 with JSON only for "the reader
+      // (AI node) is asleep", which is a real answer, not a dead node.
+      const isJson = (r.headers.get("content-type") || "").includes("json");
+      if (GATEWAY_DOWN.has(r.status) && !(r.status === 503 && isJson)) { continue; }
       reached = true;
       // A 401 from one node can just mean it has not synced this phone's link yet (nodes sync every few
       // minutes); only treat it as unlinked when every reachable node rejects the token.
@@ -326,7 +459,7 @@
       activeIdx = idx;                                                 // stick with whoever answered
       let data = {};
       try { data = await r.json(); } catch (e) {}
-      if (!r.ok) throw new Error((data && data.detail && String(data.detail)) || ("Server error " + r.status));
+      if (!r.ok) { const err = new Error(errMsg(data, r.status)); err.status = r.status; throw err; }
       return data;
     }
     if (reached && authFailedEverywhere) { unlink(true); throw new Error("This phone is no longer linked."); }
@@ -479,6 +612,141 @@
     }
   });
 
+  // ---------------------------------------------------------------- check: pictures and letters (areas 2 + 6)
+  const IS_PHONE = /iPhone|iPod|Android/i.test(navigator.userAgent);
+  function levelClass(r) {
+    const lv = String(r.level || "").toLowerCase();
+    if (/stop|danger|scam|high|block|bad|hard/.test(lv) || Number(r.score) >= 70) return "bad";
+    if (/caution|warn|medium|slow|amber/.test(lv) || Number(r.score) >= 40) return "warn";
+    return "ok";
+  }
+  const HEADS = { bad: "This looks like a scam", warn: "Be careful: this has warning signs", ok: "No signs of a scam" };
+  function reasonList(r) {
+    const rs = (r.reasons || []).filter(Boolean).slice(0, 4);
+    return rs.length ? el("ul", { class: "small", style: "margin:6px 0 0; padding-left:20px" }, rs.map(x => el("li", {}, x))) : null;
+  }
+  // The verdict card shared by the picture and the pasted-letter paths.
+  function docVerdict(r, extra) {
+    const cls = levelClass(r);
+    return el("div", { class: "verdict " + cls }, el("b", {}, HEADS[cls]),
+      r.category && r.category !== "none" ? el("span", { class: "chip " + cls }, String(r.category).replace(/_/g, " ")) : null,
+      reasonList(r),
+      r.advice ? el("div", { class: "small", style: "margin-top:8px" }, el("b", {}, "What to do: "), r.advice) : null,
+      r.what_real_agency_does ? el("div", { class: "small muted", style: "margin-top:6px" }, "How the real " + (r.agency || "agency") + " works: " + r.what_real_agency_does) : null,
+      ...(extra || []));
+  }
+  // What the reader saw in the picture, so the person can tell it read the right thing.
+  function gistBlock(x) {
+    if (!x || typeof x !== "object") return null;
+    const bits = [];
+    if (x.sender) bits.push("From: " + x.sender);
+    if (x.agency) bits.push("Claims to be: " + x.agency);
+    if (Array.isArray(x.amounts) && x.amounts.length) bits.push("Amounts: " + x.amounts.slice(0, 3).join(", "));
+    if (Array.isArray(x.phones) && x.phones.length) bits.push("Phone numbers: " + x.phones.slice(0, 3).join(", "));
+    if (Array.isArray(x.links) && x.links.length) bits.push("Links: " + x.links.slice(0, 3).join(", "));
+    if (Array.isArray(x.payment_methods) && x.payment_methods.length) bits.push("Asks to pay by: " + x.payment_methods.join(", "));
+    const text = String(x.text || "").trim();
+    if (!bits.length && !text) return null;
+    return el("div", {}, el("div", { class: "small muted", style: "margin-top:10px" }, "What the reader saw:"),
+      el("div", { class: "gist" }, bits.join("\n") + (bits.length && text ? "\n\n" : "") + (text.length > 320 ? text.slice(0, 320) + "…" : text)));
+  }
+  // 7726 (SPAM) is the carriers' free scam-text reporting number. Phones get a one-tap link; desktops get instructions.
+  function carrierReport(rep, fallbackBody) {
+    const body = (rep && rep.body) || fallbackBody || "";
+    const to = (rep && rep.to) || "7726";
+    if (IS_PHONE) return el("a", { class: "btn", style: "margin-top:10px", href: "sms:" + to + "?body=" + encodeURIComponent(body.slice(0, 600)) }, "Report to carrier (" + to + ")");
+    return el("div", { class: "small", style: "margin-top:10px" }, el("b", {}, "Report to carrier: "),
+      "on your phone, forward the text to " + to + " (it spells SPAM). It's free, and your carrier uses it to block the sender.");
+  }
+  function readerAsleep(msg) {
+    return el("div", { class: "verdict none" }, el("b", {}, "The reader is taking a nap"),
+      el("div", { class: "small" }, msg || "The reader on the home PC is asleep. Try again in a minute, or paste the text instead."),
+      el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => { $("doc-text").focus(); } }, "Paste the text instead"));
+  }
+  // Shrink a photo to at most 1600 px on its long side as a JPEG, so a 12 MP picture becomes a few hundred KB.
+  // Read through a data: URL (allowed by the page's CSP; blob: URLs are not) rather than an object URL.
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error("That picture couldn't be read. Try another one."));
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("That file doesn't look like a picture. Try a photo or screenshot."));
+        img.onload = () => {
+          const long = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height) || 1;
+          const scale = Math.min(1, 1600 / long);
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+          c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // PNG screenshots with transparency
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL("image/jpeg", 0.8));
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  async function checkPicture(file) {
+    const out = $("img-out");
+    if (!file) return;
+    const kind = (document.querySelector('input[name="img-kind"]:checked') || {}).value || "screenshot";
+    for (const b of ["img-camera-go", "img-pick-go"]) $(b).disabled = true;
+    out.replaceChildren(el("p", { class: "muted small" }, "Reading the picture…"));
+    try {
+      const dataUrl = await shrinkImage(file);
+      const thumb = el("img", { class: "thumb", src: dataUrl, alt: "The picture you chose" });
+      out.replaceChildren(thumb, el("p", { class: "muted small" }, "Reading the picture… this takes a few seconds on the home PC."));
+      const image = dataUrl.slice(dataUrl.indexOf(",") + 1);           // bare base64 JPEG
+      let r;
+      try { r = await api("/api/f/check/image", { method: "POST", body: { image, kind } }); }
+      catch (e) {
+        out.replaceChildren(thumb, e.status === 503 ? readerAsleep(e.message) : el("div", { class: "verdict none" }, el("b", {}, "Couldn't check the picture"), el("div", { class: "small" }, e.message)));
+        return;
+      }
+      const x = r.extracted || {};
+      const extra = [gistBlock(x)];
+      const looksLikeText = (r.kind || kind) === "screenshot";
+      if (r.report_to_carrier || looksLikeText) extra.push(carrierReport(r.report_to_carrier, x.text));
+      extra.push(el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => {
+        $("ask-kind").value = "message";
+        $("ask-text").value = "Is this safe? " + String(x.text || "").slice(0, 280);
+        show("circle");
+      } }, "Ask my circle about it"));
+      out.replaceChildren(thumb, docVerdict(r, extra));
+    } catch (e) {
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Couldn't read that picture"), el("div", { class: "small" }, e.message)));
+    } finally {
+      for (const b of ["img-camera-go", "img-pick-go"]) $(b).disabled = false;
+    }
+  }
+  $("img-camera-go").addEventListener("click", () => $("img-camera").click());
+  $("img-pick-go").addEventListener("click", () => $("img-pick").click());
+  for (const id of ["img-camera", "img-pick"]) $(id).addEventListener("change", ev => {
+    const f = ev.target.files && ev.target.files[0];
+    ev.target.value = "";                                               // so choosing the same picture again fires again
+    checkPicture(f);
+  });
+
+  $("doc-go").addEventListener("click", async () => {
+    const text = $("doc-text").value.trim();
+    const out = $("doc-out");
+    if (!text) { toast("Paste or type what the letter says first."); return; }
+    $("doc-go").disabled = true;
+    out.replaceChildren(el("p", { class: "muted small" }, "Checking…"));
+    try {
+      const r = await api("/api/f/docs/check", { method: "POST", body: { text, kind: $("doc-kind").value } });
+      out.replaceChildren(docVerdict(r, [el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => {
+        $("ask-kind").value = "other";
+        $("ask-text").value = "Is this letter real? " + text.slice(0, 280);
+        show("circle");
+      } }, "Ask my circle about it")]));
+    } catch (e) {
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Couldn't check it"), el("div", { class: "small" }, e.message)));
+    } finally { $("doc-go").disabled = false; }
+  });
+
   // ---------------------------------------------------------------- circle
   async function loadCircle() {
     try { circle = await api("/api/circle"); } catch (e) { $("circle-requests").replaceChildren(el("li", {}, e.message)); return; }
@@ -607,6 +875,7 @@
     el("input", Object.assign({ type: "checkbox", style: "flex:0 0 auto; width:auto; margin-top:5px" }, { [attr]: id })), el("span", {}, text));
 
   async function loadProtect() {
+    loadAreas();                                                       // the six protection areas, each on its own
     if (!payQ) {
       try {
         payQ = await api("/api/f/pay/questions");
@@ -663,6 +932,221 @@
   }
   async function markStep(plan, step, done) {
     try { renderPlan(await api("/api/f/recovery/step", { method: "POST", body: { plan, step, done } })); } catch (e) { toast(e.message); }
+  }
+
+  // ---------------------------------------------------------------- protect: the six protection areas
+  // Every list below tolerates the reply being a bare array, {<key>: [...]} or {items: [...]}, and a timestamp being
+  // epoch seconds or an ISO string, so the page keeps working while the server modules settle.
+  const listOf = (d, key) => Array.isArray(d) ? d : (d && (Array.isArray(d[key]) ? d[key] : Array.isArray(d.items) ? d.items : [])) || [];
+  const stamp = t => { if (!t) return ""; const n = typeof t === "number" ? t : (Date.parse(t) / 1000); return isNaN(n) ? String(t) : ago(n); };
+  const money = v => (v == null || v === "") ? "" : (isNaN(Number(v)) ? String(v) : "$" + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const oops = (id, e, tag) => $(id).replaceChildren(el(tag || "li", { class: "muted small" }, e.message));
+  function loadAreas() {
+    loadPayStatus(); loadSeason(); loadAccount(); loadPayees(); loadChecks(); loadComputers(); loadDevices();
+  }
+
+  // Area 4: a remote-control session on a family computer arms a 24 h payment pause for the household.
+  async function loadPayStatus() {
+    const b = $("pay-armed");
+    try {
+      const s = await api("/api/f/pay/status");
+      const until = typeof s.armed_until === "number" ? s.armed_until : (s.armed_until ? Date.parse(s.armed_until) / 1000 : 0);
+      const armed = until && until > Date.now() / 1000;
+      b.classList.toggle("hidden", !armed);
+      if (armed) {
+        const left = Math.max(1, Math.round((until - Date.now() / 1000) / 3600));
+        b.replaceChildren(el("b", {}, "Payment pause armed"),
+          el("div", {}, s.reason || "A remote-control session was detected on a family computer in the last 24 hours."),
+          el("div", { class: "small", style: "margin-top:6px" }, "Don't send money or share codes with anyone who calls for about " + left + " more hour" + (left === 1 ? "" : "s") + ". If a family computer is being controlled right now, turn it off and call someone in your circle."));
+      }
+    } catch (e) { b.classList.add("hidden"); }
+  }
+
+  // Area 6: the seasonal checklist shows only while it's tax season.
+  async function loadSeason() {
+    try {
+      const s = await api("/api/f/docs/season");
+      const items = listOf(s, "checklist");
+      $("season-card").classList.toggle("hidden", !(s.tax_season && items.length));
+      $("season-list").replaceChildren(...items.map(x => el("li", {}, typeof x === "string" ? x : (x.text || x.title || JSON.stringify(x)))));
+    } catch (e) { $("season-card").classList.add("hidden"); }
+  }
+
+  // Area 3: account takeover / SIM swap readiness.
+  const ACCT = { green: ["ok", "✓", "Your accounts look protected"], amber: ["warn", "!", "A few things to tighten up"], red: ["bad", "!", "Act today"] };
+  async function loadAccount() {
+    try {
+      const h = await api("/api/f/account/health");
+      const [cls, mark, head] = ACCT[h.status] || ACCT.amber;
+      $("acct-status").replaceChildren(el("div", { class: "dot " + cls }, mark),
+        el("div", {}, el("b", {}, head), el("span", { class: "small" }, h.next_action || ""),
+          h.breaches ? el("div", { class: "muted small" }, h.breaches + " known data leak" + (h.breaches === 1 ? " involves" : "s involve") + " your email.") : null));
+      const items = listOf(h, "checklist");
+      $("acct-list").replaceChildren(...items.map(c => el("label", { class: "check-item" },
+        el("input", Object.assign({ type: "checkbox", onchange: ev => setChecklist(c.id, ev.target.checked) }, c.done ? { checked: "checked" } : {})),
+        el("span", {}, c.text || c.id))));
+    } catch (e) { oops("acct-status", e, "div"); }
+  }
+  async function setChecklist(id, done) {
+    try { await api("/api/f/account/checklist", { method: "POST", body: { id, done } }); toast(done ? "Marked done." : "Marked not done."); }
+    catch (e) { toast(e.message); }
+    loadAccount();
+  }
+
+  // Area 6: known payees, and "is this payee new?" verification.
+  async function loadPayees() {
+    try {
+      const r = await api("/api/f/payees");
+      const ps = listOf(r, "payees");
+      $("payee-list").replaceChildren(...(ps.length ? ps.map(p => el("li", { class: "row" },
+        el("div", { style: "flex:1 1 auto" }, el("b", {}, p.name),
+          el("div", { class: "muted small" }, [p.phone, p.account_last4 ? "account …" + p.account_last4 : "", p.note].filter(Boolean).join(" · ") || "No phone or account on file")),
+        el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Remove " + p.name, onclick: () => removePayee(p) }, "Remove"))) : [el("li", { class: "muted" }, "No payees saved yet.")]));
+    } catch (e) { oops("payee-list", e); }
+  }
+  async function removePayee(p) {
+    if (!confirm("Remove " + p.name + " from your known payees?")) return;
+    try { await api("/api/f/payees/" + encodeURIComponent(p.id), { method: "DELETE" }); toast(p.name + " was removed."); } catch (e) { toast(e.message); }
+    loadPayees();
+  }
+  $("payee-add").addEventListener("click", async () => {
+    const name = $("payee-name").value.trim();
+    if (!name) { toast("Enter the payee's name."); return; }
+    const body = { name };
+    if ($("payee-phone").value.trim()) body.phone = $("payee-phone").value.trim();
+    if ($("payee-last4").value.trim()) body.account_last4 = $("payee-last4").value.trim();
+    try {
+      await api("/api/f/payees", { method: "POST", body });
+      for (const id of ["payee-name", "payee-phone", "payee-last4"]) $(id).value = "";
+      toast("Saved " + name + ".");
+      loadPayees();
+    } catch (e) { toast(e.message); }
+  });
+  $("verify-go").addEventListener("click", async () => {
+    const name = $("verify-name").value.trim();
+    if (!name) { toast("Enter the name on the bill or notice."); return; }
+    const body = { name };
+    if ($("verify-phone").value.trim()) body.phone = $("verify-phone").value.trim();
+    if ($("verify-last4").value.trim()) body.account_last4 = $("verify-last4").value.trim();
+    try {
+      const r = await api("/api/f/docs/verify_payee", { method: "POST", body });
+      const changed = listOf(r, "changed");
+      const cls = !r.known ? "warn" : changed.length ? "bad" : "ok";
+      const head = !r.known ? "You've never paid them before" : changed.length ? "Something changed: " + changed.map(c => String(c).replace(/_/g, " ")).join(", ") : "Matches what you have on file";
+      $("verify-out").replaceChildren(el("div", { class: "verdict " + cls }, el("b", {}, head),
+        el("div", { class: "small" }, r.advice || (r.known ? "" : "Call them on a number you look up yourself, not one from the notice, before paying."))));
+    } catch (e) { toast(e.message); }
+  });
+
+  // Area 6: checks that were mailed, and what cleared.
+  async function loadChecks() {
+    try {
+      const r = await api("/api/f/checks");
+      const tip = r.reminder || r.tip || r.message;
+      if (tip) $("checks-tip").textContent = tip;
+      const cs = listOf(r, "checks");
+      $("checks-list").replaceChildren(...(cs.length ? cs.map(checkItem) : [el("li", { class: "muted" }, "No checks logged yet.")]));
+    } catch (e) { oops("checks-list", e); }
+  }
+  function checkItem(c) {
+    const cleared = c.cleared_amount != null && c.cleared_amount !== "" ? Number(c.cleared_amount) : (c.cleared === true || typeof c.cleared === "number" ? c.cleared : null);
+    const mismatch = c.mismatch || (cleared != null && typeof cleared === "number" && Math.abs(cleared - Number(c.amount)) > 0.005);
+    const li = el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, c.payee + " · " + money(c.amount)),
+        cleared != null ? el("span", { class: "chip " + (mismatch ? "bad" : "ok") }, mismatch ? "Altered?" : "Cleared") : el("span", { class: "chip warn" }, "Not cleared yet")),
+      el("div", { class: "muted small" }, [c.date ? "Mailed " + c.date : "", cleared != null && typeof cleared === "number" ? "cleared for " + money(cleared) : ""].filter(Boolean).join(" · ")),
+      mismatch ? el("div", { class: "small", style: "color:var(--bad)" }, c.message || "The cleared amount is different from what you wrote. Call your bank today: this is check washing.") : null);
+    if (cleared == null) {
+      const amt = el("input", { type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "Amount the bank shows", "aria-label": "Amount the bank shows for the check to " + c.payee });
+      li.append(el("div", { class: "inline" }, amt, el("button", { class: "ghost", onclick: () => markCleared(c, amt.value) }, "It cleared")));
+    }
+    return li;
+  }
+  async function markCleared(c, amount) {
+    if (amount === "" || isNaN(Number(amount))) { toast("Enter the amount the bank shows."); return; }
+    try {
+      const r = await api("/api/f/checks/" + encodeURIComponent(c.id) + "/cleared", { method: "POST", body: { amount: Number(amount) } });
+      if (r.mismatch) toast(r.message || "The amounts don't match. Call your bank today."); else toast("Noted: it cleared for " + money(amount) + ".");
+    } catch (e) { toast(e.message); }
+    loadChecks();
+  }
+  $("check-add").addEventListener("click", async () => {
+    const payee = $("check-payee").value.trim(), amount = $("check-amount").value;
+    if (!payee) { toast("Who is the check made out to?"); return; }
+    if (amount === "" || isNaN(Number(amount))) { toast("Enter the amount."); return; }
+    const body = { payee, amount: Number(amount) };
+    if ($("check-date").value) body.date = $("check-date").value;
+    try {
+      await api("/api/f/checks", { method: "POST", body });
+      for (const id of ["check-payee", "check-amount", "check-date"]) $(id).value = "";
+      toast("Check logged. Use a gel pen and the post office counter, not a street mailbox.");
+      loadChecks();
+    } catch (e) { toast(e.message); }
+  });
+
+  // Area 4: protected computers.
+  const KIND_WORDS = { remote_tool: "a remote-control tool started", screen_share: "the screen was being shared", danger: "a dangerous step was blocked",
+    ended: "the session was ended", cleared: "all clear", user_started: "the owner started it themselves", accessibility_grant: "an app was given control of the phone" };
+  async function loadComputers() {
+    try {
+      const r = await api("/api/f/computers");
+      const cs = listOf(r, "computers");
+      $("comp-list").replaceChildren(...(cs.length ? cs.map(c => {
+        const hot = !c.cleared && Number(c.score) >= 70;
+        const cls = hot ? "bad" : (!c.cleared && Number(c.score) >= 40) ? "warn" : "ok";
+        return el("li", { class: "row" },
+          el("div", { style: "flex:1 1 auto" }, el("span", { class: "light " + cls }), el("b", {}, c.machine),
+            el("div", { class: "muted small" }, (c.last_kind ? (KIND_WORDS[c.last_kind] || String(c.last_kind).replace(/_/g, " ")) : "no events") + (c.last_event ? " · " + stamp(c.last_event) : "") + (c.cleared ? " · cleared" : "")),
+            hot ? el("div", { class: "small", style: "color:var(--bad)" }, "Someone may be controlling this computer. If nobody in the family started it, turn it off.") : null),
+          !c.cleared && Number(c.score) > 0 ? el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Clear " + c.machine, onclick: () => clearComputer(c) }, "Clear") : null);
+      }) : [el("li", { class: "muted" }, "No computers are reporting yet. Install Guardian's sentinel on a family PC to add it.")]));
+    } catch (e) { oops("comp-list", e); }
+  }
+  async function clearComputer(c) {
+    if (!confirm("Mark " + c.machine + " as all clear? Only do this if you know who was using it.")) return;
+    try { await api("/api/f/computers/" + encodeURIComponent(c.machine) + "/clear", { method: "POST", body: {} }); toast(c.machine + " cleared."); } catch (e) { toast(e.message); }
+    loadComputers(); loadPayStatus();
+  }
+
+  // Area 1: home devices. Renaming works for anyone linked; cutting a device off (quarantine) needs the admin
+  // session cookie, so the toggle is only shown when the admin endpoint answers for this browser.
+  let devAdmin = null;                                                 // null = not probed yet
+  async function loadDevices() {
+    let r = null;
+    try { r = await adminApi("/api/f/devices"); devAdmin = true; }
+    catch (e) { devAdmin = false; }
+    if (!r) { try { r = await api("/api/f/devices"); } catch (e) { oops("dev-list", e); return; } }
+    const ds = listOf(r, "devices");
+    $("dev-admin-note").classList.toggle("hidden", devAdmin || !ds.length);
+    $("dev-list").replaceChildren(...(ds.length ? ds.map(deviceItem) : [el("li", { class: "muted" }, "No devices seen yet. They show up as they use the home network.")]));
+  }
+  function deviceItem(d) {
+    const st = String(d.status || d.light || d.level || "").toLowerCase();
+    const cls = d.quarantined ? "bad" : /red|bad|alert|danger/.test(st) ? "bad" : /amber|yellow|warn|learning|new/.test(st) ? "warn" : /green|ok|normal/.test(st) ? "ok" : (d.baseline_until && d.baseline_until > Date.now() / 1000 ? "warn" : "ok");
+    const label = d.label || ((d.vendor || "Unknown") + " device");
+    const note = d.quarantined ? "Cut off from the internet" : cls === "bad" ? (d.note || "Talking to many new places. If you don't recognise it, cut it off.") : cls === "warn" ? (d.note || "Still learning what's normal for it") : "Normal";
+    const li = el("li", {},
+      el("div", { class: "row" }, el("div", { style: "flex:1 1 auto" }, el("span", { class: "light " + cls }), el("b", {}, label),
+        el("div", { class: "muted small" }, [d.ip, d.vendor, d.last_seen ? "seen " + stamp(d.last_seen) : ""].filter(Boolean).join(" · ")),
+        el("div", { class: "small" }, note))));
+    const name = el("input", { value: d.label || "", placeholder: "Name it, e.g. Living room TV", "aria-label": "Name for " + label, maxlength: "40" });
+    const actions = el("div", { class: "inline" }, name, el("button", { class: "ghost", onclick: () => renameDevice(d, name.value) }, "Rename"));
+    if (devAdmin) actions.append(el("button", { class: d.quarantined ? "" : "bad", onclick: () => quarantine(d, !d.quarantined) }, d.quarantined ? "Let it back on" : "Cut it off"));
+    li.append(actions);
+    return li;
+  }
+  async function renameDevice(d, label) {
+    label = label.trim();
+    if (!label) { toast("Type a name first."); return; }
+    try { await api("/api/f/devices/" + encodeURIComponent(d.ip) + "/label", { method: "POST", body: { label } }); toast("Renamed to " + label + "."); } catch (e) { toast(e.message); }
+    loadDevices();
+  }
+  async function quarantine(d, on) {
+    const label = d.label || ((d.vendor || "Unknown") + " device");
+    if (on && !confirm("Cut " + label + " off from the internet? It stays off until you let it back on.")) return;
+    try { await adminApi("/api/f/devices/" + encodeURIComponent(d.ip) + "/quarantine", { method: "POST", body: { on } }); toast(on ? label + " is cut off." : label + " is back on."); }
+    catch (e) { toast(e.message); if (e.status === 401 || e.status === 403) devAdmin = false; }
+    loadDevices();
   }
 
   // ---------------------------------------------------------------- start

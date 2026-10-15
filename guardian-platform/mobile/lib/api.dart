@@ -149,7 +149,7 @@ class Api {
   /// Join someone's circle as a verifier. The invite code is the credential: the node answers with this
   /// phone's own link code. An invite lives on the node that made it, so every address is tried.
   Future<void> joinCircle(String primaryAddr, String code, String name, {String backupAddr = ''}) async {
-    final list = [_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)].toSet().toList();
+    final list = {_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)}.toList();
     String? last;
     for (final b in list) {
       try {
@@ -184,6 +184,50 @@ class Api {
   Future<Map<String, dynamic>> recoveryStep(String plan, String step, bool done) =>
       _post('/api/f/recovery/step', {'plan': plan, 'step': step, 'done': done});
   Future<Map<String, dynamic>> watchEmail(String email) => _post('/api/f/breach/watch', {'email': email});
+
+  // ---- Six protection areas (guardian_features: vision, docs, computers, accounts, kids, devices).
+  // Area 2: a QR code the phone decoded is checked like a pasted link (shorteners are followed on the node).
+  Future<Map<String, dynamic>> checkQr(String content) => _post('/api/f/check', {'content': content, 'kind': 'qr'});
+  /// A photo of a text, email, letter or bill. [kind] is "screenshot", "letter" or "auto". The node's vision
+  /// model reads it; a 503 means the reader is asleep and the message says so. Image uploads get a longer wait.
+  Future<Map<String, dynamic>> checkImage(List<int> jpegBytes, String kind, {String? hint}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b/api/f/check/image'), headers: _h,
+          body: jsonEncode({'image': base64Encode(jpegBytes), 'kind': kind, if (hint != null) 'hint': hint})), timeout: const Duration(seconds: 90)));
+  // Area 6: letters, invoices, servicer changes, checks.
+  Future<Map<String, dynamic>> docsCheck(String text, {String? kind}) => _post('/api/f/docs/check', {'text': text, if (kind != null) 'kind': kind});
+  Future<Map<String, dynamic>> payees() => _get('/api/f/payees');
+  Future<Map<String, dynamic>> addPayee(String name, {String phone = '', String last4 = '', String note = ''}) =>
+      _post('/api/f/payees', {'name': name, if (phone.isNotEmpty) 'phone': phone, if (last4.isNotEmpty) 'account_last4': last4, if (note.isNotEmpty) 'note': note});
+  Future<void> deletePayee(dynamic id) => _delete('/api/f/payees/$id');
+  Future<Map<String, dynamic>> verifyPayee(String name, {String phone = '', String last4 = ''}) =>
+      _post('/api/f/docs/verify_payee', {'name': name, if (phone.isNotEmpty) 'phone': phone, if (last4.isNotEmpty) 'account_last4': last4});
+  Future<Map<String, dynamic>> checks() => _get('/api/f/checks');
+  Future<Map<String, dynamic>> addCheck(String payee, String amount, {String date = ''}) =>
+      _post('/api/f/checks', {'payee': payee, 'amount': amount, if (date.isNotEmpty) 'date': date});
+  Future<Map<String, dynamic>> checkCleared(dynamic id, String amount) => _post('/api/f/checks/$id/cleared', {'amount': amount});
+  Future<Map<String, dynamic>> docsSeason() => _get('/api/f/docs/season');
+  // Area 4: protected computers and the payment pause they arm.
+  Future<Map<String, dynamic>> computers() => _get('/api/f/computers');
+  Future<Map<String, dynamic>> computerClear(String machine) => _post('/api/f/computers/${Uri.encodeComponent(machine)}/clear', {});
+  Future<Map<String, dynamic>> payStatus() => _get('/api/f/pay/status');
+  /// Something took control of a machine. The phone reports accessibility grants with kind "accessibility_grant".
+  Future<Map<String, dynamic>> computersEvent(String machine, String kind, {String? tool, bool? signed, Map<String, dynamic>? context}) =>
+      _post('/api/f/computers/event', {'machine': machine, 'kind': kind, if (tool != null) 'tool': tool, if (signed != null) 'signed': signed, if (context != null) 'context': context});
+  // Area 3: SIM swap and account takeover.
+  Future<Map<String, dynamic>> simEvent(String state, {String? carrier, bool? hadWifi}) =>
+      _post('/api/f/account/sim', {'state': state, if (carrier != null) 'carrier': carrier, if (hadWifi != null) 'had_wifi': hadWifi});
+  Future<Map<String, dynamic>> accountHealth() => _get('/api/f/account/health');
+  Future<Map<String, dynamic>> accountChecklist(String id, bool done) => _post('/api/f/account/checklist', {'id': id, 'done': done});
+  // Area 5: a child's phone.
+  Future<Map<String, dynamic>> kidsProfile() => _get('/api/f/kids/profile');
+  Future<Map<String, dynamic>> setKidsProfile(bool child, {String? label, num? purchaseLimit}) =>
+      _post('/api/f/kids/profile', {'child': child, if (label != null) 'label': label, if (purchaseLimit != null) 'purchase_limit': purchaseLimit});
+  Future<Map<String, dynamic>> kidsPurchase(String app, num amount, {String currency = 'USD'}) =>
+      _post('/api/f/kids/purchase', {'app': app, 'amount': amount, 'currency': currency});
+  Future<Map<String, dynamic>> kidsCard() => _get('/api/f/kids/card');
+  // Area 1: devices on the home network (quarantine is admin-only: AdminApi.quarantine).
+  Future<Map<String, dynamic>> devices() => _get('/api/f/devices');
+  Future<Map<String, dynamic>> labelDevice(String ip, String label) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/label', {'label': label});
 
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');

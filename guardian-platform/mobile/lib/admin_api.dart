@@ -141,4 +141,7 @@ class AdminApi {
   Future<Map<String, dynamic>> invite(String name) => _post('/api/admin/circle/invite', {'name': name});
   Future<void> setRole(int deviceId, String role) => _post('/api/admin/circle/members/$deviceId/role', {'role': role});
   Future<void> removeMember(int deviceId) => _delete('/api/admin/circle/members/$deviceId');
+
+  // ---- home devices (area 1): cutting a device off from the internet is an admin decision
+  Future<Map<String, dynamic>> quarantine(String ip, bool on) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/quarantine', {'on': on});
 }

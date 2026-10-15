@@ -36,6 +36,7 @@ Dashboard (session auth):
 """
 from __future__ import annotations
 
+import importlib
 import inspect
 import logging
 from pathlib import Path
@@ -55,6 +56,10 @@ from .store import Store
 
 log = logging.getLogger("guardian.features")
 WEB = Path(__file__).parent / "web"
+# The six protection areas (Oct 2026): quishing/screenshots (vision), documents & tax season (docs), remote-access
+# interrupt (computers), account takeover / SIM swap (accounts), kids gaming scams (kids), home devices (devices).
+# Each module owns its tables and routes: mount(router, deps) and an optional summary(store, household) for /api/f/family.
+AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "devices")
 
 
 async def _call(fn, *a, **k):
@@ -63,22 +68,28 @@ async def _call(fn, *a, **k):
 
 
 class Features:
-    def __init__(self, store, ai, habits, scanner, checker, breach):
+    def __init__(self, store, ai, habits, scanner, checker, breach, workers=()):
         self.store, self.ai, self.habits = store, ai, habits
         self.scanner, self.checker, self.breach = scanner, checker, breach
+        self.workers = list(workers)
 
     def start(self):
         self.scanner.start()
+        for w in self.workers:
+            w.start()
 
     async def stop(self):
         await self.scanner.stop()
+        for w in self.workers:
+            await _call(w.stop)
 
 
 def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callable,
                    check_site: Callable | None = None, lookup_caller: Callable | None = None,
                    notify: Callable | None = None, household_of: Callable[[str], str] | None = None,
                    db_path: str | Path = "data/features.db", ai: AINode | None = None,
-                   breach: BreachWatch | None = None, tz_offset_hours: int = -6) -> Features:
+                   breach: BreachWatch | None = None, tz_offset_hours: int = -6,
+                   extra_deps: dict | None = None) -> Features:
     store = Store(db_path)
     ai = ai if ai is not None else AINode()
     habits = Habits(store, tz_offset_hours)
@@ -102,6 +113,8 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     scanner = Scanner(store, ai, _notify, breach, lambda region: brief_mod.build_brief(store, ai, region),
                       _push_brief)
     r = APIRouter()
+    mounted: dict[str, Any] = {}
+    workers: list[Any] = []          # area modules with background timers (start/stop with the app)
 
     # ---------------- device endpoints ----------------
     @r.post("/api/f/check")
@@ -137,7 +150,8 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     @r.post("/api/f/pay/assess")
     async def pay(body: dict = Body(...), device: str = Depends(device_auth)):
         a = payment_pause.assess({k: bool(v) for k, v in (body.get("answers") or {}).items()},
-                                 str(body.get("method", "other")), str(body.get("amount", "100_999")))
+                                 str(body.get("method", "other")), str(body.get("amount", "100_999")),
+                                 armed_reason=payment_pause.armed_reason(store, household_of(device)))
         store.touch_device(device)
         store.log_check(device, "payment_pause", {"score": a["score"], "level": a["decision"], "category": a["category"]})
         if a["notify_contact"]:
@@ -223,7 +237,17 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
 
     @r.get("/api/f/family")
     async def fam(_: Any = Depends(require_auth)):
-        return family.summary(store, habits, "home")
+        out = family.summary(store, habits, "home")
+        for name, mod in mounted.items():
+            if hasattr(mod, "summary"):
+                try:
+                    out[name] = mod.summary(store, "home")
+                except Exception:  # noqa: BLE001 - one area's summary must never blank the dashboard
+                    log.exception("family summary: %s", name)
+        per_member = (out.get("accounts") or {}).get("members") or {}
+        for m in out["members"]:
+            m["account"] = per_member.get(m["device"])
+        return out
 
     @r.get("/api/f/anomalies")
     async def anomalies(_: Any = Depends(require_auth)):
@@ -241,8 +265,23 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     async def brief_refresh(body: dict = Body(...), _: Any = Depends(require_auth)):
         return await brief_mod.build_brief(store, ai, str(body.get("region", "")), force=True)
 
+    # ---------------- the six protection areas ----------------
+    deps = {"store": store, "ai": ai, "checker": checker, "habits": habits, "breach": breach, "notify": _notify,
+            "device_auth": device_auth, "require_auth": require_auth, "household_of": household_of,
+            "check_site": check_site, "scanner": scanner, "app": app, **(extra_deps or {})}
+    for name in AREA_MODULES:
+        try:
+            mod = importlib.import_module(f".{name}", __package__)
+        except ImportError:
+            continue
+        if hasattr(mod, "mount"):
+            handle = mod.mount(r, deps)
+            mounted[name] = mod
+            if handle is not None and hasattr(handle, "start") and hasattr(handle, "stop"):
+                workers.append(handle)
+
     app.include_router(r)
-    return Features(store, ai, habits, scanner, checker, breach)
+    return Features(store, ai, habits, scanner, checker, breach, workers)
 
 
 def _num(v):

@@ -130,10 +130,24 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     def features_notify(device: str, category: str, message: str, escalate: bool = False) -> None:
         notify("Security Center", message)             # reuse the trusted-contact push (always high priority)
 
+    _conn = ctx.db.conn_shared
+
+    def contact_of(household: str) -> dict | None:
+        """The first verifier in the trusted circle: who the overlay tells the person to call."""
+        row = _conn.execute("SELECT d.name FROM api_devices d JOIN circle_members m ON m.token_hash=d.token_hash "
+                            "WHERE d.revoked=0 AND m.role='verifier' ORDER BY m.ts LIMIT 1").fetchone()
+        return {"name": row[0]} if row else None
+
+    def household_devices(household: str) -> list[str]:
+        """Feature-layer ids (token hashes) of every linked phone, for parent-wide alerts."""
+        return [r[0] for r in _conn.execute("SELECT token_hash FROM api_devices WHERE revoked=0 AND kind='phone'").fetchall()]
+
     features = mount_features(
         app, require_auth=require_auth, device_auth=device_auth,
         check_site=check_site, lookup_caller=_callers.lookup, notify=features_notify,
-        db_path=os.path.join(str(s.data_dir), "features.db"), ai=AINode())
+        db_path=os.path.join(str(s.data_dir), "features.db"), ai=AINode(),
+        extra_deps={"contact_of": contact_of, "household_devices": household_devices,
+                    "categories": getattr(app.state, "categories", None), "settings": s})
     app.state.features = features
 
     @app.on_event("startup")

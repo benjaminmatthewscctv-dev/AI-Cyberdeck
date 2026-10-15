@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'account_health.dart';
 import 'api.dart';
 import 'calls.dart';
 import 'circle.dart';
+import 'computers_screen.dart';
 import 'cues.dart';
 import 'messages.dart';
 import 'theme.dart';
@@ -49,6 +51,7 @@ class HomeTab extends StatelessWidget {
       ]))),
 
       // ---- things that need a person
+      ArmedBanner(api: api, stamp: circle.updated),                       // payments paused after a remote-control session (area 4)
       for (final a in circle.alerts.take(2)) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(color: Risk.danger.withValues(alpha: .14), onTap: onOpenCircle,
         child: Row(children: [
           const Icon(Icons.warning_amber_rounded, color: Risk.danger, size: 30), const SizedBox(width: 14),
@@ -106,6 +109,9 @@ class HomeTab extends StatelessWidget {
           ])),
           const Icon(Icons.chevron_right),
         ]))),
+
+      // ---- account takeover: SIM swap, breaches, the five protections (area 3)
+      AccountHealthCard(api: api, stamp: circle.updated),
 
       // ---- the week in numbers
       if (api.linked) ...[

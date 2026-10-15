@@ -60,6 +60,11 @@ class Store:
             self._db.executescript(SCHEMA)
             self._db.execute("PRAGMA journal_mode=WAL") if path != ":memory:" else None
 
+    def ensure(self, schema: str) -> None:
+        """A feature module brings its own CREATE TABLE IF NOT EXISTS statements (run once at mount)."""
+        with self._lock:
+            self._db.executescript(schema)
+
     def q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
             return self._db.execute(sql, args).fetchall()

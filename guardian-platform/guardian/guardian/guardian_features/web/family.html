@@ -44,6 +44,15 @@ button{font:inherit;font-weight:700;background:var(--ink);color:#fff;border:0;bo
 .msg{margin:.6rem 0 0}
 .empty{color:var(--muted)}
 pre.brief{white-space:pre-wrap;font:inherit;margin:0}
+/* the six protection areas */
+.acct{margin:.6rem 0 0;padding:.6rem .8rem;border-radius:var(--r-small);background:var(--paper)}
+.acct b{font-weight:700} .acct[data-a=green] b{color:var(--safe)} .acct[data-a=amber] b{color:var(--warn)} .acct[data-a=red] b{color:var(--alert)}
+.kid{margin:.6rem 0 0;padding:.6rem .8rem;border-radius:var(--r-small);background:var(--paper)}
+.kid .nums{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.3rem}
+.kid .nums span{display:block} .kid .nums b{font-size:1.5rem;display:block;line-height:1.1}
+.light{display:inline-block;width:.9rem;height:.9rem;border-radius:50%;margin-right:.5rem;vertical-align:-1px;background:var(--quiet)}
+.light.ok{background:var(--safe)} .light.warn{background:var(--warn)} .light.bad{background:var(--alert)}
+.panel ul.plain{margin:.3rem 0 0;padding-left:1.3rem} .panel ul.plain li{margin:.3rem 0}
 @media (max-width:520px){h1{font-size:1.85rem}.state{font-size:1.6rem}}
 </style>
 </head>
@@ -53,6 +62,20 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
   <p class="lede">What Guardian stopped this week and anything out of the ordinary. You'll never see the sites people visit or who they talk to, only what kind of threat it was.</p>
 
   <section id="people" aria-live="polite"><p class="empty">Loading…</p></section>
+
+  <section id="season" hidden>
+    <h2>Tax season checklist</h2>
+    <div class="panel">
+      <p class="small" style="margin-top:0">Scammers pretend to be the IRS most between January and April. The real IRS writes first, never calls or texts out of the blue, and never asks for gift cards. Worth a call to go through this together.</p>
+      <ul class="plain" id="season-list"></ul>
+    </div>
+  </section>
+
+  <h2>Family computers</h2>
+  <div class="panel" id="computers"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Home devices</h2>
+  <div class="panel" id="devices"><p class="empty" style="margin:0">Loading…</p></div>
 
   <h2>Unusual activity</h2>
   <div class="panel" id="unusual"><p class="empty">Loading…</p></div>
@@ -86,24 +109,92 @@ async function api(path, opts={}) {
   return r.json();
 }
 
+// The six protection areas add keys to /api/f/family as their modules land (docs, computers, accounts, kids,
+// devices). Each is optional here: a missing or oddly shaped key leaves a calm "nothing yet" line, never a blank page.
+const listOf = (d, key) => Array.isArray(d) ? d : (d && typeof d === "object" ? (Array.isArray(d[key]) ? d[key] : Array.isArray(d.items) ? d.items
+  : (key in d && d[key] && typeof d[key] === "object" ? Object.entries(d[key]).map(([k, v]) => ({label: k, ...v})) : [])) : []);
+const stamp = t => { if (!t) return ""; const n = typeof t === "number" ? t : Date.parse(t) / 1000; return isNaN(n) ? String(t) : when(n); };
+const ACCT = {green: "Accounts look protected", amber: "A few things to tighten up", red: "Needs attention today"};
+
+function accountHtml(m, f) {
+  const acctsByDevice = (f.accounts && f.accounts.members) || f.accounts || {};
+  const a = m.account || (acctsByDevice && typeof acctsByDevice === "object" ? (acctsByDevice[m.device] || acctsByDevice[m.label]) : null);
+  if (!a || typeof a !== "object" || !a.status) return "";
+  return `<p class="acct" data-a="${esc(a.status)}">Account health: <b>${esc(ACCT[a.status] || a.status)}</b>${a.next_action ? `<br><span class="small">${esc(a.next_action)}</span>` : ""}</p>`;
+}
+function kidHtml(k) {
+  const w = (k && k.week) || {};
+  const n = v => Number(v) || 0;
+  return `<div class="kid"><p class="small" style="margin:0"><b>Child's phone</b>${k.label ? " · " + esc(k.label) : ""} · this week</p>
+    <div class="nums"><span><b>${n(w.blocked_gaming)}</b>gaming scam sites blocked</span><span><b>${n(w.purchases)}</b>purchases noticed</span><span><b>${n(w.alerts)}</b>alert${n(w.alerts) === 1 ? "" : "s"}</span></div></div>`;
+}
+const KIND_WORDS = {remote_tool: "a remote-control tool started", screen_share: "the screen was being shared", danger: "a dangerous step was blocked",
+  ended: "the session was ended", cleared: "all clear", user_started: "the owner started it themselves", accessibility_grant: "an app was given control of the phone"};
+function renderComputers(f) {
+  const cs = listOf(f.computers, "computers");
+  document.getElementById("computers").innerHTML = cs.length ? cs.map(c => {
+    const hot = !c.cleared && Number(c.score) >= 70, cls = hot ? "bad" : (!c.cleared && Number(c.score) >= 40) ? "warn" : "ok";
+    return `<div class="event"><b><span class="light ${cls}"></span>${esc(c.machine || c.label || "Computer")}</b>
+      <span class="small">${esc(c.last_kind ? (KIND_WORDS[c.last_kind] || String(c.last_kind).replace(/_/g, " ")) : "no events yet")}${c.last_event ? " · " + esc(stamp(c.last_event)) : ""}${c.cleared ? " · cleared" : ""}</span>
+      ${hot ? `<p style="margin:.3rem 0 0;color:var(--alert)"><b>Someone may be controlling this computer.</b> Call them now; if nobody in the family started it, have them turn it off.</p>` : ""}</div>`;
+  }).join("") : `<p class="empty" style="margin:0">No family computers are reporting yet. Install Guardian's sentinel on each PC to add it.</p>`;
+}
+function renderDevices(f) {
+  const ds = listOf(f.devices, "devices");
+  document.getElementById("devices").innerHTML = ds.length ? ds.map(d => {
+    const st = String(d.status || d.light || d.level || "").toLowerCase();
+    const cls = d.quarantined ? "bad" : /red|bad|alert|danger/.test(st) ? "bad" : /amber|yellow|warn|learning|new/.test(st) ? "warn" : "ok";
+    const note = d.quarantined ? "Cut off from the internet" : cls === "bad" ? (d.note || "Talking to many new places") : cls === "warn" ? (d.note || "Still learning what's normal") : "Normal";
+    return `<div class="event"><b><span class="light ${cls}"></span>${esc(d.label || ((d.vendor || "Unknown") + " device"))}</b>
+      <span class="small">${esc([d.vendor, d.last_seen ? "seen " + stamp(d.last_seen) : "", note].filter(Boolean).join(" · "))}</span></div>`;
+  }).join("") : `<p class="empty" style="margin:0">No home devices seen yet. They appear as they use the home network.</p>`;
+}
+const SEASON_FALLBACK = ["Get an IRS Identity Protection PIN at irs.gov/ippin so nobody can file in your name.",
+  "File early: a scammer can't file a return that has already been filed.",
+  "The IRS writes first. A call, text or email that starts the conversation is not the IRS.",
+  "No real agency takes gift cards, crypto or a wire transfer, or threatens arrest today."];
+async function renderSeason(f) {
+  const docs = f.docs || {};
+  const sec = document.getElementById("season");
+  if (!docs.tax_season) { sec.hidden = true; return; }
+  let items = listOf(docs, "checklist");
+  if (!items.length) { try { items = listOf(await api("/api/f/docs/season"), "checklist"); } catch { items = []; } }
+  if (!items.length) items = SEASON_FALLBACK;
+  document.getElementById("season-list").innerHTML = items.map(x => `<li>${esc(typeof x === "string" ? x : (x.text || x.title || ""))}</li>`).join("");
+  sec.hidden = false;
+}
+
 async function load() {
   try {
     const f = await api("/api/f/family");
     const people = document.getElementById("people");
-    people.innerHTML = f.members.length ? f.members.map(m => {
-      const stopped = m.stopped_this_week.map(s => `<li>${esc(label(s.category))}: ${s.count}</li>`).join("");
-      const h = m.habits;
+    const members = Array.isArray(f.members) ? f.members : [];
+    // kids: a list, {kids:[...]}, {children:[...]}, or a dict keyed by device
+    let kids = listOf(f.kids, "kids").length ? listOf(f.kids, "kids") : listOf(f.kids, "children");
+    if (!kids.length && f.kids && typeof f.kids === "object" && !Array.isArray(f.kids))
+      kids = Object.entries(f.kids).filter(([, v]) => v && typeof v === "object" && ("week" in v || "label" in v)).map(([k, v]) => ({device: k, ...v}));
+    const kidFor = m => kids.find(k => k && (k.device === m.device || (k.label && k.label === m.label)));
+    const shown = new Set();
+    people.innerHTML = members.length ? members.map(m => {
+      const stopped = (m.stopped_this_week || []).map(s => `<li>${esc(label(s.category))}: ${s.count}</li>`).join("");
+      const h = m.habits || {};
+      const kid = kidFor(m); if (kid) shown.add(kid);
       return `<article class="person" data-s="${esc(m.status)}">
         <p class="who">${esc(m.label)}</p>
-        <p class="state">${STATE[m.status]}</p>
+        <p class="state">${STATE[m.status] || esc(m.status)}</p>
         ${stopped ? `<p class="small" style="margin:0">Stopped this week</p><ul>${stopped}</ul>` : `<p class="small" style="margin:0">Nothing needed stopping this week.</p>`}
         ${m.payment_stops ? `<p><b>${m.payment_stops} payment${m.payment_stops>1?"s":""} paused</b> because they looked like scams.</p>` : ""}
         ${m.recovery_open ? `<p><b>Working through recovery steps.</b> A call would help.</p>` : ""}
-        <p class="small">${h.learning ? "Still learning their usual routine." : (h.usual_hours.length ? "Usually active " + esc(h.usual_hours.join(", ")) + "." : "")} Last seen ${when(m.last_seen)}.</p>
+        ${accountHtml(m, f)}
+        ${kid ? kidHtml(kid) : ""}
+        <p class="small">${h.learning ? "Still learning their usual routine." : ((h.usual_hours || []).length ? "Usually active " + esc(h.usual_hours.join(", ")) + "." : "")} Last seen ${when(m.last_seen)}.</p>
       </article>`;
     }).join("") : `<p class="empty">No devices yet. Add one from the Security Center, then it will show up here.</p>`;
-    document.getElementById("sw-state").textContent = f.safe_word.set
+    // children's phones that aren't matched to a listed member get their own tile
+    for (const k of kids) if (!shown.has(k)) people.insertAdjacentHTML("beforeend", `<article class="person" data-s="protected"><p class="who">${esc(k.label || "Child's phone")}</p>${kidHtml(k)}</article>`);
+    document.getElementById("sw-state").textContent = (f.safe_word && f.safe_word.set)
       ? "A safe word is set. Saving a new one replaces it." : "No safe word yet. Set one so callers can prove they're family.";
+    renderComputers(f); renderDevices(f); renderSeason(f);
 
     const a = await api("/api/f/anomalies");
     const u = document.getElementById("unusual");

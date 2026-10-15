@@ -12,6 +12,9 @@ These are choices, not detections, so they work differently from scam filtering:
 Lists (MIT licensed, https://github.com/StevenBlack/hosts), downloaded daily on each node:
     ads     the unified hosts file: ad, tracker and malware hosts
     adult   alternates/porn-only
+    gaming_scams   bundled (guardian_features/data/gaming_scams.txt, no download): free-robux / v-bucks
+                   generator / free-skin / skin-gambling bait, plus a hostname pattern; switched on when a
+                   child's phone is set up (guardian_features.kids)
 
 An entry blocks itself and its subdomains. Entries that would take out a whole shared platform
 (blogspot.com, github.io...) or a core service only match exactly.
@@ -42,11 +45,18 @@ from .. import domains
 
 log = logging.getLogger("guardian.categories")
 
+GAMING_SCAMS_FILE = Path(__file__).resolve().parent.parent / "guardian_features" / "data" / "gaming_scams.txt"
+GAMING_SCAMS_RE = re.compile(r"free-?robux|robux-?(gen|free|hack)|v-?bucks-?(free|gen)|free-?v-?bucks|free-?primogems|"
+                             r"skinswap|fortnite-?free|free-?skins?(?![a-z])", re.I)
+
 CATEGORIES: dict[str, dict] = {
     "ads": {"label": "Ads and trackers", "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
             "note": "Ad networks, trackers and known malware hosts. Ads are a common way fake virus warnings and fake support pages arrive."},
     "adult": {"label": "Adult content", "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts",
               "note": "Pornography and adult sites."},
+    "gaming_scams": {"label": "Gaming scams (kids)", "url": None, "file": GAMING_SCAMS_FILE, "regex": GAMING_SCAMS_RE,
+                     "note": "'Free Robux', 'free V-Bucks', free-skin and skin-gambling sites that take a child's login or a parent's card. "
+                             "Comes on when a child's phone is set up."},
 }
 REFRESH_S = 24 * 3600
 MAX_BYTES = 20 * 1024 * 1024
@@ -123,12 +133,18 @@ class CategoryStore:
 
     def _load_file(self, key: str) -> None:
         p = self._path(key)
+        if not p.exists() and CATEGORIES[key].get("file"):
+            p = Path(CATEGORIES[key]["file"])                  # bundled list: nothing downloaded, nothing to download
         if p.exists():
             self.lists[key] = parse_list(p.read_text(encoding="utf-8", errors="ignore"))
             self.info[key].update(updated=p.stat().st_mtime, entries=sum(map(len, self.lists[key])))
 
     async def refresh(self, key: str) -> dict:
-        url = CATEGORIES[key]["url"]
+        url = CATEGORIES[key].get("url")
+        if not url:                                              # bundled: re-read the file shipped with Guardian
+            self._load_file(key)
+            self.info[key]["error"] = ""
+            return {"ok": True, "entries": self.info[key]["entries"]}
         try:
             async with self.http_factory() as c:
                 r = await c.get(url)
@@ -164,6 +180,9 @@ class CategoryStore:
             wild, exact = self.lists[key]
             if host in exact or any(c in wild for c in chain):
                 return key
+            rx = CATEGORIES[key].get("regex")
+            if rx is not None and rx.search(host):
+                return key
         return None
 
     # ------------------------------------------------------------ counts
@@ -192,7 +211,8 @@ class CategoryStore:
     def view(self) -> list[dict]:
         t = self.totals()
         return [{"key": k, "label": c["label"], "note": c["note"], "enabled": k in self.enabled, "entries": self.info[k]["entries"],
-                 "updated": self.info[k]["updated"], "error": self.info[k]["error"], "blocked_7d": t[k], "source": c["url"]}
+                 "updated": self.info[k]["updated"], "error": self.info[k]["error"], "blocked_7d": t[k],
+                 "source": c.get("url") or "bundled with Guardian"}
                 for k, c in CATEGORIES.items()]
 
     # ------------------------------------------------------------ replication
@@ -257,7 +277,7 @@ def mount_categories(app: FastAPI, *, conn: sqlite3.Connection, settings, requir
                 await asyncio.sleep(30)
                 while True:
                     for k in CATEGORIES:
-                        if k in store.enabled and time.time() - store.info[k]["updated"] > REFRESH_S - 600:
+                        if k in store.enabled and CATEGORIES[k].get("url") and time.time() - store.info[k]["updated"] > REFRESH_S - 600:
                             await store.refresh(k)
                     await asyncio.sleep(3600)
 

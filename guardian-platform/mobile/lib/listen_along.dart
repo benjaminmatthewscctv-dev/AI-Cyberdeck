@@ -54,9 +54,8 @@ class _ListenAlongState extends State<ListenAlongScreen> {
         if (r.finalResult) { _ingest(text); setState(() => _partial = ''); }
         else { setState(() => _partial = text); }
       },
-      listenOptions: stt.SpeechListenOptions(partialResults: true, listenMode: stt.ListenMode.dictation, cancelOnError: false),
-      pauseFor: const Duration(seconds: 4),
-      listenFor: const Duration(minutes: 20),
+      listenOptions: stt.SpeechListenOptions(partialResults: true, listenMode: stt.ListenMode.dictation, cancelOnError: false,
+          pauseFor: const Duration(seconds: 4), listenFor: const Duration(minutes: 20)),
     );
   }
 

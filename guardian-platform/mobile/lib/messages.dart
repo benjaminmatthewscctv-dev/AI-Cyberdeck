@@ -86,17 +86,21 @@ class MessageStore extends ChangeNotifier {
   Future<void> remove(FlaggedMessage m) async { messages.remove(m); await _save(); }
   Future<void> clear() async { messages = []; await _save(); }
 
-  /// Wire notification taps and "Share to Security Center". Returns what the app was launched with.
-  static Future<({String? message, String? shared})> bind({required void Function(String id) onMessage, required void Function(String text) onShared}) async {
+  /// Wire notification taps and "Share to Security Center" (text or a picture). Returns what the app was launched with:
+  /// a flagged message id, shared text, the path of a shared image, or the child's purchase card.
+  static Future<({String? message, String? shared, String? sharedImage, bool kidCard})> bind({required void Function(String id) onMessage,
+      required void Function(String text) onShared, void Function(String path)? onSharedImage, VoidCallback? onKidCard}) async {
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'message') onMessage(call.arguments as String);
       if (call.method == 'shared') onShared(call.arguments as String);
+      if (call.method == 'sharedImage') onSharedImage?.call(call.arguments as String);
+      if (call.method == 'kidCard') onKidCard?.call();
       return null;
     });
     try {
       final r = (await _ch.invokeMethod<Map>('launch')) ?? {};
-      return (message: r['message'] as String?, shared: r['shared'] as String?);
-    } catch (_) { return (message: null, shared: null); }
+      return (message: r['message'] as String?, shared: r['shared'] as String?, sharedImage: r['sharedImage'] as String?, kidCard: r['kidCard'] == true);
+    } catch (_) { return (message: null, shared: null, sharedImage: null, kidCard: false); }
   }
 }
 

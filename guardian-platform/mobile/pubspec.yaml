@@ -1,7 +1,7 @@
 ﻿name: security_center
 description: Security Center â€” scam protection for phones. Caller warnings, listen-along, and filtered browsing.
 publish_to: none
-version: 0.1.0+14
+version: 0.1.0+15
 environment:
   sdk: ">=3.6.0 <4.0.0"
 
@@ -19,6 +19,9 @@ dependencies:
   path_provider: ^2.1.6
   crypto: ^3.0.7
   qr_flutter: ^4.1.0          # show a circle invite as a QR code
+  image_picker: ^1.2.4       # photograph a text, email, letter or bill for the node's reader
+  url_launcher: ^6.3.3       # "Report to carrier": opens the SMS app on 7726
+  image: ^4.12.0             # downscale photos to <=1600 px JPEG before upload
 
 dev_dependencies:
   flutter_test:

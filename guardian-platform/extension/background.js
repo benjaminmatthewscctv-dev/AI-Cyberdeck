@@ -122,6 +122,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "alert-page" && sender.tab) agent({ kind: "alert_page", title: String(msg.title || "").slice(0, 160) });
 });
 
+// ---------------------------------------------------------------- screen share
+// An extension cannot see getDisplayMedia from the outside, and tabCapture is not ours. What it can see
+// is a tab whose title says it is sharing ("<site> is sharing your screen", "Stop sharing", "Screen share
+// - Meet"): relay that to the sentinel, which also watches Chrome's own "is sharing your screen" bar via
+// the desktop window titles. One relay per tab per title, so a long call does not spam the loopback.
+const SHARING = /is sharing your screen|stop sharing|screen share/i;
+const sharedTabs = new Map();      // tabId -> last title relayed
+function screenShareTitle(tabId, title) {
+  if (!title || !SHARING.test(title) || sharedTabs.get(tabId) === title) return;
+  sharedTabs.set(tabId, title);
+  if (sharedTabs.size > 200) sharedTabs.clear();
+  agent({ kind: "screen_share", title: String(title).slice(0, 160) });
+}
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.title !== undefined) screenShareTitle(tabId, change.title);
+  else if (change.audible || change.status === "complete") screenShareTitle(tabId, tab && tab.title);
+});
+chrome.tabs.onRemoved.addListener((tabId) => sharedTabs.delete(tabId));
+
 // ---------------------------------------------------------------- downloads
 // Remote-control installers are the single most damaging thing a scam page can hand someone. Pause
 // them, always, and let the trusted contact decide. The file name is usually unknown at onCreated

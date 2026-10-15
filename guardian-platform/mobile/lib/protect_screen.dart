@@ -2,9 +2,16 @@
 //   • Before you pay   — three questions before money leaves (payment pause)
 //   • Is it really family? — check a caller against the family safe word
 //   • I got scammed    — an ordered recovery checklist with progress
+//   • Letters and bills — scan a letter, known payees, checks I mailed, the tax-season checklist (area 6)
+//   • Protected computers — the sentinel's remote-access reports (area 4)
+//   • Home devices     — what the house resolver sees, with rename and admin quarantine (area 1)
 // All use the existing linked Api; nothing new is sent beyond the answers.
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'computers_screen.dart';
+import 'devices_screen.dart';
+import 'docs_screens.dart';
+import 'photo_check.dart';
 import 'theme.dart';
 
 class ProtectScreen extends StatelessWidget {
@@ -26,6 +33,15 @@ class ProtectScreen extends StatelessWidget {
           _SafeWord(api: api),
           const SectionHeader('I got scammed'),
           _Recovery(api: api),
+          const SectionHeader('Letters, bills and payees'),
+          _Documents(api: api),
+          TaxSeasonCard(api: api),
+          const SectionHeader('Your computers and home'),
+          _Tool(icon: Icons.computer_outlined, title: 'Protected computers', subtitle: 'Remote-control sessions the family PCs reported, and the payment pause',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectedComputersScreen(api: api)))),
+          const SizedBox(height: 10),
+          _Tool(icon: Icons.devices_other_outlined, title: 'Home devices', subtitle: 'TVs, cameras and speakers on your network: name them, cut one off if it misbehaves',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HomeDevicesScreen(api: api)))),
         ],
       ]),
     );
@@ -34,6 +50,55 @@ class ProtectScreen extends StatelessWidget {
 
 Color _decisionColor(String d) =>
     switch (d) { 'stop' => Risk.danger, 'slow_down' => Risk.warning, _ => Risk.ok };
+
+/// One tappable row that opens a full screen.
+class _Tool extends StatelessWidget {
+  final IconData icon; final String title, subtitle; final VoidCallback onTap;
+  const _Tool({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    return Panel(onTap: onTap, child: Row(children: [
+      Icon(icon, color: cs.primary, size: 28), const SizedBox(width: 14),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        Text(subtitle, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+      ])),
+      const Icon(Icons.chevron_right),
+    ]));
+  }
+}
+
+// --------------------------------------------------------------------- letters, bills and payees (area 6)
+class _Documents extends StatelessWidget {
+  final Api api;
+  const _Documents({required this.api});
+
+  Future<void> _scanLetter(BuildContext context) async {
+    final bytes = await pickPhoto(context, title: 'Scan a letter or bill');
+    if (bytes == null || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageCheckScreen(api: api, bytes: bytes, kind: 'letter')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('A letter from "the IRS", a bill with a new account number, a notice that your mortgage moved: photograph it and the reader '
+          'checks the phone numbers, the agency and how it asks to be paid.', style: t.bodyMedium),
+      const SizedBox(height: 12),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => _scanLetter(context), icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan a letter or bill'))),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PayeesScreen(api: api))),
+            icon: const Icon(Icons.people_outline), label: const Text('Known payees'))),
+        const SizedBox(width: 8),
+        Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChecksScreen(api: api))),
+            icon: const Icon(Icons.receipt_long_outlined), label: const Text('Checks I mailed'))),
+      ]),
+    ]));
+  }
+}
 
 // --------------------------------------------------------------------- payment pause
 class _PaymentPause extends StatefulWidget {

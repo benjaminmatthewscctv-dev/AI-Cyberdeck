@@ -87,6 +87,9 @@ async def run() -> None:
     app = create_app(Context(s, db, detector, registry, wg, feeds, notifier))
     app.state.dns_handler = handler            # DoH answers through the same handler, same client rules
     handler.categories = getattr(app.state, "categories", None)
+    lan = getattr(app.state, "lan_watch", None)      # guardian_features.devices: quarantine + per-device bookkeeping
+    if lan is not None:
+        handler.is_quarantined, handler.on_query = lan.is_quarantined, lan.record
     trusted = os.environ.get("TRUSTED_PROXIES", "127.0.0.1")
     server = uvicorn.Server(uvicorn.Config(app, host=s.api_bind, port=s.api_port, log_level="warning",
                                            proxy_headers=True, forwarded_allow_ips=trusted))

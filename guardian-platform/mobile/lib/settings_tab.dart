@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'caller_id.dart';
+import 'kids.dart';
 import 'messages.dart';
+import 'phone_guard.dart';
 import 'protect_screen.dart';
 import 'scan.dart';
 import 'testing_phase.dart';
@@ -148,10 +150,14 @@ class SettingsTabState extends State<SettingsTab> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
         ListTile(leading: const Icon(Icons.verified_user_outlined), title: const Text('Safety tools', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Before you pay, the family safe word, and "I got scammed" steps'),
+            subtitle: const Text('Before you pay, the family safe word, "I got scammed" steps, letters and payees, computers and home devices'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectScreen(api: api)))),
+        const _SimToggle(),
       ])),
+
+      const SectionHeader("Child's phone"),
+      ChildPhonePanel(api: api),
 
       const SectionHeader('Help it improve'),
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.rate_review_outlined),
@@ -181,6 +187,35 @@ class SettingsTabState extends State<SettingsTab> {
           'but if you are unsure, tell the caller you are using a scam-check tool.', style: t.bodyMedium)),
     ]));
   }
+}
+
+/// SIM swap alerts (area 3): Android tells the app when the SIM or carrier changes or service drops while on
+/// Wi-Fi; the phone warns the person and the node tells the circle. Needs the phone-state permission.
+class _SimToggle extends StatefulWidget {
+  const _SimToggle();
+  @override
+  State<_SimToggle> createState() => _SimToggleState();
+}
+
+class _SimToggleState extends State<_SimToggle> {
+  bool on = false, busy = false;
+  @override
+  void initState() {
+    super.initState();
+    PhoneGuard.simStatus().then((s) { if (mounted) setState(() => on = s.on && s.permitted); });
+  }
+  Future<void> _set(bool v) async {
+    setState(() => busy = true);
+    final r = await PhoneGuard.setSimWatch(v);
+    final s = await PhoneGuard.simStatus();
+    if (mounted) setState(() { on = r && s.on && s.permitted; busy = false; });
+  }
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    secondary: const Icon(Icons.sim_card_outlined), value: on, onChanged: busy ? null : _set,
+    title: const Text('SIM swap alerts', style: TextStyle(fontWeight: FontWeight.w600)),
+    subtitle: Text(on ? "Warns you and your circle if this phone's SIM changes or it loses service for no reason"
+        : 'Watch for a thief moving your number to another phone (needs the phone-state permission)'));
 }
 
 class _DnsDialog extends StatelessWidget {

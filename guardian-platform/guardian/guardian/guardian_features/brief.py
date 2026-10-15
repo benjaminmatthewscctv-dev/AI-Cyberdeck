@@ -18,6 +18,8 @@ import xml.etree.ElementTree as ET
 
 import httpx
 
+from . import docs
+
 K = 5
 LABELS = {
     "toll_smishing": "fake unpaid-toll texts", "delivery_smishing": "fake package delivery texts",
@@ -67,11 +69,13 @@ async def feed_titles(url: str | None = None, limit: int = 4) -> list[str]:
     return [t for t in titles if t][:limit]
 
 
-def template(region: str, trends: list[dict], titles: list[str]) -> str:
+def template(region: str, trends: list[dict], titles: list[str], lead: str | None = None) -> str:
+    """`lead` is a seasonal line that goes first (tax scams January–April, from docs.season())."""
     if not trends and not titles:
-        return (f"Quiet week around {region}. Nothing new stood out. "
-                "Reminder: no real company will ask for gift cards, codes, or secrecy.")
-    lines = [f"This week around {region}:"]
+        quiet = (f"Quiet week around {region}. Nothing new stood out. "
+                 "Reminder: no real company will ask for gift cards, codes, or secrecy.")
+        return f"{lead}\n{quiet}" if lead else quiet
+    lines = ([lead] if lead else []) + [f"This week around {region}:"]
     for t in trends[:3]:
         tip = TIPS.get(t["category"], "If something feels rushed or secret, stop and check with someone.")
         lines.append(f"• More {t['label']} than usual. {tip}")
@@ -88,13 +92,17 @@ async def build_brief(store, ai, region: str, force: bool = False) -> dict:
             return {"region": region, "week": wk, "body": r[0]["body"], "cached": True}
     trends = regional_trends(store, region)
     titles = await feed_titles()
+    lead = docs.season()["lead"]  # January–April: tax scams go first
     body = None
     if ai and (trends or titles):
-        facts = "\n".join([f"- local trend: {t['label']} ({t['count']} checks)" for t in trends] +
+        facts = "\n".join(([f"- season: {lead}"] if lead else []) +
+                          [f"- local trend: {t['label']} ({t['count']} checks)" for t in trends] +
                           [f"- public alert headline: {t}" for t in titles])
         body = await ai.write(f"Write this week's scam brief for people in {region}: at most 3 bullet points, "
                               "each one sentence on what's happening and one on what to do. Under 90 words. "
-                              "Use only the facts given.", facts)
-    body = body or template(region, trends, titles)
+                              "Use only the facts given." + (" Lead with the season note." if lead else ""), facts)
+        if body and lead and "tax" not in body.lower():
+            body = f"{lead}\n{body}"
+    body = body or template(region, trends, titles, lead)
     store.x("INSERT OR REPLACE INTO briefs(region,week,body) VALUES(?,?,?)", (region, wk, body))
     return {"region": region, "week": wk, "body": body, "cached": False, "trends": trends}

@@ -72,6 +72,11 @@ class DNSHandler:
         self.query_count = 0
         import os
         self.shadow = os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")    # shadow mode never refuses
+        # Home-devices hooks (guardian_features.devices), both optional and never allowed to break a lookup:
+        #   is_quarantined(client_ip) -> bool   a paused device gets NXDOMAIN for everything
+        #   on_query(client_ip, registered_domain)   cheap bookkeeping call once the decision is made
+        self.is_quarantined = None
+        self.on_query = None
 
     def _client_allowed(self, ip: str) -> bool:
         try:
@@ -134,6 +139,16 @@ class DNSHandler:
             return reply.pack()
         if not req.questions:
             return None
+        quarantined = self.is_quarantined
+        if quarantined is not None:
+            try:
+                paused = bool(quarantined(client_ip))
+            except Exception:  # noqa: BLE001 - the hook must never break a lookup
+                paused = False
+            if paused:
+                reply = req.reply()
+                reply.header.rcode = RCODE.NXDOMAIN
+                return reply.pack()
         self.query_count += 1
 
         qname = str(req.q.qname)
@@ -153,6 +168,12 @@ class DNSHandler:
         decision = None
         if req.q.qtype in EVALUATED_TYPES:
             decision = await self.detector.decide(qname, device)
+            hook = self.on_query
+            if hook is not None:
+                try:
+                    hook(client_ip, domains.registered_domain(host) or host)
+                except Exception:  # noqa: BLE001 - bookkeeping only; the answer goes out regardless
+                    log.debug("on_query hook failed", exc_info=True)
         else:
             # Still honour a known block for odd record types (TXT, MX...) without a fresh check
             cached = self.detector._cache_get(qname.rstrip(".").lower())

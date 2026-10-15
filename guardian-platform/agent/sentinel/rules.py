@@ -27,6 +27,7 @@ _CRYPTO = {"coinbase", "binance"}
 _PAY = {"paypal", "venmo", "zelle", "cashapp"}
 _GIFT = {"amazon", "walmart", "bestbuy", "costco"}     # gift-card purchase pages live here
 _REMOTE = {"anydesk", "teamviewer"}
+_BROWSER_PROCS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "chrome", "msedge", "firefox", "brave", "safari"}
 _BANK_WORDS = re.compile(r"(?i)\b(bank|creditunion|credit-union|fcu|\.cu\b|banking|onlinebanking)\b")
 _GIFT_PATH = re.compile(r"(?i)gift[\s\-]?card|giftcards|egift")
 _CRYPTO_PATH = re.compile(r"(?i)\b(bitcoin|btc|crypto|wallet|kraken|coinbase|binance|blockchain)\b")
@@ -129,6 +130,13 @@ class RuleState:
                 trigger = "open"
             elif REMOTE_TOOLS.search(title):
                 out.append({**ev, "rule": "H1w"})
+                # The tool's *own* window (a renamed exe the process rule missed) opens a session; a
+                # browser tab about AnyDesk, or a window whose owner we could not read, does not.
+                proc = (ev.get("process") or "").lower()
+                tool = REMOTE_TOOLS.search(title).group(1).lower()
+                if proc and proc != "browser" and proc not in _BROWSER_PROCS and not self.baseline.usual_remote_tool(proc):
+                    if not any(tool in (p.get("name") or "") for p in self.remote_pids.values()):
+                        trigger = "open"
         elif k == "clipboard":
             if ev.get("kind2") == "crypto":
                 out.append({**ev, "rule": "H8"})

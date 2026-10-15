@@ -27,7 +27,7 @@ void main() {
   test('store keeps transcripts on the phone and deletes them on request', () async {
     SharedPreferences.setMockInitialValues({});
     // no native side in tests: the drain call is simply skipped
-    const MethodChannel('securitycenter/calls').setMockMethodCallHandler(null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('securitycenter/calls'), null);
     final s = CallStore();
     await s.load();
     final c = s.manual('+12565550100');

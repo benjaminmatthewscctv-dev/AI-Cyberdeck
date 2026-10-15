@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'cues.dart';
+import 'photo_check.dart';
+import 'scan.dart';
 import 'theme.dart';
 
 final _link = RegExp(r'https?://\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?', caseSensitive: false);
@@ -17,6 +19,7 @@ class CheckScreen extends StatefulWidget {
 class _CheckScreenState extends State<CheckScreen> {
   late final c = TextEditingController(text: widget.initial);
   Map<String, dynamic>? r; String? err; bool busy = false, done = false;
+  Map<String, dynamic>? fr;                                               // reply from /api/f/check for a scanned QR code
   CallState? words;
 
   @override
@@ -25,7 +28,7 @@ class _CheckScreenState extends State<CheckScreen> {
   Future<void> _go() async {
     final v = c.text.trim();
     if (v.isEmpty) return;
-    setState(() { busy = true; err = null; r = null; done = false; });
+    setState(() { busy = true; err = null; r = null; fr = null; done = false; });
     final isMessage = v.contains(RegExp(r'\s'));
     words = isMessage ? (CallState()..feed(v)) : null;                     // the wording of a message, on the phone
     final url = _link.firstMatch(v)?.group(0)?.replaceAll(RegExp(r'[.,)!?]+$'), '');
@@ -38,15 +41,39 @@ class _CheckScreenState extends State<CheckScreen> {
     if (mounted) setState(() { busy = false; done = true; });
   }
 
+  /// A QR code on a parking meter, a flyer or a letter: the phone decodes it, the node follows the link
+  /// (through any shortener) and scores where it really goes. Nothing is opened on the phone.
+  Future<void> _qr() async {
+    final code = await scanCode(context, (m) { if (mounted) setState(() => err = m); });
+    if (code == null || !mounted) return;
+    c.text = code;
+    setState(() { busy = true; err = null; r = null; fr = null; done = false; });
+    words = code.contains(RegExp(r'\s')) ? (CallState()..feed(code)) : null;
+    if (!widget.api.linked) {
+      err = 'Link this phone in Settings to have the code checked.';
+    } else {
+      try { fr = await widget.api.checkQr(code); } catch (e) { err = e.toString(); }
+    }
+    if (mounted) setState(() { busy = false; done = true; });
+  }
+
+  Future<void> _photo() async {
+    final bytes = await pickPhoto(context, title: 'Photograph a text or email');
+    if (bytes == null || !mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageCheckScreen(api: widget.api, bytes: bytes, kind: 'screenshot', onAsk: widget.onAsk)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final action = r?['action'] as String?;
+    final level = fr?['level'] as String?;
     final score = words?.score ?? 0;
-    final bad = action == 'block' || action == 'hold' || score >= 75;
-    final careful = !bad && (action == 'warn' || score >= 25);
+    final bad = action == 'block' || action == 'hold' || score >= 75 || level == 'danger' || level == 'warning';
+    final careful = !bad && (action == 'warn' || score >= 25 || level == 'caution');
     final color = bad ? Risk.danger : careful ? Risk.caution : Risk.ok;
-    final nothing = done && r == null && words == null;
+    final nothing = done && r == null && fr == null && words == null;
+    final expanded = (fr?['expanded'] ?? '').toString();
     return Scaffold(
       appBar: AppBar(title: const Text('Check a link or message')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
@@ -57,6 +84,15 @@ class _CheckScreenState extends State<CheckScreen> {
             decoration: const InputDecoration(hintText: 'Paste the link or the message', prefixIcon: Icon(Icons.content_paste))),
         const SizedBox(height: 12),
         FilledButton(onPressed: busy ? null : _go, child: Text(busy ? 'Checking…' : 'Check it')),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(onPressed: busy ? null : _qr, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan a QR code'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(onPressed: busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photograph it'))),
+        ]),
+        const SizedBox(height: 6),
+        Text('Photograph a text or email on another screen, or a printed QR code, and it is read by your own Security Center node.',
+            style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 20),
         if (err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
         if (done && !nothing) Panel(color: color.withValues(alpha: .13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -71,6 +107,9 @@ class _CheckScreenState extends State<CheckScreen> {
           if (words != null) for (final combo in words!.combosHit)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text('• $combo', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700))),
           for (final reason in (r?['reasons'] as List? ?? [])) Padding(padding: const EdgeInsets.only(top: 8), child: Text('• Link: $reason', style: t.bodyLarge)),
+          if (expanded.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('The code really leads to: $expanded', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
+          for (final reason in (fr?['reasons'] as List? ?? []).take(3)) Padding(padding: const EdgeInsets.only(top: 8), child: Text('• $reason', style: t.bodyLarge)),
+          if ((fr?['advice'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(fr!['advice'].toString(), style: t.bodyLarge)),
           if (!bad && !careful) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               'That is not proof it is safe. If it asks for money, codes or a login, ask someone you trust first.', style: t.bodyMedium)),
           if (widget.onAsk != null && (bad || careful)) Padding(padding: const EdgeInsets.only(top: 14), child: OutlinedButton.icon(

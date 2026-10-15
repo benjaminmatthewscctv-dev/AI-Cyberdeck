@@ -23,17 +23,23 @@ function Note([string]$msg) {
 $py = Join-Path $Home_ "venv\Scripts\pythonw.exe"           # windowless, for interactive sessions
 $pyConsole = Join-Path $Home_ "venv\Scripts\python.exe"     # for session 0 (a boot task): no window station there
 $launch = Join-Path $PSScriptRoot "launch.py"
-# the owning user's profile: derived from Home_ (…\<user>\AppData\Local\guardian-sentinel), because under
-# SYSTEM $env:USERPROFILE is the system profile and the sentinel's link marker would never be found
-$userProfile = Split-Path (Split-Path (Split-Path $Home_))
+# the owning user's profile: the one that holds the sentinel's link marker (.guardian-agent). Under SYSTEM
+# $env:USERPROFILE is the system profile and the install folder (E:\Guardian\sentinel) says nothing about the user.
+$userProfile = (Get-ChildItem (Split-Path $env:PUBLIC) -Directory -ErrorAction SilentlyContinue |
+                Where-Object { Test-Path (Join-Path $_.FullName ".guardian-agent\config.json") } | Select-Object -First 1).FullName
+if (-not $userProfile) { $userProfile = $env:USERPROFILE }
 $interactive = [Environment]::UserInteractive
 Note ("--- start: interactive={0} home={1} script={2}" -f $interactive, $Home_, $PSCommandPath)
 
 function Running([string]$what) {
     # match the argument right after launch.py: the install folder is itself called "guardian-sentinel".
     # The venv's python.exe or pythonw.exe may be the launcher (hand starts use python.exe): accept both.
-    [bool](Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
-           Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" })
+    if (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+        Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" }) { return $true }
+    # a server started by the SYSTEM boot task hides its command line from the signed-in user: the API port
+    # listening is proof enough (a second copy would only fail to bind and die)
+    if ($what -eq "server") { return [bool](Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) }
+    return $false
 }
 function Start-Part([string]$what, [string]$arg) {
     if (Running $what) { Note "$what already running"; return }
@@ -49,7 +55,11 @@ function Start-Part([string]$what, [string]$arg) {
 try {
     Start-Sleep -Seconds 1
     Start-Part "server" (Join-Path $Home_ "server.env")
-    if (Test-Path (Join-Path $userProfile ".guardian-agent")) { Start-Part "sentinel" $Home_ }   # only once the sentinel has been linked
+    # the sentinel watches the signed-in user's windows and clipboard and keeps its link under that user's profile,
+    # so it is only ever started from an interactive session (the Startup shortcut at sign-in), never from the
+    # SYSTEM boot task in session 0.
+    if ($interactive -and (Test-Path (Join-Path $userProfile ".guardian-agent"))) { Start-Part "sentinel" $Home_ }   # only once linked
+    elseif (-not $interactive) { Note "sentinel left to the sign-in shortcut (session 0)" }
 
     if ($Install) {
         $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Guardian Security Center.lnk"

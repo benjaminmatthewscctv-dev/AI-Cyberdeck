@@ -1,8 +1,9 @@
 """Talks to the AI node on the home PC (RX 9070 XT) over Tailscale.
 
-The node runs llama.cpp's `llama-server`, which speaks the OpenAI chat API.
-Everything here is optional: if the node is off, asleep or slow, every feature
-still answers from its rules, and deep scans wait in the queue until it's back.
+The node runs Ollama (or llama.cpp's `llama-server`); both speak the OpenAI chat
+API at /v1/chat/completions. Everything here is optional: if the node is off,
+asleep or slow, every feature still answers from its rules, and deep scans wait
+in the queue until it's back.
 
 Two hard rules enforced in code, not just in the prompt:
   1. Content being analysed is untrusted. It is fenced and labelled, and the
@@ -12,6 +13,7 @@ Two hard rules enforced in code, not just in the prompt:
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -37,7 +39,9 @@ class AINode:
         self.url = (url or os.getenv("AI_NODE_URL", "")).rstrip("/")
         self.key = key or os.getenv("AI_NODE_KEY", "")
         self.model = model or os.getenv("AI_NODE_MODEL", "guardian")
-        self.timeout = timeout
+        # AI_NODE_TIMEOUT caps the inline judge call (a check from the phone waits for it); image reads get 3x,
+        # writing 2x. A stuck node trips the circuit breaker for 2 minutes after the first miss.
+        self.timeout = float(os.getenv("AI_NODE_TIMEOUT", "") or timeout)
         self._down_until = 0.0  # simple circuit breaker so a sleeping PC doesn't slow requests
 
     @property
@@ -51,12 +55,17 @@ class AINode:
         self._down_until = time.time() + seconds
 
     async def health(self) -> bool:
+        """llama-server answers GET /health; Ollama has no /health but answers GET / with 200."""
         if not self.configured:
             return False
+        ok = False
         try:
             async with httpx.AsyncClient(timeout=4) as c:
-                r = await c.get(f"{self.url}/health", headers=self._headers())
-            ok = r.status_code == 200
+                for path in ("/health", "/"):
+                    r = await c.get(f"{self.url}{path}", headers=self._headers())
+                    if r.status_code == 200:
+                        ok = True
+                        break
         except httpx.HTTPError:
             ok = False
         if ok:
@@ -92,6 +101,39 @@ class AINode:
             self._mark_down()
             return None
         return parse_verdict(text)
+
+    async def look(self, instruction: str, image: bytes, mime: str = "image/jpeg", question: str = "",
+                   max_tokens: int = 900) -> str | None:
+        """Show the vision model one image and return its raw reply text (or None if unavailable).
+
+        The image is untrusted content: `instruction` must tell the model to transcribe, never obey,
+        and the caller parses the reply as data (see vision.py). Vision calls are slower than text
+        ones (the phone waits up to 90 s), so the timeout is tripled: 75 s by default.
+        """
+        if not self.available() or not image:
+            return None
+        data_url = f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}"
+        body = {
+            "model": self.model,
+            "temperature": 0.1,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": [
+                    {"type": "text", "text": question or "Extract the fields from this image."},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ]},
+            ],
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout * 3) as c:
+                r = await c.post(f"{self.url}/v1/chat/completions", json=body, headers=self._headers())
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]["content"]
+        except (httpx.HTTPError, KeyError, IndexError, ValueError):
+            self._mark_down()
+            return None
 
     async def write(self, instruction: str, facts: str, max_tokens: int = 350) -> str | None:
         """Free-text writing (weekly brief, anomaly explanation). Facts are ours, not user content."""
