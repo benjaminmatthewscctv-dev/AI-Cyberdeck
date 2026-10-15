@@ -6,13 +6,17 @@ routing and an AI tool server. On the deck it is **the drive, mapped**: the Pi 5
 the cyberdeck window, the deck's GPS is the position on the globe, driving directions are spoken through the deck's own
 voice, and BIMO's mind on the PC (the home LLM on the GPU) is its AI.
 
-Upstream is cloned **untouched** and pinned (`setup.sh`, `GEV_PIN`); everything deck-specific sits beside it:
+The globe itself lives in its own fork, **[benjaminmatthewscctv-dev/gods-eye-view](https://github.com/benjaminmatthewscctv-dev/gods-eye-view)**,
+branch `cyberdeck` (see its CYBERDECK.md): `main` tracks upstream untouched, `cyberdeck` adds the `deck/` wrapper and any
+change that has to live inside the globe. This folder is only the pointer the staging bundle carries (`setup.sh` clones that
+branch to `~/gods-eye-view` on the Pi and runs its `deck/setup.sh`). The deck's app side stays here in `pi/cyberdeck/`.
 
 | piece | where | what |
 |---|---|---|
-| `setup.sh` | this folder | Node 24 under `~/.nvm`, clone + `npm ci` at the pin, `.env`, user unit `godseye.service` on 127.0.0.1:4173 |
-| `vite.deck.config.mjs` | `~/godseye/` on the Pi | upstream's Vite config wrapped: `POST /api/hud-summary` goes to the mind (`DECK_MIND_URL`) instead of OpenAI |
-| `godseye.env` | `~/godseye/`, copied to `~/gods-eye-view/.env` | `HOST/PORT`, `GEV_EMBED_FRAME_ANCESTORS` (the window may frame it), `DECK_MIND_URL`, optional upstream keys |
+| `setup.sh` | this folder | clones the fork's `cyberdeck` branch to `~/gods-eye-view`, then runs its `deck/setup.sh` |
+| `deck/setup.sh` | the fork | Node 24 under `~/.nvm`, `npm ci`, the wrapper, user unit `godseye.service` on 127.0.0.1:4173 |
+| `deck/vite.deck.config.mjs` | the fork, copied to `~/godseye/` | upstream's Vite config wrapped: `POST /api/hud-summary` goes to the mind (`DECK_MIND_URL`) instead of OpenAI |
+| `deck/godseye.env` | the fork, copied to `~/godseye/` and `~/gods-eye-view/.env` | `HOST/PORT`, `GEV_EMBED_FRAME_ANCESTORS` (the window may frame it), `DECK_MIND_URL`, optional upstream keys |
 | `pi/cyberdeck/nav.py` | the cyberdeck app | `GevClient` (`/api/geocode`, `/api/route` with steps, `/mcp` tools) and `Nav` (turn-by-turn, re-routing, arrival, the view the globe shows) |
 | MAP tab | `pi/cyberdeck/front.html` | frames `http://127.0.0.1:4173/?embed=1` and posts `gev:view` messages (upstream's documented embed API, `src/app/embed.js`) |
 | NAV page + buttons | `pi/cyberdeck/cyberdeck.yaml` | the same next-turn / ETA tiles on the window and on cyberbuff; `nav:repeat`, `nav:stop`, `nav:home` |
@@ -56,4 +60,4 @@ ships (AISstream), fires (FIRMS) and traffic (TomTom).
 - The route annotation is drawn by the globe from the route's **start** to the destination (not from the moving deck), so
   the globe's OSRM cache holds; after a re-route the start moves to where the deck was.
 - No GPS fix: the MAP tab shows the destination from above and the NAV page says *waiting for GPS*.
-- Upstream moves fast; bump `GEV_PIN` deliberately and re-check the embed API (`src/app/embed.js`), `/api/route` and `/mcp`.
+- Upstream moves fast; take updates on the fork's `main` and merge into `cyberdeck` deliberately, then re-check the embed API (`src/app/embed.js`), `/api/route` and `/mcp`.

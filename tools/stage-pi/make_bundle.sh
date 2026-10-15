@@ -12,7 +12,7 @@ GAUGE="$ROOT/../DiaGauge-FX/fw/.pio/build/diagauge/firmware.bin"; [ -f "$GAUGE" 
 # the Pi 5 side ("cyberdeck"): the hub app + window, the radar bridge + its tools, Rad's sketch, deck-net
 mkdir -p "$S/cyberdeck" "$S/radar" "$S/deck-net"
 cp "$ROOT"/pi/cyberdeck/{cyberdeck.py,core.py,stats.py,radar.py,nav.py,front.html,cyberdeck.yaml,install.sh,cyberdeck.service,cyberdeck-front.service} "$S/cyberdeck/"
-mkdir -p "$S/godseye"; cp "$ROOT"/pi/godseye/{setup.sh,vite.deck.config.mjs,godseye.env,godseye.service,README.md} "$S/godseye/"   # God's Eye View wrapper (upstream is cloned on the Pi)
+mkdir -p "$S/godseye"; cp "$ROOT"/pi/godseye/{setup.sh,README.md} "$S/godseye/"   # God's Eye View: a pointer to the fork's cyberdeck branch (deck/ lives there)
 cp "$ROOT"/pi/radar/{radar_ingest.py,deck_front.html,deck-front.service,radar_dataset.py,radar_analyze.py,BANDS.md} "$S/radar/"; cp -r "$ROOT/pi/radar/nano" "$S/radar/"
 cp "$ROOT"/pi/deck-net/{install.sh,decknet.py,README.md} "$S/deck-net/"; [ -f "$ROOT/pi/deck-net/psk.local" ] && cp "$ROOT/pi/deck-net/psk.local" "$S/deck-net/" || true
 grep -m1 'FW_VERSION' "$ROOT/giga/deck_input/deck_input.ino" > "$S/VERSIONS.txt"; (cd "$ROOT" && git log -1 --format='AI-Cyberdeck %h %ci' >> "$S/VERSIONS.txt")
