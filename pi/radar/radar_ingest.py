@@ -414,6 +414,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _send(self, code, obj):
         b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); self.wfile.write(b)
+    def do_OPTIONS(self):                                                # the window (:8130) and the GIGA front send JSON POSTs cross-origin: answer the preflight
+        self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type"); self.send_header("Access-Control-Max-Age", "600"); self.end_headers()
+
     def do_GET(self):
         if self.path.startswith("/status"): st = bridge_status(); return self._send(200 if st["ok"] else 503, st)
         if self.path.startswith("/events"):
