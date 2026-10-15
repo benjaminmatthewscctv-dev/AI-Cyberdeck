@@ -26,9 +26,18 @@
   .tile::before { content:""; position:absolute; left:4px; top:6px; bottom:6px; width:7px; border-radius:3px; background:var(--key); }
   .tile.good::before { background:var(--ok); } .tile.warn::before { background:var(--warn); } .tile.bad::before { background:var(--bad); }
   .tile .lab { font-size:12px; letter-spacing:.06em; color:var(--dim); text-transform:uppercase; }
-  .tile .val { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; font-size:44px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .tile .val.long { font-size:26px; } .tile .val.text { font-size:22px; font-weight:500; }
-  .tile .val .unit { font-size:16px; color:var(--dim); align-self:flex-end; margin-bottom:10px; }
+  .tile .val { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; font-size:clamp(14px, 5.5vw, 44px); font-weight:600; font-variant-numeric:tabular-nums; }
+  .tile .val.long { font-size:clamp(11px, 3.2vw, 26px); } .tile .val.text { font-size:clamp(10px, 2.8vw, 22px); font-weight:500; }
+  .tile .val .unit { font-size:clamp(8px, 2vw, 16px); color:var(--dim); align-self:flex-end; margin-bottom:clamp(2px, 1.2vh, 10px); }
+  .tile .lab { font-size:clamp(8px, 1.5vw, 12px); } .tile { padding:clamp(3px,1vh,10px) clamp(4px,1.2vw,10px) clamp(3px,1vh,10px) clamp(10px,2.2vw,18px); border-radius:clamp(6px,1.5vw,12px); }
+  .grid { gap:clamp(3px,1vw,8px); } .page { padding:clamp(2px,.8vw,6px); } .tabs { height:clamp(26px,8vh,38px); padding-top:clamp(2px,.8vh,6px); }
+  .tab { padding:clamp(3px,1vh,7px) clamp(8px,1.8vw,14px); font-size:clamp(10px,1.8vw,14px); } .head { height:clamp(20px,6vh,30px); }
+  .head h1 { font-size:clamp(12px,2.3vw,18px); } .status { font-size:clamp(9px,1.6vw,13px); }
+  .band .big { font-size:clamp(28px, 9.5vw, 76px); } .band .freq { font-size:clamp(11px,2.2vw,18px); } .band .dir, .band .mode { font-size:clamp(9px,1.7vw,14px); }
+  .sig .pct { font-size:clamp(14px,4vw,32px); } .segs { height:clamp(14px,8vh,40px); } .recent ul { font-size:clamp(9px,1.7vw,14px); }
+  .banner { height:clamp(22px,9vh,46px); font-size:clamp(10px,2vw,16px); } .banner.alert { font-size:clamp(12px,2.5vw,20px); }
+  .rgrid { grid-template-columns:36% 1fr; grid-template-rows:38% 1fr; gap:clamp(3px,1vw,8px); } .card { padding:clamp(4px,1vh,10px) clamp(6px,1.7vw,14px); border-radius:clamp(6px,1.5vw,12px); }
+  .btns { height:clamp(30px,13vh,66px); padding-top:clamp(3px,1vh,8px); gap:clamp(3px,.8vw,6px); } .btn { font-size:clamp(9px,2vw,16px); border-radius:clamp(6px,1.5vw,12px); }
   .tile.good .val { color:var(--ok); } .tile.warn .val { color:var(--warn); } .tile.bad .val { color:var(--bad); }
   .stale .tile .val { color:var(--dim) !important; }
   /* radar */

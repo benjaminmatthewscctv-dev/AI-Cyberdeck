@@ -434,12 +434,13 @@ def _usb_forward():
     for port, local in USB_PORTS.items(): subprocess.run(["adb", "forward", "tcp:%d" % local, "tcp:%d" % port], capture_output=True, timeout=10)
 
 def _deckd_target(port):
-    """(host, port) that reaches deckd's port from here: Tailscale when it answers, else the USB forward"""
-    try:
-        s = socket.create_connection((DECKD_TS, port), timeout=3); s.close(); return (DECKD_TS, port)
-    except OSError: pass
+    """(host, port) that reaches deckd's port from here: the USB cable first (local and fast - a firmware image through a
+    Tailscale DERP relay was too slow for the GIGA's receive timeouts), Tailscale when the cable is not there"""
     try:
         _usb_forward(); s = socket.create_connection(("127.0.0.1", USB_PORTS[port]), timeout=3); s.close(); return ("127.0.0.1", USB_PORTS[port])
+    except OSError: pass
+    try:
+        s = socket.create_connection((DECKD_TS, port), timeout=3); s.close(); return (DECKD_TS, port)
     except OSError: return None
 
 def _deckd_reachable(): return _deckd_target(RELAY_PORTS[0]) is not None
