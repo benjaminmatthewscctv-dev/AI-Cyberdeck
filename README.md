@@ -201,6 +201,29 @@ Build note: WiFi networks and `DECK_TOKEN` are taken from `giga/deck_input/ardui
 The board's original flash (PAL firmware + its settings) is saved in `esp32_av/backup/`; restore with
 `python -m esptool --port COMx write_flash 0 esp32_av/backup/lafvin_full_16MB_backup.bin`.
 
+## Offline mode, the deck on its own WiFi, the radar at the windshield, the front pages on the Pi's screen (2026-10-15)
+
+* **DeckNet** (`pi/deck-net/`): when neither the home WiFi nor the phone hotspot is in range, the Pi 5 brings up its own access
+  point and every board joins it - the GIGA (second `WIFI_NETWORKS` slot), the UNO Q (a lower-priority NetworkManager profile),
+  the radar Nano (its second saved network). `tools/deck-net-psk.py` makes the passphrase once and puts it where the PC-side
+  files need it; `sudo bash ~/deck-stage/deck-net/install.sh` on the Pi creates the profile and the `decknet` service that
+  decides online / offline (`deck-net status|online|offline`). The Pi cannot be a client and an access point at once, so DeckNet
+  means no internet: deckd falls back along its profile chain to the models on the boards.
+* **Only the Pi on a network is enough.** The deck relay in `pi/radar/radar_ingest.py` answers the GIGA's probe with the Pi's
+  address and pipes the deck ports to the UNO Q over Tailscale when that works, otherwise over the USB cable (`adb forward`).
+* **The radar Nano on WiFi** (`pi/radar/nano/roadscout_esp32.ino`, built and flashed from the Pi): `wifi <ssid>|<pass>` and
+  `wifi2 <ssid>|<pass>` (the `|` keeps names with spaces whole), `udp 255.255.255.255 5005`, `wifi on`, `save`; it reconnects by
+  itself and sends every frame and event over UDP as well as serial, so it can be mounted away from the deck on any USB power.
+  The bridge takes frames on UDP :5005 exactly like the serial ones.
+* **The GIGA's pages on the Pi's 7" screen**: `GET :8097/front` is STATS + RADAR as a web page (`pi/radar/deck_front.html`),
+  fed by `/front/state` (deckd's state fetched by the bridge with the deck token it reads over USB - the screen never holds it)
+  with the RADAR buttons on `/front/action`. `pi/radar/deck-front.service` runs chromium in kiosk mode on the labwc desktop.
+* **Detection logging and false alerts**: every frame of every alert already lands in `~/radar_log/alerts_<day>.csv` and the
+  start / end events in `events_<day>.log`. **FALSE** on the GIGA's RADAR page or on the Pi screen (`POST /label` on the bridge)
+  marks the most recent alert as a false detection, with its strongest frame, floor, duration and GPS, in
+  `~/radar_data/labels.jsonl`. `python3 radar_dataset.py --csv --llm` on the Pi joins the labels with the alert frames into
+  `alerts_labelled.jsonl` / `.csv` (a classifier's input) and one plain sentence per alert for the BIMO mind or a fine-tune.
+
 ## Apps: upload on the web dashboard, launch from the deck
 
 `http://<uno-q>:8080/` has an **Apps** panel: name + target + file. Apps are kept in `~/deck-apps/` on the UNO Q and appear on the

@@ -1,0 +1,18 @@
+# The GIGA's STATS + RADAR pages on the Pi 5's own 7" screen: chromium in kiosk mode on the labwc desktop, showing the radar
+# bridge's /front page (radar_ingest.py serves it; it fetches deckd's state through the Pi, so the screen never holds the token).
+# Install as the desktop user:   cp deck-front.service ~/.config/systemd/user/ && systemctl --user enable --now deck-front
+# Stop it to get the desktop back:  systemctl --user stop deck-front
+[Unit]
+Description=Deck front: the GIGA's pages on the 7-inch screen (chromium kiosk)
+After=graphical-session.target
+
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:8097/front >/dev/null && exit 0; sleep 2; done; exit 1'
+ExecStart=/usr/bin/chromium --kiosk --noerrdialogs --disable-infobars --no-first-run --ozone-platform=wayland --window-size=800,480 --app=http://127.0.0.1:8097/front
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

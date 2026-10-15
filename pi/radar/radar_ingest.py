@@ -21,6 +21,14 @@
 #       POST /play   -> a WAV body (audio/wav): played on the speaker, one at a time (deckd sends its spoken replies here)
 #   - AUDIO: every alert_start plays the band's beep pattern on the Codec Zero speaker until alert_end (X 660 Hz, K 880, Ka 1320,
 #     laser a long 1760 Hz tone, untuned 740), silent while muted or at volume 0.
+#   - UDP: the same JSON frames arrive on UDP :5005 when the Nano is on WiFi (its `udp 255.255.255.255 5005` + `wifi on`), so the
+#     detector can live at the windshield, away from the deck; the serial cable is the fallback. Whichever spoke last wins.
+#   - LABELS: POST /label {"verdict": "false"|"true", "note"?} marks the most recent alert (the open encounter, else the last one)
+#     and appends features + verdict to ~/radar_data/labels.jsonl - the training set for telling false alerts from real ones
+#     (radar_dataset.py joins it with the frames). GET /labels lists them.
+#   - FRONT: GET /front is the GIGA's STATS + RADAR pages as a web page for the Pi's own 7" screen (chromium kiosk); it reads
+#     /front/state (deckd's stats pages and radar view, fetched here with the deck token the Pi reads over USB - the screen
+#     never sees the token) and sends its buttons to /front/action.
 # Start/stop with the `radar-cap` / `radar-drive` helpers. Stdlib only, self-healing.
 import os, json, datetime, subprocess, time, glob, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -106,9 +114,52 @@ BAND_GHZ = {"X": 10.525, "K": 24.15, "Ka": 34.7, "Ku": 13.45}          # centre 
 SPAN_V = 1.5                                                            # RSSI volts over the learned floor that count as 100 %
 # The bar is for the eye; the Nano decides alerts with its own CFAR threshold (kSigma, `sens` on its console; radar_tune.py), so
 # showing 0 % while quiet takes nothing away from weak, distant signals - they still raise alert_start when they clear that threshold.
-bridge = {"frame": None, "event": None, "at": 0.0, "frames": 0, "alerts": 0, "day": day(), "floor": {}, "port": None, "events": []}
+bridge = {"frame": None, "event": None, "at": 0.0, "frames": 0, "alerts": 0, "day": day(), "floor": {}, "port": None, "events": [], "udp_from": None, "udp_at": 0.0}
+
+def deck_net_mode():
+    try: return open("/run/deck-net/mode").read().strip()
+    except OSError: return ""
 bridge_lock = threading.Lock()
 cap_label = None; drive_label = None
+
+LABELS = os.path.join(DATA, "labels.jsonl")
+last_alert = {"start": None, "end": None, "peak": None, "frames": 0, "band": "", "synth": None, "src": "", "cls": "", "gps": None, "open": False}
+
+def note_alert_frame(o):
+    """keep the strongest frame of the alert that is running or just ended, so a label can carry its features"""
+    if not o.get("alert"): return
+    try: rm = float(o.get("rssi_max_v", 0))
+    except Exception: rm = 0.0
+    if not last_alert["open"]:
+        last_alert.update({"start": time.time(), "end": None, "peak": o, "frames": 0, "band": str(o.get("band") or ""), "synth": o.get("synth"), "src": str(o.get("src") or ""), "cls": str(o.get("class") or ""), "gps": latest_gps(), "open": True})
+    last_alert["frames"] += 1
+    try:
+        if rm >= float((last_alert["peak"] or {}).get("rssi_max_v", 0)): last_alert["peak"] = o; last_alert["band"] = str(o.get("band") or last_alert["band"]); last_alert["synth"] = o.get("synth", last_alert["synth"])
+    except Exception: pass
+
+def label_alert(verdict, note=""):
+    if not last_alert["start"]: return {"error": "no alert to label yet"}
+    row = {"t": time.time(), "verdict": verdict, "note": str(note or "")[:200], "alert_start": last_alert["start"], "alert_end": last_alert["end"],
+           "dur_s": round((last_alert["end"] or time.time()) - last_alert["start"], 1), "band": last_alert["band"], "synth_mhz": last_alert["synth"],
+           "src": last_alert["src"], "class": last_alert["cls"], "frames": last_alert["frames"], "peak": last_alert["peak"], "gps": last_alert["gps"],
+           "floor_v": bridge["floor"].get(last_alert["band"] or "untuned"), "volume": volume_get(), "muted": is_muted()}
+    with open(LABELS, "a") as f: f.write(json.dumps(row) + "\n")
+    logline("ingest.log", "%s label: %s alert %s (%s)" % (ts(), verdict, last_alert["band"] or "?", note[:60]))
+    return {"ok": True, "verdict": verdict, "band": last_alert["band"], "labels": sum(1 for _ in open(LABELS))}
+
+def udp_frames():
+    """the Nano's frames over WiFi (port 5005): fed into the same path as the serial ones"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 5005))
+    while True:
+        try:
+            data, addr = s.recvfrom(2048); line = data.decode(errors="ignore").strip()
+            if not line.startswith("{"): continue
+            o = json.loads(line); bridge["udp_from"] = addr[0]; bridge["udp_at"] = time.time()
+            if "event" in o: bridge_event(o); logline("events_%s.log" % day(), "%s %s" % (ts(), json.dumps(o)))
+            elif "band" in o:
+                bridge_frame(o); note_alert_frame(o)
+                if o.get("alert"): logline("alerts_%s.csv" % day(), "%s,%s" % (ts(), line))
+        except Exception as e: logline("ingest.log", "%s udp frames: %s" % (ts(), e)); time.sleep(1)
 
 def bridge_frame(o):
     """one JSON frame from the Nano -> remembered for /status, with a per-band RSSI floor learned while quiet"""
@@ -126,6 +177,7 @@ def bridge_frame(o):
     if o.get("alert"): audio["band"] = disp_band(b, str(o.get("src") or ""))              # the band can firm up during an encounter
 
 def bridge_event(o):
+    if o.get("event") == "alert_end" and last_alert["open"]: last_alert["end"] = time.time(); last_alert["open"] = False
     with bridge_lock:
         if o.get("event") == "alert_start": bridge["alerts"] += 1
         bridge["event"] = o; bridge["events"].append({"utc": ts(), **o}); del bridge["events"][:-30]
@@ -158,7 +210,9 @@ def bridge_status():
             "band_raw": band_raw, "synth_mhz": o.get("synth"), "lock": o.get("lock"), "rssi_v": o.get("rssi_v"), "rssi_max_v": o.get("rssi_max_v"),
             "rssi_pulses": o.get("rssi_pulses"), "laser_v": o.get("laser_v"), "laser_max_v": o.get("laser_max_v"), "floor_v": round(floor, 3) if floor is not None else None,
             "class": cls, "src": src, "sim": bool(o.get("sim")), "frames": frames, "alerts_today": alerts, "last_event": ev, "port": port,
-            "capture": cap_label, "drive": drive_label, "volume": volume_get(), "relay": dict(relay)}
+            "capture": cap_label, "drive": drive_label, "volume": volume_get(), "relay": dict(relay),
+            "udp_from": bridge.get("udp_from"), "udp_age_s": round(time.time() - bridge["udp_at"], 1) if bridge.get("udp_at") else None,
+            "labels": (sum(1 for _ in open(LABELS)) if os.path.exists(LABELS) else 0), "deck_net": deck_net_mode()}
 
 
 # ---------------------------------------------------------------- alert audio on the Codec Zero speaker (aplay, software gain)
@@ -251,6 +305,52 @@ def audio_test(band="Ka", seconds=2.0):
         while time.time() - t0 < seconds and not is_muted(): play_file(tone_file(band, 100))
     threading.Thread(target=run, daemon=True).start()
 
+_tok = {"v": "", "t": 0.0}
+def deck_token():
+    """deckd's api token: ~/.config/deckd/api.token on this Pi, else read from the UNO Q over the USB cable (never written anywhere else)"""
+    if _tok["v"] and time.time() - _tok["t"] < 3600: return _tok["v"]
+    try: v = open(os.path.expanduser("~/.config/deckd/api.token")).read().strip()
+    except OSError: v = ""
+    if not v:
+        try: v = subprocess.run(["adb", "shell", "python3 -c \"import yaml;print(yaml.safe_load(open('/home/arduino/.config/deckd/config.yaml')).get('api',{}).get('token') or '')\""], capture_output=True, text=True, timeout=15).stdout.strip()
+        except Exception: v = ""
+    _tok.update({"v": v, "t": time.time()}); return v
+
+def deckd_base():
+    """where deckd answers from here: the USB forward first (works on any network), then Tailscale, then the LAN name"""
+    for base in ("http://127.0.0.1:18080", "http://%s:8080" % DECKD_TS, "http://pansie:8080"):
+        if base.startswith("http://127.0.0.1"): subprocess.run(["adb", "forward", "tcp:18080", "tcp:8080"], capture_output=True, timeout=10)
+        try:
+            urllib.request.urlopen(base + "/", timeout=2).read(16); return base
+        except Exception: continue
+    return ""
+
+import urllib.request
+def deckd_get(path):
+    base = deckd_base()
+    if not base: return None
+    req = urllib.request.Request(base + path, headers={"X-Deck-Token": deck_token()})
+    with urllib.request.urlopen(req, timeout=5) as r: return json.loads(r.read())
+
+def front_state():
+    try:
+        s = deckd_get("/state")
+        if s is None: return {"ok": False, "error": "deckd unreachable", "pages": [], "radar": bridge_status(), "deck_net": deck_net_mode()}
+        return {"ok": True, "pages": (s.get("stats") or {}).get("pages") or [], "radar": s.get("radar_view") or {}, "links": s.get("links"), "deck_net": deck_net_mode(), "t": time.time()}
+    except Exception as e: return {"ok": False, "error": str(e)[:80], "pages": [], "radar": bridge_status(), "deck_net": deck_net_mode()}
+
+def front_action(verb):
+    """the RADAR buttons from the Pi's own screen: the same verbs the GIGA sends, handled here directly"""
+    if verb in ("VOLUP", "VOLDN"): v = volume_set(volume_get() + (10 if verb == "VOLUP" else -10)); audio_test("K", 0.6); return {"ok": True, "message": "volume %d%%" % v}
+    if verb == "MUTE":
+        m = not is_muted(); open(MUTEFILE, "w").write("1" if m else "0"); return {"ok": True, "message": "muted" if m else "unmuted"}
+    if verb == "TEST": audio_test("Ka", 2.0); return {"ok": True, "message": "test tone"}
+    if verb == "FALSE": r = label_alert("false", "from the Pi screen"); return {"ok": r.get("ok", False), "message": "marked false (%s)" % r.get("labels", 0) if r.get("ok") else r.get("error")}
+    if verb == "CLEAR":
+        with bridge_lock: bridge["events"].clear()
+        return {"ok": True, "message": "history cleared here (deckd keeps its own)"}
+    return {"ok": False, "error": "unknown verb " + verb}
+
 class BridgeHandler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj):
@@ -261,7 +361,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/events"):
             with bridge_lock: return self._send(200, {"events": list(bridge["events"])})
         if self.path.startswith("/volume"): return self._send(200, {"volume": volume_get(), "muted": is_muted()})
-        self._send(404, {"error": "GET /status, GET /events, GET/POST /volume, POST /mute, POST /test"})
+        if self.path.startswith("/labels"):
+            rows = [json.loads(l) for l in open(LABELS)] if os.path.exists(LABELS) else []
+            return self._send(200, {"labels": [{k: r.get(k) for k in ("t", "verdict", "note", "band", "dur_s", "src", "class")} for r in rows[-50:]], "count": len(rows)})
+        if self.path == "/front" or self.path == "/front/":
+            try: body = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_front.html"), "rb").read()
+            except OSError: return self._send(404, {"error": "deck_front.html missing beside radar_ingest.py"})
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+        if self.path.startswith("/front/state"): return self._send(200, front_state())
+        self._send(404, {"error": "GET /status /events /labels /front, GET/POST /volume, POST /mute /test /play /label /front/action"})
     def do_POST(self):
         if self.path.startswith("/mute"):
             n = int(self.headers.get("Content-Length") or 0)
@@ -281,6 +389,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try: band = str(json.loads(self.rfile.read(n) or b"{}").get("band") or "Ka")
             except ValueError: band = "Ka"
             audio_test(band if band in TONES else "Ka", 2.0); return self._send(200, {"test": band, "volume": volume_get(), "muted": is_muted()})
+        if self.path.startswith("/label"):
+            n = int(self.headers.get("Content-Length") or 0)
+            try: body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError: body = {}
+            v = str(body.get("verdict") or "false").lower(); v = "false" if v.startswith("f") else "true"
+            r = label_alert(v, body.get("note") or ""); return self._send(200 if r.get("ok") else 400, r)
+        if self.path.startswith("/front/action"):
+            n = int(self.headers.get("Content-Length") or 0)
+            try: verb = str(json.loads(self.rfile.read(n) or b"{}").get("verb") or "").upper()
+            except ValueError: verb = ""
+            return self._send(200, front_action(verb))
         if self.path.startswith("/play"):
             n = int(self.headers.get("Content-Length") or 0)
             if n < 44 or n > 20_000_000: return self._send(400, {"error": "a WAV body is required"})
@@ -309,10 +428,21 @@ def _same_subnet(ip):
         import ipaddress; return ipaddress.ip_address(ip) in ipaddress.ip_network(mine, strict=False)
     except Exception: return True
 
-def _deckd_reachable():
+USB_PORTS = {47801: 47811, 47802: 47812}                                 # adb forwards to deckd over the USB cable
+
+def _usb_forward():
+    for port, local in USB_PORTS.items(): subprocess.run(["adb", "forward", "tcp:%d" % local, "tcp:%d" % port], capture_output=True, timeout=10)
+
+def _deckd_target(port):
+    """(host, port) that reaches deckd's port from here: Tailscale when it answers, else the USB forward"""
     try:
-        s = socket.create_connection((DECKD_TS, RELAY_PORTS[0]), timeout=3); s.close(); return True
-    except OSError: return False
+        s = socket.create_connection((DECKD_TS, port), timeout=3); s.close(); return (DECKD_TS, port)
+    except OSError: pass
+    try:
+        _usb_forward(); s = socket.create_connection(("127.0.0.1", USB_PORTS[port]), timeout=3); s.close(); return ("127.0.0.1", USB_PORTS[port])
+    except OSError: return None
+
+def _deckd_reachable(): return _deckd_target(RELAY_PORTS[0]) is not None
 
 def relay_udp():
     import socket as _s
@@ -348,7 +478,9 @@ def relay_tcp(port):
     while True:
         c, addr = srv.accept()
         try:
-            up = socket.create_connection((DECKD_TS, port), timeout=5)
+            tgt = _deckd_target(port)
+            if not tgt: raise OSError("deckd unreachable over Tailscale and USB")
+            up = socket.create_connection(tgt, timeout=5)
             for s_ in (c, up): s_.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             relay["pipes"] += 1; logline("ingest.log", "%s relay: %s -> deckd:%d" % (ts(), addr[0], port))
             threading.Thread(target=_pipe, args=(c, up), daemon=True).start(); threading.Thread(target=_pipe, args=(up, c), daemon=True).start()
@@ -358,6 +490,7 @@ def relay_tcp(port):
 import socket
 threading.Thread(target=relay_udp, daemon=True).start()
 for _p in RELAY_PORTS: threading.Thread(target=relay_tcp, args=(_p,), daemon=True).start()
+threading.Thread(target=udp_frames, daemon=True).start()
 threading.Thread(target=bridge_serve, daemon=True).start()
 volume_apply(volume_get())                                                # the saved level survives a reboot
 logline("ingest.log", "%s ingest+relay+capture+drive+bridge start (bridge on :%d)" % (ts(), BRIDGE_PORT))
@@ -401,7 +534,7 @@ while True:
                             logline("ingest.log", "%s drive encounter -> %s" % (ts(), os.path.basename(p)))
                         enc = None
                 elif "band" in o:
-                    bridge_frame(o)
+                    bridge_frame(o); note_alert_frame(o)
                     if cap_label: cap_frame(o, cap_label)                 # full-frame dataset
                     # track strongest slot (freq) during an open drive encounter
                     if enc is not None and o.get("alert"):

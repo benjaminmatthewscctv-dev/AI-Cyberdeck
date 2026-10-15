@@ -1,0 +1,313 @@
+/*
+ * ROAD SCOUT RADAR - Arduino Nano ESP32 - full lean detector
+ * ---------------------------------------------------------------------------
+ * Drives the salvaged Cobra Road Scout MAX2870 front end and detects X/K/Ka
+ * radar + laser on RSSI + LASER burst capture (the path proven on the GIGA
+ * bench; AF/FFT dropped by design). Port of giga-radar's detection to ESP32-S3.
+ *
+ * Per frame: pick a band slot -> (tune MAX2870 + wait LOCK, or stay parked) ->
+ * burst-sample RSSI & LASER at 2.5 kHz for ~100 ms -> compare the peak to that
+ * slot's learned baseline -> alert (+ band vote) -> emit a JSON frame on USB
+ * serial, and over WiFi UDP if configured. Band table/WiFi persist in NVS.
+ *
+ * Wiring (lean): EN->D2 RF->D5 CLK->D13 MOSI->D11 LE->D10 LD->D3,
+ *   RSSI->A0 (10k/18k), LASER->A3 (10k/18k); AF->A1 & VTUNE->A2 read for
+ *   telemetry only. Module 5 V external, common GND.
+ *
+ * Serial @115200 (and UDP). Commands:
+ *   r/p EN   i init   f <MHz> tune   park <MHz>   sweep <a> <b> <st>
+ *   sf <slot> <MHz> <name>   s <slot> <hex> <bits> <name>   band auto|<n>|list
+ *   del <slot>   cal   sens <dB-ish>   sim rssi <v>|laser <v>|off
+ *   wifi <ssid> <pass>   udp <ip> <port>   wifi on|off   net
+ *   mon (toggle human line)   json (toggle JSON frames)   save | load | wipe | help
+ */
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <Preferences.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
+
+struct Burst { float mean, mx; int pulses; };   // early: Arduino hoists function prototypes above the first definition
+
+// ---------------- pins ----------------
+#define PIN_EN 2
+#define PIN_LD 3
+#define PIN_RF 5
+#define PIN_LE 10
+#define PIN_DATA 11
+#define PIN_CLK 13
+#define PIN_RSSI A0
+#define PIN_AF   A1
+#define PIN_VTUNE A2
+#define PIN_LASER A3
+
+static const float VFS = 3.3f;                 // ADC full-scale (11 dB)
+static const float DIV = (10.0f + 18.0f) / 18.0f;
+static const float VTR = (100.0f + 47.0f) / 47.0f;
+static inline float rawV(int raw, float ratio){ return raw * (VFS / 4095.0f) * ratio; }
+static float readVcal(int pin, float ratio){ uint32_t a=0; for(int i=0;i<8;i++) a+=analogReadMilliVolts(pin); return (a/8.0f)/1000.0f*ratio; }
+
+// ---------------- PLL bus + MAX2870 (bench-proven, from giga-radar) ----------------
+static const uint32_t HALF_BIT_US = 50, LOCK_TIMEOUT_MS = 50, PLL_SETTLE_MS = 10;
+struct PllBus {
+  bool dataOnRising=true, leActiveHigh=true, invertData=false; uint32_t halfBitUs=HALF_BIT_US;
+  void begin(){ pinMode(PIN_LE,OUTPUT); pinMode(PIN_DATA,OUTPUT); pinMode(PIN_CLK,OUTPUT); pinMode(PIN_LD,INPUT); idle(); }
+  void idle(){ digitalWrite(PIN_CLK,dataOnRising?LOW:HIGH); digitalWrite(PIN_LE,leActiveHigh?LOW:HIGH); digitalWrite(PIN_DATA,invertData?HIGH:LOW); }
+  bool locked() const { return digitalRead(PIN_LD)==HIGH; }
+  void sendWord(uint32_t v,uint8_t bits){ idle(); delayMicroseconds(halfBitUs);
+    for(int i=bits-1;i>=0;i--){ int b=(v>>i)&1; digitalWrite(PIN_DATA,invertData?!b:b); delayMicroseconds(halfBitUs);
+      digitalWrite(PIN_CLK,dataOnRising?HIGH:LOW); delayMicroseconds(halfBitUs); digitalWrite(PIN_CLK,dataOnRising?LOW:HIGH); }
+    delayMicroseconds(halfBitUs); digitalWrite(PIN_LE,leActiveHigh?HIGH:LOW); delayMicroseconds(halfBitUs*2);
+    digitalWrite(PIN_LE,leActiveHigh?LOW:HIGH); delayMicroseconds(halfBitUs); digitalWrite(PIN_DATA,invertData?HIGH:LOW); }
+  int sendAndWait(uint32_t v,uint8_t bits){ bool before=locked(); sendWord(v,bits); uint32_t t0=millis(); bool low=!before;
+    while(millis()-t0<LOCK_TIMEOUT_MS){ bool ld=locked(); if(!ld)low=true; if(ld&&low) return (int)(millis()-t0);} return -1; }
+} bus;
+
+struct Max2870 {
+  double refHz=25e6; uint8_t cp=7,mux=6,ldMode=1,pdp=1; bool outA=true,outB=true; uint32_t regs[6]={0,1,2,3,4,5};
+  double factual=0; uint16_t N=0; uint8_t diva=0; bool intN=false; const char* err="";
+  static constexpr double VCO_MIN=3.0e9,VCO_MAX=6.0e9,FOUT_MIN=23.5e6; static constexpr uint16_t MOD=4095; static constexpr double PFD_MAX_FRAC=50e6;
+  bool tune(double fout,bool fi){ err=""; if(fout<FOUT_MIN||fout>VCO_MAX){err="range";return false;}
+    double fv=fout; uint8_t dv=0; while(fv<VCO_MIN&&dv<7){fv*=2;dv++;} if(fv<VCO_MIN){err="div";return false;}
+    uint8_t D=0,T=0; uint16_t R=1; double fp=refHz; if(fp>PFD_MAX_FRAC){T=1;fp=refHz/2;}
+    double ratio=fv/fp; uint32_t n=(uint32_t)ratio,fr=(uint32_t)lround((ratio-n)*MOD); if(fr>=MOD){n++;fr=0;} if(fi){if(fr>MOD/2)n++;fr=0;}
+    bool isInt=(fr==0); if(isInt&&(n<16||n>65535)){err="N";return false;} if(!isInt&&(n<19||n>4091)){err="N";return false;}
+    factual=(fp*(n+fr/(double)MOD))/(double)(1u<<dv); N=n; diva=dv; intN=isInt;
+    uint16_t BS=(uint16_t)ceil(fp/50e3); if(BS<1)BS=1; if(BS>1023)BS=1023; uint32_t CD=(uint32_t)ceil(400e-6*fp/MOD); if(CD<1)CD=1; if(CD>4095)CD=4095;
+    regs[0]=((isInt?1u:0u)<<31)|((uint32_t)n<<15)|((uint32_t)fr<<3);
+    regs[1]=((isInt?1u:0u)<<31)|((isInt?0u:1u)<<29)|(1u<<15)|((uint32_t)MOD<<3)|1u;
+    regs[2]=((fp<=32e6?0u:1u)<<31)|((uint32_t)mux<<26)|((uint32_t)D<<25)|((uint32_t)T<<24)|((uint32_t)R<<14)|(1u<<13)|((uint32_t)cp<<9)|((isInt?1u:0u)<<8)|((uint32_t)(pdp&1)<<6)|2u;
+    regs[3]=(1u<<24)|((uint32_t)CD<<3)|3u;
+    regs[4]=(0x18u<<26)|((uint32_t)(BS>>8)<<24)|(1u<<23)|((uint32_t)dv<<20)|((uint32_t)(BS&0xFF)<<12)|((outB?1u:0u)<<8)|(3u<<6)|((outA?1u:0u)<<5)|(3u<<3)|4u;
+    regs[5]=(1u<<24)|((uint32_t)(ldMode&3)<<22)|5u; return true; }
+  void writeAll(){ for(int i=5;i>=0;i--) bus.sendWord(regs[i],32); }
+  void init(){ writeAll(); delay(20); writeAll(); }
+} pll;
+
+// ---------------- band table ----------------
+struct Band { char name[8]; double freqMHz; uint32_t rawWord; uint8_t bits; float base; float dev; int persist; float voteV; };
+static const int MAX_BANDS=8;
+Band bands[MAX_BANDS]; int nBands=0;
+int curBand=0; bool sweepAuto=true;
+double parkMHz=4000.0;                 // where the LO sits when a slot has no real freq
+
+// ---------------- detection state ----------------
+float marginV=0.10f;                   // threshold FLOOR (volts) - never alert below this
+float kSigma=6.0f;                      // CFAR: alert threshold = max(marginV, kSigma * per-band noise deviation)
+int   learnFrames=0;                    // >0 while (re)learning the floor; autosaves tuning to NVS when it hits 0
+const int RSSI_PERSIST=2, LASER_PERSIST=1, ALERT_END_FRAMES=3;
+float laserBase=0.12f; int laserPersist=0;
+float LASER_JUMP=0.30f;
+bool laserEn=false;   // OFF by default: the raw photodiode saturates on ambient/room light (no pulse-discrimination front end yet) -> `laser on` for road testing
+bool  alertOn=false; uint32_t alertStart=0; char alertBand[8]="?"; char alertSrc[8]="-"; int clearRun=0; float alertPeak=0;
+float simRssi=0, simLaser=0; bool simOn=false;
+
+// ---------------- output / net ----------------
+bool monOn=false, jsonOn=true;
+Preferences prefs;
+WiFiUDP udp; bool wifiWant=false, wifiUp=false; char ssid[33]="", pass[65]="", ssid2[33]="", pass2[65]=""; IPAddress udpIP(100,100,233,56); uint16_t udpPort=5005;
+uint32_t wifiRetryAt=0;   // 2026-10-15: a second network (DeckNet, the deck's own WiFi) and reconnects, so the detector can live away from the deck
+
+// ---------------- helpers ----------------
+static void setEN(bool on){ digitalWrite(PIN_EN,on?HIGH:LOW); digitalWrite(PIN_RF,on?HIGH:LOW); }
+static void tuneTo(double mhz){ if(!pll.tune(mhz*1e6,true)){ return; } pll.writeAll(); bus.sendAndWait(pll.regs[0],32); }
+
+static Burst burst(int pin, int ms, float ratio, float pulseThr){
+  uint32_t t0=micros(), period=400, next=t0; long sum=0; int n=0,mx=0,pul=0; int thr=(int)(pulseThr/( (VFS/4095.0f)*ratio ));
+  while((micros()-t0) < (uint32_t)ms*1000){
+    while((int32_t)(micros()-next)<0){} next+=period;
+    int v=analogRead(pin); sum+=v; n++; if(v>mx)mx=v; if(v>thr)pul++;
+  }
+  Burst b; b.mean=rawV(n?sum/n:0,ratio); b.mx=rawV(mx,ratio); b.pulses=pul; return b;
+}
+
+static void emit(const char* band,bool lock,Burst&rs,Burst&ls,float af,float vt,bool alert,const char*src,const char*cls){
+  if(jsonOn){
+    char js[320];
+    snprintf(js,sizeof js,
+     "{\"t\":%lu,\"band\":\"%s\",\"lock\":%d,\"synth\":%.1f,\"rssi_v\":%.3f,\"rssi_max_v\":%.3f,\"rssi_pulses\":%d,"
+     "\"laser_v\":%.3f,\"laser_max_v\":%.3f,\"af_v\":%.3f,\"vtune_v\":%.2f,\"alert\":%d,\"src\":\"%s\",\"class\":\"%s\"%s}",
+     (unsigned long)millis(),band,lock?1:0,pll.factual/1e6,rs.mean,rs.mx,rs.pulses,ls.mean,ls.mx,af,vt,alert?1:0,src,cls,simOn?",\"sim\":true":"");
+    Serial.println(js);
+    if(wifiUp){ udp.beginPacket(udpIP,udpPort); udp.print(js); udp.endPacket(); }
+  }
+  if(monOn){ Serial.printf("[%s] lock=%d rssi=%.3f(max %.3f,p%d) laser=%.3f alert=%d %s %s\n",band,lock,rs.mean,rs.mx,rs.pulses,ls.mean,alert?1:0,src,cls); }
+}
+
+bool bleConn=false; static void bleNotify(const char* s);   // BLE: defined below, used by doFrame
+
+static void doFrame(){
+  Band& b = bands[curBand];
+  if(b.bits>0 && b.rawWord){ bus.sendAndWait(b.rawWord,b.bits); delay(PLL_SETTLE_MS); }
+  else if(b.freqMHz>0){ tuneTo(b.freqMHz); delay(PLL_SETTLE_MS); }
+  // else: stay parked (no retune)
+  bool lock = bus.locked();                                   // always read the real LD
+  const char* bn = b.name[0] ? b.name : "untuned";
+
+  float pulseThr = (b.base>0?b.base:1.0f) + 0.20f;            // count only excursions above the floor
+  Burst rs=burst(PIN_RSSI,100,DIV,pulseThr);
+  Burst ls=burst(PIN_LASER,20,DIV,LASER_JUMP);
+  float af=readVcal(PIN_AF,1.0f), vt=readVcal(PIN_VTUNE,VTR);
+  if(simOn){ rs.mx+=simRssi; rs.mean+=simRssi*0.3f; ls.mx+=simLaser; }
+
+  // adaptive baselines (track when quiet)
+  // CFAR on the frame PEAK: base = mean of rs.mx, dev = mean-abs-deviation of rs.mx
+  // (true noise spread, not the peak-over-floor). Threshold = base + kSigma*dev. Stays
+  // tight + consistent because dev tracks how much the peak actually jitters, ~0.04 V here.
+  if(b.base<=0){ b.base=rs.mx; b.dev=0.03f; }
+  float d = rs.mx - b.base;                                         // this frame's peak vs the mean peak
+  float thr = marginV; if(kSigma*b.dev > thr) thr = kSigma*b.dev;
+  bool learning = (learnFrames>0);
+  bool rssiHit = !learning && d > thr;
+  if(!rssiHit){ b.base += 0.02f*d; b.dev += 0.05f*(fabsf(d) - b.dev); if(b.dev<0.008f) b.dev=0.008f; }
+  if(rssiHit) b.persist++; else b.persist=0;
+  b.voteV = d;
+
+  float laserExcess = fabs(ls.mx - laserBase);
+  bool laserHit = laserExcess > LASER_JUMP;
+  if(!laserHit) laserBase += 0.05f*(ls.mean-laserBase);
+  if(laserHit) laserPersist++; else laserPersist=0;
+
+  const char* src="-"; const char* cls="clear"; bool alert=false;
+  if(laserEn && laserPersist>=LASER_PERSIST){ alert=true; src="laser"; cls="laser"; }
+  else if(b.persist>=RSSI_PERSIST){ alert=true; src="rssi"; cls = rs.pulses>5 ? "pulsed" : "radar"; }
+
+  // alert start/end tracking + band vote
+  if(alert){
+    if(!alertOn){ alertOn=true; alertStart=millis(); strncpy(alertBand,bn,7); strncpy(alertSrc,src,7); alertPeak=d;
+      Serial.printf("{\"event\":\"alert_start\",\"band\":\"%s\",\"src\":\"%s\",\"class\":\"%s\"}\n",alertBand,src,cls); }
+    else if(d > alertPeak+0.05f){ alertPeak=d; strncpy(alertBand,bn,7); }   // band vote: strongest slot wins
+    clearRun=0;
+  } else if(alertOn){
+    if(++clearRun>=ALERT_END_FRAMES){ alertOn=false;
+      Serial.printf("{\"event\":\"alert_end\",\"band\":\"%s\",\"src\":\"%s\",\"dur_ms\":%lu,\"peak_v\":%.3f}\n",alertBand,alertSrc,(unsigned long)(millis()-alertStart),alertPeak); }
+  }
+
+  emit(bn,lock,rs,ls,af,vt,alert,src,cls);
+  // RGB LED: red alert, green clear (Nano ESP32 LEDs are active LOW)
+  digitalWrite(LED_RED, alert?LOW:HIGH); digitalWrite(LED_GREEN, alert?HIGH:LOW);
+  digitalWrite(LED_BLUE, bleConn?LOW:HIGH);                                   // blue = phone app connected
+  static uint32_t lastBle=0; static bool bleLastAlert=false;                  // push to the phone app
+  if(bleConn && (alert!=bleLastAlert || millis()-lastBle>=1000)){
+    lastBle=millis(); bleLastAlert=alert;
+    char bl[96]; snprintf(bl,sizeof bl,"%s %s rssi=%.2f lock=%d %s\n", bn, alert?"ALERT":"clear", rs.mean, lock?1:0, alert?cls:"-");
+    bleNotify(bl);
+  }
+
+  if(learnFrames>0 && --learnFrames==0){ saveNVS(); Serial.println("{\"event\":\"autotune_done\"}"); }
+  if(sweepAuto && nBands>0) curBand=(curBand+1)%nBands;
+}
+
+// ---------------- persistence ----------------
+static void saveNVS(){ prefs.begin("radar",false);
+  prefs.putInt("nb",nBands); for(int i=0;i<nBands;i++){ char k[8]; snprintf(k,8,"n%d",i); prefs.putBytes(k,&bands[i],sizeof(Band)); }
+  prefs.putFloat("mg",marginV); prefs.putDouble("pk",parkMHz); prefs.putFloat("ks",kSigma); prefs.putBool("le",laserEn);
+  prefs.putString("ss",ssid); prefs.putString("pw",pass); prefs.putString("ss2",ssid2); prefs.putString("pw2",pass2); prefs.putBool("ww",wifiWant); prefs.putUInt("uip",(uint32_t)udpIP); prefs.putUShort("up",udpPort); prefs.end(); Serial.println("{\"event\":\"save\"}"); }
+static void loadNVS(){ prefs.begin("radar",true);
+  nBands=prefs.getInt("nb",0); if(nBands<0||nBands>MAX_BANDS) nBands=0;
+  for(int i=0;i<nBands;i++){ char k[8]; snprintf(k,8,"n%d",i); prefs.getBytes(k,&bands[i],sizeof(Band)); }
+  marginV=prefs.getFloat("mg",0.10f); parkMHz=prefs.getDouble("pk",4000.0); kSigma=prefs.getFloat("ks",6.0f); laserEn=prefs.getBool("le",false);
+  String s=prefs.getString("ss",""); s.toCharArray(ssid,33); String p=prefs.getString("pw",""); p.toCharArray(pass,65);
+  String s2=prefs.getString("ss2",""); s2.toCharArray(ssid2,33); String p2=prefs.getString("pw2",""); p2.toCharArray(pass2,65); wifiWant=prefs.getBool("ww",false);
+  udpIP=IPAddress(prefs.getUInt("uip",(uint32_t)IPAddress(100,100,233,56))); udpPort=prefs.getUShort("up",5005); prefs.end(); }
+
+static bool wifiTry(const char* s,const char* p){ if(!s[0]) return false; WiFi.begin(s,p); uint32_t t0=millis();
+  while(WiFi.status()!=WL_CONNECTED && millis()-t0<8000) delay(200); return WiFi.status()==WL_CONNECTED; }
+static void wifiConnect(){ if(!ssid[0] && !ssid2[0]){ Serial.println("{\"event\":\"wifi\",\"err\":\"no ssid\"}"); return; }
+  WiFi.mode(WIFI_STA); wifiRetryAt=millis()+30000;
+  wifiUp=wifiTry(ssid,pass) || wifiTry(ssid2,pass2);                       // the first network, then the deck's own
+  if(wifiUp){ udp.begin(udpPort); Serial.printf("{\"event\":\"wifi\",\"ip\":\"%s\",\"udp\":\"%s:%u\"}\n",WiFi.localIP().toString().c_str(),udpIP.toString().c_str(),udpPort); }
+  else Serial.println("{\"event\":\"wifi\",\"err\":\"no connect\"}"); }
+
+// ---------------- BLE (Nordic UART Service: notify alerts + accept commands) ----------------
+#define NUS_SVC "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+#define NUS_RX  "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+#define NUS_TX  "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+BLEServer* bleSrv=nullptr; BLECharacteristic* bleTx=nullptr;   // bleConn declared above (doFrame uses it)
+volatile bool blePending=false; String blePendingCmd="";
+class BleSrvCB: public BLEServerCallbacks {
+  void onConnect(BLEServer* s) override { bleConn=true; }
+  void onDisconnect(BLEServer* s) override { bleConn=false; BLEDevice::startAdvertising(); }
+};
+class BleRxCB: public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* c) override { String v=c->getValue().c_str(); v.trim(); if(v.length()){ blePendingCmd=v; blePending=true; } }
+};
+static void bleSetup(){
+  BLEDevice::init("RoadScout-Radar");
+  bleSrv=BLEDevice::createServer(); bleSrv->setCallbacks(new BleSrvCB());
+  BLEService* svc=bleSrv->createService(NUS_SVC);
+  bleTx=svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY); bleTx->addDescriptor(new BLE2902());
+  BLECharacteristic* rx=svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  rx->setCallbacks(new BleRxCB()); svc->start();
+  BLEAdvertising* adv=BLEDevice::getAdvertising(); adv->addServiceUUID(NUS_SVC); adv->setScanResponse(true); adv->start();
+}
+static void bleNotify(const char* s){ if(bleConn && bleTx){ bleTx->setValue((uint8_t*)s, strlen(s)); bleTx->notify(); } }
+
+// ---------------- commands ----------------
+String cmd;
+static void handle(String c){ c.trim(); if(!c.length())return;
+  if(c=="r"){ setEN(true); Serial.println("EN+RF HIGH"); }
+  else if(c=="p"){ setEN(false); Serial.println("EN LOW"); }
+  else if(c=="i"){ pll.init(); Serial.println("MAX2870 init"); }
+  else if(c.startsWith("f ")){ tuneTo(c.substring(2).toFloat()); Serial.printf("tune %.1f lock=%d\n",pll.factual/1e6,bus.locked()); }
+  else if(c.startsWith("park ")){ parkMHz=c.substring(5).toFloat(); tuneTo(parkMHz); Serial.printf("park %.0f\n",parkMHz); }
+  else if(c.startsWith("sweep ")){ float a,b,s; sscanf(c.c_str(),"sweep %f %f %f",&a,&b,&s); if(s<1)s=25;
+    for(float m=a;m<=b;m+=s){ tuneTo(m); delay(15); float rv=readVcal(PIN_RSSI,DIV); Serial.printf("%.0f MHz lock=%d RSSI=%.3f\n",m,bus.locked(),rv);} }
+  else if(c.startsWith("sf ")){ int sl; float mhz; char nm[8]={0}; sscanf(c.c_str(),"sf %d %f %7s",&sl,&mhz,nm);
+    if(sl>=0&&sl<MAX_BANDS){ if(sl>=nBands)nBands=sl+1; bands[sl]={}; strncpy(bands[sl].name,nm[0]?nm:"?",7); bands[sl].freqMHz=mhz; Serial.printf("slot %d = %.1f MHz %s\n",sl,mhz,bands[sl].name);} }
+  else if(c.startsWith("s ")){ int sl,bits; unsigned long hex; char nm[8]={0}; sscanf(c.c_str(),"s %d %lx %d %7s",&sl,&hex,&bits,nm);
+    if(sl>=0&&sl<MAX_BANDS){ if(sl>=nBands)nBands=sl+1; bands[sl]={}; strncpy(bands[sl].name,nm[0]?nm:"?",7); bands[sl].rawWord=hex; bands[sl].bits=bits; Serial.printf("slot %d raw=0x%lx bits=%d %s\n",sl,hex,bits,bands[sl].name);} }
+  else if(c.startsWith("del ")){ int sl=c.substring(4).toInt(); if(sl>=0&&sl<nBands){ for(int i=sl;i<nBands-1;i++)bands[i]=bands[i+1]; nBands--; Serial.printf("deleted %d\n",sl);} }
+  else if(c=="band list"){ Serial.printf("bands=%d auto=%d park=%.0f\n",nBands,sweepAuto,parkMHz); for(int i=0;i<nBands;i++) Serial.printf(" [%d] %s f=%.1f raw=0x%lx bits=%d\n",i,bands[i].name,bands[i].freqMHz,bands[i].rawWord,bands[i].bits); }
+  else if(c=="band auto"){ sweepAuto=true; Serial.println("sweep auto"); }
+  else if(c.startsWith("band ")){ curBand=c.substring(5).toInt(); sweepAuto=false; Serial.printf("park on slot %d\n",curBand); }
+  else if(c=="cal"||c=="autotune"){ int n=nBands>0?nBands:1; for(int i=0;i<n;i++){bands[i].base=0;bands[i].dev=0;bands[i].persist=0;} laserBase=0.12f; learnFrames=60; Serial.println("{\"event\":\"autotune\",\"relearn_frames\":60}"); }
+  else if(c.startsWith("sens ")){ kSigma=c.substring(5).toFloat(); if(kSigma<1)kSigma=1; Serial.printf("kSigma=%.1f\n",kSigma); saveNVS(); }
+  else if(c.startsWith("floor ")){ marginV=c.substring(6).toFloat(); Serial.printf("floor=%.3f V\n",marginV); saveNVS(); }
+  else if(c=="tune"){ int n=nBands>0?nBands:1; Serial.printf("kSigma=%.1f floor=%.3f laser=%d learn=%d\n",kSigma,marginV,laserEn,learnFrames);
+    for(int i=0;i<n;i++){ float t=marginV; if(kSigma*bands[i].dev>t)t=kSigma*bands[i].dev; Serial.printf(" [%d]%s base=%.3f dev=%.3f thr=%.3f\n",i,bands[i].name[0]?bands[i].name:"untuned",bands[i].base,bands[i].dev,t); } }
+  else if(c=="laser on"){ laserEn=true; saveNVS(); Serial.println("laser ON"); }
+  else if(c=="laser off"){ laserEn=false; saveNVS(); Serial.println("laser OFF"); }
+  else if(c.startsWith("sim rssi ")){ simRssi=c.substring(9).toFloat(); simOn=true; Serial.printf("sim rssi %.2f\n",simRssi); }
+  else if(c.startsWith("sim laser ")){ simLaser=c.substring(10).toFloat(); simOn=true; Serial.printf("sim laser %.2f\n",simLaser); }
+  else if(c=="sim off"){ simOn=false; simRssi=simLaser=0; Serial.println("sim off"); }
+  else if(c.startsWith("wifi on")){ wifiWant=true; wifiConnect(); }
+  else if(c=="wifi off"){ wifiWant=false; wifiUp=false; WiFi.disconnect(true); Serial.println("wifi off"); }
+  else if(c.startsWith("wifi ")||c.startsWith("wifi2 ")){                 // wifi <ssid>|<pass>  (a '|' keeps names with spaces whole; a space still works)
+    bool two=c.startsWith("wifi2 "); String rest=c.substring(two?6:5); rest.trim(); int cut=rest.indexOf('|'); if(cut<0) cut=rest.indexOf(' ');
+    String s=cut<0?rest:rest.substring(0,cut), p=cut<0?String(""):rest.substring(cut+1); s.trim(); p.trim();
+    s.toCharArray(two?ssid2:ssid,33); p.toCharArray(two?pass2:pass,65); Serial.printf("%s set: %s\n",two?"ssid2":"ssid",two?ssid2:ssid); }
+  else if(c.startsWith("udp ")){ int a,b,d,e,pt; if(sscanf(c.c_str(),"udp %d.%d.%d.%d %d",&a,&b,&d,&e,&pt)==5){ udpIP=IPAddress(a,b,d,e); udpPort=pt; Serial.printf("udp %s:%d\n",udpIP.toString().c_str(),udpPort);} }
+  else if(c=="net"){ Serial.printf("wifi=%d up=%d ip=%s ssid=%s ssid2=%s on=%s udp=%s:%d  ble=\"RoadScout-Radar\" conn=%d\n",wifiWant,wifiUp,wifiUp?WiFi.localIP().toString().c_str():"-",ssid,ssid2,wifiUp?WiFi.SSID().c_str():"-",udpIP.toString().c_str(),udpPort,bleConn); }
+  else if(c=="mon"){ monOn=!monOn; Serial.printf("mon=%d\n",monOn); }
+  else if(c=="json"){ jsonOn=!jsonOn; Serial.printf("json=%d\n",jsonOn); }
+  else if(c=="save"){ saveNVS(); }
+  else if(c=="load"){ loadNVS(); Serial.println("loaded"); }
+  else if(c=="wipe"){ prefs.begin("radar",false); prefs.clear(); prefs.end(); nBands=0; Serial.println("wiped"); }
+  else if(c=="help"){ Serial.println("r p i f<MHz> park sweep sf s del band cal sens sim wifi udp net mon json save load wipe"); }
+  else Serial.printf("? %s\n",c.c_str());
+}
+
+void setup(){
+  Serial.begin(115200); uint32_t w=millis(); while(!Serial&&millis()-w<2500){}
+  pinMode(PIN_EN,OUTPUT); pinMode(PIN_RF,OUTPUT);
+  pinMode(LED_RED,OUTPUT); pinMode(LED_GREEN,OUTPUT); pinMode(LED_BLUE,OUTPUT);
+  digitalWrite(LED_RED,HIGH); digitalWrite(LED_GREEN,HIGH); digitalWrite(LED_BLUE,HIGH);
+  analogReadResolution(12); analogSetAttenuation(ADC_11db);
+  bus.begin(); setEN(true); pll.init(); tuneTo(parkMHz);
+  loadNVS();
+  if(wifiWant) wifiConnect();
+  bleSetup();
+  Serial.println("{\"event\":\"boot\",\"fw\":\"roadscout_esp32 lean+ble\"}");
+  Serial.println("cmds: help");
+}
+
+void loop(){
+  while(Serial.available()){ char ch=Serial.read(); if(ch=='\n'||ch=='\r'){ handle(cmd); cmd=""; } else cmd+=ch; }
+  if(blePending){ blePending=false; String c=blePendingCmd; blePendingCmd=""; handle(c); }   // commands from the phone app
+  if(wifiWant && WiFi.status()!=WL_CONNECTED){ wifiUp=false; if(millis()>wifiRetryAt) wifiConnect(); }   // dropped: try again every 30 s
+  doFrame();
+}

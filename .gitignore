@@ -47,3 +47,6 @@ tools/stage-pi/out/
 
 # BIMO training-set exports (tools/bimo_dataset.py): conversations, keep them local
 data/bimo/
+
+# DeckNet passphrase (tools/deck-net-psk.py): the deck's own WiFi, never in git
+pi/deck-net/psk.local

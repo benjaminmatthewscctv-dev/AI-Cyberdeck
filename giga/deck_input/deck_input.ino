@@ -10,7 +10,8 @@
 //          page or tap a page dot, tap a tile to run the action deckd attached to it. This is the start page.
 //   RADAR  the radar detector: band, frequency, signal bar, direction, the alert banner and the last alerts (Y lines from deckd,
 //          fed by the radar bridge under radar.*). Buttons: VOL -, VOL +, MUTE, TEST (12 s simulated Ka + the bridge's tone),
-//          CLEAR -> E,RADAR,<VOLDN|VOLUP|MUTE|TEST|CLEAR>. The bridge's alert volume comes back as Y,vol,<0-100>.
+//          FALSE (marks the last alert as a false detection, for training), CLEAR -> E,RADAR,<VOLDN|VOLUP|MUTE|TEST|FALSE|CLEAR>.
+//          The bridge's alert volume comes back as Y,vol,<0-100>.
 //   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
 //   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
 //   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply
@@ -45,7 +46,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.22"
+#define FW_VERSION   "0.23"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -384,10 +385,10 @@ static int tileAt(Pt p) { if (p.y < BAR_H + ST_HEAD) return -1; int i = p.x / (W
 #define RD_HIST 4
 #define RD_BTN_H 84
 static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], vol[6], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
-#define RD_BTNS 5
+#define RD_BTNS 6
 static int heldRadarBtn = -1;
 static bool radarFresh() { return radar.rxMs && millis() - radar.rxMs < 6000; }
-static const char *radarBtnLabel(int i) { return i == 0 ? "VOL -" : i == 1 ? "VOL +" : i == 2 ? (radar.mute ? "UNMUTE" : "MUTE") : i == 3 ? "TEST" : "CLEAR"; }
+static const char *radarBtnLabel(int i) { return i == 0 ? "VOL -" : i == 1 ? "VOL +" : i == 2 ? (radar.mute ? "UNMUTE" : "MUTE") : i == 3 ? "TEST" : i == 4 ? "FALSE" : "CLEAR"; }
 static void radarBtnRect(int i, int *x, int *y, int *w, int *h) { *w = W / RD_BTNS; *h = RD_BTN_H; *x = i * *w; *y = H - RD_BTN_H; }
 static void drawRadarBtn(int i, bool pressed) {
   int x, y, w, h; radarBtnRect(i, &x, &y, &w, &h); bool muteOn = i == 2 && radar.mute;
@@ -792,7 +793,7 @@ static void onUp() {
   }
   if (page == PG_RADAR && heldRadarBtn >= 0) {
     int b = heldRadarBtn; heldRadarBtn = -1; tft.startBuffering(); drawRadarBtn(b, false); tft.endBuffering();
-    if (held < 1500 && tTravel < 30) { static const char *verbs[RD_BTNS] = { "VOLDN", "VOLUP", "MUTE", "TEST", "CLEAR" }; char l[20]; snprintf(l, sizeof l, "E,RADAR,%s", verbs[b]); linkLine(l); }
+    if (held < 1500 && tTravel < 30) { static const char *verbs[RD_BTNS] = { "VOLDN", "VOLUP", "MUTE", "TEST", "FALSE", "CLEAR" }; char l[20]; snprintf(l, sizeof l, "E,RADAR,%s", verbs[b]); linkLine(l); }
   }
   if (page == PG_KEYS && heldRow >= 0) { tft.startBuffering(); drawKey(heldRow, heldKey, false); tft.endBuffering(); heldRow = heldKey = -1; }
   if (page == PG_PAD && padZone == 1 && held < 220 && tTravel < 12) { if (tMaxCount >= 2) hid.click(MOUSE_RIGHT); else hid.click(MOUSE_LEFT); }

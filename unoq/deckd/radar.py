@@ -128,6 +128,11 @@ class RadarModel:
             url = self.bridge_url("/test")
             if url: threading.Thread(target=self._post, args=(url, {"band": "Ka"}), daemon=True).start()
             return "radar test alert"
+        if verb == "FALSE":
+            url = self.bridge_url("/label")
+            if not url: return "no radar bridge to label on"
+            r = self._post(url, {"verdict": "false", "note": "from the GIGA"})
+            return ("marked false (%s labelled)" % r.get("labels")) if r and r.get("ok") else (r or {}).get("error") or "radar bridge did not answer"
         if verb in ("VOLUP", "VOLDN"):
             url = self.bridge_url("/volume")
             if not url: return "no radar bridge to set the volume on"
