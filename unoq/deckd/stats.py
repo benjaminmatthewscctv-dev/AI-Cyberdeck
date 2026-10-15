@@ -128,7 +128,7 @@ class StatsFeed(threading.Thread):
         cfg_base = cfg_url[:-len("/status")] if cfg_url.endswith("/status") else cfg_url.rstrip("/")
         fresh = time.time() - float(self.state.get("radar.beacon_at") or 0) < 30
         out = []
-        for b in (self.state.get("radar.base"), self.state.get("radar.beacon") if fresh else None, cfg_base, "http://10.42.0.1:8097"):
+        for b in (self.state.get("radar.base"), "http://127.0.0.1:8097", self.state.get("radar.beacon") if fresh else None, cfg_base, "http://10.42.0.1:8097"):   # 127.0.0.1:8097 = the Pi's bridge over the USB cable (adb reverse), no network needed
             if b and b not in out: out.append(b)
         return out
 

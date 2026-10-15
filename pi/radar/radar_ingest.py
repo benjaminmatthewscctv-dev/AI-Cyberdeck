@@ -432,6 +432,15 @@ USB_PORTS = {47801: 47811, 47802: 47812}                                 # adb f
 
 def _usb_forward():
     for port, local in USB_PORTS.items(): subprocess.run(["adb", "forward", "tcp:%d" % local, "tcp:%d" % port], capture_output=True, timeout=10)
+    subprocess.run(["adb", "reverse", "tcp:%d" % BRIDGE_PORT, "tcp:%d" % BRIDGE_PORT], capture_output=True, timeout=10)   # the UNO Q reaches this bridge at 127.0.0.1:8097
+
+def usb_reverse_keeper():
+    """keep the reverse forward alive across cable and adb restarts: deckd's radar source, speech and buttons then need no network"""
+    while True:
+        try: _usb_forward()
+        except Exception: pass
+        time.sleep(30)
+threading.Thread(target=usb_reverse_keeper, daemon=True).start()
 
 def _deckd_target(port):
     """(host, port) that reaches deckd's port from here: the USB cable first (local and fast - a firmware image through a
