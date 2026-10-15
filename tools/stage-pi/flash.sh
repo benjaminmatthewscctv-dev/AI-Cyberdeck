@@ -23,6 +23,12 @@ case "${1:-all}" in
   giga)   python3 tools/deckflash.py giga deck_input.ino.bin ;;
   gauge)  python3 tools/deckflash.py gauge gauge-firmware.bin ;;
   status) python3 tools/deckflash.py status ;;
-  *) echo "targets: all deckd giga gauge status"; exit 1 ;;
+  cyberdeck) bash cyberdeck/install.sh ;;                                   # the Pi's hub app + window (this Pi)
+  bridge) python3 -m py_compile radar/radar_ingest.py && cp radar/radar_ingest.py ~/radar_ingest.py && cp radar/deck_front.html ~/deck_front.html && cp radar/radar_dataset.py radar/radar_analyze.py radar/BANDS.md ~/           && for pid in $(pgrep -f "^/usr/bin/python3 $HOME/radar_ingest.py"); do kill $pid; done; sleep 2; (setsid nohup flock -n ~/radar_log/.lock /usr/bin/python3 ~/radar_ingest.py >> ~/radar_log/ingest.out 2>&1 < /dev/null &); sleep 6; curl -s -m 5 http://127.0.0.1:8097/status | head -c 200; echo ;;
+  rad)    for pid in $(pgrep -f "^/usr/bin/python3 $HOME/radar_ingest.py"); do kill $pid; done; sleep 2          # Rad (the Nano): build + flash from this Pi over USB, then the bridge back
+          mkdir -p ~/deck/sketches/roadscout_esp32 && cp radar/nano/roadscout_esp32.ino ~/deck/sketches/roadscout_esp32/           && ~/.local/bin/arduino-cli compile --fqbn arduino:esp32:nano_nora --output-dir /tmp/nano_build ~/deck/sketches/roadscout_esp32           && ~/.local/bin/arduino-cli upload --fqbn arduino:esp32:nano_nora -p "$(readlink -f /dev/serial/by-id/usb-Arduino_Nano_ESP32_*-if01 | head -1)" --input-dir /tmp/nano_build
+          (setsid nohup flock -n ~/radar_log/.lock /usr/bin/python3 ~/radar_ingest.py >> ~/radar_log/ingest.out 2>&1 < /dev/null &) ;;
+  analyze) python3 ~/radar_analyze.py && python3 ~/radar_dataset.py --csv --llm ;;
+  *) echo "targets: all deckd giga gauge status | cyberdeck bridge rad analyze"; exit 1 ;;
 esac
 echo; echo "verify: curl -s -H \"X-Deck-Token: \$DECK_TOKEN\" http://$DECK_HOST/state | python3 -c 'import sys,json; s=json.load(sys.stdin); print(s.get(\"links\",{}).get(\"giga_version\"), s.get(\"stats\",{}).get(\"pages\"))'"

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# cyberdeck install on the Pi 5 (as the desktop user, no sudo):   bash ~/deck-stage/cyberdeck/install.sh
+# Copies the app to ~/cyberdeck, installs the two user units (the app, and its window on the 7" screen) and starts them.
+# The old window on the radar bridge's page (deck-front) is stopped; the bridge keeps serving /front as a fallback.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p ~/cyberdeck ~/.config/systemd/user ~/.config/cyberdeck
+cp "$HERE"/cyberdeck.py "$HERE"/core.py "$HERE"/stats.py "$HERE"/radar.py "$HERE"/front.html ~/cyberdeck/
+[ -f ~/cyberdeck/cyberdeck.yaml ] && cp ~/cyberdeck/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml.bak || true
+cp "$HERE"/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml
+python3 -c "import serial, yaml" 2>/dev/null || { echo "needs python3-serial and python3-yaml (sudo apt install python3-serial python3-yaml)"; exit 1; }
+cp "$HERE"/cyberdeck.service "$HERE"/cyberdeck-front.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user disable --now deck-front.service 2>/dev/null || true
+systemctl --user enable --now cyberdeck.service
+sleep 3
+systemctl --user enable --now cyberdeck-front.service
+echo "cyberdeck: $(systemctl --user is-active cyberdeck.service), window: $(systemctl --user is-active cyberdeck-front.service), state: http://127.0.0.1:8130/state"

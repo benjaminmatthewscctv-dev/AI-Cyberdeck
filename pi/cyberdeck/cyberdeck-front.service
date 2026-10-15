@@ -1,0 +1,15 @@
+# The deck's pages in a window on the Pi's 7" screen (chromium app mode, movable and resizable under labwc), fed by the cyberdeck app.
+[Unit]
+Description=cyberdeck window on the 7-inch screen
+After=graphical-session.target cyberdeck.service
+
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:8130/state >/dev/null && exit 0; sleep 2; done; exit 1'
+ExecStart=/usr/bin/chromium --noerrdialogs --disable-infobars --no-first-run --ozone-platform=wayland --window-size=440,280 --window-position=350,190 --app=http://127.0.0.1:8130/
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

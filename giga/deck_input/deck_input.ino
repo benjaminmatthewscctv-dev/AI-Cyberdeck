@@ -46,7 +46,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.23"
+#define FW_VERSION   "0.24"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -65,7 +65,12 @@ public:
 DeckHID usbhid;
 
 // Input goes to the UNO Q over WiFi (deckd injects it through uinput) when the control link is up, otherwise out of the USB-C port as HID.
-static void linkLine(const char *line) { if (netCtrlUp) netSend(line); else if (Serial) Serial.println(line); }
+// USB first (2026-10-15, the build where everything hangs off the Pi 5 "cyberdeck"): when a host on the USB-C serial port is
+// talking the protocol (its keep-alives arrive), every line goes there and the WiFi control link to deckd is left down; WiFi is
+// the fallback when no USB host has spoken for 10 s. The service link (frames, OTA) stays on WiFi either way.
+static uint32_t serialHostMs = 0;
+static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
+static void linkLine(const char *line) { if (serialHostUp() && Serial) Serial.println(line); else if (netCtrlUp) netSend(line); else if (Serial) Serial.println(line); }
 class Input {
   uint8_t held = 0;
   void ev(const char *fmt, int a = 0, int b = 0, int c = 0) { char l[40]; snprintf(l, sizeof l, fmt, a, b, c); netSend(l); }
@@ -686,7 +691,7 @@ static void serialPoll() {
   }
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == '\n' || c == '\r') { if (len) { line[len] = 0; handleLine(line); } len = 0; }
+    if (c == '\n' || c == '\r') { if (len) { line[len] = 0; serialHostMs = millis(); handleLine(line); } len = 0; }
     else if (len < (int)sizeof line - 1) line[len++] = c;
   }
 }

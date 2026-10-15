@@ -1,0 +1,88 @@
+# cyberdeck - the deck's one application on the Pi 5. Local overrides: ~/.config/cyberdeck/config.yaml (same keys).
+speaker: Ben
+
+giga:
+  port: "/dev/serial/by-id/usb-Arduino_Giga_*-if01"      # cyberbuff on USB serial
+
+sensors:
+  worker_url: "http://127.0.0.1:18090"                   # deck hub's worker over the USB cable (unoq-link keeps the adb forward)
+
+pc:                                                       # the PC over Tailscale, from this Pi - the deck's one Tailscale link
+  mind: "http://100.101.188.108:8121"                     # BIMO's mind (HOME-LLM/mind)
+  tts:  "http://100.101.188.108:8098"                     # BIMO's voice (Kokoro)
+  stt:  "http://100.101.188.108:8099"                     # the ears (faster-whisper): raw 16 kHz s16le PCM in, text out
+
+voice:
+  tts_voice: bm_george
+  play_cmd: "aplay -q {wav}"                              # this Pi's Codec Zero; the radar bridge's /volume moves the same mixer
+
+window:
+  port: 8130
+
+# the RADAR page's buttons and the alert audio: the radar bridge on this Pi
+radar:
+  bridge_url: "http://127.0.0.1:8097"
+
+stats_sources:
+  radar: { url: "http://127.0.0.1:8097/status", every: 1 }
+  road:  { url: "http://127.0.0.1:8096/status", every: 2 }
+stats_rate: { period: 1.0 }
+
+# the same four pages on the window and on cyberbuff
+stats:
+  - title: GPS
+    tiles:
+      - { label: deck hub fix, source: gps.fix,        kind: fix }
+      - { label: deck hub sats, source: gps.sats,      extra: gps.visible, fmt: "{}/{}" }
+      - { label: signal,      source: gps.best_cno,   fmt: "{:.0f}", unit: " dB", warn_below: 30, bad_below: 20 }
+      - { label: speed,       source: gps.mph,        fmt: "{:.0f}", unit: " mph" }
+      - { label: cyberbuff fix, source: gps_giga.fix, kind: fix }
+      - { label: cyberbuff sats, source: gps_giga.sats, extra: gps_giga.visible, fmt: "{}/{}" }
+      - { label: HDOP,        source: gps_giga.hdop,  fmt: "{:.1f}", warn_above: 2.5, bad_above: 5 }
+      - { label: fix spread,  source: xref.distance_m, fmt: "{:.0f}", unit: " m", warn_above: 10, bad_above: 30 }
+  - title: ROAD
+    tiles:
+      - { label: ALPR ahead,  source: road.counts.map,  bad_above: 0 }
+      - { label: Flock radio, source: road.counts.ble,  bad_above: 0 }
+      - { label: Flock WiFi,  source: road.counts.wifi, bad_above: 0 }
+      - { label: IR flash,    source: road.counts.ir,   bad_above: 0 }
+      - { label: Rad alert,   source: radar.alert,      kind: text, bad_if_set: true }
+      - { label: Rad band,    source: radar.band,       kind: text }
+      - { label: moving,      source: road.moving,      kind: bool }
+      - { label: radios heard, source: road.heard_now.ble, extra: road.heard_now.wifi, fmt: "{}/{}" }
+  - title: SYSTEM
+    tiles:
+      - { label: cyberdeck CPU, source: sys.cpu,  fmt: "{:.0f}", unit: "%", warn_above: 80, bad_above: 95 }
+      - { label: cyberdeck RAM, source: sys.mem,  fmt: "{:.0f}", unit: "%", warn_above: 85 }
+      - { label: SoC temp,    source: sys.temp_f, fmt: "{:.0f}", unit: " F", warn_above: 160, bad_above: 185 }
+      - { label: mind,        source: ai.status,  kind: text }
+      - { label: Tailscale,   source: links.tailscale, kind: bool, true_text: up, false_text: down }
+      - { label: cyberbuff,   source: links.giga, kind: bool, true_text: usb, false_text: down }
+      - { label: deck hub,    source: links.worker, kind: bool, true_text: usb, false_text: down }
+      - { label: Rad,         source: radar.ok,   kind: bool, true_text: wifi, false_text: silent }
+  - title: SENSORS
+    tiles:
+      - { label: air,         source: thermo.temperature_f, fmt: "{:.1f}", unit: " F" }
+      - { label: humidity,    source: thermo.humidity, fmt: "{:.0f}", unit: "%" }
+      - { label: heading,     source: gps.heading, extra: gps.cardinal, fmt: "{:.0f} {}" }
+      - { label: roll,        source: move.roll,  fmt: "{:.0f}" }
+      - { label: pitch,       source: move.pitch, fmt: "{:.0f}" }
+      - { label: Rad floor,   source: radar.floor_v, fmt: "{:.2f}", unit: " V" }
+      - { label: Rad frames,  source: radar.frames, fmt: "{}" }
+      - { label: Rad labels,  source: radar.labels, fmt: "{}" }
+
+# cyberbuff's DECK page: 12 macro buttons (label + action). Verbs: radar:<MUTE|TEST|FALSE|CLEAR|VOLUP|VOLDN>, stats:<page>,
+# say:<text>, ask:<text>, tts:mute, sh:<command on this Pi>
+buttons:
+  - { label: Mute Rad,     action: "radar:MUTE" }
+  - { label: Test Rad,     action: "radar:TEST" }
+  - { label: False alert,  action: "radar:FALSE" }
+  - { label: Clear,        action: "radar:CLEAR" }
+  - { label: Vol -,        action: "radar:VOLDN" }
+  - { label: Vol +,        action: "radar:VOLUP" }
+  - { label: Mute voice,   action: "tts:mute" }
+  - { label: GPS page,     action: "stats:0" }
+  - { label: Road page,    action: "stats:1" }
+  - { label: Say status,   action: "ask:Give me a one-sentence status of the deck right now." }
+  - { label: Time,         action: "ask:What time is it, in one short sentence?" }
+  - { label: Deck net,     action: "sh:deck-net status 2>&1 | head -1" }

@@ -243,12 +243,14 @@ static void netTask() {
     if (millis() - lastGauge > 1000) { lastGauge = millis(); netInfo.gauge = gaugeHost.connect(); }
     if (!netJoin()) { napMs(3000); continue; }
     if (!deckKnown) netFindDeck();
+    bool usbHost = serialHostUp();                                      // the Pi's app on USB-C owns the control link; WiFi keeps only the service link
+    if (usbHost && netCtrlUp) { ctrlClient.stop(); netCtrlUp = false; strcpy(netInfo.note, "USB host: control over USB, WiFi for frames/OTA"); }
     // The service link lives and dies with the control link. A deckd that crashed never sends FIN, so the only sign is the control
     // link going quiet (serialPoll drops it); without this the GIGA would sit on a dead service socket and never reconnect.
-    if (!netCtrlUp && dispClient.connected()) dispClient.stop();
+    if (!usbHost && !netCtrlUp && dispClient.connected()) dispClient.stop();
     if (deckKnown && millis() - lastTry > 2000) {
       lastTry = millis();
-      if (!netCtrlUp) {
+      if (!netCtrlUp && !usbHost) {
         ctrlClient.stop();
         if (ctrlClient.connect(deckAddr, deckCtrlPort)) { ctrlClient.print("HELLO," DECK_TOKEN ",ctrl\n"); netCtrlUp = true; unlinkedSince = 0; strcpy(netInfo.note, "linked over WiFi"); }
         else { deckKnown = false; unlinkedSince = millis(); badAddr = deckAddr; badUntil = millis() + 30000; snprintf(netInfo.note, sizeof netInfo.note, "%d.%d.%d.%d not answering, looking on", deckAddr[0], deckAddr[1], deckAddr[2], deckAddr[3]); }

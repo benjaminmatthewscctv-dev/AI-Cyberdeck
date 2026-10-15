@@ -1,0 +1,12 @@
+[Unit]
+Description=cyberdeck: the deck's hub app on the Pi 5 (cyberbuff over USB serial, deck hub's worker over USB, Rad over WiFi, the PC over Tailscale)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/cyberdeck/cyberdeck.py
+WorkingDirectory=%h/cyberdeck
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

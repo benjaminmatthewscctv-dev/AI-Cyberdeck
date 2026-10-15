@@ -201,6 +201,28 @@ Build note: WiFi networks and `DECK_TOKEN` are taken from `giga/deck_input/ardui
 The board's original flash (PAL firmware + its settings) is saved in `esp32_av/backup/`; restore with
 `python -m esptool --port COMx write_flash 0 esp32_av/backup/lafvin_full_16MB_backup.bin`.
 
+## The USB build: one app on the Pi 5 (2026-10-15)
+
+Everything hangs off the Pi 5 by USB - that is how it is powered and connected - except the radar, which is wireless:
+
+| Code name | Board | Link to the Pi | Role |
+|---|---|---|---|
+| **cyberdeck** | Pi 5 | - | the hub: `pi/cyberdeck/cyberdeck.py` (the one app), the window on the 7" screen, the radar bridge, Tailscale to the PC |
+| **cyberbuff** | GIGA + display | USB-C serial (deck_input 0.24: USB host first, WiFi deckd as the fallback) | the front interface: the same STATS / RADAR pages as the window, voice, macro buttons; its keyboard / trackpad are a USB HID device on the Pi |
+| **deck hub** | UNO Q | USB (adb forwards: worker 18090, deckd 18080) | sensors + GPS worker; its own deckd stays the secondary road (its own Tailscale) with the gauge dashboard and the app store |
+| **Rad** | Nano ESP32 radar | WiFi (UDP :5005 to the bridge), BLE | the detector, mounted away from the deck |
+
+`pi/cyberdeck/` builds the pages with the very same `stats.py` / `radar.py` deckd uses, sends them to cyberbuff as X / Y lines
+over USB serial, serves them to the window on :8130 (`front.html`, chromium app mode, movable), takes the GIGA's touches, macro
+buttons and voice audio over the same cable, and talks to the PC - BIMO's mind, voice and ears - over the Pi's Tailscale link.
+`bash ~/deck-stage/cyberdeck/install.sh` on the Pi installs it (user units `cyberdeck` and `cyberdeck-front`).
+`tools/stage-pi/flash.sh` on the Pi now has targets for every board: `deckd giga gauge | cyberdeck bridge rad analyze`.
+
+The radar logs: `radar_analyze.py` turns every logged alert into an encounter (duration, peak over the quiet floor, pulses,
+position and speed when a GPS log covered it, time of day) with a rule-of-thumb `likely` tag; `BANDS.md` is the public band
+reference (FCC Part 90 / NHTSA CPL frequencies) and the sweep procedure that ties Rad's synthesiser slots to bands - until that
+is done every alert is "untuned" and no frequency or direction can honestly be claimed for it. `BANDS.md` is attached to the mind.
+
 ## Offline mode, the deck on its own WiFi, the radar at the windshield, the front pages on the Pi's screen (2026-10-15)
 
 * **DeckNet** (`pi/deck-net/`): when neither the home WiFi nor the phone hotspot is in range, the Pi 5 brings up its own access

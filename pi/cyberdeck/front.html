@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cyberdeck</title>
+<style>
+  :root { --bg:#0a0e14; --panel:#161c26; --key:#26303e; --text:#ebf0f5; --dim:#788796; --acc:#3cc8be; --ok:#46d26e; --warn:#f0b432; --bad:#e14646; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; height:100%; overflow:hidden; }
+  body { display:flex; flex-direction:column; width:100vw; height:100vh; }
+  .tabs { display:flex; gap:6px; padding:6px 6px 0; height:38px; }
+  .tab { flex:0 0 auto; padding:7px 14px; border-radius:7px; background:var(--key); font-size:14px; cursor:pointer; user-select:none; }
+  .tab.on { background:var(--acc); color:var(--bg); font-weight:600; }
+  .status { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); padding-right:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  .dot.ok { background:var(--ok); }
+  .page { flex:1; display:none; padding:6px; min-height:0; }
+  .page.on { display:flex; flex-direction:column; }
+  .head { display:flex; align-items:center; gap:14px; height:30px; padding:0 8px; }
+  .head h1 { font-size:18px; margin:0; color:var(--acc); border-bottom:2px solid var(--acc); line-height:1.2; }
+  .dots { margin-left:auto; display:flex; gap:12px; }
+  .dots span { width:10px; height:10px; border-radius:50%; background:var(--key); display:block; cursor:pointer; }
+  .dots span.on { background:var(--acc); width:14px; height:14px; margin:-2px; }
+  .grid { flex:1; display:grid; grid-template-columns:repeat(4,1fr); grid-template-rows:repeat(2,1fr); gap:8px; min-height:0; }
+  .tile { position:relative; background:var(--panel); border-radius:12px; padding:10px 10px 10px 18px; display:flex; flex-direction:column; min-height:0; }
+  .tile::before { content:""; position:absolute; left:4px; top:6px; bottom:6px; width:7px; border-radius:3px; background:var(--key); }
+  .tile.good::before { background:var(--ok); } .tile.warn::before { background:var(--warn); } .tile.bad::before { background:var(--bad); }
+  .tile .lab { font-size:12px; letter-spacing:.06em; color:var(--dim); text-transform:uppercase; }
+  .tile .val { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; font-size:clamp(14px, 5.5vw, 44px); font-weight:600; font-variant-numeric:tabular-nums; }
+  .tile .val.long { font-size:clamp(11px, 3.2vw, 26px); } .tile .val.text { font-size:clamp(10px, 2.8vw, 22px); font-weight:500; }
+  .tile .val .unit { font-size:clamp(8px, 2vw, 16px); color:var(--dim); align-self:flex-end; margin-bottom:clamp(2px, 1.2vh, 10px); }
+  .tile .lab { font-size:clamp(8px, 1.5vw, 12px); } .tile { padding:clamp(3px,1vh,10px) clamp(4px,1.2vw,10px) clamp(3px,1vh,10px) clamp(10px,2.2vw,18px); border-radius:clamp(6px,1.5vw,12px); }
+  .grid { gap:clamp(3px,1vw,8px); } .page { padding:clamp(2px,.8vw,6px); } .tabs { height:clamp(26px,8vh,38px); padding-top:clamp(2px,.8vh,6px); }
+  .tab { padding:clamp(3px,1vh,7px) clamp(8px,1.8vw,14px); font-size:clamp(10px,1.8vw,14px); } .head { height:clamp(20px,6vh,30px); }
+  .head h1 { font-size:clamp(12px,2.3vw,18px); } .status { font-size:clamp(9px,1.6vw,13px); }
+  .band .big { font-size:clamp(28px, 9.5vw, 76px); } .band .freq { font-size:clamp(11px,2.2vw,18px); } .band .dir, .band .mode { font-size:clamp(9px,1.7vw,14px); }
+  .sig .pct { font-size:clamp(14px,4vw,32px); } .segs { height:clamp(14px,8vh,40px); } .recent ul { font-size:clamp(9px,1.7vw,14px); }
+  .banner { height:clamp(22px,9vh,46px); font-size:clamp(10px,2vw,16px); } .banner.alert { font-size:clamp(12px,2.5vw,20px); }
+  .rgrid { grid-template-columns:36% 1fr; grid-template-rows:38% 1fr; gap:clamp(3px,1vw,8px); } .card { padding:clamp(4px,1vh,10px) clamp(6px,1.7vw,14px); border-radius:clamp(6px,1.5vw,12px); }
+  .btns { height:clamp(30px,13vh,66px); padding-top:clamp(3px,1vh,8px); gap:clamp(3px,.8vw,6px); } .btn { font-size:clamp(9px,2vw,16px); border-radius:clamp(6px,1.5vw,12px); }
+  .tile.good .val { color:var(--ok); } .tile.warn .val { color:var(--warn); } .tile.bad .val { color:var(--bad); }
+  .stale .tile .val { color:var(--dim) !important; }
+  /* radar */
+  .banner { height:46px; border-radius:10px; background:var(--panel); display:flex; align-items:center; justify-content:center; font-size:16px; color:var(--dim); margin:4px 0 8px; }
+  .banner.alert { background:var(--bad); color:var(--text); font-weight:700; font-size:20px; }
+  .rgrid { flex:1; display:grid; grid-template-columns:292px 1fr; grid-template-rows:120px 1fr; gap:8px; min-height:0; }
+  .card { background:var(--panel); border-radius:12px; padding:10px 14px; min-height:0; position:relative; }
+  .card .lab { font-size:12px; letter-spacing:.06em; color:var(--dim); text-transform:uppercase; }
+  .band { grid-row:1 / span 2; display:flex; flex-direction:column; align-items:center; }
+  .band .big { font-size:76px; font-weight:700; line-height:1.1; margin-top:8px; }
+  .band .freq { font-size:18px; font-weight:600; margin-top:4px; }
+  .band .dir { margin-top:14px; font-size:14px; color:var(--dim); }
+  .band .mode { margin-top:auto; font-size:13px; color:var(--dim); align-self:flex-start; }
+  .sig { display:flex; flex-direction:column; }
+  .sig .pct { position:absolute; right:14px; top:8px; font-size:32px; font-weight:700; }
+  .segs { display:flex; gap:6px; margin-top:auto; height:40px; }
+  .segs i { flex:1; border-radius:4px; border:1px solid var(--key); background:var(--bg); }
+  .segs i.on.g { background:var(--ok); border-color:var(--ok);} .segs i.on.a { background:var(--warn); border-color:var(--warn);} .segs i.on.r { background:var(--bad); border-color:var(--bad);}
+  .recent ul { list-style:none; margin:8px 0 0; padding:0; font-size:14px; line-height:1.6; }
+  .recent li:first-child { color:var(--text); } .recent li { color:var(--dim); }
+  .btns { display:flex; gap:6px; height:66px; padding-top:8px; }
+  .btn { flex:1; border-radius:12px; background:var(--key); display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; cursor:pointer; user-select:none; }
+  .btn:active { background:#5a8cd2; } .btn.warn { background:var(--warn); color:var(--bg); }
+  .toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:var(--key); padding:8px 16px; border-radius:8px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div class="tabs">
+  <div class="tab on" data-tab="stats">STATS</div>
+  <div class="tab" data-tab="radar">RADAR</div>
+  <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
+</div>
+<div class="page on" id="stats">
+  <div class="head"><h1 id="title">STATS</h1><div class="dots" id="dots"></div><span id="live" style="color:var(--dim);font-size:13px"></span></div>
+  <div class="grid" id="grid"></div>
+</div>
+<div class="page" id="radar">
+  <div class="head"><h1>RADAR</h1><span id="rsrc" style="margin-left:auto;font-size:13px;color:var(--dim)"></span></div>
+  <div class="banner" id="banner">no alert</div>
+  <div class="rgrid">
+    <div class="card band"><div class="lab" style="align-self:flex-start">Band</div><div class="big" id="band">--</div><div class="freq" id="freq">frequency --</div><div class="dir" id="dir">direction --</div><div class="mode" id="mode">mode --</div></div>
+    <div class="card sig"><div class="lab">Signal</div><div class="pct" id="pct">0%</div><div class="segs" id="segs"></div></div>
+    <div class="card recent"><div class="lab" id="rlab">Recent</div><ul id="recent"><li>nothing yet</li></ul></div>
+  </div>
+  <div class="btns">
+    <div class="btn" data-act="VOLDN">VOL -</div><div class="btn" data-act="VOLUP">VOL +</div><div class="btn" id="mute" data-act="MUTE">MUTE</div>
+    <div class="btn" data-act="TEST">TEST</div><div class="btn" data-act="FALSE">FALSE</div><div class="btn" data-act="CLEAR">CLEAR</div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+// The same two pages cyberbuff (the GIGA) shows, rendered from the cyberdeck app's live state (/state) on this Pi; buttons go to /action.
+let page = 0, pages = [], stale = true, radar = {}, muted = false;
+const $ = id => document.getElementById(id);
+function colour(v) { return v.startsWith('!') ? 'bad' : v.startsWith('~') ? 'warn' : v.startsWith('^') ? 'good' : ''; }
+function splitUnit(v) { const m = v.match(/^(-?[\d.\/:]*\d)\s*(.*)$/); return m ? [m[1], m[2]] : [v, '']; }
+function drawStats() {
+  const p = pages[page] || {title: 'STATS', tiles: []}; $('title').textContent = p.title || 'STATS';
+  $('dots').innerHTML = pages.map((_, i) => `<span class="${i === page ? 'on' : ''}" data-i="${i}"></span>`).join('');
+  const g = $('grid'); g.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const t = (p.tiles || [])[i]; const d = document.createElement('div'); d.className = 'tile';
+    if (t && (t[0] || t[1])) {
+      let v = t[1] || ''; const c = colour(v); if (c) { d.classList.add(c); v = v.slice(1); }
+      const [num, unit] = splitUnit(v); const isNum = /^-?[\d.\/:]+$/.test(num);
+      d.innerHTML = `<div class="lab">${t[0]}</div><div class="val ${isNum ? (num.length > 6 ? 'long' : '') : 'text'}">${isNum ? num + (unit ? `<span class="unit">${unit}</span>` : '') : v}</div>`;
+    } else d.style.background = 'transparent';
+    g.appendChild(d);
+  }
+  $('stats').classList.toggle('stale', stale); $('live').textContent = stale ? 'waiting for the deck' : 'live'; $('live').style.color = stale ? 'var(--bad)' : 'var(--ok)';
+}
+function drawRadar() {
+  const r = radar || {}; const alerting = !!r.alert; const src = r.source || 'none';
+  $('rsrc').textContent = src === 'none' ? 'no radar bridge configured' : src === 'offline' ? 'bridge offline' : src === 'silent' ? 'detector silent' : src === 'test' ? 'TEST alert' : 'live';
+  $('rsrc').style.color = src === 'live' ? (alerting ? 'var(--bad)' : 'var(--ok)') : 'var(--warn)';
+  const b = $('banner'); b.className = 'banner' + (alerting ? ' alert' : '');
+  b.textContent = alerting ? 'ALERT   ' + r.alert : (r.count ? `no alert   -   ${r.count} today` : 'no alert');
+  $('band').textContent = r.band || '--'; $('band').style.color = !r.band ? 'var(--dim)' : alerting ? 'var(--bad)' : (r.strength > 0 ? 'var(--warn)' : 'var(--text)');
+  $('freq').textContent = r.freq_ghz != null ? r.freq_ghz.toFixed(3) + ' GHz' : 'frequency --';
+  $('dir').textContent = r.direction ? r.direction.toUpperCase() : 'direction --';
+  $('mode').textContent = `mode ${r.mode || '--'}     vol ${r.volume != null ? r.volume + '%' : '--'}${r.muted ? '  (muted)' : ''}`;
+  const s = r.strength || 0; $('pct').textContent = s + '%'; $('pct').style.color = s >= 70 ? 'var(--bad)' : s >= 35 ? 'var(--warn)' : s > 0 ? 'var(--ok)' : 'var(--dim)';
+  const lit = Math.round(s * 12 / 100); $('segs').innerHTML = Array.from({length: 12}, (_, i) => `<i class="${i < lit ? 'on ' : ''}${i < 6 ? 'g' : i < 9 ? 'a' : 'r'}"></i>`).join('');
+  $('rlab').textContent = `Recent   (${r.count || 0} today)`;
+  const h = r.history || []; $('recent').innerHTML = h.length ? h.slice(0, 4).map(e => `<li>${e.band} ${e.freq_ghz != null ? e.freq_ghz.toFixed(3) + ' GHz' : ''} ${e.strength}% ${Math.round((Date.now() / 1000 - e.t))}s ago</li>`).join('') : '<li>nothing yet</li>';
+  muted = !!r.muted; $('mute').textContent = muted ? 'UNMUTE' : 'MUTE'; $('mute').className = 'btn' + (muted ? ' warn' : '');
+}
+async function poll() {
+  try {
+    const r = await fetch('/state', {cache: 'no-store'}); const s = await r.json();
+    pages = s.pages || []; radar = s.radar || {}; stale = !s.ok; $('dot').className = 'dot' + (s.ok ? ' ok' : '');
+    $('st').textContent = s.ok ? ((s.links||{}).giga ? 'cyberbuff usb' : 'cyberbuff off') : (s.error || 'no app'); $('net').textContent = s.deck_net ? `deck-net ${s.deck_net}` : '';
+  } catch (e) { stale = true; $('dot').className = 'dot'; $('st').textContent = 'bridge?'; }
+  drawStats(); drawRadar();
+}
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 1800); }
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => { document.querySelectorAll('.tab,.page').forEach(x => x.classList.remove('on')); t.classList.add('on'); $(t.dataset.tab).classList.add('on'); });
+$('dots').onclick = e => { if (e.target.dataset.i != null) { page = +e.target.dataset.i; drawStats(); } };
+let sx = null; $('stats').addEventListener('pointerdown', e => sx = e.clientX); $('stats').addEventListener('pointerup', e => { if (sx != null && Math.abs(e.clientX - sx) > 70 && pages.length) { page = (page + (e.clientX < sx ? 1 : -1) + pages.length) % pages.length; drawStats(); } sx = null; });
+document.querySelectorAll('.btn').forEach(b => b.onclick = async () => { try { const r = await fetch('/action', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verb: b.dataset.act})}); const j = await r.json(); toast(j.message || j.error || 'ok'); } catch (e) { toast('bridge?'); } poll(); });
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

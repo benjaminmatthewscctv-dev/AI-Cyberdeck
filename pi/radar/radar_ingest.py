@@ -577,28 +577,7 @@ while True:
                         logline("status_%s.log" % day(), "%s lock=%s rssi=%.3f band=%s cap=%s drive=%s" %
                                 (ts(), o.get("lock"), float(o.get("rssi_v", 0)), o.get("band", ""),
                                  cap_label or "-", drive_label or "-"))
-                    if now - last_relay >= 0.3:
-                        last_relay = now
-                        if giga is None:
-                            gp = find_port("Arduino Giga")
-                            if gp:
-                                try:
-                                    subprocess.run(["stty","-F",gp,"115200","raw","-echo"], stderr=subprocess.DEVNULL)
-                                    giga = open(gp, "w")
-                                except Exception: giga = None
-                        if giga:
-                            try:
-                                giga.write("RADAR %s %.0f %.3f %d %d %s %s\n" % (
-                                    o.get("band","?"), float(o.get("synth",0)), float(o.get("rssi_v",0)),
-                                    int(o.get("alert",0)), int(o.get("lock",0)), o.get("src","-"), o.get("class","clear")))
-                                giga.flush()
-                            except Exception:
-                                try: giga.close()
-                                except Exception: pass
-                                giga = None
+                    # (the old "RADAR ..." relay to the GIGA's serial port is gone: cyberdeck.py owns that port and the RADAR page comes from the bridge)
     except Exception as e:
         logline("ingest.log", "%s reopen %s" % (ts(), type(e).__name__))
-        try:
-            if giga: giga.close()
-        except Exception: pass
-        giga = None; enc = None; time.sleep(3)
+        enc = None; time.sleep(3)
