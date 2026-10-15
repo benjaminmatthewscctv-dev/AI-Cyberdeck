@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'account_health.dart';
 import 'api.dart';
+import 'assurance.dart';
 import 'calls.dart';
 import 'circle.dart';
 import 'computers_screen.dart';
@@ -38,6 +39,9 @@ class HomeTab extends StatelessWidget {
         if (api.linked) Pill(circle.isVerifier ? 'Verifier' : 'Protected', color: circle.isVerifier ? cs.tertiary : cs.primary,
             icon: circle.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
       ]),
+      // ---- the protection certificate: green only when the node's own measurement says CERTIFIED
+      CertificateCard(api: api, stamp: circle.updated, onOpenTab: (tab) => switch (tab) {
+        'circle' => onOpenCircle(), 'settings' => onOpenSettings(), 'messages' => onOpenMessages(), 'calls' => onOpenCalls(), _ => null }),
       const SizedBox(height: 14),
       _Hero(api: api, circle: circle, onOpenSettings: onOpenSettings),
 

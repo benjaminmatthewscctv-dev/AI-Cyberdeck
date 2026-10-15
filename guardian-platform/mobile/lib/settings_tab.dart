@@ -14,7 +14,10 @@ import 'updater.dart';
 /// Settings: link or join, protection setup, updates, privacy.
 class SettingsTab extends StatefulWidget {
   final Api api; final CallerId callerId; final MessageStore messages; final VoidCallback onOpenMessages, onOpenCorrections; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
-  const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onOpenCorrections, required this.onSaved, required this.updater, required this.onCheck});
+  /// A protection toggle changed (SIM alerts, child mode, call screening): the node is told what is on now.
+  final VoidCallback? onFlagsChanged;
+  const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onOpenCorrections, required this.onSaved, required this.updater, required this.onCheck,
+      this.onFlagsChanged});
   @override
   State<SettingsTab> createState() => SettingsTabState();
 }
@@ -141,7 +144,7 @@ class SettingsTabState extends State<SettingsTab> {
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
         ListTile(leading: const Icon(Icons.phone_disabled_outlined), title: const Text('Call screening', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(CallerId.isAndroid ? 'Reject reported scam numbers before the phone rings' : 'Show a warning label on reported numbers'),
-            trailing: const Icon(Icons.chevron_right), onTap: () => widget.callerId.requestRole()),
+            trailing: const Icon(Icons.chevron_right), onTap: () async { await widget.callerId.requestRole(); widget.onFlagsChanged?.call(); }),
         ListTile(leading: const Icon(Icons.mark_chat_read_outlined), title: const Text('Connected apps', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(widget.messages.enabled ? 'Checking messages in ${widget.messages.watching} apps' : 'Google Voice, texts, WhatsApp, Messenger and more'),
             trailing: const Icon(Icons.chevron_right), onTap: widget.onOpenMessages),
@@ -153,11 +156,11 @@ class SettingsTabState extends State<SettingsTab> {
             subtitle: const Text('Before you pay, the family safe word, "I got scammed" steps, letters and payees, computers and home devices'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectScreen(api: api)))),
-        const _SimToggle(),
+        _SimToggle(onChanged: widget.onFlagsChanged),
       ])),
 
       const SectionHeader("Child's phone"),
-      ChildPhonePanel(api: api),
+      ChildPhonePanel(api: api, onChanged: widget.onFlagsChanged),
 
       const SectionHeader('Help it improve'),
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.rate_review_outlined),
@@ -192,7 +195,8 @@ class SettingsTabState extends State<SettingsTab> {
 /// SIM swap alerts (area 3): Android tells the app when the SIM or carrier changes or service drops while on
 /// Wi-Fi; the phone warns the person and the node tells the circle. Needs the phone-state permission.
 class _SimToggle extends StatefulWidget {
-  const _SimToggle();
+  final VoidCallback? onChanged;
+  const _SimToggle({this.onChanged});
   @override
   State<_SimToggle> createState() => _SimToggleState();
 }
@@ -209,6 +213,7 @@ class _SimToggleState extends State<_SimToggle> {
     final r = await PhoneGuard.setSimWatch(v);
     final s = await PhoneGuard.simStatus();
     if (mounted) setState(() { on = r && s.on && s.permitted; busy = false; });
+    widget.onChanged?.call();
   }
   @override
   Widget build(BuildContext context) => SwitchListTile(

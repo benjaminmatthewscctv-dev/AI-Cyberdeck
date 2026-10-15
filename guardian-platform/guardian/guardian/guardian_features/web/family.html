@@ -53,6 +53,18 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 .light{display:inline-block;width:.9rem;height:.9rem;border-radius:50%;margin-right:.5rem;vertical-align:-1px;background:var(--quiet)}
 .light.ok{background:var(--safe)} .light.warn{background:var(--warn)} .light.bad{background:var(--alert)}
 .panel ul.plain{margin:.3rem 0 0;padding-left:1.3rem} .panel ul.plain li{margin:.3rem 0}
+/* the protection certificate (assurance) */
+.cert{border-left:10px solid var(--quiet)} .cert[data-v=certified]{border-left-color:var(--safe)} .cert[data-v=incomplete]{border-left-color:var(--warn)}
+.cert .state{margin:.1rem 0 .4rem} .cert[data-v=certified] .state{color:var(--safe)} .cert[data-v=incomplete] .state{color:var(--warn)}
+.checks{list-style:none;margin:.6rem 0 0;padding:0} .checks li{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-top:1px solid var(--line)}
+.checks li:first-child{border-top:0} .checks .mark{flex:none;width:1.5rem;height:1.5rem;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:700;font-size:.9rem}
+.mark.ok{background:var(--safe)} .mark.bad{background:var(--warn)}
+.matrix{width:100%;border-collapse:collapse;margin-top:.6rem;font-size:.95rem} .matrix th,.matrix td{padding:.35rem .4rem;text-align:center;border-top:1px solid var(--line)}
+.matrix th{font-weight:700} .matrix th:first-child,.matrix td:first-child{text-align:left} .matrix thead th{border-top:0;font-size:.8rem;color:var(--muted);vertical-align:bottom}
+.matrix td.ok{color:var(--safe);font-weight:700} .matrix td.gap{color:var(--alert);font-weight:700} .matrix td.na{color:var(--quiet)}
+.matrix-wrap{overflow-x:auto}
+.counts{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem} .counts span{display:block} .counts b{font-size:1.5rem;display:block;line-height:1.1}
+.counts .v b{color:var(--safe)} .counts .c b{color:var(--warn)}
 @media (max-width:520px){h1{font-size:1.85rem}.state{font-size:1.6rem}}
 </style>
 </head>
@@ -62,6 +74,23 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
   <p class="lede">What Guardian stopped this week and anything out of the ordinary. You'll never see the sites people visit or who they talk to, only what kind of threat it was.</p>
 
   <section id="people" aria-live="polite"><p class="empty">Loading…</p></section>
+
+  <h2>Protection certificate</h2>
+  <div class="panel cert" id="cert" data-v="unknown">
+    <p class="who" style="margin:0">Measured by the home PC, not assumed</p>
+    <p class="state" id="cert-state">Checking…</p>
+    <p class="small" id="cert-detail" style="margin:0">The home PC checks its own receipts six ways, plants fake scams every day to see that they are caught, and asks a separate judge to disprove every serious alert. Green only when every check passes.</p>
+    <ul class="checks" id="cert-checks"></ul>
+  </div>
+
+  <h2>Who is covered</h2>
+  <div class="panel" id="coverage"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Daily drill</h2>
+  <div class="panel" id="drill"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Courts</h2>
+  <div class="panel" id="courts"><p class="empty" style="margin:0">Loading…</p></div>
 
   <section id="season" hidden>
     <h2>Tax season checklist</h2>
@@ -164,6 +193,93 @@ async function renderSeason(f) {
   sec.hidden = false;
 }
 
+// ---- the protection certificate (assurance, Part 2). "Protected" is computed from receipts; this page shows
+// green only when the reply says CERTIFIED. Every key is optional: a missing one leaves a calm line, never a blank.
+const MEMBER_TYPES = {elder:"Elder", adult:"Adult", teen:"Teen", child:"Child", caregiver:"Caregiver", guest:"Guest"};
+const LAYERS = ["network","phone","calls","messages","browser","computer","money","accounts","documents","people","devices","child_mode"];
+const LAYER_SHORT = {network:"Web filter", phone:"App", calls:"Calls", messages:"Messages", browser:"Browser", computer:"Computer", money:"Money",
+  accounts:"Accounts", documents:"Letters", people:"Person", devices:"Devices", child_mode:"Child mode"};
+// which layers apply per type, when the reply gives counts instead of lists (the contract's rule of thumb)
+const APPLIES = {child:["network","phone","messages","people","devices","child_mode"], guest:["network","devices"]};
+const str = v => v == null ? "" : String(v).trim();
+const num = v => (typeof v === "number" && isFinite(v)) ? v : (Number(v) || 0);
+const maps = v => Array.isArray(v) ? v.filter(x => x && typeof x === "object") : [];
+function clockOf(ts) {
+  const n = typeof ts === "number" ? (ts > 1e12 ? ts / 1000 : ts) : (ts ? Date.parse(ts) / 1000 : NaN);
+  if (!n || isNaN(n)) return "";
+  const d = new Date(n * 1000), hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  return d.toDateString() === new Date().toDateString() ? hm : d.toLocaleDateString([], {month:"short", day:"numeric"}) + ", " + hm;
+}
+function renderCertificate(c) {
+  const box = document.getElementById("cert"), state = document.getElementById("cert-state"), detail = document.getElementById("cert-detail");
+  if (!c) { box.dataset.v = "unknown"; state.textContent = "Certificate not available"; detail.textContent = "The home PC did not answer. Nothing here is assumed."; return; }
+  const certified = str(c.verdict).toUpperCase() === "CERTIFIED", checks = maps(c.checks), failing = maps(c.failing);
+  box.dataset.v = certified ? "certified" : "incomplete";
+  if (certified) {
+    const n = checks.length || 6, when = clockOf(c.checked_at), seal = str(c.seal);
+    state.textContent = "Protected — checked " + n + " ways" + (when ? " at " + when : "") + (seal ? ", seal " + seal.slice(0, 6) : "");
+    detail.textContent = "Every check passed." + (seal ? " Full seal " + seal + ": anyone can recompute it from the card." : "");
+  } else {
+    const f = failing[0] || {};
+    state.textContent = "Not fully protected";
+    detail.textContent = str(f.fix) || str(f.why) || "One of the checks did not pass. See which below.";
+  }
+  document.getElementById("cert-checks").innerHTML = checks.length ? checks.map(k => `<li><span class="mark ${k.ok === true ? "ok" : "bad"}" aria-label="${k.ok === true ? "passed" : "did not pass"}">${k.ok === true ? "✓" : "!"}</span>
+    <span><b>${esc(str(k.id) ? str(k.id) + " · " : "")}${esc(str(k.name) || "Check")}</b>${str(k.detail) ? `<br><span class="small">${esc(k.detail)}</span>` : ""}</span></li>`).join("")
+    + failing.slice(1).map(f => `<li><span class="mark bad" aria-hidden="true">!</span><span><b>${esc(str(f.fix) || str(f.why))}</b></span></li>`).join("")
+    : `<li><span class="small">The home PC has not run its checks yet.</span></li>`;
+}
+function layerState(m, layer) {
+  const covered = Array.isArray(m.covered) ? m.covered.map(String) : null, applicable = Array.isArray(m.applicable) ? m.applicable.map(String) : null;
+  const gaps = maps(m.gaps).map(g => str(g.layer));
+  const applies = applicable ? applicable.includes(layer) : (APPLIES[str(m.type)] || LAYERS.filter(l => l !== "child_mode")).includes(layer);
+  if (!applies) return "na";
+  if (gaps.includes(layer)) return "gap";
+  if (covered) return covered.includes(layer) ? "ok" : "gap";
+  return "ok";
+}
+function percentOf(m) {
+  if (typeof m.percent === "number") return Math.max(0, Math.min(100, Math.round(m.percent)));
+  const c = Array.isArray(m.covered) ? m.covered.length : num(m.covered), a = Array.isArray(m.applicable) ? m.applicable.length : num(m.applicable);
+  return a > 0 ? Math.round(100 * c / a) : 0;
+}
+function renderCoverage(c) {
+  const box = document.getElementById("coverage"), members = maps(c && c.coverage && c.coverage.members);
+  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No members yet. Set each person's type in the Security Center app (Circle).</p>`; return; }
+  const cols = LAYERS.filter(l => members.some(m => layerState(m, l) !== "na"));
+  const cell = {ok:"✓", gap:"–", na:"n/a"}, title = {ok:"in place", gap:"missing", na:"does not apply"};
+  box.innerHTML = `<p class="small" style="margin-top:0">✓ in place · – missing · n/a does not apply to that person</p><div class="matrix-wrap"><table class="matrix"><thead><tr><th>Who</th>${cols.map(l => `<th scope="col">${esc(LAYER_SHORT[l] || l)}</th>`).join("")}<th scope="col">Covered</th></tr></thead><tbody>`
+    + members.map(m => `<tr><th scope="row">${esc(str(m.label) || str(m.device))}${str(m.type) ? `<br><span class="small">${esc(MEMBER_TYPES[str(m.type)] || m.type)}</span>` : ""}</th>`
+      + cols.map(l => { const st = layerState(m, l); return `<td class="${st}" title="${esc(LAYER_SHORT[l] || l)}: ${title[st]}">${cell[st]}</td>`; }).join("")
+      + `<td><b>${percentOf(m)}%</b></td></tr>`).join("") + `</tbody></table></div>`
+    + members.flatMap(m => maps(m.gaps).map(g => `<p class="small" style="margin:.4rem 0 0">→ ${esc(str(g.text) || (str(m.label) + ": " + (LAYER_SHORT[str(g.layer)] || g.layer)))}</p>`)).join("");
+}
+function renderDrill(c) {
+  const d = c && c.drill && typeof c.drill === "object" && Object.keys(c.drill).length ? c.drill : null, box = document.getElementById("drill");
+  box.innerHTML = d ? `<p style="margin:0;color:${d.pass === true ? "var(--safe)" : "var(--warn)"}"><b>${d.pass === true ? "Every planted scam was caught" : "A planted scam was missed"}</b></p>
+    <p class="small" style="margin:.3rem 0 0">Planted ${num(d.planted)}, found ${num(d.found)}${num(d.cured) ? ", " + num(d.cured) + " caught on the second try" : ""}${clockOf(d.ts) ? " · ran " + esc(clockOf(d.ts)) : ""}. Every day the home PC plants a few obviously fake scams through the real checks and scores what they caught. Nothing fake ever reaches a person.</p>`
+    : `<p class="empty" style="margin:0">No drill has run yet. Every day the home PC plants a few obviously fake scams and checks that each one is caught.</p>`;
+}
+function renderCourts(c, ledger) {
+  const box = document.getElementById("courts"), court = (c && c.court && typeof c.court === "object") ? c.court : {};
+  const rows = maps(ledger && ledger.ledger), counts = (ledger && ledger.counts && typeof ledger.counts === "object") ? ledger.counts : {};
+  const n = k => { for (const key of [k, k.toUpperCase()]) if (typeof counts[key] === "number") return counts[key]; if (typeof court[k] === "number") return court[k]; return rows.filter(r => str(r.verdict).toUpperCase() === k.toUpperCase()).length; };
+  const refuted = rows.filter(r => str(r.verdict).toUpperCase() === "REFUTED").slice(0, 20);
+  box.innerHTML = `<p class="small" style="margin-top:0">Every serious alert goes to a separate judge who tries to disprove it before it reaches anyone. A refuted claim is never pushed; it stays here as the credibility record.</p>
+    <div class="counts"><span class="v"><b>${n("verified")}</b>verified</span><span class="c"><b>${n("conditional")}</b>possible (pushed softly)</span><span><b>${n("refuted")}</b>refuted (not pushed)</span></div>`
+    + (refuted.length ? `<p class="small" style="margin:.9rem 0 0"><b>Refuted</b></p>` + refuted.map(r => `<div class="event"><b>${esc(str(r.claim) || str(r.category) || "Claim")}</b>
+      <span class="small">${esc(str(r.basis) || "no basis recorded")}${str(r.category) ? " · " + esc(r.category) : ""}${r.ts ? " · " + esc(stamp(r.ts)) : ""}</span></div>`).join("")
+      : (ledger ? `<p class="small" style="margin:.6rem 0 0">Nothing has been refuted.</p>` : ""));
+}
+async function renderAssurance(f) {
+  let c = (f && f.assurance && typeof f.assurance === "object") ? f.assurance : null;
+  if (!c || !c.verdict) { try { c = await api("/api/f/assurance/card"); } catch { c = c && c.verdict ? c : null; } }
+  renderCertificate(c); renderCoverage(c); renderDrill(c);
+  let ledger = null;
+  try { ledger = await api("/api/f/assurance/court"); } catch { ledger = null; }
+  renderCourts(c, ledger);
+}
+
 async function load() {
   try {
     const f = await api("/api/f/family");
@@ -195,6 +311,7 @@ async function load() {
     document.getElementById("sw-state").textContent = (f.safe_word && f.safe_word.set)
       ? "A safe word is set. Saving a new one replaces it." : "No safe word yet. Set one so callers can prove they're family.";
     renderComputers(f); renderDevices(f); renderSeason(f);
+    renderAssurance(f);
 
     const a = await api("/api/f/anomalies");
     const u = document.getElementById("unusual");
@@ -204,6 +321,7 @@ async function load() {
       : `<p class="empty" style="margin:0">Nothing out of the ordinary in the last 30 days.</p>`;
   } catch (e) {
     document.getElementById("people").innerHTML = `<p>${esc(e.message)}</p>`;
+    renderAssurance(null);                                             // the certificate has its own endpoint
   }
   try {
     const s = await api("/api/f/ai/status");

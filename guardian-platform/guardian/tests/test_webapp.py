@@ -48,6 +48,9 @@ AREA_ROUTES = [
     ("GET", "/api/f/pay/status"),
     ("GET", "/api/f/account/health"), ("POST", "/api/f/account/checklist"),
     ("GET", "/api/f/devices"), ("POST", "/api/f/devices/{ip}/label"), ("POST", "/api/f/devices/{ip}/quarantine"),
+    # Part 2: assurance (certificate, member profiles, courts, drill)
+    ("GET", "/api/f/assurance/card"), ("GET", "/api/f/assurance/court"), ("POST", "/api/f/assurance/drill"),
+    ("GET", "/api/f/members"), ("POST", "/api/f/members/{device}/profile"), ("POST", "/api/f/members/flags"),
 ]
 
 
@@ -140,6 +143,12 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/account/checklist": ("POST", "/api/f/account/checklist"),
     "/api/f/devices": ("GET", "/api/f/devices"),                               # area 1
     "/api/f/devices/": ("POST", "/api/f/devices/192.168.1.40/label"),         # also .../quarantine (admin)
+    # Part 2: assurance. "Protected" is the node's measurement; the page only repeats it.
+    "/api/f/assurance/card": ("GET", "/api/f/assurance/card"),                 # certificate: verdict, checks, coverage, drill, courts
+    "/api/f/assurance/court": ("GET", "/api/f/assurance/court"),               # admin cookie: the court ledger (probe for the drill button)
+    "/api/f/assurance/drill": ("POST", "/api/f/assurance/drill"),              # admin cookie: run a drill now
+    "/api/f/members": ("GET", "/api/f/members"),                               # member profiles (type per device)
+    "/api/f/members/": ("POST", "/api/f/members/moms-phone/profile"),          # set a member's type
 }
 
 

@@ -33,4 +33,10 @@ class PhoneGuard {
   static Future<void> accessibilityCheck() async {
     try { await _ch.invokeMethod('accessibilityCheck'); } catch (_) {}
   }
+
+  /// Whether the accessibility watch is running on this phone. Android runs it on every resume and from the
+  /// notification listener with no switch to turn off, so it is on wherever the native side answers at all.
+  static Future<bool> accessibilityWatchOn() async {
+    try { await _ch.invokeMethod('accessibilityCheck'); return true; } catch (_) { return false; }
+  }
 }

@@ -229,6 +229,17 @@ class Api {
   Future<Map<String, dynamic>> devices() => _get('/api/f/devices');
   Future<Map<String, dynamic>> labelDevice(String ip, String label) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/label', {'label': label});
 
+  // ---- Assurance (Part 2): "Protected" is a measurement the node makes, never a claim the phone assumes.
+  /// The protection certificate: verdict CERTIFIED or PROCESS-COMPLETE, the six checks, coverage per member, the
+  /// last drill and the court counts. Only this reply may turn the Home card green.
+  Future<Map<String, dynamic>> assuranceCard() => _get('/api/f/assurance/card');
+  /// Everyone in the household with their type (elder, adult, teen, child, caregiver, guest).
+  Future<Map<String, dynamic>> members() => _get('/api/f/members');
+  Future<Map<String, dynamic>> setMemberProfile(String device, String type, {String? label}) =>
+      _post('/api/f/members/${Uri.encodeComponent(device)}/profile', {'type': type, if (label != null && label.isNotEmpty) 'label': label});
+  /// What this phone has switched on, sent on every launch so the node can measure the "calls" and "messages" layers.
+  Future<Map<String, dynamic>> postFlags(Map<String, bool> flags) => _post('/api/f/members/flags', {'flags': flags});
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// A bare request with the bearer header, for streamed downloads.

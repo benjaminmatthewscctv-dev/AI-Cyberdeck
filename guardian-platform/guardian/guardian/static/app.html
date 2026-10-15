@@ -92,6 +92,21 @@
   .inline { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .inline input { flex: 1 1 auto; } .inline button { flex: 0 0 auto; }
   .tight { margin-top: 6px; }
+  /* protection certificate (assurance) */
+  .bar { height: 8px; border-radius: 6px; background: var(--chip); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  .bar.warn i { background: var(--warn); } .bar.bad i { background: var(--bad); }
+  .cert-check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+  .cert-check:first-child { border-top: 0; }
+  .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 700; }
+  .mark.ok { background: var(--ok); } .mark.bad { background: var(--warn); }
+  .gap { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; font-size: 15px; }
+  .gap button { flex: none; padding: 4px 10px; font-size: 13px; }
+  .counts { display: flex; gap: 10px; margin-top: 8px; }
+  .counts div { flex: 1; text-align: center; background: var(--chip); border-radius: 12px; padding: 8px 4px; }
+  .counts b { display: block; font-size: 22px; }
+  .counts span { font-size: 13px; color: var(--muted); }
+  .member-type { width: auto; padding: 6px 10px; font-size: 14px; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -121,6 +136,14 @@
 
 <!-- home -->
 <main id="v-home" class="hidden">
+  <div class="card" id="cert-card">
+    <div class="status" id="cert-status"><div class="dot" style="background:var(--muted)">…</div><div><b>Checking the certificate…</b><span class="muted small">The home PC measures protection; this page never assumes it.</span></div></div>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="cert-more" aria-expanded="false" aria-controls="cert-details">See the six checks</button>
+      <button class="ghost hidden" id="cert-drill">Run a drill now</button>
+    </div>
+    <div id="cert-details" class="hidden" aria-live="polite"></div>
+  </div>
   <div class="card status" id="home-status"></div>
   <div class="card">
     <h2>This week</h2>
@@ -521,6 +544,7 @@
 
   // ---------------------------------------------------------------- home
   async function loadHome() {
+    loadCertificate();                                                 // the assurance layer's own measurement
     let d;
     try { d = await api("/api/circle/dashboard"); } catch (e) { $("home-status").replaceChildren(el("div", {}, e.message)); return; }
     const t = d.totals || {};
@@ -747,6 +771,134 @@
     } finally { $("doc-go").disabled = false; }
   });
 
+  // ---------------------------------------------------------------- protection certificate (assurance, Part 2)
+  // "Protected" is a measurement the node makes from its own receipts: six checks, a daily drill that plants fake
+  // scams, and a court that tries to disprove every serious alert. The page shows green ONLY when the reply says
+  // CERTIFIED; nothing here is assumed from local state. Every key of the reply is optional.
+  const MEMBER_TYPES = { elder: "Elder", adult: "Adult", teen: "Teen", child: "Child", caregiver: "Caregiver", guest: "Guest" };
+  const LAYER_WORDS = { network: "Scam sites filtered", phone: "App linked and seen", calls: "Call screening", messages: "Message checking",
+    browser: "Browser extension", computer: "Computer sentinel", money: "Payment pause and safe word", accounts: "Account health",
+    documents: "Letters and payees", people: "A trusted person", devices: "Home devices watched", child_mode: "Child mode" };
+  const CHECK_WORDS = { C1: "Every protection surface reported", C2: "Every member covered", C3: "The daily drill found every planted scam",
+    C4: "Every serious alert was checked by the court", C5: "The background workers are running", C6: "The daily backup is fresh" };
+  const str = v => v == null ? "" : String(v).trim();
+  const num = v => (typeof v === "number" && isFinite(v)) ? v : (Number(v) || 0);
+  const maps = v => Array.isArray(v) ? v.filter(x => x && typeof x === "object") : [];
+  function clockOf(ts) {
+    const n = typeof ts === "number" ? (ts > 1e12 ? ts / 1000 : ts) : (ts ? Date.parse(ts) / 1000 : NaN);
+    if (!n || isNaN(n)) return "";
+    const d = new Date(n * 1000), now = new Date();
+    const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    if (d.toDateString() === now.toDateString()) return hm;
+    return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + hm;
+  }
+  // The same words as the phone: [class, mark, title, detail, certified]
+  function certWords(c) {
+    if (!c) return ["none", "…", "Checking the certificate…", "The home PC measures protection; this page never assumes it.", false];
+    if (str(c.verdict).toUpperCase() === "CERTIFIED") {
+      const n = Array.isArray(c.checks) && c.checks.length ? c.checks.length : 6;
+      const when = clockOf(c.checked_at), seal = str(c.seal);
+      return ["ok", "✓", "Protected — checked " + n + " ways" + (when ? " at " + when : "") + (seal ? ", seal " + seal.slice(0, 6) : ""), "", true];
+    }
+    const f = maps(c.failing)[0] || {};
+    return ["warn", "!", "Not fully protected", str(f.fix) || str(f.why) || "One of the checks did not pass. Open the six checks to see which.", false];
+  }
+  function coveragePercent(m) {
+    if (typeof m.percent === "number") return Math.max(0, Math.min(100, Math.round(m.percent)));
+    const c = Array.isArray(m.covered) ? m.covered.length : num(m.covered), a = Array.isArray(m.applicable) ? m.applicable.length : num(m.applicable);
+    return a > 0 ? Math.max(0, Math.min(100, Math.round(100 * c / a))) : 0;
+  }
+  function coverageBar(m) {
+    const p = coveragePercent(m), cls = p >= 100 ? "" : p >= 50 ? "warn" : "bad";
+    return el("div", {}, el("div", { class: "bar " + cls, role: "img", "aria-label": p + "% covered" }, el("i", { style: "width:" + p + "%" })),
+      el("div", { class: "small muted" }, p + "% covered"));
+  }
+  // A gap's next action: the page's own tabs, when the named screen lives here.
+  function gapTarget(screen) {
+    const s = str(screen).toLowerCase();
+    if (!s) return null;
+    if (/circle|people|verifier|invite|member/.test(s)) return "circle";
+    if (/account|payee|document|letter|check|computer|sentinel|device|network|money|pay|safe|protect|kid|child/.test(s)) return "protect";
+    if (/link|browser|extension|message|photo|image/.test(s)) return "check";
+    return null;
+  }
+  let cert = null, certOpen = false, certAdmin = null;
+  async function loadCertificate() {
+    const st = $("cert-status");
+    try { cert = await api("/api/f/assurance/card"); }
+    catch (e) {
+      cert = null;
+      st.replaceChildren(el("div", { class: "dot", style: "background:var(--muted)" }, "?"), el("div", {}, el("b", {}, "Certificate not available"), el("span", { class: "muted small" }, e.message)));
+      $("cert-details").replaceChildren();
+      return;
+    }
+    const [cls, mark, title, detail] = certWords(cert);
+    st.replaceChildren(el("div", { class: "dot " + (cls === "none" ? "" : cls), style: cls === "none" ? "background:var(--muted)" : "" }, mark),
+      el("div", {}, el("b", {}, title), detail ? el("span", { class: "muted small" }, detail) : null));
+    if (certOpen) renderCertDetails();
+    if (certAdmin === null) {                                          // once: is this browser also signed in as admin?
+      try { await adminApi("/api/f/assurance/court"); certAdmin = true; } catch (e) { certAdmin = false; }
+    }
+    $("cert-drill").classList.toggle("hidden", !certAdmin);
+  }
+  const h2 = text => el("h2", { style: "font-size:16px;margin-top:14px" }, text);
+  function renderCertDetails() {
+    const box = $("cert-details");
+    if (!cert) { box.replaceChildren(el("p", { class: "muted small" }, "Nothing to show until the home PC answers.")); return; }
+    const checks = maps(cert.checks), failing = maps(cert.failing), members = maps(cert.coverage && cert.coverage.members);
+    const drill = (cert.drill && typeof cert.drill === "object") ? cert.drill : null, court = (cert.court && typeof cert.court === "object") ? cert.court : {};
+    const kids = [];
+    kids.push(el("p", { class: "muted small", style: "margin:10px 0 0" }, "This is a measurement, not a promise: the home PC checks its own receipts six ways, plants fake scams every day to see that they are caught, and asks a separate judge to disprove every serious alert." + (str(cert.seal) ? " Seal " + str(cert.seal) + "." : "")));
+    if (failing.length) {
+      kids.push(h2("What to do next"));
+      kids.push(...failing.map(f => el("div", { class: "gap" }, el("span", { class: "mark bad", "aria-hidden": "true" }, "!"),
+        el("span", {}, el("b", {}, str(f.fix) || str(f.why)), str(f.fix) && str(f.why) ? el("div", { class: "muted small" }, str(f.why)) : null))));
+    }
+    kids.push(h2("The six checks"));
+    kids.push(checks.length ? el("div", {}, ...checks.map(c => el("div", { class: "cert-check" },
+      el("span", { class: "mark " + (c.ok === true ? "ok" : "bad"), "aria-label": c.ok === true ? "passed" : "did not pass" }, c.ok === true ? "✓" : "!"),
+      el("div", {}, el("b", {}, (str(c.id) ? str(c.id) + " · " : "") + (str(c.name) || CHECK_WORDS[str(c.id)] || "Check")), str(c.detail) ? el("div", { class: "muted small" }, str(c.detail)) : null))))
+      : el("p", { class: "muted small" }, "The home PC has not run its checks yet."));
+    kids.push(h2("Who is covered"));
+    kids.push(members.length ? el("div", {}, ...members.map(m => el("div", { style: "margin-top:10px" },
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, str(m.label) || str(m.device)), str(m.type) ? el("span", { class: "chip" }, MEMBER_TYPES[str(m.type)] || str(m.type)) : null),
+      coverageBar(m),
+      ...maps(m.gaps).map(g => {
+        const target = gapTarget(g.screen);
+        return el("div", { class: "gap" }, el("span", { "aria-hidden": "true" }, "→"), el("span", { style: "flex:1 1 auto" }, str(g.text) || LAYER_WORDS[str(g.layer)] || str(g.layer)),
+          target ? el("button", { class: "ghost", onclick: () => show(target) }, "Open") : null);
+      }))))
+      : el("p", { class: "muted small" }, "No members yet. Set each person's type in Circle."));
+    kids.push(h2("Daily drill"));
+    kids.push(drill ? el("div", {}, el("b", { style: drill.pass === true ? "color:var(--ok)" : "color:var(--warn)" }, drill.pass === true ? "Every planted scam was caught" : "A planted scam was missed"),
+      el("div", { class: "muted small" }, "Planted " + num(drill.planted) + ", found " + num(drill.found) + (num(drill.cured) ? ", " + num(drill.cured) + " caught on the second try" : "") + (clockOf(drill.ts) ? " · ran " + clockOf(drill.ts) : "")))
+      : el("p", { class: "muted small" }, "No drill has run yet. Every day the home PC plants a few obviously fake scams and checks that each one is caught. Nothing fake ever reaches a person."));
+    kids.push(h2("Courts"));
+    kids.push(el("p", { class: "muted small", style: "margin:0" }, "Every serious alert goes to a separate judge who tries to disprove it before it reaches you."));
+    kids.push(el("div", { class: "counts" }, el("div", {}, el("b", { style: "color:var(--ok)" }, num(court.verified)), el("span", {}, "Verified")),
+      el("div", {}, el("b", { style: "color:var(--warn)" }, num(court.conditional)), el("span", {}, "Possible")),
+      el("div", {}, el("b", {}, num(court.refuted)), el("span", {}, "Refuted"))));
+    box.replaceChildren(...kids);
+  }
+  $("cert-more").addEventListener("click", () => {
+    certOpen = !certOpen;
+    $("cert-details").classList.toggle("hidden", !certOpen);
+    $("cert-more").setAttribute("aria-expanded", certOpen ? "true" : "false");
+    $("cert-more").textContent = certOpen ? "Hide the checks" : "See the six checks";
+    if (certOpen) renderCertDetails();
+  });
+  $("cert-drill").addEventListener("click", async () => {
+    $("cert-drill").disabled = true;
+    $("cert-drill").textContent = "Running the drill…";
+    try {
+      const r = await adminApi("/api/f/assurance/drill", { method: "POST", body: {} });
+      toast(r.pass === true ? "Drill passed: " + num(r.found) + " of " + num(r.planted) + " planted scams caught." : "Drill: " + num(r.found) + " of " + num(r.planted) + " caught. " + (str(r.message) || "Something was missed; see the six checks."));
+      certOpen = true; $("cert-details").classList.remove("hidden"); $("cert-more").setAttribute("aria-expanded", "true"); $("cert-more").textContent = "Hide the checks";
+      await loadCertificate();
+    } catch (e) { toast(e.message); if (e.status === 401 || e.status === 403) { certAdmin = false; $("cert-drill").classList.add("hidden"); } }
+    finally { $("cert-drill").disabled = false; $("cert-drill").textContent = "Run a drill now"; }
+  });
+
   // ---------------------------------------------------------------- circle
   async function loadCircle() {
     try { circle = await api("/api/circle"); } catch (e) { $("circle-requests").replaceChildren(el("li", {}, e.message)); return; }
@@ -763,10 +915,37 @@
     const reqs = circle.requests || [];
     $("circle-requests").replaceChildren(...(reqs.length ? reqs.slice(0, 20).map(requestItem) : [el("li", { class: "muted" }, "No questions yet.")]));
     const members = circle.members || [];
-    $("circle-members").replaceChildren(...members.map(m => el("li", { class: "row" },
-      el("div", {}, el("div", {}, m.name + (m.you ? " (you)" : "")),
-        el("span", { class: "muted small" }, (m.role === "verifier" ? "Verifier" : "Protected") + (m.last_seen ? " · seen " + ago(m.last_seen) : ""))),
-      me.role === "owner" && !m.you ? el("button", { class: "ghost", style: "flex:0 0 auto", onclick: () => removeMember(m) }, "Remove") : null)));
+    // Member types and coverage come from the assurance layer; a node without it leaves the list as it was.
+    let profiles = [], coverage = [];
+    try { profiles = maps((await api("/api/f/members")).members); } catch (e) {}
+    try { coverage = maps(((await api("/api/f/assurance/card")).coverage || {}).members); } catch (e) {}
+    const profileFor = name => profiles.find(p => p.device === name || p.label === name) || null;
+    const coverFor = key => coverage.find(c => c.device === key || c.label === key) || null;
+    const canSet = me.role === "owner";
+    const extras = (device, p) => {
+      const cov = coverFor(device);
+      if (!p && !cov) return null;
+      const type = p ? str(p.type) : "";
+      const picker = canSet ? el("select", { class: "member-type", "aria-label": "Who uses " + device, onchange: ev => setMemberType(device, ev.target.value) },
+          el("option", Object.assign({ value: "" }, type ? {} : { selected: "selected" }), "Who is this?"),
+          ...Object.entries(MEMBER_TYPES).map(([k, v]) => el("option", Object.assign({ value: k }, k === type ? { selected: "selected" } : {}), v)))
+        : el("span", { class: "chip" }, MEMBER_TYPES[type] || "Type not set");
+      return el("div", { style: "width:100%" }, picker, cov ? coverageBar(cov) : null);
+    };
+    const rows = members.map(m => {
+      const p = profileFor(m.name), device = p ? str(p.device) : m.name;
+      return el("li", {}, el("div", { class: "row" },
+        el("div", { style: "flex:1 1 auto" }, el("div", {}, m.name + (m.you ? " (you)" : "")),
+          el("span", { class: "muted small" }, (m.role === "verifier" ? "Verifier" : "Protected") + (m.last_seen ? " · seen " + ago(m.last_seen) : ""))),
+        me.role === "owner" && !m.you ? el("button", { class: "ghost", style: "flex:0 0 auto", onclick: () => removeMember(m) }, "Remove") : null),
+        extras(device, p));
+    });
+    // linked phones and devices the circle list does not show (another family phone, a smart TV)
+    for (const p of profiles.filter(p => !members.some(m => m.name === p.device || m.name === p.label))) {
+      rows.push(el("li", {}, el("div", {}, el("div", {}, str(p.label) || str(p.device)),
+        el("span", { class: "muted small" }, (p.role === "verifier" ? "Verifier" : "Linked device") + (p.last_seen ? " · seen " + ago(p.last_seen) : ""))), extras(str(p.device), p)));
+    }
+    $("circle-members").replaceChildren(...rows);
     $("circle-invite").classList.toggle("hidden", me.role !== "owner");
     updateBadge(reqs.filter(r => r.status === "open" && !r.from_you).length + (circle.holds_waiting || 0));
   }
@@ -795,6 +974,12 @@
   }
   async function decide(id, decision) {
     try { await api("/api/circle/holds/" + id, { method: "POST", body: { decision } }); toast(decision === "approve" ? "Allowed for a day." : "Kept blocked."); }
+    catch (e) { toast(e.message); }
+    loadCircle();
+  }
+  async function setMemberType(device, type) {
+    if (!type) return;
+    try { await api("/api/f/members/" + encodeURIComponent(device) + "/profile", { method: "POST", body: { type } }); toast((MEMBER_TYPES[type] || type) + " saved."); }
     catch (e) { toast(e.message); }
     loadCircle();
   }

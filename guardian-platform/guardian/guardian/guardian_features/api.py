@@ -59,7 +59,8 @@ WEB = Path(__file__).parent / "web"
 # The six protection areas (Oct 2026): quishing/screenshots (vision), documents & tax season (docs), remote-access
 # interrupt (computers), account takeover / SIM swap (accounts), kids gaming scams (kids), home devices (devices).
 # Each module owns its tables and routes: mount(router, deps) and an optional summary(store, household) for /api/f/family.
-AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "devices")
+# assurance (courts, canary drill, seal card) goes last: it reads the other areas' tables and must see them mounted.
+AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "devices", "assurance")
 
 
 async def _call(fn, *a, **k):
@@ -105,6 +106,14 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
                 log.exception("notify failed")
         else:
             log.info("notify %s [%s]%s %s", device, category, " (escalate)" if escalate else "", message)
+
+    # Every escalate=True push is tried by the assurance court first (VERIFIED as is, CONDITIONAL with "Possible: ",
+    # REFUTED recorded and not pushed). Without the assurance module, _notify is simply unchanged.
+    try:
+        from . import assurance as _assurance
+        _notify = _assurance.escalate_through_court(_notify, store, ai)
+    except ImportError:
+        pass
 
     async def _push_brief(region: str, body: str):
         for r in store.q("SELECT device FROM device_meta WHERE region=?", (region,)):

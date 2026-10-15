@@ -3,13 +3,17 @@
 //                       blocking for this phone; the notification listener starts watching store receipts)
 //   • KidCardScreen   — the calm card a child sees when a purchase alert fires ("this looks like a scam, here's why")
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'phone_guard.dart';
 import 'theme.dart';
 
+/// The kids profile is mirrored in prefs so the launch flags (assurance.dart) can report child mode without a round trip.
+const kChildModePref = 'child_mode';
+
 class ChildPhonePanel extends StatefulWidget {
-  final Api api;
-  const ChildPhonePanel({super.key, required this.api});
+  final Api api; final VoidCallback? onChanged;
+  const ChildPhonePanel({super.key, required this.api, this.onChanged});
   @override
   State<ChildPhonePanel> createState() => _ChildPhonePanelState();
 }
@@ -33,8 +37,13 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
       if (r['purchase_limit'] != null) limit.text = (r['purchase_limit'] as num).toStringAsFixed(0);
       if ((r['label'] ?? '').toString().isNotEmpty) label.text = r['label'].toString();
       err = null;
+      await _remember(child);
     } catch (e) { err = e.toString(); }
     if (mounted) setState(() => loaded = true);
+  }
+
+  static Future<void> _remember(bool on) async {
+    try { await (await SharedPreferences.getInstance()).setBool(kChildModePref, on); } catch (_) {}
   }
 
   Future<void> _save(bool on) async {
@@ -43,8 +52,10 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
     try {
       await widget.api.setKidsProfile(on, label: label.text.trim().isEmpty ? null : label.text.trim(), purchaseLimit: lim);
       await PhoneGuard.setChild(on, lim);
+      await _remember(on);
     } catch (e) { err = e.toString(); }
     if (mounted) setState(() => busy = false);
+    widget.onChanged?.call();
   }
 
   @override

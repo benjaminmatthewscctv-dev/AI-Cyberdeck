@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'admin_api.dart';
 import 'api.dart';
+import 'assurance.dart';
 import 'theme.dart';
 
 String _ago(dynamic ts) {
@@ -317,6 +318,7 @@ class _LogSectionState extends State<_LogSection> {
       const SizedBox(height: 8),
       if (busy) const LinearProgressIndicator(),
       if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      CourtsSection(admin: widget.admin, say: widget.say),
       SectionHeader('Detections (${events.length})'),
       if (events.isEmpty && !busy) Panel(child: Text('Nothing here yet.', style: t.bodyMedium)),
       for (final e in events.cast<Map<String, dynamic>>())

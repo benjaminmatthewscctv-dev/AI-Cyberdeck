@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'admin_tab.dart';
 import 'api.dart';
+import 'assurance.dart';
 import 'caller_id.dart';
 import 'calls.dart';
 import 'check.dart';
@@ -77,6 +78,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared, onSharedImage: _openSharedImage, onKidCard: _openKidCard);
       if (l.shared != null) { _openShared(l.shared!); } else if (l.sharedImage != null) { _openSharedImage(l.sharedImage!); }
       else if (l.kidCard) { _openKidCard(); } else if (l.message != null) { _openMessages(); }
+      _postFlags();                                               // every launch: what this phone has switched on
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
     // the circle is how a verifier hears about a risky call: keep it fresh while the app is in front
@@ -89,7 +91,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground) { calls.sync(); messages.sync(); circle.refresh(); }
+    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); }
+  }
+
+  /// Tell the node what is switched on here (call screening, message checking, SIM alerts, the accessibility
+  /// watch, child mode). The node measures the "calls" and "messages" layers from this; nothing is assumed.
+  Future<void> _postFlags() async {
+    if (!api.linked) await api.load();                               // launch order: prefs may still be loading
+    await postLaunchFlags(api, messages: messages, callerId: callerId);
   }
 
   /// A suspect call's notification was tapped: show the Calls tab and start transcribing that call.
@@ -203,7 +212,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         CircleTab(api: api, model: circle, onJoin: _joinFromCircle),
         SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
             onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
-            onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); }),
+            onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); _postFlags(); },
+            onFlagsChanged: _postFlags),
         AdminTab(api: api),
       ];
       return Scaffold(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'api.dart';
+import 'assurance.dart';
 import 'theme.dart';
 
 /// What the node knows about the trusted circle and the week's numbers, kept fresh for every tab.
@@ -31,6 +32,11 @@ class CircleModel extends ChangeNotifier {
   List<Map<String, dynamic>> get alerts => toAnswer.where((r) => r['alert'] == true).toList();
   int get attention => toAnswer.length + holds.length;
 
+  /// Member profiles (type per device) and the certificate's coverage per member, from the assurance layer.
+  /// Both are optional extras: a node without them leaves the circle exactly as it was.
+  List<Map<String, dynamic>> profiles = [];
+  List<Map<String, dynamic>> coverage = [];
+
   Future<void> refresh() async {
     if (!api.linked || loading) return;
     loading = true;
@@ -40,11 +46,30 @@ class CircleModel extends ChangeNotifier {
     } catch (e) {
       error = e.toString();
     }
+    try { profiles = ((await api.members())['members'] as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList(); } catch (_) {}
+    try {
+      final c = await api.assuranceCard();
+      coverage = (((c['coverage'] as Map?)?['members']) as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    } catch (_) {}
     loading = false;
     notifyListeners();
   }
 
-  void clear() { dash = null; view = null; error = null; notifyListeners(); }
+  /// The profile for a circle member: the device key or label matches the circle name.
+  Map<String, dynamic>? profileFor(Map<String, dynamic> m) {
+    final name = (m['name'] ?? '').toString();
+    for (final p in profiles) { if (p['device'] == name || p['label'] == name) return p; }
+    return null;
+  }
+  Map<String, dynamic>? coverageFor(String device) {
+    for (final c in coverage) { if (c['device'] == device || c['label'] == device) return c; }
+    return null;
+  }
+  /// Profiles that match no circle member (another linked phone, a smart TV): listed after the circle.
+  List<Map<String, dynamic>> get extraProfiles =>
+      profiles.where((p) => !members.any((m) => m['name'] == p['device'] || m['name'] == p['label'])).toList();
+
+  void clear() { dash = null; view = null; error = null; profiles = []; coverage = []; notifyListeners(); }
 }
 
 const _kinds = {'call': ('A phone call', Icons.phone_in_talk_outlined), 'site': ('A website or link', Icons.language),
@@ -131,21 +156,34 @@ class CircleTab extends StatelessWidget {
             style: t.bodyLarge?.copyWith(color: cs.onPrimaryContainer))),
       ]))),
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-        for (final m in model.members) ListTile(
-          leading: CircleAvatar(backgroundColor: (m['role'] == 'verifier' ? cs.tertiaryContainer : cs.primaryContainer),
-              child: Text(_initials(m['name'] as String), style: TextStyle(fontWeight: FontWeight.w700,
-                  color: m['role'] == 'verifier' ? cs.onTertiaryContainer : cs.onPrimaryContainer))),
-          title: Text('${m['name']}${m['you'] == true ? ' (this phone)' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text('${m['role'] == 'verifier' ? 'Verifier' : 'Protected phone'} · seen ${timeAgo(m['last_seen'] as num?)}'),
-          trailing: !model.isVerifier && m['you'] != true ? IconButton(icon: const Icon(Icons.person_remove_outlined), tooltip: 'Remove',
-              onPressed: () async {
-                final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-                  title: Text('Remove ${m['name']}?'),
-                  content: const Text('Their phone is unlinked at once and can no longer see or answer anything.'),
-                  actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove'))]));
-                if (ok == true && context.mounted) await _run(context, () => api.circleRemove((m['id'] as num).toInt()), 'Removed');
-              }) : null),
+        for (final m in model.members) Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: CircleAvatar(backgroundColor: (m['role'] == 'verifier' ? cs.tertiaryContainer : cs.primaryContainer),
+                child: Text(_initials(m['name'] as String), style: TextStyle(fontWeight: FontWeight.w700,
+                    color: m['role'] == 'verifier' ? cs.onTertiaryContainer : cs.onPrimaryContainer))),
+            title: Text('${m['name']}${m['you'] == true ? ' (this phone)' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${m['role'] == 'verifier' ? 'Verifier' : 'Protected phone'} · seen ${timeAgo(m['last_seen'] as num?)}'),
+            trailing: !model.isVerifier && m['you'] != true ? IconButton(icon: const Icon(Icons.person_remove_outlined), tooltip: 'Remove',
+                onPressed: () async {
+                  final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+                    title: Text('Remove ${m['name']}?'),
+                    content: const Text('Their phone is unlinked at once and can no longer see or answer anything.'),
+                    actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove'))]));
+                  if (ok == true && context.mounted) await _run(context, () => api.circleRemove((m['id'] as num).toInt()), 'Removed');
+                }) : null),
+          _MemberExtras(model: model, device: (model.profileFor(m)?['device'] ?? m['name']).toString(), profile: model.profileFor(m),
+              onPick: (type) => _run(context, () => api.setMemberProfile((model.profileFor(m)?['device'] ?? m['name']).toString(), type), 'Saved')),
+        ]),
+        // linked phones and devices the circle list does not show (another family phone, a smart TV)
+        for (final p in model.extraProfiles) Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: CircleAvatar(backgroundColor: cs.surfaceContainerHighest, child: Icon(p['type'] == 'guest' ? Icons.tv_outlined : Icons.smartphone_outlined, color: cs.onSurfaceVariant)),
+            title: Text((p['label'] ?? p['device'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${p['role'] == 'verifier' ? 'Verifier' : 'Linked device'} · seen ${timeAgo(p['last_seen'] as num?)}')),
+          _MemberExtras(model: model, device: (p['device'] ?? '').toString(), profile: p,
+              onPick: (type) => _run(context, () => api.setMemberProfile((p['device'] ?? '').toString(), type), 'Saved')),
+        ]),
       ])),
 
       if (answeredByMe.isNotEmpty) const SectionHeader('Answered'),
@@ -193,6 +231,23 @@ class CircleTab extends StatelessWidget {
       if (context.mounted) _say(context, e.toString());
     }
     await model.refresh();
+  }
+}
+
+/// Under each person: the type chip (elder, adult, teen, child, caregiver, guest) and how much of their
+/// protection umbrella is in place, from the node's certificate.
+class _MemberExtras extends StatelessWidget {
+  final CircleModel model; final String device; final Map<String, dynamic>? profile; final void Function(String type) onPick;
+  const _MemberExtras({required this.model, required this.device, required this.profile, required this.onPick});
+  @override
+  Widget build(BuildContext context) {
+    final cov = model.coverageFor(device);
+    if (profile == null && cov == null) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Row(children: [
+      MemberTypeChip(type: profile?['type']?.toString(), onPick: model.isVerifier ? null : onPick),
+      const SizedBox(width: 12),
+      Expanded(child: cov != null ? CoverageBar(member: cov) : const SizedBox.shrink()),
+    ]));
   }
 }
 

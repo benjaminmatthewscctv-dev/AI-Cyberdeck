@@ -281,6 +281,10 @@ async def start_dns(handler: DNSHandler, bind: str, port: int):
     tcp = await asyncio.start_server(lambda r, w: _tcp_client(handler, r, w), bind, port)
     log.info("DNS listening on %s:%d (UDP+TCP)", bind, port)
     live = {"udp": udp, "tcp": tcp}
+    # which listeners are answering right now, for the protection certificate (assurance C1): True after a bind
+    # or a passed probe, False while a listener is missing probes or cannot be bound again
+    listeners = handler.__dict__.setdefault("listeners", {})
+    listeners[f"{bind}:{port}"] = True
 
     async def rebind():
         """A listener bound to one address dies silently when that interface drops and comes back (the home
@@ -305,13 +309,16 @@ async def start_dns(handler: DNSHandler, bind: str, port: int):
                 continue
             if await probe_listener(bind, port):
                 strikes = 0
+                listeners[f"{bind}:{port}"] = True
                 continue
             strikes += 1
+            listeners[f"{bind}:{port}"] = strikes < PROBE_STRIKES
             if strikes < PROBE_STRIKES:
                 continue
             try:
                 await rebind()
                 strikes = 0
+                listeners[f"{bind}:{port}"] = True
             except OSError as exc:
                 log.warning("DNS listener on %s:%d is not answering and cannot bind yet: %s", bind, port, exc)
 

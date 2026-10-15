@@ -142,11 +142,30 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
         """Feature-layer ids (token hashes) of every linked phone, for parent-wide alerts."""
         return [r[0] for r in _conn.execute("SELECT token_hash FROM api_devices WHERE revoked=0 AND kind='phone'").fetchall()]
 
+    def roles_of(household: str) -> dict:
+        """Feature-layer id -> circle role, for default member types and the 'people' coverage layer."""
+        rows = _conn.execute("SELECT d.token_hash, COALESCE(m.role, 'owner') FROM api_devices d LEFT JOIN circle_members m "
+                             "ON m.token_hash=d.token_hash WHERE d.revoked=0 AND d.kind='phone'").fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def linked_devices(household: str) -> list[dict]:
+        """Every linked phone, extension and desktop agent with when it last called in (the certificate's C1)."""
+        rows = _conn.execute("SELECT token_hash, kind, name, last_seen FROM api_devices WHERE revoked=0").fetchall()
+        return [{"device": r[0], "kind": r[1], "name": r[2], "last_seen": r[3]} for r in rows]
+
+    def dns_status() -> dict:
+        """How many DNS listeners are up right now (main.py parks the handler on app.state after start-up)."""
+        h = getattr(app.state, "dns_handler", None)
+        live = getattr(h, "listeners", None) if h is not None else None
+        return {"bound": sum(1 for ok in live.values() if ok) if live is not None else None,
+                "expected": len([b for b in str(getattr(s, "dns_bind", "")).split(",") if b.strip()])}
+
     features = mount_features(
         app, require_auth=require_auth, device_auth=device_auth,
         check_site=check_site, lookup_caller=_callers.lookup, notify=features_notify,
         db_path=os.path.join(str(s.data_dir), "features.db"), ai=AINode(),
-        extra_deps={"contact_of": contact_of, "household_devices": household_devices,
+        extra_deps={"contact_of": contact_of, "household_devices": household_devices, "roles_of": roles_of,
+                    "linked_devices": linked_devices, "dns_status": dns_status,
                     "categories": getattr(app.state, "categories", None), "settings": s})
     app.state.features = features
 
