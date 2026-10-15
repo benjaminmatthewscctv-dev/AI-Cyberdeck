@@ -152,7 +152,7 @@ ai:
       system: "You are the assistant of a handheld cyberdeck used for field work: testing equipment on site, running the owner's tools and projects. Be concise and practical; replies are shown on a small screen and spoken aloud. /no_think"
     # --- BIMO: the household companion's model and personality, through the deck (see "bimo:" below for the feed back to him)
     bimo:
-      endpoint: "http://laptop-r4uvue36:11434"
+      endpoint: "http://100.101.188.108:11434"   # the home PC over Tailscale: the same address at home and in the field
       model: "qwen3.5:9b"
       fallback: home
       max_tokens: 320
@@ -190,7 +190,7 @@ voice:
   piper_model: "~/models/en_US-lessac-low.onnx"      # loaded once and kept in memory (pip package piper-tts in ~/deckd-venv)
   tts_cmd: "~/deckd-venv/bin/python -m piper -m ~/models/en_US-lessac-low.onnx -f {wav}"    # fallback when the in-memory voice is unavailable; text on stdin
   play_cmd: "aplay -q {wav}"              # USB audio dongle / Bluetooth speaker = the default ALSA device (the last resort below)
-  tts_url: "http://laptop-r4uvue36:8098"  # BIMO's voice: the Kokoro service on the home PC (E:\BiMo\tts), WAV back; empty = piper here
+  tts_url: "http://100.101.188.108:8098"  # BIMO's voice: the Kokoro service on the home PC (E:\BiMo\tts), WAV back; empty = piper here
   tts_voice: bm_george
   tts_speed: 1.0
   play_url: "http://deckhub:8097/play"    # where speech plays: the Pi 5's speaker through the radar bridge; its mixer is the deck's one

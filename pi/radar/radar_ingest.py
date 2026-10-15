@@ -104,6 +104,8 @@ BRIDGE_PORT = int(os.environ.get("RADAR_BRIDGE_PORT", "8097"))
 MUTEFILE = os.path.join(DATA, ".muted")
 BAND_GHZ = {"X": 10.525, "K": 24.15, "Ka": 34.7, "Ku": 13.45}          # centre of each band for the display; laser has none
 SPAN_V = 1.5                                                            # RSSI volts over the learned floor that count as 100 %
+# The bar is for the eye; the Nano decides alerts with its own CFAR threshold (kSigma, `sens` on its console; radar_tune.py), so
+# showing 0 % while quiet takes nothing away from weak, distant signals - they still raise alert_start when they clear that threshold.
 bridge = {"frame": None, "event": None, "at": 0.0, "frames": 0, "alerts": 0, "day": day(), "floor": {}, "port": None, "events": []}
 bridge_lock = threading.Lock()
 cap_label = None; drive_label = None
@@ -115,9 +117,11 @@ def bridge_frame(o):
         b = str(o.get("band") or "untuned")
         try: rv = float(o.get("rssi_v", 0))
         except Exception: rv = 0.0
-        if not o.get("alert"):
-            f = bridge["floor"].get(b); bridge["floor"][b] = rv if f is None else f + 0.02 * (rv - f)
-        elif b not in bridge["floor"]: bridge["floor"][b] = rv
+        try: rm = float(o.get("rssi_max_v", rv))
+        except Exception: rm = rv
+        if not o.get("alert"):                                           # the floor is the quiet burst PEAK (noise), so background reads 0 %
+            f = bridge["floor"].get(b); bridge["floor"][b] = rm if f is None else f + 0.02 * (rm - f)
+        elif b not in bridge["floor"]: bridge["floor"][b] = rm
         bridge["frame"] = o; bridge["at"] = time.time(); bridge["frames"] += 1
     if o.get("alert"): audio["band"] = disp_band(b, str(o.get("src") or ""))              # the band can firm up during an encounter
 
@@ -143,6 +147,7 @@ def bridge_status():
     elif floor is None: strength = 0
     else: strength = int(max(0.0, min(100.0, (rmax - floor) / SPAN_V * 100)))
     if not alerting: strength = min(strength, 34)                      # quiet frames never reach the amber / red segments
+    if not alerting and strength < 3: strength = 0                       # noise jitter around the floor is not signal
     label = "laser" if band == "Laser" else ("%s band" % band) if band in BAND_GHZ else "untuned RF"
     alert = ("%s%s%s" % ("SIM " if o.get("sim") else "", label, "" if (not cls or cls in label) else " " + cls)).strip() if alerting else ""
     try: muted = open(MUTEFILE).read().strip() == "1"
@@ -212,10 +217,17 @@ def tone_file(band, vol):
     with wave.open(path, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(bytes(out))
     return path
 
+def wav_seconds(path):
+    try:
+        import wave
+        with wave.open(path, "rb") as w: return w.getnframes() / float(w.getframerate() or 1)
+    except Exception: return 5.0
+
 def play_file(path):
+    limit = wav_seconds(path) + 8                                        # a 40 s reply plays to the end; a wedged player still dies
     for cmd in (["aplay", "-q", path], ["pw-play", path]):
         try:
-            if subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0: return True
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=limit).returncode == 0: return True
         except Exception: pass
     return False
 

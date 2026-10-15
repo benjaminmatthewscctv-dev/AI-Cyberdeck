@@ -88,7 +88,10 @@ All paths and commands are in `config.yaml`.
   voiced by BIMO's Kokoro voice on the home PC (`voice.tts_url`, piper as the fallback) and played on the Pi 5's speaker
   (`voice.play_url` -> the radar bridge's `/play`); the Pi's Codec Zero mixer is the deck's one volume, moved with **VOL -** /
   **VOL +** on the VOICE and RADAR pages (deck_input 0.20) and kept across reboots. `ui.timezone` gives the AI the owner's local
-  time; the board's own clock is UTC.
+  time; the board's own clock is UTC. `python tools/bimo_dataset.py --pull` gathers every exchange from the UNO Q and from his Pi
+  into `data/bimo/train.jsonl` (chat-format fine-tuning data) and a `Modelfile` that bakes the persona plus the newest exchanges
+  into an Ollama model (`ollama create bimo-deck -f data/bimo/Modelfile`) - the no-training way to use the data until there are a
+  few hundred exchanges; a LoRA fine-tune of qwen3.5:9b then needs a CUDA machine or a cloud run, not this PC's AMD card.
 * **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
 * **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
   gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.
