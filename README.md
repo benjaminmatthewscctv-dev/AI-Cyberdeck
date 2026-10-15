@@ -61,6 +61,15 @@ All paths and commands are in `config.yaml`.
   Swipe left/right to change page; tap a tile to run its `action` (same verbs as the macro buttons). The GPS page shows both
   receivers side by side - the UNO Q's u-blox and the one on the GIGA's own RX pin (the Road Scout board) - and the distance
   between their fixes (`xref.*`). `deckctl.py state` lists the same tile strings under `stats.pages`.
+* **RADAR** (deck_input 0.18+) - the radar detector as a page of its own: band and frequency, a 12-segment signal bar, direction
+  (front/rear), the alert banner, how many alerts today and the last four. deckd's `radar.py` reads whatever the bridge publishes
+  under `radar.*` (band / freq / strength / direction / alert / mode / muted, in any of the usual spellings and scales) and sends only
+  changes as `Y,<key>,<value>` lines; `radar_view.*` in `deckctl.py state` is the same picture. Buttons: **MUTE** (POSTs
+  `{"muted": true|false}` to `radar.mute_url` when the bridge has one), **TEST ALERT** (a 12 s simulated Ka alert, no detector
+  needed), **CLEAR**. `python tools/sim_radar.py` is a pretend bridge that runs through K, Ka and laser alerts every minute: point
+  `stats_sources.radar.url` at it to check the page. Until a bridge is configured the page says so and the ROAD tiles show "--".
+  STATS tiles show a status stripe (red / amber / green) on their left edge, big digits with a smaller unit, and the page dots at the
+  top are tappable as well as swipeable.
 * **KEYS / PAD** – type and point on the UNO Q desktop. Sticky Ctrl/Shift/Alt/Super (tap = next key, tap twice = lock), Fn layer for F-keys.
 * **VOICE** – hold **DICTATE**: speech is typed into whatever has focus. Hold **ASK AI**: talk to the assistant; the reply is shown on the
   gauge, on the GIGA and spoken. A short tap latches listening until the next tap. **STOP** silences speech.

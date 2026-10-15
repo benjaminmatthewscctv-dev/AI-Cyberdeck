@@ -82,6 +82,9 @@ class Deck:
             p, _, t = arg.partition(","); act = self.stats.tile_action(p, t)
             if act: self.action(act)
         elif kind == "STATS": self.state.set("ui.stats_page", arg)
+        elif kind == "RADAR":                                                 # the RADAR page buttons: MUTE / TEST / CLEAR
+            msg = self.stats.radar.event(arg)
+            if msg: self.toast(msg)
 
     def action(self, act):
         verb, _, arg = act.partition(":")

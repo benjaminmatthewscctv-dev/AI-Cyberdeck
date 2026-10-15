@@ -4,10 +4,12 @@
 //   * HID keyboard + mouse  -> the touch screen is an on-screen keyboard and a trackpad for the UNO Q's Linux desktop
 //   * CDC serial            -> a line protocol to the "deckd" service on the UNO Q (voice audio, GPS, macro buttons, status)
 //
-// Pages (tabs along the top):  STATS  KEYS  PAD  VOICE  DECK  APPS  INFO
+// Pages (tabs along the top):  STATS  RADAR  KEYS  PAD  VOICE  DECK  APPS  INFO
 //   STATS  the front statistics display: up to 4 pages of 8 tiles whose titles, labels and values come from deckd (config.yaml
 //          "stats:"), fed by the UNO Q (sensors, its GPS, the AI) and the Pi 5 (roadwatch, radar). Swipe left/right to change
-//          page, tap a tile to run the action deckd attached to it. This is the start page.
+//          page or tap a page dot, tap a tile to run the action deckd attached to it. This is the start page.
+//   RADAR  the radar detector: band, frequency, signal bar, direction, the alert banner and the last alerts (Y lines from deckd,
+//          fed by the radar bridge under radar.*). Buttons: MUTE, TEST ALERT (12 s simulated Ka), CLEAR -> E,RADAR,<verb>.
 //   KEYS   full keyboard with sticky Ctrl/Shift/Alt/Super and an Fn layer (F-keys, Home/End/PgUp/PgDn)
 //   PAD    trackpad: drag = move, tap = left click, two-finger tap = right click, two-finger drag or right strip = scroll
 //   VOICE  push-to-talk: DICTATE (speech -> text typed into the focused field) and ASK AI (talk with the assistant, spoken reply)
@@ -19,12 +21,14 @@
 //               G,<fix>,<lat>,<lon>,<alt_m>,<sats>,<knots>,<course>,<hhmmss>,<ddmmyy>     once per second
 //               V,START,<DICTATE|ASK>,<rate>   A,<base64 s16le pcm>   V,STOP
 //               E,BTN,<n>      E,TTS_STOP      E,PAGE,<name>      E,STATS,<page>  (swiped to a stats page)   E,TILE,<page>,<tile>  (tapped)
+//               E,RADAR,<MUTE|TEST|CLEAR>   a RADAR page button
 //   Q -> GIGA   T,<text>            type text through the HID keyboard (\n \t \\ escapes)
 //               K,<usage>,<mods>    raw HID key (hex)          M,<dx>,<dy>,<buttons>,<wheel>   mouse
 //               S,<text>            status line                R,<text>   assistant reply shown on the VOICE page
 //               B,<n>,<label>       label of macro button n    P  keep-alive      ?  request hello
 //               X,<page>,T,<title>  title of stats page 0-3    X,<page>,<tile>,<label>,<value>   one tile (0-7); the value may hold
 //                                   commas, and a leading '!' '~' '^' colours it bad / warning / good
+//               Y,<key>,<value>     RADAR page field: band freq str(0-100) dir alert age count mute mode src(live|offline|none|test) h0..h3
 //
 // GPS: GPS TX -> any hardware RX pin (0, 19, 17 or 15). The port and baud rate are found automatically; both NMEA text and
 // u-blox UBX binary are decoded. The current module is a u-blox sending UBX at 115200 on pin 0 (RX0).
@@ -39,7 +43,7 @@
 #include "types.h"
 #include "net.h"
 
-#define FW_VERSION   "0.17"
+#define FW_VERSION   "0.18"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -125,7 +129,7 @@ static void textAt(const char *s, int x, int y, const GFXfont *f, uint16_t col) 
 }
 
 // ---------------------------------------------------------------- pages
-static const char *pageName[PG_COUNT] = { "STATS", "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
+static const char *pageName[PG_COUNT] = { "STATS", "RADAR", "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
 static Page page = PG_STATS;
 static char statusLine[64] = "waiting for UNO Q";
 static char replyText[600] = "";
@@ -216,7 +220,7 @@ static void sendKey(const Key &key) {
 }
 
 // ---------------------------------------------------------------- top bar
-#define TAB_W 76
+#define TAB_W 70
 static void drawBar() {
   tft.fillRect(0, 0, W, BAR_H, C_PANEL);
   for (int i = 0; i < PG_COUNT; i++) {
@@ -322,31 +326,134 @@ static int statPage = 0, heldTile = -1; static uint32_t statsRxMs = 0;
 static bool tDown = false;                                                 // finger on the screen (touch handling, further down)
 static bool statsFresh() { return statsRxMs && millis() - statsRxMs < 6000; }
 static void tileRect(int i, int *x, int *y, int *w, int *h) { *w = W / 4; *h = (H - BAR_H - ST_HEAD) / 2; *x = (i % 4) * *w; *y = BAR_H + ST_HEAD + (i / 4) * *h; }
+static uint16_t statusColour(const char **v, uint16_t normal) {        // strips the '!' '~' '^' prefix, returns its colour
+  if (**v == '!') { (*v)++; return C_BAD; } if (**v == '~') { (*v)++; return C_WARN; } if (**v == '^') { (*v)++; return C_OK; }
+  return normal;
+}
+static int numericPrefix(const char *v) {                                 // "88 F" -> 2, "0/1" -> 3, "27 NNE" -> 2, "no fix" -> 0
+  int n = 0; if (*v == '-') n++;
+  while (v[n] && (isdigit((unsigned char)v[n]) || v[n] == '.' || v[n] == '/' || v[n] == ':')) n++;
+  return (n && isdigit((unsigned char)v[n - 1])) ? n : 0;
+}
 static void drawTile(int i, bool pressed) {
   int x, y, w, h; tileRect(i, &x, &y, &w, &h); const Tile &t = stats[statPage].t[i];
   tft.fillRect(x, y, w, h, C_BG);
   if (!t.label[0] && !t.value[0]) return;                                 // an unused tile stays blank
-  tft.fillRoundRect(x + 4, y + 4, w - 8, h - 8, 10, pressed ? C_KEY_HI : C_PANEL);
-  textAt(t.label, x + 14, y + 30, &FreeSans9pt7b, C_DIM);
-  const char *v = t.value; uint16_t col = statsFresh() ? C_TEXT : C_DIM;
-  if (*v == '!') { col = C_BAD; v++; } else if (*v == '~') { col = C_WARN; v++; } else if (*v == '^') { col = C_OK; v++; }
-  int n = strlen(v), size = n <= 6 ? 4 : n <= 9 ? 3 : n <= 15 ? 2 : 1;      // big digits for short values, smaller text for words
-  tft.setFont(); tft.setTextSize(size); tft.setTextColor(col);
-  tft.setCursor(x + (w - n * 6 * size) / 2, y + 42 + (h - 42 - 8 * size) / 2); tft.print(v);
+  const char *v = t.value; uint16_t col = statusColour(&v, statsFresh() ? C_TEXT : C_DIM);
+  uint16_t stripe = (col == C_TEXT || col == C_DIM) ? C_KEY : col;
+  tft.fillRoundRect(x + 5, y + 5, w - 10, h - 10, 12, pressed ? C_KEY_HI : C_PANEL);
+  tft.fillRoundRect(x + 5, y + 5, 7, h - 10, 3, stripe);                  // status stripe on the left edge
+  char lab[16]; strncpy(lab, t.label, 15); lab[15] = 0; for (char *c = lab; *c; c++) *c = toupper((unsigned char)*c);
+  textAt(lab, x + 20, y + 30, &FreeSans9pt7b, C_DIM);
+  int np = numericPrefix(v); char num[24], unit[24]; unit[0] = 0;
+  if (np) { strncpy(num, v, np); num[np] = 0; const char *u = v + np; while (*u == ' ') u++; strncpy(unit, u, 23); unit[23] = 0; }
+  else { strncpy(num, v, 23); num[23] = 0; }
+  int n = strlen(num), size = np ? (n <= 4 ? 5 : n <= 6 ? 4 : 3) : (n <= 6 ? 4 : n <= 9 ? 3 : n <= 15 ? 2 : 1);
+  int uw = unit[0] ? (int)strlen(unit) * 6 * 2 + 8 : 0, tw = n * 6 * size + uw;
+  if (tw > w - 24) { size = np ? 3 : 2; tw = n * 6 * size + uw; }
+  int tx = x + (w - tw) / 2, ty = y + 44 + (h - 44 - 8 * size) / 2;
+  tft.setFont(); tft.setTextSize(size); tft.setTextColor(col); tft.setCursor(tx, ty); tft.print(num);
+  if (unit[0]) { tft.setTextSize(2); tft.setTextColor(C_DIM); tft.setCursor(tx + n * 6 * size + 8, ty + 8 * size - 16); tft.print(unit); }
 }
+static int dotX(int i) { return W / 2 - (ST_PAGES - 1) * 16 + i * 32; }
 static void drawStatsHead() {
   tft.fillRect(0, BAR_H, W, ST_HEAD, C_BG);
-  textAt(stats[statPage].title[0] ? stats[statPage].title : "STATS", 14, BAR_H + 22, &FreeSansBold12pt7b, C_ACC);
-  for (int i = 0; i < ST_PAGES; i++) tft.fillCircle(W / 2 - (ST_PAGES - 1) * 11 + i * 22, BAR_H + 15, i == statPage ? 6 : 3, i == statPage ? C_ACC : C_DIM);
-  const char *s = statsFresh() ? "live" : netCtrlUp ? "waiting for stats" : "no deckd link";
-  textAt(s, W - 150, BAR_H + 22, &FreeSans9pt7b, statsFresh() ? C_OK : C_BAD);
+  const char *title = stats[statPage].title[0] ? stats[statPage].title : "STATS";
+  textAt(title, 14, BAR_H + 22, &FreeSansBold12pt7b, C_ACC);
+  int16_t bx, by; uint16_t bw, bh; tft.getTextBounds(title, 14, BAR_H + 22, &bx, &by, &bw, &bh);
+  tft.fillRect(14, BAR_H + 27, bw, 2, C_ACC);
+  for (int i = 0; i < ST_PAGES; i++) tft.fillCircle(dotX(i), BAR_H + 15, i == statPage ? 7 : 4, i == statPage ? C_ACC : C_KEY);
+  const char *st = statsFresh() ? "live" : netCtrlUp ? "waiting for stats" : "no deckd link";
+  tft.fillCircle(W - 160, BAR_H + 15, 5, statsFresh() ? C_OK : C_BAD);
+  textAt(st, W - 148, BAR_H + 21, &FreeSans9pt7b, statsFresh() ? C_OK : C_BAD);
 }
 static void drawStats() { tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG); drawStatsHead(); for (int i = 0; i < ST_TILES; i++) drawTile(i, false); }
-static void statsSwipe(int dir) {
-  statPage = (statPage + dir + ST_PAGES) % ST_PAGES; tft.startBuffering(); drawStats(); tft.endBuffering();
+static void statsGoto(int pg) {
+  statPage = (pg + ST_PAGES) % ST_PAGES; tft.startBuffering(); drawStats(); tft.endBuffering();
   char l[20]; snprintf(l, sizeof l, "E,STATS,%d", statPage); linkLine(l);
 }
+static void statsSwipe(int dir) { statsGoto(statPage + dir); }
+static int dotAt(Pt p) { if (p.y >= BAR_H + ST_HEAD) return -1; for (int i = 0; i < ST_PAGES; i++) if (abs(p.x - dotX(i)) <= 14) return i; return -1; }
 static int tileAt(Pt p) { if (p.y < BAR_H + ST_HEAD) return -1; int i = p.x / (W / 4) + ((p.y - BAR_H - ST_HEAD) / ((H - BAR_H - ST_HEAD) / 2)) * 4; return i >= 0 && i < ST_TILES ? i : -1; }
+
+// ---------------------------------------------------------------- radar page: Y lines from deckd (radar.py), three buttons back
+#define RD_HIST 4
+#define RD_BTN_H 84
+static struct { char band[8], freq[12], dir[8], alert[42], mode[12], src[10], age[8], count[8], hist[RD_HIST][42]; int str, mute; uint32_t rxMs; bool dirty; } radar;
+static int heldRadarBtn = -1;
+static bool radarFresh() { return radar.rxMs && millis() - radar.rxMs < 6000; }
+static const char *radarBtnLabel(int i) { return i == 0 ? (radar.mute ? "UNMUTE" : "MUTE") : i == 1 ? "TEST ALERT" : "CLEAR"; }
+static void radarBtnRect(int i, int *x, int *y, int *w, int *h) { *w = W / 3; *h = RD_BTN_H; *x = i * *w; *y = H - RD_BTN_H; }
+static void drawRadarBtn(int i, bool pressed) {
+  int x, y, w, h; radarBtnRect(i, &x, &y, &w, &h);
+  uint16_t fill = pressed ? C_KEY_HI : (i == 0 && radar.mute) ? C_WARN : C_KEY;
+  tft.fillRect(x, y, w, h, C_BG); tft.fillRoundRect(x + 6, y + 6, w - 12, h - 12, 12, fill);
+  textCentered(radarBtnLabel(i), x, y, w, h, &FreeSansBold12pt7b, (i == 0 && radar.mute && !pressed) ? C_BG : C_TEXT);
+}
+static void drawRadar() {
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  bool live = radarFresh() && strcmp(radar.src, "offline") && strcmp(radar.src, "none");
+  bool alerting = radar.alert[0] != 0;
+  // header
+  textAt("RADAR", 14, BAR_H + 22, &FreeSansBold12pt7b, C_ACC); tft.fillRect(14, BAR_H + 27, 74, 2, C_ACC);
+  const char *st = !radarFresh() ? (netCtrlUp ? "waiting for deckd" : "no deckd link") : !strcmp(radar.src, "none") ? "no radar bridge configured" :
+                   !strcmp(radar.src, "offline") ? "bridge offline" : !strcmp(radar.src, "test") ? "TEST alert" : "live";
+  uint16_t sc = live ? (alerting ? C_BAD : C_OK) : C_WARN;
+  tft.fillCircle(W - 230, BAR_H + 15, 5, sc); textAt(st, W - 218, BAR_H + 21, &FreeSans9pt7b, sc);
+  // alert banner
+  int by = BAR_H + 34;
+  tft.fillRoundRect(8, by, W - 16, 46, 10, alerting ? C_BAD : C_PANEL);
+  if (alerting) { char b[64]; snprintf(b, sizeof b, "ALERT   %s", radar.alert); textCentered(b, 8, by, W - 16, 46, &FreeSansBold12pt7b, C_TEXT); }
+  else { char b[64]; if (atoi(radar.count) > 0 && strcmp(radar.age, "--")) snprintf(b, sizeof b, "no alert   -   last one %s s ago, %s today", radar.age, radar.count); else strcpy(b, "no alert");
+         textCentered(b, 8, by, W - 16, 46, &FreeSans9pt7b, C_DIM); }
+  // band card (left)
+  int cy = by + 54, ch = H - RD_BTN_H - cy - 8;
+  tft.fillRoundRect(8, cy, 292, ch, 12, C_PANEL);
+  textAt("BAND", 24, cy + 24, &FreeSans9pt7b, C_DIM);
+  const char *band = radar.band[0] ? radar.band : "--"; int bl = strlen(band), bs = bl <= 2 ? 9 : bl <= 3 ? 6 : 4;
+  uint16_t bc = !strcmp(band, "--") ? C_DIM : alerting ? C_BAD : radar.str > 0 ? C_WARN : C_TEXT;
+  tft.setFont(); tft.setTextSize(bs); tft.setTextColor(bc); tft.setCursor(8 + (292 - bl * 6 * bs) / 2, cy + 40); tft.print(band);
+  { char b[32]; snprintf(b, sizeof b, "%s GHz", radar.freq); bool hasF = radar.freq[0] && strcmp(radar.freq, "--");
+    textCentered(hasF ? b : "frequency --", 8, cy + 118, 292, 30, &FreeSansBold12pt7b, hasF ? C_TEXT : C_DIM); }
+  { int ax = 8 + 146, ay = cy + 170; bool front = !strcmp(radar.dir, "front"), rear = !strcmp(radar.dir, "rear");
+    uint16_t dc = (front || rear) ? C_ACC : C_KEY;
+    if (rear) tft.fillTriangle(ax, ay + 14, ax - 16, ay - 10, ax + 16, ay - 10, dc); else tft.fillTriangle(ax, ay - 14, ax - 16, ay + 10, ax + 16, ay + 10, dc);
+    const char *dt = front ? "FRONT" : rear ? "REAR" : (radar.dir[0] && strcmp(radar.dir, "--")) ? radar.dir : "direction --";
+    textCentered(dt, 8, ay + 18, 292, 24, &FreeSans9pt7b, (front || rear) ? C_TEXT : C_DIM); }
+  { char b[40]; snprintf(b, sizeof b, "mode %s", radar.mode[0] ? radar.mode : "--"); textAt(b, 24, cy + ch - 14, &FreeSans9pt7b, C_DIM); }
+  // signal card (right, top)
+  int sx = 308, sw = W - 316, sh = 120;
+  tft.fillRoundRect(sx, cy, sw, sh, 12, C_PANEL);
+  textAt("SIGNAL", sx + 16, cy + 24, &FreeSans9pt7b, C_DIM);
+  { char b[16]; snprintf(b, sizeof b, "%d%%", radar.str); tft.setFont(); tft.setTextSize(4); tft.setTextColor(radar.str >= 70 ? C_BAD : radar.str >= 35 ? C_WARN : radar.str > 0 ? C_OK : C_DIM);
+    tft.setCursor(sx + sw - 16 - (int)strlen(b) * 24, cy + 14); tft.print(b); }
+  { const int segs = 12, gap = 6, x0 = sx + 16, bw = (sw - 32 - gap * (segs - 1)) / segs, yb = cy + 62, hb = 40; int lit = (radar.str * segs + 50) / 100;
+    for (int i = 0; i < segs; i++) { uint16_t c = i < 6 ? C_OK : i < 9 ? C_WARN : C_BAD; bool on = i < lit;
+      if (on) tft.fillRoundRect(x0 + i * (bw + gap), yb, bw, hb, 4, c); else { tft.fillRoundRect(x0 + i * (bw + gap), yb, bw, hb, 4, C_BG); tft.drawRoundRect(x0 + i * (bw + gap), yb, bw, hb, 4, C_KEY); } } }
+  // recent alerts (right, bottom)
+  int ry = cy + sh + 8, rh = ch - sh - 8;
+  tft.fillRoundRect(sx, ry, sw, rh, 12, C_PANEL);
+  { char b[32]; snprintf(b, sizeof b, "RECENT   (%s today)", radar.count[0] ? radar.count : "0"); textAt(b, sx + 16, ry + 24, &FreeSans9pt7b, C_DIM); }
+  bool any = false;
+  for (int i = 0; i < RD_HIST; i++) if (radar.hist[i][0]) { any = true; textAt(radar.hist[i], sx + 16, ry + 50 + i * 24, &FreeSans9pt7b, i == 0 ? C_TEXT : C_DIM); }
+  if (!any) textAt("nothing yet", sx + 16, ry + 50, &FreeSans9pt7b, C_DIM);
+  for (int i = 0; i < 3; i++) drawRadarBtn(i, heldRadarBtn == i);
+  radar.dirty = false;
+}
+static void radarField(const char *k, const char *v) {
+  radar.rxMs = millis(); radar.dirty = true;
+  #define RDS(name, f) if (!strcmp(k, name)) { strncpy(radar.f, v, sizeof radar.f - 1); radar.f[sizeof radar.f - 1] = 0; return; }
+  RDS("band", band) RDS("freq", freq) RDS("dir", dir) RDS("alert", alert) RDS("mode", mode) RDS("src", src) RDS("age", age) RDS("count", count)
+  #undef RDS
+  if (!strcmp(k, "str")) { radar.str = atoi(v); if (radar.str < 0) radar.str = 0; if (radar.str > 100) radar.str = 100; return; }
+  if (!strcmp(k, "mute")) { radar.mute = atoi(v); return; }
+  if (k[0] == 'h' && k[1] >= '0' && k[1] < '0' + RD_HIST && !k[2]) { int i = k[1] - '0'; strncpy(radar.hist[i], v, sizeof radar.hist[i] - 1); radar.hist[i][sizeof radar.hist[i] - 1] = 0; }
+}
+static void radarRefresh() {                                              // at most 4 redraws a second, never under a finger
+  static uint32_t lastMs = 0;
+  if (page != PG_RADAR || !radar.dirty || tDown || millis() - lastMs < 250) return;
+  lastMs = millis(); tft.startBuffering(); drawRadar(); tft.endBuffering();
+}
 
 // ---------------------------------------------------------------- GPS
 static struct { int fix; double lat, lon; float alt, knots, course, hdop; int sats, vis; char hms[8], dmy[8]; uint32_t sentences, lastMs; } gps;
@@ -467,7 +574,7 @@ static void drawInfo() {
 static void drawPage() {
   tft.startBuffering();
   drawBar();
-  if (page == PG_STATS) drawStats(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
+  if (page == PG_STATS) drawStats(); else if (page == PG_RADAR) drawRadar(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
   tft.endBuffering();
 }
 
@@ -539,6 +646,7 @@ static void handleLine(char *l) {
       char *v = strchr(f[2], ','); if (!v) break; *v++ = 0;
       strncpy(stats[p].t[i].label, f[2], 15); stats[p].t[i].label[15] = 0; strncpy(stats[p].t[i].value, v, 23); stats[p].t[i].value[23] = 0;
       if (page == PG_STATS && p == statPage && !tDown) { tft.startBuffering(); drawTile(i, false); tft.endBuffering(); } } break;
+    case 'Y': { char *c = strchr(a, ','); if (!c) break; *c++ = 0; radarField(a, c); } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
   }
 }
@@ -591,7 +699,12 @@ static void setPage(Page p) {
 
 static void onDown(Pt p) {
   if (p.y < BAR_H) { int t = p.x / TAB_W; if (t < PG_COUNT && t != page) setPage((Page)t); return; }
+  if (page == PG_RADAR) {
+    if (p.y >= H - RD_BTN_H) { heldRadarBtn = p.x / (W / 3); if (heldRadarBtn > 2) heldRadarBtn = 2; tft.startBuffering(); drawRadarBtn(heldRadarBtn, true); tft.endBuffering(); }
+    return;
+  }
   if (page == PG_STATS) {
+    int d = dotAt(p); if (d >= 0) { if (d != statPage) statsGoto(d); return; }
     heldTile = tileAt(p);
     if (heldTile >= 0 && (stats[statPage].t[heldTile].label[0] || stats[statPage].t[heldTile].value[0])) { tft.startBuffering(); drawTile(heldTile, true); tft.endBuffering(); }
     else heldTile = -1;
@@ -657,6 +770,10 @@ static void onUp() {
     else if (heldTile >= 0 && held < 600 && tTravel < 14) { char l[24]; snprintf(l, sizeof l, "E,TILE,%d,%d", statPage, heldTile); linkLine(l); }
     heldTile = -1;
   }
+  if (page == PG_RADAR && heldRadarBtn >= 0) {
+    int b = heldRadarBtn; heldRadarBtn = -1; tft.startBuffering(); drawRadarBtn(b, false); tft.endBuffering();
+    if (held < 1500 && tTravel < 30) { static const char *verbs[3] = { "MUTE", "TEST", "CLEAR" }; char l[20]; snprintf(l, sizeof l, "E,RADAR,%s", verbs[b]); linkLine(l); }
+  }
   if (page == PG_KEYS && heldRow >= 0) { tft.startBuffering(); drawKey(heldRow, heldKey, false); tft.endBuffering(); heldRow = heldKey = -1; }
   if (page == PG_PAD && padZone == 1 && held < 220 && tTravel < 12) { if (tMaxCount >= 2) hid.click(MOUSE_RIGHT); else hid.click(MOUSE_LEFT); }
   if (page == PG_VOICE && voice != V_IDLE && voiceDownMs) {
@@ -703,6 +820,7 @@ void loop() {
   static uint32_t lastGpsTx = 0, lastBar = 0; static bool wasLinked = false;
   touchPoll();
   serialPoll();
+  radarRefresh();
   gpsPoll();
   if (voice != V_IDLE) audioPump(false);
   if (millis() - lastGpsTx >= 1000) {

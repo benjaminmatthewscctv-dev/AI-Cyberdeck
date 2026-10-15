@@ -73,9 +73,45 @@ def test_feed_resends_everything_after_a_reconnect():
     cfg = {"stats": [{"title": "GPS", "tiles": [{"label": "sats", "source": "gps.sats"}]}], "stats_sources": {}}
     st = State(); st.set("links.giga", True); st.set("gps.sats", 4)
     g = FakeGiga(); feed = stats.StatsFeed(cfg, st, g)
-    feed.push(); assert g.sent == ["X,0,T,GPS", "X,0,0,sats,4"]
-    feed.push(); assert len(g.sent) == 2                                # nothing changed: nothing sent
-    st.set("gps.sats", 5); feed.push(); assert g.sent[-1] == "X,0,0,sats,5"
-    g.stats_sent = False; feed.push(); assert g.sent[-2:] == ["X,0,T,GPS", "X,0,0,sats,5"]   # hello from the GIGA: full set again
+    X = lambda: [l for l in g.sent if l.startswith("X,")]              # the radar D lines ride along; this test is about the tiles
+    feed.push(); assert X() == ["X,0,T,GPS", "X,0,0,sats,4"]
+    feed.push(); assert len(X()) == 2                                   # nothing changed: nothing sent
+    st.set("gps.sats", 5); feed.push(); assert X()[-1] == "X,0,0,sats,5"
+    g.stats_sent = False; feed.push(); assert X()[-2:] == ["X,0,T,GPS", "X,0,0,sats,5"]   # hello from the GIGA: full set again
     assert st.get("stats.pages")[0]["tiles"][0] == ["sats", "5"]
     assert feed.tile_action(0, 0) == "" and feed.tile_action(9, 9) == ""
+
+
+def test_radar_normalises_bridge_json_and_builds_lines():
+    import radar
+    st = State()
+    for k, v in stats.flatten({"band": "ka", "frequency": 34700, "level": 7, "direction": "Front", "alert": True, "mode": "highway"}, "radar").items(): st.set(k, v)
+    v = radar.normalize(st.get)
+    assert v["band"] == "Ka" and v["freq_ghz"] == 34.7 and v["strength"] == 78 and v["direction"] == "front" and v["alert"] == "ALERT"
+    assert radar.strength_pct(0.5) == 50 and radar.strength_pct(100) == 100 and radar.strength_pct(-75) == 50 and radar.strength_pct("x") == 0
+    cfg = {"stats_sources": {"radar": {"url": "http://bridge/status"}}}
+    m = radar.RadarModel(cfg, st); st.set("radar.ok", True)
+    view = m.tick()
+    assert view["source"] == "live" and view["count"] == 1 and view["history"][0]["band"] == "Ka"
+    out, sent = m.lines(view)
+    assert "Y,band,Ka" in out and "Y,freq,34.700" in out and "Y,str,78" in out and "Y,src,live" in out and "Y,count,1" in out
+    assert any(l.startswith("Y,h0,Ka 34.700 GHz 78%") for l in out) and "Y,h3," in out
+    assert m.lines(view, sent)[0] == [] or all(l.startswith("Y,age,") or l.startswith("Y,h0,") for l in m.lines(view, sent)[0])   # only the ages tick
+    # no bridge configured -> src none; verbs
+    m2 = radar.RadarModel({"stats_sources": {"radar": {"url": ""}}}, State())
+    assert m2.tick()["source"] == "none" and m2.lines(m2.view())[1]["band"] == "--"
+    assert m2.event("MUTE") == "radar muted" and m2.view()["muted"] is True and m2.event("MUTE") == "radar unmuted"
+    assert m2.event("TEST") == "radar test alert" and m2.view()["band"] == "Ka" and m2.view()["source"] == "test"
+    assert m2.event("CLEAR") == "radar history cleared" and m2.view()["count"] == 0 and m2.event("nope") == ""
+
+
+def test_feed_sends_radar_lines_with_the_tiles():
+    cfg = {"stats": [{"title": "GPS", "tiles": [{"label": "sats", "source": "gps.sats"}]}], "stats_sources": {"radar": {"url": ""}}}
+    st = State(); st.set("links.giga", True); st.set("gps.sats", 4)
+    g = FakeGiga(); feed = stats.StatsFeed(cfg, st, g)
+    feed.radar_view = feed.radar.tick(); feed.push()
+    assert g.sent[:2] == ["X,0,T,GPS", "X,0,0,sats,4"] and "Y,src,none" in g.sent and "Y,band,--" in g.sent
+    n = len(g.sent); feed.push(); assert len(g.sent) == n                   # nothing changed
+    feed.radar.event("TEST"); feed.radar_view = feed.radar.tick(); feed.push()
+    assert "Y,band,Ka" in g.sent[n:] and "Y,src,test" in g.sent[n:]
+    g.stats_sent = False; feed.push(); assert "Y,band,Ka" in g.sent[-len(stats.lines(feed.sent)) - 20:]   # reconnect: everything again

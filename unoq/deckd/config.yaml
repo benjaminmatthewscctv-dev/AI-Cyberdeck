@@ -72,6 +72,11 @@ stats_sources:
   road:  { url: "http://deckhub:8096/status", every: 2 }     # ALPR / Flock awareness: counts only, needs no token
   radar: { url: "", every: 1 }                                # the radar detector bridge once it exists: any JSON, e.g. {band, strength, alert}
 stats_rate: { period: 1.0 }
+# The RADAR page of the display (deck_input 0.18+) reads the same radar.* values and shows band, frequency, a signal bar, direction,
+# the alert, and the last alerts. Its MUTE button POSTs {"muted": true|false} to mute_url when the bridge has one; TEST shows a
+# 12 s simulated Ka alert; CLEAR empties the history. tools/sim_radar.py is a pretend bridge for checking the page without the detector.
+radar:
+  mute_url: ""
 
 stats:
   - title: GPS

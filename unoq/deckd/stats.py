@@ -8,11 +8,13 @@ exactly what the display shows.
 
 "stats_sources:" adds JSON from other boards to the state before the tiles are built: roadwatch on the Pi 5 under road.*, the radar
 detector bridge under radar.* when it exists. Any JSON object works; nested keys become dotted paths (road.counts.map).
+The RADAR page of the display is fed from the same radar.* values by radar.py (Y lines), pushed here next to the tiles.
 
 Two receivers are cross-referenced under xref.*: the UNO Q's u-blox (gps.*, from the worker) and whatever GPS hangs off the GIGA's
 own RX pin (gps_giga.*, the Road Scout board): distance between the two fixes, which one has a fix, satellites of each.
 """
 import json, math, threading, time, urllib.request
+from radar import RadarModel
 
 PAGES, TILES = 4, 8
 LABEL_MAX, VALUE_MAX, TITLE_MAX = 15, 23, 15
@@ -116,6 +118,8 @@ class StatsFeed(threading.Thread):
     def __init__(self, cfg, state, giga):
         super().__init__(daemon=True); self.cfg = cfg; self.state = state; self.giga = giga
         self.sent = None; self._due = {}; self.giga.stats_sent = False
+        self.radar = RadarModel(cfg, state); self.radar_sent = None       # the RADAR page: Y lines, same resend rule as the tiles
+        self.radar_view = self.radar.view()
 
     def pull_sources(self):
         now = time.time()
@@ -141,14 +145,15 @@ class StatsFeed(threading.Thread):
         if not self.state.get("links.giga"): self.sent = None; return
         if not getattr(self.giga, "stats_sent", False): self.sent = None
         out = lines(full, self.sent)
+        rl, rd = self.radar.lines(self.radar_view, None if self.sent is None else self.radar_sent); out += rl
         for l in out: self.giga.send(l)
-        self.sent = full; self.giga.stats_sent = True
+        self.sent = full; self.radar_sent = rd; self.giga.stats_sent = True
         if out: self.state.set("stats.sent_at", time.time())
 
     def run(self):
         while True:
             t0 = time.time()
-            try: self.pull_sources(); self.cross_reference(); self.push()
+            try: self.pull_sources(); self.cross_reference(); self.radar_view = self.radar.tick(); self.push()
             except Exception as ex: self.state.set("stats.error", str(ex)[:80])
             time.sleep(max(0.2, float((self.cfg.get("stats_rate") or {}).get("period", 1.0)) - (time.time() - t0)))
 
