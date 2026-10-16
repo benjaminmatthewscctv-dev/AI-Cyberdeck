@@ -18,7 +18,8 @@ branch to `~/gods-eye-view` on the Pi and runs its `deck/setup.sh`). The deck's 
 | `deck/vite.deck.config.mjs` | the fork, copied to `~/godseye/` | upstream's Vite config wrapped: `POST /api/hud-summary` goes to the mind (`DECK_MIND_URL`) instead of OpenAI |
 | `deck/godseye.env` | the fork, copied to `~/godseye/` and `~/gods-eye-view/.env` | `HOST/PORT`, `GEV_EMBED_FRAME_ANCESTORS` (the window may frame it), `DECK_MIND_URL`, optional upstream keys |
 | `pi/cyberdeck/nav.py` | the cyberdeck app | `GevClient` (`/api/geocode`, `/api/route` with steps, `/mcp` tools) and `Nav` (turn-by-turn, re-routing, arrival, the view the globe shows) |
-| MAP tab | `pi/cyberdeck/front.html` | frames `http://127.0.0.1:4173/?embed=1` and posts `gev:view` messages (upstream's documented embed API, `src/app/embed.js`) |
+| MAP tab | `pi/cyberdeck/front.html` | the globe fills the page (next turn, STOP, FOLLOW float over it; tap MAP again to hide the tab bar); posts `gev:view` messages (upstream's embed API, `src/app/embed.js`) |
+| MAP SET tab | `pi/cyberdeck/front.html` | destination, camera mode, units, the globe's layers as chips (traffic flow, cameras, ALPR readers on by default; marked when a key is missing), style, map stack, key status; saved in `~/.config/cyberdeck/gev.json` via `/gev/settings`, catalog at `/gev/layers` |
 | NAV page + buttons | `pi/cyberdeck/cyberdeck.yaml` | the same next-turn / ETA tiles on the window and on cyberbuff; `nav:repeat`, `nav:stop`, `nav:home` |
 
 ## How the pieces talk
@@ -47,7 +48,7 @@ bash ~/deck-stage/flash.sh cyberdeck    # the app + window with the MAP tab and 
 Then on the window: MAP tab, type a destination (address, place, or `lat,lon`), GO. Or ask the deck: *"take me to the
 Huntsville airport"*, *"where am I"*, *"show Huntsville with flights"*, *"what's the weather here"*.
 
-Keyless by default (OSM/Esri 2D basemap, OSRM routing on the FOSSGIS servers, Photon/Nominatim geocoding, OpenSky, USGS).
+Keyless by default (OSM/Esri 2D basemap, OSRM routing on the FOSSGIS servers, Photon/Nominatim geocoding, OpenSky, USGS, ALPR readers from OpenStreetMap). Traffic flow needs a TomTom key (free tier); the public traffic-camera feeds upstream ships cover TxDOT, Caltrans, DelDOT, NYC, Ontario, BC, NSW, London, Finland, Norway, Estonia and Calgary - not Alabama yet (ALDOT's feed could be added through `CCTV_SOURCES_JSON`).
 Keys in `~/godseye/godseye.env` (then `bash setup.sh` again) turn on photoreal 3D tiles (Cesium ion), Google Places search,
 ships (AISstream), fires (FIRMS) and traffic (TomTom).
 
