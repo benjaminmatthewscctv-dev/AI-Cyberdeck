@@ -373,14 +373,14 @@ class Deck:
     def start(self):
         self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start()
         threading.Thread(target=self.phone_watch, daemon=True).start()
+        threading.Thread(target=self.housekeeping, daemon=True).start()
+        threading.Thread(target=self.serve, daemon=True).start()
 
     def phone_watch(self):
         while True:
             g = self.state.get("gps_phone") or {}
             if g and time.time() - float(g.get("t") or 0) > 15: self.state.set("links.phone", False)
             time.sleep(5)
-        threading.Thread(target=self.housekeeping, daemon=True).start()
-        threading.Thread(target=self.serve, daemon=True).start()
 
     def housekeeping(self):
         n = 0
