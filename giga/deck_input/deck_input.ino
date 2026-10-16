@@ -568,6 +568,9 @@ static void gpsProbePins() {
 // 0.27: 5 fixes a second from the Road Scout's MediaTek receiver (PMTK, RAM only: re-sent after it goes quiet and comes back).
 // Thin the sentence set first (GGA+RMC every fix, GSA/GSV every 5th, GLL/VTG off), move the port to 38400 if it is slower
 // (5 Hz does not fit 9600), then ask for 200 ms fixes. A u-blox ignores PMTK, so this is harmless on the other receiver.
+// 0.27 on the road: the request made the Road Scout receiver go quiet (it took 38400, then stopped within 30 s of the sentence/rate
+// commands) and the UART scanner went hunting. OFF until a bench session with the raw dump shows what it answers; 1 Hz meanwhile.
+#define GPS_RATE_REQUEST 0
 static void gpsSetRate() {
   arduino::UART *port = gpsPorts[(gpsCand / 4) % 4];
   port->print("$PMTK314,0,1,0,1,5,5,0,0,0,0,0,0,0,0,0,0,0,0,0*28\r\n");
@@ -582,7 +585,7 @@ static void gpsScan() {
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
   if (alive) {
     gpsLocked = true;
-    if (gpsNmea && !gpsRateSet && gps.sentences > 5) gpsSetRate();     // the receiver is talking: ask for 5 Hz
+    if (GPS_RATE_REQUEST && gpsNmea && !gpsRateSet && gps.sentences > 5) gpsSetRate();     // the receiver is talking: ask for 5 Hz
     return;
   }
   gpsRateSet = false; gpsNmea = false;                                 // quiet (power cycle?): ask again once it is back
