@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.26"
+#define FW_VERSION   "0.27"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -487,6 +487,7 @@ static double nmeaDeg(const char *v, const char *hemi) {
   if (!*v) return 0; double d = atof(v); int deg = (int)(d / 100); double r = deg + (d - deg * 100) / 60.0;
   return (*hemi == 'S' || *hemi == 'W') ? -r : r;
 }
+static bool gpsNmea = false, gpsNewFix = false, gpsRateSet = false; static uint32_t gpsRateAt = 0, lastGpsFixTx = 0;
 static void gpsSentence(char *s) {
   char *star = strchr(s, '*'); if (!star) return;
   uint8_t cs = 0; for (char *p = s + 1; p < star; p++) cs ^= (uint8_t)*p;
@@ -494,10 +495,11 @@ static void gpsSentence(char *s) {
   *star = 0;
   char *f[20]; int n = 0; f[n++] = s;
   for (char *p = s; *p && n < 20; p++) if (*p == ',') { *p = 0; f[n++] = p + 1; }
-  gps.sentences++; gps.lastMs = millis();
+  gps.sentences++; gps.lastMs = millis(); gpsNmea = true;
   if (strlen(f[0]) < 6) return;
   const char *type = f[0] + 3;
   if (!strcmp(type, "GGA") && n >= 10) {
+    gpsNewFix = true;                                                  // 0.27: one G line to the Pi per fix (5 Hz once the rate is set)
     gps.fix = atoi(f[6]); gps.sats = atoi(f[7]); gps.alt = atof(f[9]);
     if (gps.fix) { gps.lat = nmeaDeg(f[2], f[3]); gps.lon = nmeaDeg(f[4], f[5]); }
     strncpy(gps.hms, f[1], 6); gps.hms[6] = 0;
@@ -563,9 +565,27 @@ static void gpsProbePins() {
     o += snprintf(gpsPins + o, sizeof gpsPins - o, "%s%d:%d:%d", i ? "," : "", pins[i], edges, highs * 2 > n ? 1 : 0);
   }
 }
+// 0.27: 5 fixes a second from the Road Scout's MediaTek receiver (PMTK, RAM only: re-sent after it goes quiet and comes back).
+// Thin the sentence set first (GGA+RMC every fix, GSA/GSV every 5th, GLL/VTG off), move the port to 38400 if it is slower
+// (5 Hz does not fit 9600), then ask for 200 ms fixes. A u-blox ignores PMTK, so this is harmless on the other receiver.
+static void gpsSetRate() {
+  arduino::UART *port = gpsPorts[(gpsCand / 4) % 4];
+  port->print("$PMTK314,0,1,0,1,5,5,0,0,0,0,0,0,0,0,0,0,0,0,0*28\r\n");
+  if (gpsBauds[gpsCand % 4] < 38400) {
+    port->print("$PMTK251,38400*27\r\n"); port->flush(); delay(120);
+    port->end(); gpsCand = (gpsCand / 4) * 4 + 1; port->begin(38400); gpsCandMs = millis(); delay(50);
+  }
+  port->print("$PMTK220,200*2C\r\n");
+  gpsRateSet = true; gpsRateAt = millis();
+}
 static void gpsScan() {
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
-  if (alive) { gpsLocked = true; return; }
+  if (alive) {
+    gpsLocked = true;
+    if (gpsNmea && !gpsRateSet && gps.sentences > 5) gpsSetRate();     // the receiver is talking: ask for 5 Hz
+    return;
+  }
+  gpsRateSet = false; gpsNmea = false;                                 // quiet (power cycle?): ask again once it is back
   if (millis() - gpsCandMs < (gps.sentences ? 30000u : 3000u)) return;   // a port that has worked before gets 30 s of patience before the scan resumes
   gpsLocked = false; gpsPort()->end(); gpsCand = (gpsCand + 1) % 16; gpsRaw = 0;
   if (gpsCand == 0) gpsProbePins();                                   // once per full cycle, with every UART closed
@@ -851,6 +871,11 @@ void loop() {
   radarRefresh();
   gpsPoll();
   if (voice != V_IDLE) audioPump(false);
+  if (gpsNewFix && voice == V_IDLE && millis() - lastGpsFixTx >= 150) {   // 0.27: every fix goes to the Pi as it arrives
+    gpsNewFix = false; lastGpsFixTx = millis();
+    char b[180]; snprintf(b, sizeof b, "G,%d,%.6f,%.6f,%.1f,%d,%.2f,%.1f,%s,%s,%d,%.1f", gps.lastMs && millis() - gps.lastMs < 3000 ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy, gps.vis, gps.hdop);
+    linkLine(b);
+  }
   if (millis() - lastGpsTx >= 1000) {
     lastGpsTx = millis();
     if (voice == V_IDLE) { char u[96]; snprintf(u, sizeof u, "D,gps,%d,%s,%lu,%lu,%lu", (int)gpsLocked, gpsPortName[(gpsCand / 4) % 4], (unsigned long)gpsBauds[gpsCand % 4], (unsigned long)gps.sentences, (unsigned long)gpsRaw); linkLine(u);
