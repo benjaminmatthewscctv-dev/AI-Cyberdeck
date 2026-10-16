@@ -40,7 +40,7 @@ class PhoneSensorsService : Service(), LocationListener, SensorEventListener {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var heading = Double.NaN; private var pressure = Double.NaN; private var last: Location? = null
-    private var sent = 0; private var failed = 0; private var lastAlert = ""; private var lastPost = 0L
+    private var sent = 0; private var failed = 0; private var lastAlert = ""; private var lastPost = 0L; private var lastFixTime = 0L
     private val rotation = FloatArray(9); private val orientation = FloatArray(3)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -68,7 +68,7 @@ class PhoneSensorsService : Service(), LocationListener, SensorEventListener {
         override fun run() {
             // position every 200 ms when there is a fresh fix (the deck interpolates); the radar check rides along every 2 s
             val now = System.currentTimeMillis(); val loc = last
-            if (loc != null && now - loc.time < 5000 && now - lastPost >= 200) { lastPost = now; post(loc) }
+            if (loc != null && now - loc.time < 5000 && loc.time != lastFixTime && now - lastPost >= 150) { lastPost = now; lastFixTime = loc.time; post(loc) }
             if (now / 2000 != (now - 500) / 2000) io.execute { watchRadar() }
             main.postDelayed(this, 500)
         }

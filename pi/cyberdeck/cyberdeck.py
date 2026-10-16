@@ -343,7 +343,11 @@ class Deck:
         except (KeyError, TypeError, ValueError): return {"ok": False, "error": "lat and lon required"}
         g = {"fix": 1 if body.get("fix", True) else 0, "lat": lat, "lon": lon, "alt": float(body.get("alt") or 0), "mph": float(body.get("speed_mps") or 0) * 2.23694,
              "knots": float(body.get("speed_mps") or 0) * 1.94384, "course": float(body["bearing"]) if body.get("bearing") is not None else None, "heading": body.get("heading"),
-             "acc_m": body.get("acc"), "pressure_hpa": body.get("pressure_hpa"), "sats": None, "t": time.time(), "from": ip, "source": "phone"}
+             "acc_m": body.get("acc"), "pressure_hpa": body.get("pressure_hpa"), "sats": None, "rx": time.time(), "from": ip, "source": "phone"}
+        try: t = float(body.get("t")); g["t"] = t if abs(time.time() - t) < 60 else time.time()   # the fix's own time when the clocks agree
+        except (TypeError, ValueError): g["t"] = time.time()
+        prev = self.state.get("gps_phone") or {}
+        if prev.get("t") == g["t"] and prev.get("lat") == lat and prev.get("lon") == lon: self.state.set("gps_phone.rx", g["rx"]); return {"ok": True, "dup": True}
         self.state.update("gps_phone", g); self.state.set("links.phone", True); return {"ok": True}
 
     def say_nav(self, text):
@@ -379,7 +383,7 @@ class Deck:
     def phone_watch(self):
         while True:
             g = self.state.get("gps_phone") or {}
-            if g and time.time() - float(g.get("t") or 0) > 15: self.state.set("links.phone", False)
+            if g and time.time() - float(g.get("rx") or g.get("t") or 0) > 15: self.state.set("links.phone", False)
             time.sleep(5)
 
     def housekeeping(self):

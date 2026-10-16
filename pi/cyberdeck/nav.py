@@ -175,7 +175,7 @@ class Nav(threading.Thread):
         g = self.state.get("gps") or {}
         if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None:
             ph = self.state.get("gps_phone") or {}
-            g = ph if isinstance(ph, dict) and ph.get("fix") and time.time() - float(ph.get("t") or 0) < 10 else (self.state.get("gps_giga") or {})
+            g = ph if isinstance(ph, dict) and ph.get("fix") and time.time() - float(ph.get("rx") or ph.get("t") or 0) < 10 else (self.state.get("gps_giga") or {})
         if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None: return None
         try:
             lat, lon = float(g["lat"]), float(g["lon"])
@@ -183,13 +183,14 @@ class Nav(threading.Thread):
             sp = float(g.get("mph") or 0); hd = g.get("course") if g.get("course") is not None else g.get("heading")
             if sp < 2:                                                       # stopped: the phone's compass is the only heading there is
                 ph = self.state.get("gps_phone") or {}
-                if isinstance(ph, dict) and ph.get("heading") is not None and time.time() - float(ph.get("t") or 0) < 10: hd = ph["heading"]
+                if isinstance(ph, dict) and ph.get("heading") is not None and time.time() - float(ph.get("rx") or ph.get("t") or 0) < 10: hd = ph["heading"]
             return {"lat": lat, "lon": lon, "mph": sp, "heading": float(hd) if hd is not None else None, "source": g.get("source") or self.state.get("gps.source") or "gps"}
         except (TypeError, ValueError): return None
 
     def pos(self):
         """the globe's follow script polls this a few times a second: the latest fix with its stamp, speed, heading, and the camera mode"""
-        g = self.state.get("gps") or {}; p = self.position(); n = self.state.get("nav") or {}
+        p = self.position(); n = self.state.get("nav") or {}
+        g = ({"uno-q": self.state.get("gps"), "phone": self.state.get("gps_phone"), "giga": self.state.get("gps_giga")}.get(p["source"] if p else "") if p else None) or self.state.get("gps") or {}
         out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
                "fixes_per_s": g.get("fixes_per_s"), "source": p["source"] if p else None}
         if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
