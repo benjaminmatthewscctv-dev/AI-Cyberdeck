@@ -51,3 +51,13 @@ sensor (K band, FMCW 24.0 to 24.25 GHz). What was learned, in order:
   while the slots cycle is K-path, a slot-only alert is that slot's band.
 - Method notes: `sweep a b step` events are in ~/radar_log/events_YYYYMMDD.log; a sharp one-step line in a sweep must
   be checked against a sensor-off sweep before it means anything.
+- **2026-10-16 result, 2 MHz scans at 6 ft, sensor on then off, subtracted step by step** (2054 steps compared, files in
+  `~/radar_data/sweeps/fine2_sensor_on_6ft.jsonl` and `fine2_sensor_off.jsonl`): difference median 0.000 V, 5th to 95th
+  percentile -0.13 to +0.17 V, no cluster of consecutive steps with the sensor on, the only large differences on WiFi
+  channels (random bursts) and single-step jitter at the receiver's own 1148 / 1198 to 1212 MHz lines. With the long park
+  runs (sensor on at 6 ft: no alert at any of 21 steps) and the 1 ft result (alert at EVERY LO): **the tuned path does not
+  respond to a 24 GHz source anywhere in 1000 to 6000 MHz; the sensor is only heard within about 3 ft, by direct pickup.**
+  Working conclusion: the synthesiser's LO is not reaching the mixer, or a band-select / LO-enable line of the Road Scout is
+  not driven by the sketch (it drives EN and RF only). That is bench work with the board in hand (LO drive at the mixer,
+  the other control lines), not something another sweep can settle. Until then alerts stay "untuned": no software band
+  label is invented - an LO-independent alert could be any band.
