@@ -85,7 +85,8 @@ class PhoneSensorsService : Service(), LocationListener, SensorEventListener {
             put("provider", loc.provider ?: "")
         }
         io.execute {
-            val r = runCatching { DeckApi.phoneSensors(this, body) }.getOrNull()
+            // the Bluetooth link first when it is up (no network needed, lowest latency); HTTP otherwise
+            val r = if (BtLink.connected && BtLink.sendSensors(JSONObject(body.toString()))) DeckApi.Reply(200, "bt") else runCatching { DeckApi.phoneSensors(this, body) }.getOrNull()
             if (r != null && r.code == 200) sent++ else failed++
             if ((sent + failed) % 25 == 0) main.post { getSystemService(NotificationManager::class.java).notify(NOTE_ID, note(status())) }
         }

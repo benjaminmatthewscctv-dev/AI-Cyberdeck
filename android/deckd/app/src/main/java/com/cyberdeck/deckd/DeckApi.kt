@@ -24,8 +24,26 @@ object DeckApi {
 
     fun post(ctx: Context, path: String, json: JSONObject?, timeoutMs: Int = 6000): Reply = request(ctx, "POST", path, json, timeoutMs)
 
+    /**
+     * The configured address first; then the addresses the Pi reported over Bluetooth (through DeckNet when joined); then the
+     * request carried over Bluetooth itself. Small requests only go the Bluetooth way (state, programs, sensors, routes).
+     */
     private fun request(ctx: Context, method: String, path: String, json: JSONObject?, timeoutMs: Int): Reply {
-        val c = (URL(base(ctx) + path).openConnection() as HttpURLConnection).apply {
+        val tried = ArrayList<String>()
+        val bases = listOf(base(ctx)) + BtLink.hosts().map { "http://$it:$PORT" }.filter { it != base(ctx) }
+        var last: Exception? = null
+        for (b in bases) {
+            tried.add(b)
+            try { return direct(ctx, b, method, path, json, if (b == base(ctx)) timeoutMs else timeoutMs.coerceAtMost(3000)) } catch (e: Exception) { last = e }
+        }
+        BtLink.http(method, path, json, timeoutMs.toLong().coerceAtLeast(4000))?.let { return it }
+        throw last ?: IllegalStateException("deck not reachable (${tried.joinToString()})")
+    }
+
+    private fun direct(ctx: Context, base: String, method: String, path: String, json: JSONObject?, timeoutMs: Int): Reply {
+        val url = URL(base + path)
+        val net = BtLink.deckNetwork
+        val c = ((if (net != null && base.contains("10.42.0.1")) net.openConnection(url) else url.openConnection()) as HttpURLConnection).apply {
             requestMethod = method; connectTimeout = timeoutMs; readTimeout = timeoutMs; useCaches = false
             setRequestProperty("Accept", "application/json")
             token(ctx).takeIf { it.isNotBlank() }?.let { setRequestProperty("X-Deck-Token", it) }

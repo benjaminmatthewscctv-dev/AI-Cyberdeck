@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import android.net.ConnectivityManager
 
 /**
  * The cyberdeck's own window on the phone: the same page the Pi's 7-inch screen shows (STATS, RADAR, RAD, MAP, MAP SET, CAM),
@@ -33,6 +34,12 @@ class DeckActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PhoneSensorsService.startIfAllowed(this)
+        BtLink.startIfAllowed(this)
+        // On DeckNet (the deck's own WiFi, joined through the Bluetooth hand-off) the page and the globe must go through that
+        // network, so this process is bound to it while the window is open; everything else on the phone keeps mobile data.
+        BtLink.deckNetwork?.let { getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(it) }
+        val host = if (BtLink.deckNetwork != null) BtLink.hosts().firstOrNull() else null
+        val start = (if (host != null) "http://$host:${DeckApi.PORT}" else DeckApi.base(this)) + "/"
         setContent {
             DeckTheme {
                 val canBack = remember { mutableStateOf(false) }
@@ -49,7 +56,7 @@ class DeckActivity : ComponentActivity() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
                                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { canBack.value = view.canGoBack() }
                             }
-                            loadUrl(DeckApi.base(ctx) + "/")
+                            loadUrl(start)
                             web = this
                         }
                     }, modifier = Modifier.fillMaxSize())
@@ -58,5 +65,5 @@ class DeckActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() { web?.destroy(); web = null; super.onDestroy() }
+    override fun onDestroy() { web?.destroy(); web = null; runCatching { getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(null) }; super.onDestroy() }
 }

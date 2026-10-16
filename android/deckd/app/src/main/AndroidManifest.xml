@@ -23,6 +23,13 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
+    <!-- The Bluetooth link to the deck (classic RFCOMM to the paired Pi), and joining the deck's own WiFi for its data. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
     <!-- Health Link: read only. Samsung Health, Fitbit, Pixel Watch, Ultrahuman etc. write into Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
@@ -65,6 +72,12 @@
             android:name="com.cyberdeck.deckd.DeckActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- The Bluetooth link to the deck: a connected-device foreground service. -->
+        <service
+            android:name="com.cyberdeck.deckd.BtLinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Phone sensors to the deck: a location foreground service. -->
         <service

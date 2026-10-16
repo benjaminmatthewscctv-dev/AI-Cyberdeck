@@ -5,14 +5,15 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p ~/cyberdeck ~/.config/systemd/user ~/.config/cyberdeck
-cp "$HERE"/cyberdeck.py "$HERE"/core.py "$HERE"/stats.py "$HERE"/radar.py "$HERE"/nav.py "$HERE"/front.html ~/cyberdeck/
+cp "$HERE"/cyberdeck.py "$HERE"/core.py "$HERE"/stats.py "$HERE"/radar.py "$HERE"/nav.py "$HERE"/btlink.py "$HERE"/front.html ~/cyberdeck/
 [ -f ~/cyberdeck/cyberdeck.yaml ] && cp ~/cyberdeck/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml.bak || true
 cp "$HERE"/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml
 python3 -c "import serial, yaml" 2>/dev/null || { echo "needs python3-serial and python3-yaml (sudo apt install python3-serial python3-yaml)"; exit 1; }
-cp "$HERE"/cyberdeck.service "$HERE"/cyberdeck-front.service ~/.config/systemd/user/
+cp "$HERE"/cyberdeck.service "$HERE"/cyberdeck-front.service "$HERE"/cyberdeck-bt.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user disable --now deck-front.service 2>/dev/null || true
-systemctl --user enable cyberdeck.service cyberdeck-front.service >/dev/null 2>&1 || true
+systemctl --user enable cyberdeck.service cyberdeck-front.service cyberdeck-bt.service >/dev/null 2>&1 || true
+systemctl --user restart cyberdeck-bt.service || true
 systemctl --user restart cyberdeck.service                      # restart, not enable --now: a running app would keep the old code
 sleep 3
 systemctl --user restart cyberdeck-front.service

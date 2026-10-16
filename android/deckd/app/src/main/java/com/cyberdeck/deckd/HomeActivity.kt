@@ -92,6 +92,8 @@ class HomeActivity : ComponentActivity() {
     private val programs = mutableStateMapOf<String, Pair<String, String>>()   // name -> (label, state)
     private val deckLine = mutableStateOf("")
     private val sensorsOn = mutableStateOf(true)
+    private val btOn = mutableStateOf(true)
+    private val btLine = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +102,8 @@ class HomeActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         sensorsOn.value = getSharedPreferences("deckhub", 0).getBoolean("phone_sensors", true)
+        btOn.value = getSharedPreferences("deckhub", 0).getBoolean("bt_link", true)
+        if (btOn.value && !BtLink.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 3) else BtLink.startIfAllowed(this)
         setContent { DeckTheme { Screen() } }
         if (System.currentTimeMillis() - Updater.lastCheck(this) > 6 * 3600_000L) checkUpdates(quiet = true)
     }
@@ -170,6 +174,13 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    private fun setBt(on: Boolean) {
+        getSharedPreferences("deckhub", 0).edit().putBoolean("bt_link", on).apply(); btOn.value = on
+        if (!on) { BtLink.stop(this); return }
+        if (!BtLink.hasPermission(this)) { requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 3); return }
+        BtLink.startIfAllowed(this)
+    }
+
     private fun setSensors(on: Boolean) {
         getSharedPreferences("deckhub", 0).edit().putBoolean("phone_sensors", on).apply(); sensorsOn.value = on
         if (!on) { PhoneSensorsService.stop(this); return }
@@ -180,11 +191,12 @@ class HomeActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 2 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) PhoneSensorsService.startIfAllowed(this)
+        if (requestCode == 3 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) BtLink.startIfAllowed(this)
     }
 
     @Composable
     private fun Screen() {
-        LaunchedEffect(Unit) { while (true) { Updater.lastResult?.let { updateMsg.value = it; Updater.lastResult = null }; delay(500) } }
+        LaunchedEffect(Unit) { while (true) { Updater.lastResult?.let { updateMsg.value = it; Updater.lastResult = null }; btLine.value = BtLink.status + (BtLink.lastStateAt.takeIf { it > 0 }?.let { " · state ${(System.currentTimeMillis() - it) / 1000}s ago" } ?: ""); delay(500) } }
         Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -203,6 +215,16 @@ class HomeActivity : ComponentActivity() {
                            colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Teal))
                     Spacer(Modifier.width(10.dp))
                     Text(if (PhoneSensorsService.running) "streaming to the deck" else if (sensorsOn.value) "on (starts with the deck window)" else "off", color = Dim, fontSize = 13.sp)
+                }
+            }
+            DeckCard("Bluetooth link", "A direct channel to the Pi, like Android Auto's: deck state, radar alerts and your sensors with no network, and the Pi's WiFi address for the map and camera. Pair the deck once in Bluetooth settings.", Teal) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Switch(checked = btOn.value, onCheckedChange = { setBt(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Teal))
+                    Spacer(Modifier.width(10.dp))
+                    Text(btLine.value.ifBlank { BtLink.status }, color = if (BtLink.connected) Teal else Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Pair the deck") }
                 }
             }
             DeckCard("Programs", "In reserve until selected, so the Pi stays free; back to reserve when idle.", Coral) { ProgramChips() }

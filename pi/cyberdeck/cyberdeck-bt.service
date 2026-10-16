@@ -1,0 +1,13 @@
+# The deck's Bluetooth link to the phone (DeckD): pairing agent, SPP channel, state push, sensors in. User unit beside cyberdeck.service.
+[Unit]
+Description=cyberdeck Bluetooth link to the phone (RFCOMM SPP)
+After=bluetooth.target cyberdeck.service
+Wants=cyberdeck.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/cyberdeck/btlink.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
