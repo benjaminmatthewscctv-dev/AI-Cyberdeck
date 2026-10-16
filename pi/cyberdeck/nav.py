@@ -171,11 +171,16 @@ class Nav(threading.Thread):
 
     # ---- position: the deck hub's u-blox first (cyberdeck.py keeps gps.* on it while it has a fix), cyberbuff's GPS otherwise
     def position(self):
-        """the deck hub's u-blox when it has a fix, else the phone (DeckD, fresh within 10 s), else cyberbuff's receiver"""
-        g = self.state.get("gps") or {}
-        if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None:
-            ph = self.state.get("gps_phone") or {}
-            g = ph if isinstance(ph, dict) and ph.get("fix") and time.time() - float(ph.get("rx") or ph.get("t") or 0) < 10 else (self.state.get("gps_giga") or {})
+        """who places the deck: the deck hub's u-blox when it has a fix (5 Hz), else cyberbuff's receiver when it has a fresh fix with
+        4+ satellites (the Road Scout board often has the better sky view), else the phone (DeckD, fresh within 10 s), else any fix left"""
+        now = time.time()
+        def fresh(d, s): return isinstance(d, dict) and d.get("fix") and d.get("lat") is not None and (not d.get("rx") or now - float(d["rx"]) < s)
+        hub = self.state.get("gps") or {}; giga = self.state.get("gps_giga") or {}; ph = self.state.get("gps_phone") or {}
+        if isinstance(hub, dict) and hub.get("source") in (None, "uno-q") and hub.get("fix") and hub.get("lat") is not None and (not hub.get("t") or now - float(hub["t"]) < 10): g = hub
+        elif fresh(giga, 5) and int(giga.get("sats") or 0) >= 4: g = giga
+        elif fresh(ph, 10): g = ph
+        elif fresh(giga, 30): g = giga
+        else: g = {}
         if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None: return None
         try:
             lat, lon = float(g["lat"]), float(g["lon"])
@@ -192,7 +197,7 @@ class Nav(threading.Thread):
         p = self.position(); n = self.state.get("nav") or {}
         g = ({"uno-q": self.state.get("gps"), "phone": self.state.get("gps_phone"), "giga": self.state.get("gps_giga")}.get(p["source"] if p else "") if p else None) or self.state.get("gps") or {}
         out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
-               "fixes_per_s": g.get("fixes_per_s"), "source": p["source"] if p else None}
+               "fixes_per_s": g.get("fixes_per_s"), "sats": g.get("sats"), "source": p["source"] if p else None}
         if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
         return out
 

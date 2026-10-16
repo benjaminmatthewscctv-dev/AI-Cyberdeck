@@ -83,7 +83,13 @@ class Giga(threading.Thread):
                     g = {"fix": int(f[0]), "lat": float(f[1]), "lon": float(f[2]), "alt": float(f[3]), "sats": int(f[4]), "knots": float(f[5]), "course": float(f[6]),
                          "utc": f[7], "date": f[8], "mph": float(f[5]) * 1.15078, "kmh": float(f[5]) * 1.852, "alt_ft": float(f[3]) * 3.28084, "source": "giga"}
                     if len(f) >= 11: g["visible"] = int(f[9]); g["hdop"] = float(f[10])
-                    self.state.update("gps_giga", g)
+                    prev = self.state.get("gps_giga") or {}; now = time.time()
+                    if (prev.get("utc"), prev.get("lat"), prev.get("lon")) == (g["utc"], g["lat"], g["lon"]) and g["fix"] > 0:
+                        self.state.set("gps_giga.rx", now)                                   # the same fix again (the 1 s fallback line): keep it fresh, no new sample
+                    else:
+                        g["t"] = now; g["rx"] = now
+                        self._gfix = [x for x in (getattr(self, "_gfix", []) + [now]) if now - x <= 2.0]; g["fixes_per_s"] = round(len(self._gfix) / 2.0, 1)
+                        self.state.update("gps_giga", g)
                     if self.state.get("gps.source") != "uno-q": self.state.update("gps", g)
             elif kind == "V":
                 f = rest.split(",")
