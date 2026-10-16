@@ -8,7 +8,8 @@ Over the channel, one JSON object per line, both ways:
                 {"t":"state", radar:{alert, band, strength, source}, nav:{active, dest, step_text, step_dist, eta, remaining},
                  programs:{name:state}, links:{giga, worker, phone}, t}                                        every 2 s
                 {"t":"http", id, code, body}                                                                   answers
-  phone -> Pi   {"t":"sensors", lat, lon, speed_mps, bearing, heading, pressure_hpa, acc, alt, t}  -> the deck's phone source
+  phone -> Pi   {"t":"net", want:"decknet"|"auto"}   -> DeckNet up and held for the phone / back to the normal policy (pi/deck-net)
+                {"t":"sensors", lat, lon, speed_mps, bearing, heading, pressure_hpa, acc, alt, t}  -> the deck's phone source
                 {"t":"http", id, m:"GET"|"POST", p:"/programs/camera/start", body:{...}}            -> the cyberdeck app on :8130
                 {"t":"ping"}                                                                          -> {"t":"pong"}
 Pairing: this service runs a BlueZ agent that accepts pairing without a PIN ("just works") and keeps the adapter discoverable
@@ -64,6 +65,18 @@ def wifi():
     return {}
 
 
+DECKNET_REQ = "/run/deck-net/req/want"
+
+
+def net_request(want):
+    """the phone's hand-off request to the deck-net service (root): decknet = bring the AP up and hold it; auto = normal policy"""
+    if want not in ("decknet", "auto"): return False
+    try:
+        with open(DECKNET_REQ, "w") as f: f.write(want + "\n")
+        log("deck-net request:", want); return True
+    except OSError as e: log("deck-net request failed (is deck-net installed? run its install.sh with sudo):", e); return False
+
+
 def decknet():
     """the deck's own WiFi (pi/deck-net): its name and passphrase so the phone can join it, and whether it is up right now"""
     psk = ""
@@ -73,7 +86,9 @@ def decknet():
     try: mode = open("/run/deck-net/mode").read().strip()
     except OSError: mode = ""
     w = wifi()
-    return {"ssid": "DeckNet", "psk": psk, "up": mode == "offline" or w.get("ssid") == "DeckNet", "mode": mode, "ip": "10.42.0.1"}
+    try: want = open(DECKNET_REQ).read().strip()
+    except OSError: want = ""
+    return {"ssid": "DeckNet", "psk": psk, "up": mode == "offline" or w.get("ssid") == "DeckNet", "mode": mode, "ip": "10.42.0.1", "installed": os.path.isdir("/run/deck-net"), "request": want}
 
 
 def hello():
@@ -112,13 +127,14 @@ def handle_line(sock, line):
         code, body = http(str(m.get("m") or "GET").upper(), str(m.get("p") or "/state"), m.get("body") if m.get("m", "GET").upper() == "POST" else None)
         send(sock, {"t": "http", "id": m.get("id"), "code": code, "body": body[:60000]})
     elif t == "hello": send(sock, hello())
+    elif t == "net": send(sock, {"t": "net", "want": m.get("want"), "ok": net_request(str(m.get("want") or ""))})
 
 
 def serve_client(path, sock, address):
     log("phone connected:", address)
     with lock: clients[path] = (sock, address)
     send(sock, hello())
-    sock.settimeout(1.0); buf = b""; last_state = 0; last_hello = time.time()
+    sock.settimeout(1.0); buf = b""; last_state = 0; last_hello = time.time(); last_net = (decknet().get("up"), wifi().get("ssid"))
     try:
         while True:
             try:
@@ -134,12 +150,16 @@ def serve_client(path, sock, address):
                 last_state = now
                 if not send(sock, state_frame()): break
             if now - last_hello >= 30: last_hello = now; send(sock, hello())
+            if now - last_state < 0.5:                                     # right after a state frame: did the WiFi picture change? then a fresh hello
+                cur = (decknet().get("up"), wifi().get("ssid"))
+                if cur != last_net: last_net = cur; last_hello = now; send(sock, hello())
     except OSError as e: log("link error:", e)
     finally:
-        with lock: clients.pop(path, None)
+        with lock: clients.pop(path, None); alone = not clients
         try: sock.close()
         except OSError: pass
         log("phone disconnected:", address)
+        if alone and os.path.exists(DECKNET_REQ): net_request("auto")      # the phone is gone: the deck goes back to looking for known networks
 
 
 class Agent(dbus.service.Object):

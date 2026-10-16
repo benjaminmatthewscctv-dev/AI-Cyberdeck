@@ -8,6 +8,10 @@ Runs as root (NetworkManager needs that to bring a hotspot up). Every 20 s:
   * OFFLINE  every `recheck_every` seconds with nobody connected to DeckNet (or on `deck-net online`), drop the AP for a short
     scan; if a known uplink is in range, reconnect to it, else bring DeckNet back.
 State for the other services: /run/deck-net/mode (online | offline | scanning) and /run/deck-net/status.json.
+Requests from the deck (the phone's Bluetooth hand-off, pi/cyberdeck/btlink.py): a word in /run/deck-net/req/want -
+  "decknet"  bring DeckNet up now and hold it, whatever the uplink state (the phone will join it)
+  "auto"     back to the policy above (drop DeckNet and look for a known uplink right away)
+The req directory is world-writable so the deck's user services can ask without root.
 
   deck-net status | online | offline | auto        (the CLI; `auto` is the default policy above)
 """
@@ -49,6 +53,19 @@ def uplinks():
     return [n for _, n in names] if not cfg["uplinks"] else cfg["uplinks"]
 
 
+REQ_DIR = os.path.join(RUN, "req"); REQ = os.path.join(REQ_DIR, "want")
+
+
+def request():
+    try: return open(REQ).read().strip()
+    except OSError: return ""
+
+
+def clear_request():
+    try: os.unlink(REQ)
+    except OSError: pass
+
+
 def write_state(mode, **extra):
     os.makedirs(RUN, exist_ok=True)
     open(os.path.join(RUN, "mode"), "w").write(mode + "\n")
@@ -73,20 +90,33 @@ def try_uplink(seconds):
 
 
 def main_loop():
-    offline_since = None; last_recheck = time.time()
+    os.makedirs(REQ_DIR, exist_ok=True); os.chmod(REQ_DIR, 0o1777)
+    offline_since = None; last_recheck = time.time(); held = False; last_policy = 0
     while True:
-        name, typ = active()
-        if name and name != AP:
-            offline_since = None; write_state("online", uplink=name)
-        elif name == AP:
-            n = ap_clients(); write_state("offline", clients=n)
-            if n == 0 and time.time() - last_recheck > float(cfg["recheck_every"]):
-                last_recheck = time.time()
-                if not try_uplink(float(cfg["scan_seconds"])): ap_up()
-        else:
-            offline_since = offline_since or time.time(); write_state("scanning")
-            if time.time() - offline_since > float(cfg["offline_after"]): ap_up(); last_recheck = time.time()
-        time.sleep(20)
+        want = request()
+        if want == "decknet" and not held:                                  # the phone asked: DeckNet up now, and hold it
+            held = True; ap_up(); last_recheck = time.time()
+        elif want == "auto" and held:                                       # the phone left: look for a known uplink right away
+            held = False; clear_request()
+            if not try_uplink(float(cfg["scan_seconds"])): ap_up()
+            last_recheck = time.time()
+        elif held and active()[0] != AP: ap_up()                             # something dropped the AP while held: bring it back
+        if time.time() - last_policy >= 20 and not held:                     # the standing policy, every 20 s
+            last_policy = time.time()
+            name, typ = active()
+            if name and name != AP:
+                offline_since = None; write_state("online", uplink=name)
+            elif name == AP:
+                n = ap_clients(); write_state("offline", clients=n)
+                if n == 0 and time.time() - last_recheck > float(cfg["recheck_every"]):
+                    last_recheck = time.time()
+                    if not try_uplink(float(cfg["scan_seconds"])): ap_up()
+            else:
+                offline_since = offline_since or time.time(); write_state("scanning")
+                if time.time() - offline_since > float(cfg["offline_after"]): ap_up(); last_recheck = time.time()
+        elif held and time.time() - last_policy >= 20:
+            last_policy = time.time(); write_state("offline", clients=ap_clients(), held=True)
+        time.sleep(2)
 
 
 if __name__ == "__main__":

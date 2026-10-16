@@ -108,6 +108,12 @@ class HomeActivity : ComponentActivity() {
         if (System.currentTimeMillis() - Updater.lastCheck(this) > 6 * 3600_000L) checkUpdates(quiet = true)
     }
 
+    override fun onStop() {
+        super.onStop()
+        // leaving the app (no deck window either): the deck goes back to looking for known networks after a grace period
+        if (!BtLink.deckWindowOpen && !isChangingConfigurations) BtLink.service?.windowClosed()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshDeck()
@@ -223,8 +229,11 @@ class HomeActivity : ComponentActivity() {
                     Spacer(Modifier.width(10.dp))
                     Text(btLine.value.ifBlank { BtLink.status }, color = if (BtLink.connected) Teal else Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 }
+                if (BtLink.connectStatus.isNotBlank()) Text(BtLink.connectStatus, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Pair the deck") }
+                    Button(onClick = { BtLink.connect(this@HomeActivity) }) { Text("Connect") }
+                    OutlinedButton(onClick = { BtLink.release() }) { Text("Release") }
+                    OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Pair") }
                 }
             }
             DeckCard("Programs", "In reserve until selected, so the Pi stays free; back to reserve when idle.", Coral) { ProgramChips() }

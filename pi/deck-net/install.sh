@@ -38,5 +38,5 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload; systemctl enable --now decknet.service
+systemctl daemon-reload; systemctl enable decknet.service; systemctl restart decknet.service
 echo "deck-net installed: 'deck-net status | online | offline'. Mode file: /run/deck-net/mode"
