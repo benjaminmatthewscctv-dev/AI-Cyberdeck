@@ -28,7 +28,7 @@ from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYL
 try: import serial
 except ImportError: serial = None
 
-VERSION = "0.2"
+VERSION = "0.3"
 NAMES = {"pi": "cyberdeck", "giga": "cyberbuff", "unoq": "deck hub", "nano": "Rad"}
 
 
@@ -244,6 +244,76 @@ class Voice:
         else: self.ask(text)
 
 
+# ---------------------------------------------------------------- reserved programs: idle until asked for, stopped again when nobody uses them
+class Programs:
+    """The heavy things on this Pi - the camera recorder (picamera2 on the ultrawide) and God's Eye View (node + Cesium) - stay in
+    RESERVE until a page or the phone asks for them, then run in the foreground, then go back to reserve after idle_min without
+    a viewer. Two kinds: a user systemd unit (systemctl --user, no sudo) and a plain child process run as this user. The old
+    system units for the camera must be disabled once with sudo (pi/cyberdeck/reserve-programs.sh) or they keep the camera busy."""
+    def __init__(self, cfg, state):
+        self.cfg = cfg.get("programs") or {}; self.state = state; self.lock = threading.Lock(); self.procs = {}; self.used = {}; self.started = {}
+        threading.Thread(target=self.reaper, daemon=True).start()
+
+    def names(self): return [n for n in self.cfg if isinstance(self.cfg.get(n), dict)]
+
+    def touch(self, name): self.used[name] = time.time()
+
+    def state_of(self, name):
+        p = self.cfg.get(name) or {}
+        if p.get("unit"):
+            try: active = subprocess.run(["systemctl", "--user", "is-active", p["unit"]], capture_output=True, text=True, timeout=5).stdout.strip() == "active"
+            except Exception: active = False
+        else:
+            pr = self.procs.get(name); active = bool(pr and pr.poll() is None)
+        sysunit = p.get("system_unit")
+        if sysunit:
+            try: sys_active = subprocess.run(["systemctl", "is-active", sysunit], capture_output=True, text=True, timeout=5).stdout.strip() == "active"
+            except Exception: sys_active = False
+            if sys_active: return {"state": "system", "note": "%s runs as a system service; run reserve-programs.sh once (sudo) to put it in reserve" % sysunit}
+        st = "active" if active else "reserved"
+        if active and name in self.started and time.time() - self.started[name] < float(p.get("warm_s", 8)): st = "starting"
+        return {"state": st, "since": self.started.get(name), "idle_s": round(time.time() - self.used[name]) if name in self.used else None, "idle_min": p.get("idle_min")}
+
+    def start(self, name):
+        p = self.cfg.get(name)
+        if not isinstance(p, dict): return {"ok": False, "error": "unknown program"}
+        with self.lock:
+            self.touch(name); cur = self.state_of(name)
+            if cur["state"] in ("active", "starting", "system"): return {"ok": True, "state": cur["state"], "message": "%s already %s" % (p.get("label", name), cur["state"])}
+            try:
+                if p.get("unit"): subprocess.run(["systemctl", "--user", "start", p["unit"]], check=True, timeout=30)
+                else: self.procs[name] = subprocess.Popen(str(p["cmd"]), shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except Exception as e: return {"ok": False, "error": "start failed: %s" % str(e)[:80]}
+            self.started[name] = time.time(); return {"ok": True, "state": "starting", "message": "%s starting" % p.get("label", name)}
+
+    def stop(self, name, why="asked"):
+        p = self.cfg.get(name)
+        if not isinstance(p, dict): return {"ok": False, "error": "unknown program"}
+        with self.lock:
+            try:
+                if p.get("unit"): subprocess.run(["systemctl", "--user", "stop", p["unit"]], check=True, timeout=30)
+                else:
+                    pr = self.procs.pop(name, None)
+                    if pr and pr.poll() is None:
+                        try: os.killpg(pr.pid, 15)
+                        except Exception: pr.terminate()
+            except Exception as e: return {"ok": False, "error": "stop failed: %s" % str(e)[:80]}
+            self.started.pop(name, None); self.used.pop(name, None); return {"ok": True, "state": "reserved", "message": "%s back in reserve (%s)" % (p.get("label", name), why)}
+
+    def snapshot(self):
+        return {n: {"label": self.cfg[n].get("label", n), "page": self.cfg[n].get("page"), **self.state_of(n)} for n in self.names()}
+
+    def reaper(self):
+        while True:
+            time.sleep(30)
+            for n in self.names():
+                p = self.cfg[n]; idle = float(p.get("idle_min") or 0)
+                if idle <= 0: continue
+                st = self.state_of(n)
+                if st["state"] == "active" and n in self.used and time.time() - self.used[n] > idle * 60: self.stop(n, "idle %d min" % idle)
+                elif st["state"] == "active" and n not in self.used and n in self.started and time.time() - self.started[n] > idle * 60: self.stop(n, "unused")
+
+
 # ---------------------------------------------------------------- the app
 class Deck:
     def __init__(self):
@@ -253,8 +323,28 @@ class Deck:
         self.stats = StatsFeed(self.cfg, self.state, self.giga)
         self.sources = Sources(self.cfg, self.state)
         self.gev = GevClient(str((self.cfg.get("godseye") or {}).get("url") or "http://127.0.0.1:4173"))
+        self.programs = Programs(self.cfg, self.state)
+        self.token = self.load_token()
         self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
         self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
+
+    def load_token(self):
+        """the deck token the phone must send (X-Deck-Token) for anything that writes: api.token in the config, else ~/.config/deckd/api.token"""
+        t = str((self.cfg.get("api") or {}).get("token") or "").strip()
+        if not t:
+            try: t = open(os.path.expanduser("~/.config/deckd/api.token")).read().strip()
+            except OSError: t = ""
+        return t
+
+    def phone_sensors(self, body, ip):
+        """the phone's fused location, heading and barometer (DeckD's Phone sensors service): a GPS source the deck can fall back to,
+        and the only one with a heading while stopped"""
+        try: lat, lon = float(body["lat"]), float(body["lon"])
+        except (KeyError, TypeError, ValueError): return {"ok": False, "error": "lat and lon required"}
+        g = {"fix": 1 if body.get("fix", True) else 0, "lat": lat, "lon": lon, "alt": float(body.get("alt") or 0), "mph": float(body.get("speed_mps") or 0) * 2.23694,
+             "knots": float(body.get("speed_mps") or 0) * 1.94384, "course": float(body["bearing"]) if body.get("bearing") is not None else None, "heading": body.get("heading"),
+             "acc_m": body.get("acc"), "pressure_hpa": body.get("pressure_hpa"), "sats": None, "t": time.time(), "from": ip, "source": "phone"}
+        self.state.update("gps_phone", g); self.state.set("links.phone", True); return {"ok": True}
 
     def say_nav(self, text):
         """a turn instruction: shown on cyberbuff and the window, spoken unless the voice is muted; never queued behind a long answer"""
@@ -282,6 +372,13 @@ class Deck:
 
     def start(self):
         self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start()
+        threading.Thread(target=self.phone_watch, daemon=True).start()
+
+    def phone_watch(self):
+        while True:
+            g = self.state.get("gps_phone") or {}
+            if g and time.time() - float(g.get("t") or 0) > 15: self.state.set("links.phone", False)
+            time.sleep(5)
         threading.Thread(target=self.housekeeping, daemon=True).start()
         threading.Thread(target=self.serve, daemon=True).start()
 
@@ -340,7 +437,8 @@ class Deck:
         s = self.state.snapshot() if hasattr(self.state, "snapshot") else {}
         return {"ok": True, "names": NAMES, "version": VERSION, "pages": (s.get("stats") or {}).get("pages") or [], "radar": s.get("radar_view") or {},
                 "links": s.get("links") or {}, "ai": s.get("ai") or {}, "voice": {k: (s.get("voice") or {}).get(k) for k in ("status", "muted", "error")},
-                "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {}, "t": time.time()}
+                "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {},
+                "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")}, "t": time.time()}
 
     @staticmethod
     def deck_net():
@@ -360,8 +458,14 @@ class Deck:
                     self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
-                if self.path.startswith("/gev/pos"): return self._json(200, deck.nav.pos())
-                if self.path.startswith("/gev/view"): return self._json(200, deck.nav.view())
+                if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
+                if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
+                if self.path.startswith("/programs"): return self._json(200, {"ok": True, "programs": deck.programs.snapshot()})
+                if self.path.startswith("/camera.jpg"):                        # the ultrawide's newest frame while the camera program runs
+                    deck.programs.touch("camera")
+                    try: body = open("/dev/shm/pi-camera/latest.jpg", "rb").read()
+                    except OSError: return self._json(503, {"error": "camera in reserve", "hint": "POST /programs/camera/start"})
+                    self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
                     keys = {}
@@ -402,6 +506,15 @@ class Deck:
                     deck.say_nav(msg); return self._json(200, {"ok": deck.state.get("nav.active", False), "message": msg})
                 if self.path.startswith("/nav/stop"): m = deck.nav.stop(); deck.toast(m); return self._json(200, {"ok": True, "message": m})
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
+                if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop
+                    parts = self.path.split("?")[0].strip("/").split("/")
+                    if len(parts) == 3 and parts[2] in ("start", "stop"):
+                        r = deck.programs.start(parts[1]) if parts[2] == "start" else deck.programs.stop(parts[1]); deck.toast(r.get("message") or r.get("error")); return self._json(200 if r.get("ok") else 400, r)
+                    return self._json(400, {"error": "POST /programs/<name>/start or /stop"})
+                if self.path.startswith("/phone/sensors"):                      # DeckD's Phone sensors service; needs the deck token unless it comes from this Pi
+                    ip = self.client_address[0]
+                    if deck.token and ip not in ("127.0.0.1", "::1") and self.headers.get("X-Deck-Token", "") != deck.token: return self._json(401, {"error": "X-Deck-Token required"})
+                    return self._json(200, deck.phone_sensors(body, ip))
                 if self.path.startswith("/gev/tool"):                         # the globe's tools, or the deck's, for scripts and the mind's helpers
                     name = str(body.get("name") or "")
                     if not name: return self._json(400, {"error": "name required"})

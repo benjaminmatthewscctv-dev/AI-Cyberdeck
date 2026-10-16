@@ -18,6 +18,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Phone sensors to the deck: GPS position, heading and barometer streamed to the cyberdeck app while the service runs. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
     <!-- Health Link: read only. Samsung Health, Fitbit, Pixel Watch, Ultrahuman etc. write into Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
@@ -54,6 +59,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The cyberdeck's own window (the Pi's page) on the phone. -->
+        <activity
+            android:name="com.cyberdeck.deckd.DeckActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Phone sensors to the deck: a location foreground service. -->
+        <service
+            android:name="com.cyberdeck.deckd.PhoneSensorsService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Gauge Display (was the Gauge Link app). -->
         <activity

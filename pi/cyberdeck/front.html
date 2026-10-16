@@ -94,6 +94,7 @@
   <div class="tab" data-tab="rad">RAD</div>
   <div class="tab" data-tab="map">MAP</div>
   <div class="tab" data-tab="mapset">MAP SET</div>
+  <div class="tab" data-tab="cam">CAM</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -125,7 +126,12 @@
 <div class="page" id="map">
   <div class="hud"><div class="turn" id="turn"><b id="tstep">no route</b><span class="dist" id="tdist"></span><span class="eta" id="teta"></span></div><div class="btn" id="navstop">STOP</div><div class="btn" id="follow">FOLLOW</div></div>
   <iframe id="globe" title="God's Eye View" allow="geolocation; fullscreen" referrerpolicy="no-referrer"></iframe>
+  <div id="gevwait" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:var(--bg);z-index:1;color:var(--dim);font-size:clamp(12px,2.4vw,18px)"><b style="color:var(--acc)">God's Eye View is in reserve</b><span id="gevwaitmsg">waking it up...</span><div class="btn" id="gevstart" style="height:36px;padding:0 18px">START</div></div>
   <span id="gevst"></span><div id="unfs" title="show tabs">&#9776;</div>
+</div>
+<div class="page" id="cam">
+  <div class="head"><h1>CAM</h1><span id="camst" style="margin-left:14px;font-size:clamp(11px,2.2vw,16px)"></span><div class="btn" id="camtoggle" style="margin-left:auto;height:clamp(24px,8vh,34px);padding:0 14px">START</div></div>
+  <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:clamp(6px,1.5vw,12px);overflow:hidden"><img id="camimg" alt="" style="max-width:100%;max-height:100%;object-fit:contain;display:none"><span id="camnote" style="color:var(--dim)">the ultrawide is in reserve</span></div>
 </div>
 <div class="page" id="mapset">
   <div class="sect"><div class="lab">Drive <span id="navnote" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></div>
@@ -134,6 +140,7 @@
   </div>
   <div class="sect"><div class="lab">Layers <span id="keynote" style="text-transform:none;letter-spacing:0"></span></div><div class="chips" id="layerchips">loading...</div></div>
   <div class="sect"><div class="lab">Look</div><div class="chips" id="stylechips"></div><div class="chips" style="margin-top:5px" id="mapchips"></div></div>
+  <div class="sect"><div class="lab">Programs <span style="text-transform:none;letter-spacing:0">(in reserve until asked for; back to reserve when idle)</span></div><div class="chips" id="progchips"></div></div>
   <div class="sect"><div class="lab">Keys <span style="text-transform:none;letter-spacing:0">(optional; edit ~/godseye/godseye.env on the Pi, then rerun the setup)</span></div><div class="chips" id="keychips"></div></div>
 </div>
 <div class="toast" id="toast"></div>
@@ -244,7 +251,11 @@ async function pollMap() {
   let v; try { v = await (await fetch('/gev/view', {cache: 'no-store'})).json(); } catch (e) { return; }
   drawTurn(v); if (v.settings && JSON.stringify(v.settings) !== JSON.stringify(settings)) { settings = v.settings; drawSettings(); }
   if (!mapOn) return;
-  if (!gevSrc && gev.url) { gevSrc = gev.url + '/?embed=1'; globe.src = gevSrc; $('gevst').textContent = 'loading globe'; }
+  const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const gevUrl = gev.url ? (local ? gev.url : gev.url.replace('127.0.0.1', location.hostname)) : '';
+  if (!gev.ok) { $('gevwait').style.display = 'flex'; if (!window._gevWoken) { window._gevWoken = Date.now(); startProgram('godseye'); } return; }
+  $('gevwait').style.display = 'none';
+  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1'; globe.src = gevSrc; $('gevst').textContent = 'loading globe'; }
   if (!gevReady) return;
   if (v.requested && v.requested.seq !== lastReq) { lastReq = v.requested.seq; postView(v.requested.view); lastCam = null; $('gevst').textContent = 'showing the mind\'s view'; return; }
   if (!v.camera) return;
@@ -293,6 +304,32 @@ $('follow').onclick = () => saveSettings({camera: settings.camera === 'free' ? '
 document.querySelector('.tab[data-tab="map"]').addEventListener('click', e => { if (window._mapWasOn) document.body.classList.add('fs'); window._mapWasOn = true; setTimeout(() => { window._mapWasOn = $('map').classList.contains('on'); }, 0); });
 document.querySelectorAll('.tab').forEach(t => { if (t.dataset.tab !== 'map') t.addEventListener('click', () => { window._mapWasOn = false; }); });
 $('unfs').onclick = () => document.body.classList.remove('fs');
+// ---- programs: the camera recorder and the globe live in reserve; a tab or a chip brings one to the foreground
+let programs = {};
+async function startProgram(name) { try { const r = await (await fetch('/programs/' + name + '/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json(); if (r.message) toast(r.message); } catch (e) { toast('deck app?'); } }
+async function stopProgram(name) { try { const r = await (await fetch('/programs/' + name + '/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json(); if (r.message) toast(r.message); } catch (e) { toast('deck app?'); } }
+function drawPrograms() {
+  const P = $('progchips'); if (!P) return; P.innerHTML = '';
+  for (const [name, p] of Object.entries(programs)) {
+    const on = p.state === 'active' || p.state === 'starting';
+    P.appendChild(chip(p.label + ': ' + p.state + (p.idle_s != null && on ? ' (' + Math.round(p.idle_s / 60) + ' min idle)' : ''), on, p.state === 'system' ? 'needkey' : '', () => on ? stopProgram(name) : startProgram(name)));
+  }
+  const cam = programs.camera || {}; const camOn = cam.state === 'active' || cam.state === 'starting';
+  $('camst').textContent = cam.state || '--'; $('camst').style.color = camOn ? 'var(--ok)' : 'var(--dim)'; $('camtoggle').textContent = camOn ? 'RESERVE' : 'START';
+  $('camnote').textContent = cam.state === 'starting' ? 'camera starting...' : cam.state === 'system' ? 'the camera runs as a system service (see reserve-programs.sh)' : camOn ? '' : 'the ultrawide is in reserve';
+  const g = programs.godseye || {}; $('gevwaitmsg').textContent = g.state === 'starting' ? 'starting (node + Cesium, about half a minute)...' : g.state === 'active' ? 'almost there...' : 'tap START, or open MAP again';
+}
+const _poll2 = poll; poll = async function () { await _poll2(); try { const s = await (await fetch('/state', {cache: 'no-store'})).json(); programs = s.programs || {}; drawPrograms(); } catch (e) {} };
+$('gevstart').onclick = () => startProgram('godseye');
+$('camtoggle').onclick = () => (programs.camera && (programs.camera.state === 'active' || programs.camera.state === 'starting')) ? stopProgram('camera') : startProgram('camera');
+document.querySelector('.tab[data-tab="cam"]').addEventListener('click', () => { if (!programs.camera || programs.camera.state === 'reserved') startProgram('camera'); });
+async function pollCam() {
+  if (!$('cam').classList.contains('on')) return;
+  const cam = programs.camera || {};
+  if (cam.state !== 'active') { $('camimg').style.display = 'none'; return; }
+  const img = $('camimg'); img.onload = () => { img.style.display = 'block'; $('camnote').textContent = ''; }; img.onerror = () => { img.style.display = 'none'; }; img.src = '/camera.jpg?t=' + Date.now();
+}
+setInterval(pollCam, 700);
 loadCatalog(); setInterval(pollMap, 1000);
 </script>
 </body>

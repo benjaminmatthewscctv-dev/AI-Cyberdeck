@@ -40,6 +40,26 @@ nav:
   home: ""                                                # "nav:home" button / "take me home": an address or place name
   follow: true                                            # MAP tab chase camera behind the deck while a route runs
 
+# reserved programs: in reserve until a page or the phone asks, back in reserve after idle_min without a viewer (see Programs)
+programs:
+  godseye:
+    label: "God's Eye View (AI director)"
+    unit: godseye.service                                   # user unit: node + Cesium, the heaviest thing on this Pi
+    idle_min: 15
+    warm_s: 25
+    page: map
+  camera:
+    label: "Pi camera recorder (ultrawide)"
+    cmd: "/usr/bin/python3 /opt/pi-camera/pi_camera.py"     # run as this user while active; the system unit pi-camera must be disabled once (reserve-programs.sh)
+    system_unit: pi-camera.service
+    idle_min: 10
+    warm_s: 6
+    page: cam
+
+# the deck token the phone must send (X-Deck-Token) to push sensors or start programs from off this Pi; blank = ~/.config/deckd/api.token
+api:
+  token: ""
+
 # the RADAR page's buttons and the alert audio: the radar bridge on this Pi
 radar:
   bridge_url: "http://127.0.0.1:8097"

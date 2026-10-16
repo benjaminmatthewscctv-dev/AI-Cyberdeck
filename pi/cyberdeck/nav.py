@@ -171,13 +171,19 @@ class Nav(threading.Thread):
 
     # ---- position: the deck hub's u-blox first (cyberdeck.py keeps gps.* on it while it has a fix), cyberbuff's GPS otherwise
     def position(self):
+        """the deck hub's u-blox when it has a fix, else the phone (DeckD, fresh within 10 s), else cyberbuff's receiver"""
         g = self.state.get("gps") or {}
-        if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None: g = self.state.get("gps_giga") or {}
+        if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None:
+            ph = self.state.get("gps_phone") or {}
+            g = ph if isinstance(ph, dict) and ph.get("fix") and time.time() - float(ph.get("t") or 0) < 10 else (self.state.get("gps_giga") or {})
         if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None: return None
         try:
             lat, lon = float(g["lat"]), float(g["lon"])
             if abs(lat) < 0.01 and abs(lon) < 0.01: return None
             sp = float(g.get("mph") or 0); hd = g.get("course") if g.get("course") is not None else g.get("heading")
+            if sp < 2:                                                       # stopped: the phone's compass is the only heading there is
+                ph = self.state.get("gps_phone") or {}
+                if isinstance(ph, dict) and ph.get("heading") is not None and time.time() - float(ph.get("t") or 0) < 10: hd = ph["heading"]
             return {"lat": lat, "lon": lon, "mph": sp, "heading": float(hd) if hd is not None else None, "source": g.get("source") or self.state.get("gps.source") or "gps"}
         except (TypeError, ValueError): return None
 

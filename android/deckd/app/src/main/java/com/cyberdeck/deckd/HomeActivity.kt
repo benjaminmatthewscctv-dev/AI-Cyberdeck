@@ -33,7 +33,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,8 +70,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
-private val Bg = Color(0xFF0A0E14); private val Panel = Color(0xFF151C26); private val Dim = Color(0xFF7A8A9A)
-private val Teal = Color(0xFF3CC8BE); private val Coral = Color(0xFFF0785A); private val Amber = Color(0xFFF0B432)
+private val Bg = Deck.Bg; private val Panel = Deck.Panel; private val Dim = Deck.Dim
+private val Teal = Deck.Acc; private val Coral = Deck.Coral; private val Amber = Deck.Warn
 private const val DECK = "http://100.100.233.56"
 
 /**
@@ -85,6 +89,9 @@ class HomeActivity : ComponentActivity() {
     private val updateMsg = mutableStateOf("")
     private val progress = mutableIntStateOf(-1)
     private val healthLine = mutableStateOf("")
+    private val programs = mutableStateMapOf<String, Pair<String, String>>()   // name -> (label, state)
+    private val deckLine = mutableStateOf("")
+    private val sensorsOn = mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,12 +99,14 @@ class HomeActivity : ComponentActivity() {
         UpdateCheck.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Teal, background = Bg, surface = Panel)) { Screen() } }
+        sensorsOn.value = getSharedPreferences("deckhub", 0).getBoolean("phone_sensors", true)
+        setContent { DeckTheme { Screen() } }
         if (System.currentTimeMillis() - Updater.lastCheck(this) > 6 * 3600_000L) checkUpdates(quiet = true)
     }
 
     override fun onResume() {
         super.onResume()
+        refreshDeck()
         val p = Prefs(this)
         healthLine.value = listOfNotNull(p.lastHr.takeIf { it.isNotBlank() }?.let { "Newest heart rate $it" },
                                          Outbox(this, p).pending().takeIf { it > 0 }?.let { "$it batches waiting to send" })
@@ -132,17 +141,71 @@ class HomeActivity : ComponentActivity() {
 
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
+    /** The deck's state and its reserved programs (cyberdeck app on the Pi, :8130). */
+    private fun refreshDeck() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val r = runCatching { DeckApi.state(this@HomeActivity) }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { s ->
+                    val links = s.optJSONObject("links"); val radar = s.optJSONObject("radar"); val nav = s.optJSONObject("nav")
+                    deckLine.value = listOfNotNull(
+                        "cyberbuff " + (if (links?.optBoolean("giga") == true) "usb" else "off"),
+                        "Rad " + (radar?.optString("source") ?: "none"),
+                        radar?.optString("alert")?.takeIf { it.isNotBlank() }?.let { "ALERT $it" },
+                        nav?.takeIf { it.optBoolean("active") }?.let { "to " + it.optString("dest") },
+                        if (s.optJSONObject("phone")?.optBoolean("linked") == true) "phone linked" else null).joinToString(" · ")
+                    val pr = s.optJSONObject("programs") ?: org.json.JSONObject()
+                    programs.clear()
+                    for (k in pr.keys()) { val o = pr.getJSONObject(k); programs[k] = o.optString("label", k) to o.optString("state", "?") }
+                }.onFailure { deckLine.value = "deck app not reachable (${DeckApi.host(this@HomeActivity)}:${DeckApi.PORT})" }
+            }
+        }
+    }
+
+    private fun program(name: String, start: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val r = runCatching { DeckApi.program(this@HomeActivity, name, start) }
+            withContext(Dispatchers.Main) { r.onFailure { updateMsg.value = it.message ?: "deck app not reachable" } }
+            delay(1500); withContext(Dispatchers.Main) { refreshDeck() }
+        }
+    }
+
+    private fun setSensors(on: Boolean) {
+        getSharedPreferences("deckhub", 0).edit().putBoolean("phone_sensors", on).apply(); sensorsOn.value = on
+        if (!on) { PhoneSensorsService.stop(this); return }
+        if (!PhoneSensorsService.hasPermission(this)) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2); return }
+        PhoneSensorsService.startIfAllowed(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) PhoneSensorsService.startIfAllowed(this)
+    }
+
     @Composable
     private fun Screen() {
         LaunchedEffect(Unit) { while (true) { Updater.lastResult?.let { updateMsg.value = it; Updater.lastResult = null }; delay(500) } }
         Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("DeckD", color = Teal, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("cyberdeck", color = Teal, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(10.dp))
-                Text("v${BuildConfig.VERSION_NAME}", color = Dim, fontSize = 14.sp, modifier = Modifier.padding(bottom = 5.dp))
+                Text("DeckD v${BuildConfig.VERSION_NAME}", color = Dim, fontSize = 14.sp, modifier = Modifier.padding(bottom = 5.dp))
             }
-            Text("The cyberdeck's development tools. Updates arrive from deckhub over Tailscale.", color = Dim, fontSize = 14.sp)
+            Text(deckLine.value.ifBlank { "The deck's window, sensors and tools on the phone. Updates arrive from deckhub over Tailscale." }, color = Dim, fontSize = 13.sp)
+
+            // ---- the deck itself
+            DeckCard("Cyberdeck", "The deck's window: STATS, RADAR, RAD, MAP (God's Eye View on this phone), MAP SET, CAM. Set a destination, see detections.",
+                     Teal, onOpen = { startActivity(Intent(this@HomeActivity, DeckActivity::class.java)) })
+            DeckCard("Phone sensors", "GPS, heading and barometer from this phone to the deck, a few times a second, and radar alerts as notifications.", Amber) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Switch(checked = sensorsOn.value, onCheckedChange = { setSensors(it) },
+                           colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Teal))
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (PhoneSensorsService.running) "streaming to the deck" else if (sensorsOn.value) "on (starts with the deck window)" else "off", color = Dim, fontSize = 13.sp)
+                }
+            }
+            DeckCard("Programs", "In reserve until selected, so the Pi stays free; back to reserve when idle.", Coral) { ProgramChips() }
 
             // ---- updates
             Card(colors = CardDefaults.cardColors(containerColor = if (release.value != null) Color(0xFF123A37) else Panel),
@@ -175,6 +238,19 @@ class HomeActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun ProgramChips() {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+            if (programs.isEmpty()) Text("no programs reported", color = Dim, fontSize = 13.sp)
+            for ((name, v) in programs.toSortedMap()) {
+                val on = v.second == "active" || v.second == "starting"
+                DeckChip("${v.first}: ${v.second}", on, warn = v.second == "system") { program(name, !on) }
+            }
+            DeckChip("refresh", false) { refreshDeck() }
         }
     }
 
