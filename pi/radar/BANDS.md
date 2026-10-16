@@ -33,3 +33,15 @@ antenna gives no direction. `radar_analyze.py` extracts exactly that from the lo
 
 Once slots are named, Rad reports the band in every frame, the bridge shows its centre frequency, the RADAR page lights
 the band and the labels carry a real band instead of "untuned".
+
+## Calibration log
+
+**2026-10-15, K band = slot 0 at 1206 MHz.** Source: a Waveshare HMMD 24 GHz presence sensor (K band, FMCW across
+24.0 to 24.25 GHz) a few feet from Rad. Method: `sweep 1000 6000 25` (every step now a JSON event), then a long park
+run (30 s per 250 MHz step: alerts only with the LO between 1000 and 1250 MHz, nothing from 1500 up), then
+`sweep 1100 1300 2` twice (line at 1204 to 1208, repeatable) and 16 s parks: 1200 MHz 63 %, **1206 MHz 78 %**,
+1212 MHz 73 %, 1225 MHz 26 %. The line is 20 x the LO (1206 x 20 = 24.12 GHz), so the Road Scout's K path mixes on a
+high harmonic of the synthesiser; the Ka and X slots will sit at their own harmonics (Ka 34.7 GHz / 20 = 1735 MHz is
+the first place to look with a Ka source; X 10.525 GHz / 20 = 526 MHz, or / 10 = 1052 MHz).
+Lessons: at close range (a foot) the sensor was heard at EVERY LO (direct pickup), so calibrate at a few feet; a
+sharp one-step line in a sweep is a signal, not a spur, when it moves with the source.
