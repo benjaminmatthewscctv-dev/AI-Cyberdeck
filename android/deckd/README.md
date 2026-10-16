@@ -1,9 +1,12 @@
-# DeckD - the cyberdeck's development tools in one Android app
+# DeckD - the cyberdeck on a phone, and its development tools, in one Android app
 
 One app, updated over the air from deckhub, holding the tools used while building the deck:
 
 | | |
 |---|---|
+| **Cyberdeck** | (2.3) the deck's own window on the phone - the page the Pi's 7-inch screen shows, served by the cyberdeck app (:8130): STATS, RADAR, RAD, MAP (God's Eye View rendered by the phone from the Pi's address), MAP SET, CAM. Destinations, detections, programs. |
+| **Phone sensors** | (2.3) a location foreground service streaming this phone's GPS (speed, bearing), compass heading and barometer to the deck a few times a second with the deck token (`POST /phone/sensors`); the deck uses it when its own receiver has no fix and for a heading while stopped. Radar alerts arrive as notifications. Switch on the home screen; Android asks for location once. |
+| **Programs** | (2.3) the Pi's heavy programs - God's Eye View and the ultrawide camera recorder - stay in reserve until a page or this card asks for them, and go back to reserve when idle (cyberdeck.yaml `programs`). The camera's system unit must be taken off boot once: `sudo bash ~/deck-stage/cyberdeck/reserve-programs.sh` on the Pi. |
 | **Gauge Display** | the DiaGauge display: USB, deckhub (WiFi) or gauge link (WiFi, in the car) connection, second screen, mirroring, photos and text, display controls, the vehicle card, display and link firmware. Formerly the Gauge Link app (DiaGauge-FX/android, frozen at 1.3). |
 | **Health Link** | wearable readings from Health Connect (Samsung Health, Ultrahuman, ...) to deckhub's health-ingest, as timestamped ground truth for the WiFi sensing (`pi/health`). Formerly its own app (android/health-link, frozen at 0.2). |
 | **Deck pages** | the camera live view (:8001) and the CSI dashboard (:8000) over Tailscale. |
