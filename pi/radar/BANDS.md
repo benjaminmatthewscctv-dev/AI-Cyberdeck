@@ -36,12 +36,18 @@ the band and the labels carry a real band instead of "untuned".
 
 ## Calibration log
 
-**2026-10-15, K band = slot 0 at 1206 MHz.** Source: a Waveshare HMMD 24 GHz presence sensor (K band, FMCW across
-24.0 to 24.25 GHz) a few feet from Rad. Method: `sweep 1000 6000 25` (every step now a JSON event), then a long park
-run (30 s per 250 MHz step: alerts only with the LO between 1000 and 1250 MHz, nothing from 1500 up), then
-`sweep 1100 1300 2` twice (line at 1204 to 1208, repeatable) and 16 s parks: 1200 MHz 63 %, **1206 MHz 78 %**,
-1212 MHz 73 %, 1225 MHz 26 %. The line is 20 x the LO (1206 x 20 = 24.12 GHz), so the Road Scout's K path mixes on a
-high harmonic of the synthesiser; the Ka and X slots will sit at their own harmonics (Ka 34.7 GHz / 20 = 1735 MHz is
-the first place to look with a Ka source; X 10.525 GHz / 20 = 526 MHz, or / 10 = 1052 MHz).
-Lessons: at close range (a foot) the sensor was heard at EVERY LO (direct pickup), so calibrate at a few feet; a
-sharp one-step line in a sweep is a signal, not a spur, when it moves with the source.
+**2026-10-15/16, K band: NOT yet calibrated (a first attempt was withdrawn).** Source: a Waveshare HMMD 24 GHz presence
+sensor (K band, FMCW 24.0 to 24.25 GHz). What was learned, in order:
+- At a foot or two the sensor is heard with the LO parked ANYWHERE (3000 to 5800 MHz all about 33 %): direct pickup
+  into the detector, no tuning involved. Calibrate at a few feet, never closer.
+- A long park run (30 s per 250 MHz step, sensor on, a few feet away): alerts only with the LO at 1000 to 1250 MHz,
+  nothing from 1500 up. A 2 MHz sweep found a sharp line at 1206 MHz (LO x 20 = 24.12 GHz) and slot 0 was tied to it.
+- Then the control: with the sensor UNPLUGGED the same line is still there, 1206 to 1208 MHz at 1.8 to 2.0 V, in two
+  sweeps and in a 14 s park. The line is the receiver's own (a synthesiser harmonic landing in its K path), not the
+  source. Slot 0 was deleted and the save repeated; alerts are "untuned" again.
+- Open question: whether the Road Scout's K path uses the synthesiser at all (a fixed K channel would explain an alert
+  that ignores the LO). Next test: the sensor at 5 to 6 feet, Rad and everything around it motionless, the long park run
+  with and without the sensor, compared step by step. If no LO stands out, label K in software: an alert that holds
+  while the slots cycle is K-path, a slot-only alert is that slot's band.
+- Method notes: `sweep a b step` events are in ~/radar_log/events_YYYYMMDD.log; a sharp one-step line in a sweep must
+  be checked against a sensor-off sweep before it means anything.
