@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -12,14 +14,32 @@ import 'api.dart';
 /// (version, build) with what it runs, downloads over its own bearer token, verifies the SHA-256 the
 /// node published, then hands the file to Android's package installer through a native channel.
 /// Android asks the person once to allow installs from this app; nothing installs silently.
+///
+/// Part 3 #31: the node signs each release manifest `{"build":N,"sha256":"…","version":"…"}` (canonical JSON:
+/// sorted keys, no spaces) with its Ed25519 analysis key and publishes the public key at `/api/app/pubkey`.
+/// The phone verifies that signature before trusting the checksum, and the checksum before installing. A node
+/// that publishes a key but sends an unsigned or wrongly signed release is refused. A node that does not
+/// publish a key yet (older build) falls back to the checksum alone and says so in the dialog.
 class UpdateInfo {
   final int id; final String version; final int build; final String abi, notes, sha256, url; final int size; final bool mandatory;
+  /// base64 Ed25519 signature over the canonical manifest, or '' when the node did not send one.
+  final String signature;
   UpdateInfo.fromJson(Map<String, dynamic> j)
-    : id = j['id'] as int, version = j['version'] as String, build = (j['build'] as num).toInt(), abi = j['abi'] as String,
-      notes = (j['notes'] ?? '') as String, sha256 = j['sha256'] as String, url = j['url'] as String,
-      size = (j['size'] as num).toInt(), mandatory = j['mandatory'] == true;
+    : id = (j['id'] as num).toInt(), version = j['version'].toString(), build = (j['build'] as num).toInt(), abi = (j['abi'] ?? 'arm64-v8a').toString(),
+      notes = (j['notes'] ?? '').toString(), sha256 = (j['sha256'] ?? '').toString().toLowerCase(), url = (j['url'] ?? '').toString(),
+      size = ((j['size'] as num?) ?? 0).toInt(), mandatory = j['mandatory'] == true,
+      signature = (j['signature'] ?? j['manifest_signature'] ?? j['sig'] ?? '').toString();
+
   String get label => '$version (build $build)';
+  /// Exactly what the node signed: sorted keys, no spaces.
+  String get canonicalManifest => canonicalManifestFor(version: version, build: build, sha256: sha256);
+
+  static String canonicalManifestFor({required String version, required int build, required String sha256}) =>
+      '{"build":$build,"sha256":${jsonEncode(sha256)},"version":${jsonEncode(version)}}';
 }
+
+/// How the manifest was checked, for the dialog: signed and verified, or checksum-only on a node without a key.
+enum ManifestTrust { signed, checksumOnly }
 
 class Updater {
   static const _ch = MethodChannel('securitycenter/update');
@@ -50,16 +70,83 @@ class Updater {
     if (!api.linked) return null;
     try {
       final r = await api.appLatest(await abi());
-      final rel = r['release'];
+      var rel = r['release'];
       if (rel is! Map<String, dynamic>) return null;
+      // the node answers {release, manifest: {version, build, sha256, signature, algorithm} | null}
+      final man = r['manifest'];
+      if (man is Map && rel['signature'] == null && man['signature'] != null) rel = {...rel, 'signature': man['signature']};
       final info = UpdateInfo.fromJson(rel);
       final p = await PackageInfo.fromPlatform();
       return newer(info.version, info.build, p.version, int.tryParse(p.buildNumber) ?? 0) ? info : null;
     } catch (_) { return null; }
   }
 
-  /// Download to the app cache with progress (0..1), verify the hash, return the file path.
-  Future<String> download(UpdateInfo info, void Function(double) onProgress) async {
+  // ---- #31 signed manifest
+
+  /// The raw 32-byte Ed25519 public key from what the node sent: base64 or hex, raw or SPKI-wrapped (44 bytes).
+  static List<int>? decodePublicKey(dynamic v) {
+    if (v == null) return null;
+    final s = v.toString().trim().replaceAll(RegExp(r'-----[A-Z ]+-----|\s'), '');
+    if (s.isEmpty) return null;
+    List<int>? b;
+    if (RegExp(r'^[0-9a-fA-F]+$').hasMatch(s) && (s.length == 64 || s.length == 88)) {
+      b = [for (var i = 0; i < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)];
+    } else {
+      try { b = base64Decode(base64.normalize(s)); } catch (_) { try { b = base64Url.decode(base64Url.normalize(s)); } catch (_) { return null; } }
+    }
+    if (b.length == 44) b = b.sublist(12);                 // SubjectPublicKeyInfo prefix for Ed25519
+    return b.length == 32 ? b : null;
+  }
+
+  static List<int>? decodeSignature(String s) {
+    final v = s.trim();
+    if (v.isEmpty) return null;
+    try {
+      final b = RegExp(r'^[0-9a-fA-F]{128}$').hasMatch(v)
+          ? [for (var i = 0; i < v.length; i += 2) int.parse(v.substring(i, i + 2), radix: 16)]
+          : base64Decode(base64.normalize(v.replaceAll(RegExp(r'\s'), '')));
+      return b.length == 64 ? b : null;
+    } catch (_) { return null; }
+  }
+
+  /// Pure check, used by the tests: does [signatureB64] sign the canonical manifest under [publicKey]?
+  static Future<bool> verifyManifest({required String version, required int build, required String sha256,
+      required String signatureB64, required List<int> publicKey}) async {
+    final sig = decodeSignature(signatureB64);
+    if (sig == null || publicKey.length != 32) return false;
+    final msg = utf8.encode(UpdateInfo.canonicalManifestFor(version: version, build: build, sha256: sha256));
+    try {
+      return await Ed25519().verify(msg, signature: Signature(sig, publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519)));
+    } catch (_) { return false; }
+  }
+
+  /// Fetch the node's key and verify the release manifest. Throws [ApiError] in plain words when the node has a
+  /// key and the release does not check out; returns [ManifestTrust.checksumOnly] when the node has no key yet.
+  Future<ManifestTrust> verifyRelease(UpdateInfo info) async {
+    List<int>? key;
+    try {
+      final r = await api.appPubkey();
+      key = decodePublicKey(r['public_key'] ?? r['pubkey'] ?? r['key']);
+      if (key == null && r.isNotEmpty && (r['public_key'] ?? r['pubkey'] ?? r['key']) != null) {
+        throw ApiError('The node\'s signing key could not be read, so this update was not installed.');
+      }
+    } on ApiError catch (e) {
+      // 404 / "not found" style answers mean an older node without signing; anything else is a real refusal
+      final m = e.message.toLowerCase();
+      if (m.contains('not found') || m.contains('404') || m.contains('not answer')) { key = null; } else { rethrow; }
+    }
+    if (key == null) return ManifestTrust.checksumOnly;
+    if (info.signature.isEmpty) throw ApiError('This release is not signed by your node, so it was not installed.');
+    final ok = await verifyManifest(version: info.version, build: info.build, sha256: info.sha256, signatureB64: info.signature, publicKey: key);
+    if (!ok) throw ApiError('The release\'s signature did not match your node\'s key, so it was not installed.');
+    return ManifestTrust.signed;
+  }
+
+  /// Download to the app cache with progress (0..1), verify the signed manifest and the hash, return the file path.
+  Future<String> download(UpdateInfo info, void Function(double) onProgress, {void Function(ManifestTrust)? onTrust}) async {
+    final trust = await verifyRelease(info);                                    // before a single byte is fetched
+    onTrust?.call(trust);
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(info.sha256)) throw ApiError('The node did not publish a checksum for this release, so it was not installed.');
     final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
     await dir.create(recursive: true);
     final file = File('${dir.path}/SecurityCenter-${info.version}-${info.build}.apk');

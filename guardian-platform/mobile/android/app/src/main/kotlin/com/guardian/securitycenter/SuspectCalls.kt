@@ -39,8 +39,11 @@ object SuspectCalls {
     }
     fun digits(n: String): String = n.filter { it.isDigit() }.takeLast(10)
 
-    /** Called by the screening service. Returns true when the call was recorded as suspect. */
-    fun record(ctx: Context, number: String, action: String, category: String?, reason: String?): Boolean {
+    /**
+     * Called by the screening service. Returns true when the call was recorded as suspect. [verification] is the
+     * network's STIR/SHAKEN verdict (Part 3 #8): "verified", "not_verified", "failed" or "" when it said nothing.
+     */
+    fun record(ctx: Context, number: String, action: String, category: String?, reason: String?, verification: String = ""): Boolean {
         if (digits(number) in trusted(ctx)) return false
         val flagged = action != "allow" || category in setOf("scam", "spam", "robocall")
         if (!flagged && !unknownIsSuspect(ctx)) return false
@@ -48,6 +51,7 @@ object SuspectCalls {
         val id = "c$at"
         val item = JSONObject().put("id", id).put("number", number).put("at", at).put("action", action)
             .put("category", category ?: if (flagged) "suspect" else "unknown").put("reason", reason ?: "")
+        if (verification.isNotEmpty()) item.put("verification", verification)
         val p = ctx.getSharedPreferences(PREFS, 0)
         synchronized(this) {
             val q = JSONArray(p.getString("queue", "[]"))

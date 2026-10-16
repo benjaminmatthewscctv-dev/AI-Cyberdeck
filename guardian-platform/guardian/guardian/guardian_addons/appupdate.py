@@ -16,8 +16,11 @@ There is no push channel (no FCM): the app checks on start and every six hours i
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import logging
+import os
 import re
 import sqlite3
 import time
@@ -34,6 +37,59 @@ ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "universal")
 MAX_APK = 200 * 1024 * 1024
 _VERSION = re.compile(r"^\d+(\.\d+){0,3}$")
 APK_MAGIC = b"PK\x03\x04"
+
+
+# ---------------------------------------------------------------- #31 signed update manifest
+def manifest_bytes(version: str, build: int, sha256: str) -> bytes:
+    """The EXACT bytes the server signs and the phone verifies: canonical JSON of {version, build, sha256}
+    with keys sorted and no whitespace. Sorted order is build, sha256, version. UTF-8, no trailing newline."""
+    return json.dumps({"version": str(version), "build": int(build), "sha256": str(sha256)},
+                      sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+class ManifestSigner:
+    """Ed25519 signer for app-update manifests. The private seed comes from env APP_SIGNING_KEY (base64 of the
+    32-byte raw seed) or a persisted file under DATA_DIR (0600), generated once. The public key is published at
+    /api/app/pubkey so the phone can verify the APK's sha256 against the signed manifest before installing."""
+
+    def __init__(self, data_dir: Path):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        seed = self._seed(Path(data_dir))
+        self._priv = Ed25519PrivateKey.from_private_bytes(seed)
+        from cryptography.hazmat.primitives import serialization
+        self._pub_raw = self._priv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+    @staticmethod
+    def _seed(data_dir: Path) -> bytes:
+        env = os.environ.get("APP_SIGNING_KEY", "").strip()
+        if env:
+            raw = base64.b64decode(env + "=" * (-len(env) % 4))
+            if len(raw) >= 32:
+                return raw[:32]
+        path = data_dir / "app_signing.key"
+        if path.exists():
+            raw = base64.b64decode(path.read_text().strip() + "==")
+            if len(raw) >= 32:
+                return raw[:32]
+        seed = os.urandom(32)
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(base64.b64encode(seed).decode())
+            path.chmod(0o600)
+        except OSError:
+            log.warning("could not persist app signing key under %s", data_dir)
+        return seed
+
+    def public_b64(self) -> str:
+        return base64.b64encode(self._pub_raw).decode()
+
+    def sign(self, version: str, build: int, sha256: str) -> str:
+        return base64.b64encode(self._priv.sign(manifest_bytes(version, build, sha256))).decode()
+
+    def manifest(self, version: str, build: int, sha256: str) -> dict:
+        return {"version": str(version), "build": int(build), "sha256": str(sha256),
+                "signature": self.sign(version, build, sha256), "algorithm": "ed25519"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_releases (
@@ -156,6 +212,12 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
                     session_or_peer: Callable) -> ReleaseStore:
     store = ReleaseStore(conn, Path(data_dir) / "app")
     tokens = (getattr(app.state, "addons", None) or {}).get("tokens")
+    try:
+        signer: ManifestSigner | None = ManifestSigner(Path(data_dir))
+    except Exception:  # noqa: BLE001 - signing is additive; a crypto failure must not break updates
+        log.exception("app manifest signer unavailable")
+        signer = None
+    app.state.app_signer = signer
 
     async def device(authorization: str | None = Header(default=None)):
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
@@ -172,10 +234,22 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
 
     pub = APIRouter(prefix="/api/app", tags=["app"])
 
+    @pub.get("/pubkey")
+    def pubkey():
+        """The Ed25519 public key the phone pins to verify the signed update manifest. Public on purpose."""
+        if signer is None:
+            return {"public_key": None, "algorithm": "ed25519", "note": "signing key unavailable on this node"}
+        return {"public_key": signer.public_b64(), "algorithm": "ed25519", "encoding": "base64",
+                "canonical": 'json {"build","sha256","version"} sorted, separators (",",":"), utf-8; '
+                             "signature = base64(ed25519 over those bytes)"}
+
     @pub.get("/latest")
     def latest(abi: str = Query(default="arm64-v8a", max_length=20), d=Depends(device)):
         r = store.latest(abi if abi in ABIS else "universal")
-        return {"release": r}
+        manifest = None
+        if r and signer is not None:
+            manifest = signer.manifest(r["version"], r["build"], r["sha256"])
+        return {"release": r, "manifest": manifest}
 
     @pub.get("/download/{release_id}")
     def download(release_id: int, who=Depends(device_or_peer)):
@@ -209,7 +283,8 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
             r = store.add(bytes(data), version, build, abi, notes, mandatory)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
-        return {"ok": True, "release": r}
+        manifest = signer.manifest(r["version"], r["build"], r["sha256"]) if signer is not None else None
+        return {"ok": True, "release": r, "manifest": manifest}
 
     @adm.delete("/releases/{release_id}")
     def delete(release_id: int):

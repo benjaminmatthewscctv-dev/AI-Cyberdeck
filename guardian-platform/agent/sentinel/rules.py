@@ -9,6 +9,7 @@ Hard rules fire regardless of what is normal for this person:
     H6  fake alert page (virus / locked / call now) in a browser window title    -> open a session
     H7  search for a support number followed by a call-ish sequence              -> open a session
     H8  crypto address on the clipboard while a session is open                  -> +
+    H8s clipboard swapped to a different address / number within 2 s (#15)       -> open a session
     H9  new certificate on a brand-like domain (server verdict says so)          -> handled server-side
 
 Anomaly events from the baseline add context to an open session; alone, only a *high* anomaly
@@ -140,6 +141,9 @@ class RuleState:
         elif k == "clipboard":
             if ev.get("kind2") == "crypto":
                 out.append({**ev, "rule": "H8"})
+        elif k == "clipboard_swap":
+            out.append({"t": ev["t"], "kind": "clipboard", "kind2": ev.get("class"), "swap": True, "rule": "H8s"})
+            trigger = "open"
         elif k == "field_focus":
             out.append(ev)
         elif k == "anomaly":

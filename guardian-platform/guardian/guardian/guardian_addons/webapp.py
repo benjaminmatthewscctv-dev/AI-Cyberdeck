@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
@@ -65,6 +66,16 @@ MANIFEST = {
     "theme_color": "#0f1720",
     "icons": [{"src": "/app/icon-180.png", "sizes": "180x180", "type": "image/png"},
               {"src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
+    # Share sheet -> Security Center: a shared link/text or an image opens the Check tab pre-filled. The
+    # browser POSTs the shared item to /app/share (multipart so an image can ride along); the server
+    # forwards text/url into the Check tab and the page sends an image on to /api/f/check/image.
+    "share_target": {
+        "action": "/app/share",
+        "method": "POST",
+        "enctype": "multipart/form-data",
+        "params": {"title": "title", "text": "text", "url": "url",
+                   "files": [{"name": "image", "accept": ["image/*"]}]},
+    },
 }
 
 # Cache only the app shell; API answers are never cached (they carry the household's state). The node list
@@ -82,6 +93,43 @@ self.addEventListener('fetch', e => {
 """
 
 
+def _parse_share(content_type: str, body: bytes) -> tuple[dict, bool]:
+    """Best-effort parse of a Web Share Target POST into (text fields, has_image). Handles multipart/form-data
+    and application/x-www-form-urlencoded without needing python-multipart. Never raises."""
+    from urllib.parse import parse_qs
+    fields: dict[str, str] = {}
+    has_image = False
+    ct = (content_type or "").lower()
+    try:
+        if "multipart/form-data" in ct and "boundary=" in ct:
+            boundary = content_type.split("boundary=", 1)[1].strip().strip('"')
+            marker = ("--" + boundary).encode()
+            for part in body.split(marker):
+                if not part or part in (b"--", b"--\r\n", b"\r\n"):
+                    continue
+                head, _, content = part.partition(b"\r\n\r\n")
+                head_s = head.decode("utf-8", "ignore").lower()
+                if "content-disposition" not in head_s:
+                    continue
+                name = ""
+                m = re.search(r'name="([^"]*)"', head.decode("utf-8", "ignore"))
+                if m:
+                    name = m.group(1)
+                is_file = 'filename="' in head.decode("utf-8", "ignore")
+                if is_file or "content-type: image/" in head_s:
+                    if "image/" in head_s or name in ("image", "images", "file"):
+                        has_image = True
+                    continue
+                if name:
+                    fields[name] = content.rstrip(b"\r\n").decode("utf-8", "ignore")
+        elif "application/x-www-form-urlencoded" in ct or (body and b"=" in body):
+            for k, v in parse_qs(body.decode("utf-8", "ignore")).items():
+                fields[k] = v[0] if v else ""
+    except Exception:  # noqa: BLE001 - a malformed share must not 500
+        pass
+    return fields, has_image
+
+
 def mount_webapp(app: FastAPI) -> None:
     nodes = webapp_nodes()
     headers = security_headers(nodes)
@@ -97,6 +145,31 @@ def mount_webapp(app: FastAPI) -> None:
     @app.get("/app", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "app.html", headers={"cache-control": "no-cache", **headers})
+
+    @app.get("/app/share", include_in_schema=False)
+    def share_landing():
+        # The share-target landing is the same single page; it reads ?text= / ?url= and opens the Check tab.
+        return FileResponse(STATIC / "app.html", headers={"cache-control": "no-cache", **headers})
+
+    @app.post("/app/share", include_in_schema=False)
+    async def share_target(request: Request):
+        """Web Share Target. A shared link or text is forwarded into the Check tab via a 303 redirect to
+        /app/share?text=...&url=...; a shared image lands on the Check tab, which uploads it to
+        /api/f/check/image. The image bytes are not stored server-side. The body is parsed here (no
+        python-multipart dependency) for both multipart/form-data and urlencoded shares."""
+        from urllib.parse import urlencode
+        fields, has_image = _parse_share(request.headers.get("content-type", ""), await request.body())
+        text = str(fields.get("text") or fields.get("title") or "")[:4000]
+        url = str(fields.get("url") or "")[:2048]
+        params = {}
+        if has_image:
+            params["share"] = "image"
+        if url:
+            params["url"] = url
+        if text:
+            params["text"] = text
+        q = ("?" + urlencode(params)) if params else ""
+        return RedirectResponse(url="/app/share" + q, status_code=303, headers=headers)
 
     @app.get("/app/nodes.json", include_in_schema=False)
     def nodes_json():

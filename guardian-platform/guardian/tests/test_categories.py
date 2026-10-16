@@ -6,7 +6,7 @@ import httpx
 import pytest
 from dnslib import DNSRecord
 
-from guardian.guardian_addons.categories import CategoryStore, parse_list
+from guardian.guardian_addons.categories import CATEGORIES, TV_SCAMS_RE, CategoryStore, parse_list
 
 ADS = "\n".join(["# Steven Black hosts", "127.0.0.1 localhost", "0.0.0.0 0.0.0.0", "0.0.0.0 doubleclick.net", "0.0.0.0 ads.tracker-example.net  # comment",
                  "0.0.0.0 blogspot.com", "0.0.0.0 raw.githubusercontent.com", "0.0.0.0 bad_host!.com"] +
@@ -58,7 +58,7 @@ def test_counts_only(tmp_path):
     for _ in range(3):
         s.count("ads")
     s.count("adult")
-    assert s.totals() == {"ads": 3, "adult": 1, "gaming_scams": 0}
+    assert s.totals() == {"ads": 3, "adult": 1, "gaming_scams": 0, "tv_scams": 0}
     s.count("ads")
     assert s.totals()["ads"] == 4
     dump = "\n".join(s.conn.iterdump())
@@ -80,7 +80,9 @@ def app(tmp_path):
 def test_admin_routes_site_check_and_dashboard(app):
     c, db, h = app
     v = c.get("/api/admin/categories").json()["categories"]
-    assert [x["key"] for x in v] == ["ads", "adult", "gaming_scams"] and not any(x["enabled"] for x in v)
+    assert [x["key"] for x in v] == ["ads", "adult", "gaming_scams", "tv_scams"]
+    assert not any(x["enabled"] for x in v if x["key"] != "tv_scams")      # tv_scams is on by default
+    assert next(x for x in v if x["key"] == "tv_scams")["enabled"]
     v = c.post("/api/admin/categories/ads", json={"enabled": True}).json()["categories"]
     assert v[0]["enabled"] and v[0]["entries"] == 0                          # the test node is offline: no download on switch-on
     assert c.post("/api/admin/categories/ads/refresh").json() == {"ok": True, "entries": 1203}
@@ -143,6 +145,49 @@ def test_switches_replicate(app, tmp_path):
     other = tmp_path / "other"; other.mkdir()
     c2, _ = _c.__wrapped__(other)
     assert c2.app.state.admin["import"](exp, "peer:test")["replicated"]["categories"] == 1
-    assert c2.app.state.categories.enabled == {"adult"}
+    assert c2.app.state.categories.enabled == {"adult", "tv_scams"}      # tv_scams is on by default everywhere
     assert c2.app.state.admin["import"](exp, "peer:test")["replicated"]["categories"] == 0
     assert c2.app.state.categories.import_("junk") == 0
+
+
+def test_tv_scams_on_by_default_bundled_and_matches(tmp_path):
+    s = _store(tmp_path)
+    assert "tv_scams" in CATEGORIES and CATEGORIES["tv_scams"]["url"] is None
+    assert "tv_scams" in s.enabled                                       # on by default, no switch needed
+    assert s.info["tv_scams"]["entries"] >= 60
+    assert s.match("netflix-billing-renew.com") == "tv_scams"            # a real listed host
+    assert s.match("www.roku-activate-help.example") == "tv_scams"       # regex: roku...activate
+    assert s.match("disney-plus-renew-billing.example") == "tv_scams"    # regex: disney...renew/billing
+    assert s.match("example.org") is None and s.match("netflix.com") is None   # no action word: not matched
+    assert TV_SCAMS_RE.search("firetv-activate.example") and not TV_SCAMS_RE.search("netflix.com")
+    # the household can turn it off; the explicit "off" row then wins over the default-on
+    s.set_enabled("tv_scams", False)
+    assert "tv_scams" not in s.enabled
+    s._load_state()
+    assert "tv_scams" not in s.enabled                                   # reload still sees the off row
+
+
+def test_list_hash_pin_refuses_poisoned_update(tmp_path):
+    import httpx
+    # baseline well above MIN_ENTRIES so a >30% drop still clears the min-entries floor and reaches the pin check
+    good = "\n".join(["0.0.0.0 doubleclick.net"] + [f"0.0.0.0 ad{i}.example-ads.net" for i in range(2000)])
+    shrunk = "\n".join(["0.0.0.0 doubleclick.net"] + [f"0.0.0.0 ad{i}.example-ads.net" for i in range(1300)])  # >30% drop, still >1000
+    essential = good + "\n0.0.0.0 raw.githubusercontent.com\n"
+    state = {"text": good}
+    s = _store(tmp_path, lambda r: httpx.Response(200, text=state["text"]))
+    assert asyncio.run(s.refresh("ads"))["ok"]                                     # first download pins
+    s.set_enabled("ads", True)
+    assert s.match("doubleclick.net") == "ads"
+    # a changed list that lost most entries is refused; the previous copy stays
+    state["text"] = shrunk
+    r = asyncio.run(s.refresh("ads"))
+    assert r["ok"] is False and r.get("refused") and "fell" in r["error"]
+    assert s.match("ad1999.example-ads.net") == "ads"                              # old list still in force
+    pin = [c for c in s.view() if c["key"] == "ads"][0]["pin"]
+    assert pin and pin["refused"] is True
+    # a changed list that injects an essential host is refused too
+    state["text"] = good                                                           # re-accept the good list (same hash)
+    asyncio.run(s.refresh("ads"))
+    state["text"] = essential
+    r2 = asyncio.run(s.refresh("ads"))
+    assert r2["ok"] is False and "node needs" in r2["error"]

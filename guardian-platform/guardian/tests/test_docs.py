@@ -228,3 +228,62 @@ def test_summary_counts(tmp_path):
     assert s["payees"] == 2 and s["checks_open"] == 1 and s["checks_mismatched"] == 0
     assert isinstance(s["tax_season"], bool) and s["checklist"]
     assert docs.summary(store, "elsewhere")["payees"] == 0
+
+
+# ---------------- #21 closing-wire guard ----------------
+def test_closing_wire_change_is_a_hard_stop_with_verify_payee(tmp_path):
+    msg = ("Hi, this is Janet from Premier Title. Please note our updated wiring instructions for your closing funds on Friday: "
+           "First National, routing 061000104, account 7781123. Wire by noon to keep the closing date.")
+    v = docs.score(msg)
+    assert v["hard"] and v["score"] == 100 and v["category"] == "closing_wire_fraud" and v["suggest"] == "verify_payee"
+    assert v["reasons"][0].startswith("Changed wiring instructions") and "original contract" in v["advice"] and v["advice"].startswith("Stop")
+    assert "never changes its wiring instructions" in v["what_real_agency_does"]
+    v = docs.score("We have changed our bank. Send the closing funds by wire to the new account below.", kind="servicer_change")
+    assert v["hard"] and v["category"] == "closing_wire_fraud" and v["suggest"] == "verify_payee"
+    assert docs.closing_wire("The title company will call you about the closing funds next week") is False     # no wire
+    assert docs.closing_wire("Wire your down payment to the account below") is True
+    ok = docs.score("Premier Title: your closing is Friday at 10am. Bring a photo ID. Call us at 256-555-0150 with questions.")
+    assert not ok["hard"] and ok["category"] != "closing_wire_fraud" and "suggest" not in ok
+    c, store, _ = make_app(tmp_path)
+    r = c.post("/api/f/docs/check", headers=DEV, json={"text": msg, "kind": "servicer_change"}).json()
+    assert r["level"] == "scam_likely" and r["suggest"] == "verify_payee" and r["category"] == "closing_wire_fraud" and "hard" not in r
+
+
+# ---------------- #22 EOB ----------------
+EOB = ("Medicare Summary Notice. THIS IS NOT A BILL. Claims processed 08/14/2026 - 09/10/2026.\n"
+       "Dr. Maria Lopez, office visit 08/21/2026, amount charged $240.00, Medicare approved $118.40.\n"
+       "Rocket City Orthopedics, knee brace 09/02/2026, $1,150.00.\n"
+       "Valley Imaging, MRI 09/08/2026, $2,300.00. Questions? Call 1-800-MEDICARE (1-800-633-4227).")
+
+
+def test_eob_review_extracts_lines_and_points_at_the_medicare_card():
+    v = docs.score(EOB, kind="eob")
+    assert v["category"] == "medical_identity" and not v["hard"] and v["level"] == "looks_ok" and v["agency"] == "medicare"
+    e = v["eob"]
+    assert "Dr. Maria Lopez" in e["providers"] and "Rocket City Orthopedics" in e["providers"] and "Valley Imaging" in e["providers"]
+    assert {"08/21/2026", "09/02/2026", "09/08/2026"} <= set(e["dates"]) and {"$240.00", "$1,150.00", "$2,300.00"} <= set(e["amounts"])
+    assert any("equipment" in p for p in e["prompts"]) and any("never heard of" in p for p in e["prompts"])
+    assert "800-633-4227" in e["advice"] and "not a number printed on the letter" in e["advice"] and e["looks_like_eob"]
+    assert v["advice"] == docs.EOB_ADVICE
+    # a private plan's EOB carries the plan's own number: not treated as a fake Medicare letter
+    private = "Humana Medicare Advantage Explanation of Benefits. Dr. Chen, 07/01/2026, $95.00. Questions? 1-800-457-4708."
+    assert not docs.score(private, kind="eob")["hard"]
+    # the real fraud still shows: a gift-card demand on an 'EOB' is hard
+    assert docs.score(EOB + "\nPay the balance with a gift card.", kind="eob")["hard"]
+    # amounts the vision reader found are merged
+    assert "$12.00" in docs.eob_review("x", {"amounts": ["$12.00"]})["amounts"]
+
+
+def test_eob_kind_is_detected_at_the_endpoint(tmp_path):
+    c, store, _ = make_app(tmp_path)
+    r = c.post("/api/f/docs/check", headers=DEV, json={"text": EOB}).json()
+    assert r["kind"] == "eob" and r["category"] == "medical_identity" and r["eob"]["providers"] and "hard" not in r
+    assert c.post("/api/f/docs/check", headers=DEV, json={"text": IRS_SCAM}).json()["kind"] == "letter"
+
+
+# ---------------- #20 property alert checklist item ----------------
+def test_season_carries_the_property_alert_item():
+    for m in (2, 9):
+        s = docs.season(dt.date(2027, m, 1))
+        assert s["items"] == [{"id": "property_alert_enrolled", "text": docs.PROPERTY_ALERT_TEXT, "playbook": "deed_fraud"}]
+        assert s["checklist"][-1] == docs.PROPERTY_ALERT_TEXT and "Madison County" in s["checklist"][-1]

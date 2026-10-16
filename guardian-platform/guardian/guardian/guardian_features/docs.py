@@ -22,6 +22,7 @@ import time
 
 from fastapi import Body, Depends, HTTPException
 
+from . import people as people_mod
 from .checker import ADVICE, URL_RE, level, score_link_host, score_text
 
 SCHEMA = """
@@ -119,13 +120,72 @@ DOC_SIGNALS = [
     (15, "A fee for something that is free", r"\b(fee|charge|cost)\b.{0,40}\b(new (medicare )?card|ip pin|replacement card|processing)\b", False),
 ]
 
+# #21 the closing-wire guard: a home purchase is the one time an ordinary person wires a life's savings, and the
+# "we've updated our wiring instructions" email the day before closing is how it is stolen. Any one of these phrases
+# next to the word "wire" is a hard stop.
+CLOSING_WIRE_LABEL = "Changed wiring instructions around a closing — this is how home-buyers lose everything"
+CLOSING_WIRE_RE = re.compile(r"\b(updated|new|revised|changed|corrected) (wiring|wire) instructions\b|\bchanged our bank\b|"
+                             r"\bclosing (funds|costs?|money|payment)\b|\btitle (company|agent|office)\b|\bescrow (officer|agent)\b|"
+                             r"\bsettlement (statement|funds|agent)\b|\bearnest money\b|\bdown ?payment\b", re.I)
+CLOSING_WIRE_ADVICE = ("Stop. Do not send the wire. Call the title company on the number from your original contract or "
+                       "closing paperwork — not a number from this message — and read the account details to them. "
+                       "Then check the payee in Guardian.")
+
+# #22 Explanation of Benefits / Medicare Summary Notice: the fraud here is not the letter, it is a charge on it for
+# something you never had (medical identity theft). The letter is read for providers, dates and amounts so the person
+# can check them against their own calendar.
+EOB_PROVIDER_RE = re.compile(r"\b((?:[Dd]r\.?|[Dd]octor)\s+[A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?|"
+                             r"[A-Z][A-Za-z&'.-]*(?:\s+[A-Z][A-Za-z&'.-]*){0,4}\s+(?:Clinic|Hospital|Medical (?:Center|Group|Associates|Supply)|"
+                             r"Health(?:care)?(?: System)?|Pharmacy|Laboratory|Labs?|Imaging|Radiology|Orthopedics|Cardiology|"
+                             r"Physical Therapy|Urgent Care|Family Practice|Surgery Center|Durable Medical|DME|Ambulance|Home Health)\b|"
+                             r"[A-Z][a-zA-Z'-]+,?\s+(?:MD|DO|NP|PA-C|DDS|DPM)\b)")
+EOB_DATE_RE = re.compile(r"\b(\d{1,2}/\d{1,2}/\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2},? \d{4})\b", re.I)
+EOB_AMOUNT_RE = re.compile(r"\$\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?")
+EOB_PROMPTS = [
+    "Were you actually seen by each provider listed, on each date shown? Check your calendar or appointment cards.",
+    "Does every service match what happened — the same body part, the same test, the same kind of visit?",
+    "Was any equipment listed (a back brace, a knee brace, a wheelchair, diabetic supplies) that you never received or never asked for?",
+    "Is there a genetic test, a COVID test or a lab you don't remember having?",
+    "Are there doctors or clinics you have never heard of, or in a town you have never been to?",
+    "Did anyone call or come to the door offering 'free' medical equipment or a 'free' test and ask for your Medicare number?",
+]
+EOB_ADVICE = ("A statement like this is not a bill. Read each line against your own memory. If anything is wrong, call "
+              "1-800-MEDICARE (800-633-4227), the number on your Medicare card, not a number printed on the letter; "
+              "for a private plan, use the number on your plan card. Then ask Medicare for a new number if someone else used yours.")
+EOB_RE = re.compile(r"\b(explanation of benefits|eob\b|medicare summary notice|msn\b|this is not a bill|amount (medicare|plan|we) paid|"
+                    r"you may be billed|claims? (number|processed|summary))", re.I)
+
 KIND_HINTS = {
     "servicer_change": "A loan transfer always comes with two letters — one from the old servicer, one from the new. "
                        "Call the old one at the number on your last statement before you change where you pay.",
     "invoice": "Match it against something you actually ordered. If you don't recognise it, don't call the number on it.",
     "check": "If a check you wrote was changed, call your bank's fraud line today and freeze the account.",
+    "eob": EOB_ADVICE,
     "letter": None,
 }
+
+
+def closing_wire(text: str) -> bool:
+    """A wire-related change of instructions around a home closing: 'wire' plus one of the closing phrases."""
+    t = text or ""
+    return bool(re.search(r"\bwir(e|ing)\b", t, re.I) and CLOSING_WIRE_RE.search(t))
+
+
+def eob_review(text: str, extracted: dict | None = None) -> dict:
+    """What a person needs to check an Explanation of Benefits line by line. Nothing here is stored."""
+    text = text or ""
+    providers = [" ".join(m.split()) for m in EOB_PROVIDER_RE.findall(text)]
+    dates = [d for d in EOB_DATE_RE.findall(text)]
+    amounts = EOB_AMOUNT_RE.findall(text)
+    ex = extracted or {}
+    for a in ex.get("amounts") or []:
+        amounts.append(str(a))
+    providers = list(dict.fromkeys(p.strip(" ,.") for p in providers if p.strip()))[:12]
+    dates = list(dict.fromkeys(dates))[:20]
+    amounts = list(dict.fromkeys(a.replace(" ", "") for a in amounts))[:20]
+    return {"providers": providers, "dates": dates, "amounts": amounts, "prompts": list(EOB_PROMPTS),
+            "advice": EOB_ADVICE, "category": "medical_identity", "medicare_number": "800-633-4227",
+            "looks_like_eob": bool(EOB_RE.search(text))}
 
 
 def find_agency(text: str, extracted: dict | None = None) -> str | None:
@@ -159,8 +219,9 @@ def score(text: str, extracted: dict | None = None, kind: str = "letter") -> dic
     reasons, sc, hard = [], 0, False
 
     # the phone-number test: a genuine IRS/SSA/Medicare letter only ever carries the real number
+    # (not for an EOB: a private Medicare plan's statement rightly carries the plan's own number)
     phones = phones_in(text, extracted)
-    if facts and facts["phones"] and phones:
+    if facts and facts["phones"] and phones and kind != "eob":
         if not any(p in facts["phones"] for p in phones):
             reasons.append(f"The phone number in it is not {facts['label']}'s real number ({facts['phones'][0]})")
             sc += 60
@@ -200,10 +261,16 @@ def score(text: str, extracted: dict | None = None, kind: str = "letter") -> dic
         sc += 25
     if kind == "invoice" and not agency:
         agency, facts = "invoice", AGENCY_FACTS["invoice"]
+    wire_stop = closing_wire(text)
+    if wire_stop:
+        reasons.insert(0, CLOSING_WIRE_LABEL)
+        hard = True
 
     sc = 100 if hard else min(100, sc)
     lvl = level(sc)
-    category = ("agency_impersonation" if facts and agency not in ("invoice", "mortgage_servicer", "utility", "toll") and sc >= 40
+    category = ("closing_wire_fraud" if wire_stop
+                else "medical_identity" if kind == "eob"
+                else "agency_impersonation" if facts and agency not in ("invoice", "mortgage_servicer", "utility", "toll") and sc >= 40
                 else "servicer_change_fraud" if (kind == "servicer_change" or agency == "mortgage_servicer") and sc >= 40
                 else "fake_invoice" if agency in ("invoice", "utility", "toll") and sc >= 40
                 else "check_fraud" if kind == "check" and sc >= 40
@@ -221,8 +288,18 @@ def score(text: str, extracted: dict | None = None, kind: str = "letter") -> dic
     else:
         advice = KIND_HINTS.get(kind) or (ADVICE["looks_ok_flags"] if reasons else
                                           "Nothing in this letter stands out. If it asks for money, pay the way you usually do.")
-    return {"score": sc, "level": lvl, "category": category, "reasons": reasons[:8], "advice": advice,
-            "hard": hard, "agency": agency, "what_real_agency_does": what_real}
+    out = {"score": sc, "level": lvl, "category": category, "reasons": reasons[:8], "advice": advice,
+           "hard": hard, "agency": agency, "what_real_agency_does": what_real}
+    if wire_stop:
+        out["advice"] = CLOSING_WIRE_ADVICE
+        out["suggest"] = "verify_payee"
+        out["what_real_agency_does"] = ("A real title company never changes its wiring instructions by email or text at the "
+                                        "last minute. If anything about where to send the money changes, they expect you to call.")
+    if kind == "eob":
+        out["eob"] = eob_review(text, extracted)
+        if not wire_stop:
+            out["advice"] = EOB_ADVICE
+    return out
 
 
 def _join(items: list[str]) -> str:
@@ -254,6 +331,13 @@ OFF_SEASON_CHECKLIST = [
     "An IRS Identity Protection PIN (irs.gov/ippin) protects you all year — set one up before January.",
     "The IRS never calls, texts or emails first. Hang up and call 800-829-1040 if you're unsure.",
 ]
+# All-year items with an id, so a phone or the family page can tick them off (accounts.py has the same shape).
+PROPERTY_ALERT_TEXT = ("Sign up for your county's free property fraud alert so you hear the moment a document is recorded "
+                       "against your home (Madison County, AL: the Probate Office's 'Property Fraud Alert'; elsewhere search "
+                       "'<your county> property fraud alert').")
+YEAR_ROUND_ITEMS = [
+    {"id": "property_alert_enrolled", "text": PROPERTY_ALERT_TEXT, "playbook": "deed_fraud"},
+]
 TAX_LEAD = ("It's tax season: fake IRS calls, texts and 'refund' emails peak now. The IRS starts with a letter "
             "and never asks for gift cards or a wire. Unsure? Call 800-829-1040.")
 
@@ -269,8 +353,8 @@ def season(now: dt.date | dt.datetime | float | None = None) -> dict:
     else:
         d = now
     tax = 1 <= d.month <= 4
-    return {"tax_season": tax, "checklist": list(TAX_CHECKLIST if tax else OFF_SEASON_CHECKLIST),
-            "lead": TAX_LEAD if tax else None}
+    return {"tax_season": tax, "checklist": list(TAX_CHECKLIST if tax else OFF_SEASON_CHECKLIST) + [i["text"] for i in YEAR_ROUND_ITEMS],
+            "items": [dict(i) for i in YEAR_ROUND_ITEMS], "lead": TAX_LEAD if tax else None}
 
 
 # ---------------- known payees ----------------
@@ -410,6 +494,8 @@ def mount(r, deps: dict):
         kind = str(body.get("kind", "letter"))
         if kind not in KIND_HINTS:
             kind = "letter"
+        if kind == "letter" and EOB_RE.search(text):
+            kind = "eob"                                     # a Medicare statement pasted as "a letter" gets the line-by-line view
         store.touch_device(device)
         v = score(text, None, kind)
         v = await with_ai(ai, v, text)
@@ -422,8 +508,12 @@ def mount(r, deps: dict):
     async def payees_list(device: str = Depends(device_auth)):
         return {"payees": list_payees(store, household_of(device))}
 
+    # a caregiver (#23) may read the payee list but never add to or remove from it
+    no_caregiver_add = people_mod.caregiver_guard(deps, "add_payee")
+    no_caregiver_remove = people_mod.caregiver_guard(deps, "remove_payee")
+
     @r.post("/api/f/payees")
-    async def payees_add(body: dict = Body(...), device: str = Depends(device_auth)):
+    async def payees_add(body: dict = Body(...), device: str = Depends(device_auth), _g=Depends(no_caregiver_add)):
         try:
             p = add_payee(store, household_of(device), str(body.get("name", "")), body.get("phone"),
                           body.get("account_last4"), body.get("note"))
@@ -432,7 +522,7 @@ def mount(r, deps: dict):
         return {"ok": True, "payee": p}
 
     @r.delete("/api/f/payees/{pid}")
-    async def payees_del(pid: int, device: str = Depends(device_auth)):
+    async def payees_del(pid: int, device: str = Depends(device_auth), _g=Depends(no_caregiver_remove)):
         if not delete_payee(store, household_of(device), pid):
             raise HTTPException(404, "That payee isn't on the list")
         return {"ok": True}

@@ -104,5 +104,12 @@ async def build_brief(store, ai, region: str, force: bool = False) -> dict:
         if body and lead and "tax" not in body.lower():
             body = f"{lead}\n{body}"
     body = body or template(region, trends, titles, lead)
+    try:                                     # once a quarter: "time for a family drill" (people.py decides when)
+        from . import people as _people
+        reminder = _people.drill_reminder(store, "home")
+        if reminder:
+            body = f"{body}\n{reminder}"
+    except Exception:  # noqa: BLE001 - the brief never fails over an extra line
+        pass
     store.x("INSERT OR REPLACE INTO briefs(region,week,body) VALUES(?,?,?)", (region, wk, body))
     return {"region": region, "week": wk, "body": body, "cached": False, "trends": trends}

@@ -6,10 +6,15 @@ Roles (per linked phone):
     verifier    a second person (a son, a daughter, a neighbour) who joined with an invite. A verifier answers
                 "is this safe?" requests and decides held sites. The owner cannot decide their own holds:
                 the point of a hold is that someone else looks first.
+    caregiver   a paid or informal helper (#23). May read alerts, held sites, documents, payees and computers so
+                they can help in the moment, but may NOT decide a hold, add or remove a payee, change a member's
+                type or add an authorised person. Every caregiver action is written to caregiver_log and shown to
+                the verifiers (GET /api/circle/caregiver_log). The feature layer enforces the same bar with
+                guardian_features.people.caregiver_guard.
 
-How a verifier joins: the owner's phone (or the admin panel) mints an invite code, single-use, valid for a day.
-The second phone sends the code to POST /api/circle/join and receives its own device token. Only the hash of
-the code is stored.
+How a verifier or caregiver joins: the owner's phone (or the admin panel) mints an invite code, single-use, valid
+for a day, carrying the role. The second phone sends the code to POST /api/circle/join and receives its own device
+token. Only the hash of the code is stored.
 
 What is stored about a request: who asked (device name), the kind, a short summary with numbers, names and
 codes redacted, a risk score, and the answer. Never a phone number, never audio, never a transcript.
@@ -20,14 +25,16 @@ that made them.
 Endpoints (device bearer token unless noted):
     GET    /api/circle                          me, members, requests, holds
     GET    /api/circle/dashboard                counts for the phone's home screen
-    POST   /api/circle/invite   {name}          owner only -> {code, expires_at}
+    POST   /api/circle/invite   {name, role?: verifier|caregiver}   owner only -> {code, expires_at, role}
     POST   /api/circle/join     {code, name}    no token: the code is the credential -> {token, role}
     DELETE /api/circle/members/{device_id}      owner only
     POST   /api/circle/ask      {kind, summary, score}
     POST   /api/circle/requests/{id}/answer     {verdict: safe|scam, note}     anyone in the circle but the asker
-    POST   /api/circle/holds/{event_id}         {decision: approve|deny}       verifier only
+    POST   /api/circle/holds/{event_id}         {decision: approve|deny}       verifier only (never a caregiver)
+    GET    /api/circle/caregiver_log            owner and verifiers: what the caregiver read or tried to change
 Admin panel (dashboard session): GET /api/admin/circle, POST /api/admin/circle/invite,
-    POST /api/admin/circle/members/{device_id}/role, DELETE /api/admin/circle/members/{device_id}
+    POST /api/admin/circle/members/{device_id}/role, DELETE /api/admin/circle/members/{device_id},
+    GET /api/admin/circle/caregiver_log
 """
 from __future__ import annotations
 
@@ -47,7 +54,11 @@ from . import attackshape
 from .redact import redact
 from .tokens import Device, TokenStore
 
-ROLES = ("owner", "verifier")
+ROLES = ("owner", "verifier", "caregiver")
+INVITE_ROLES = ("verifier", "caregiver")
+CAREGIVER_BARRED = ("decide_hold", "add_payee", "remove_payee", "set_member_type", "add_authorised", "remove_authorised")
+CAREGIVER_REFUSED = "A caregiver can see this but not change it. Ask one of the family's verifiers to do it."
+CAREGIVER_LOG_DAYS = 90
 KINDS = ("call", "site", "message", "other")
 VERDICTS = ("safe", "scam")
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"        # no 0/O/1/I/L: the code may be read aloud
@@ -70,6 +81,9 @@ CREATE TABLE IF NOT EXISTS circle_requests (
     answered_hash TEXT, answered_name TEXT, answered_at REAL, note TEXT, updated REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS circle_requests_ts ON circle_requests(ts DESC);
+CREATE TABLE IF NOT EXISTS caregiver_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, device TEXT NOT NULL, action TEXT NOT NULL, target TEXT
+);
 """
 
 EVENT_LABELS = {
@@ -83,6 +97,7 @@ EVENT_LABELS = {
 
 class InviteBody(BaseModel):
     name: str = Field(default="", max_length=60)
+    role: str = Field(default="verifier", max_length=20)
 
 
 class JoinBody(BaseModel):
@@ -117,6 +132,9 @@ class CircleStore:
     def __init__(self, conn: sqlite3.Connection, tokens: TokenStore, node: str = "guardian"):
         self.conn, self.tokens, self.node = conn, tokens, node
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(circle_invites)").fetchall()}
+        if "role" not in cols:                                   # invites made before caregivers existed are verifier invites
+            conn.execute("ALTER TABLE circle_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'verifier'")
         conn.commit()
 
     # ------------------------------------------------------------ members
@@ -128,6 +146,37 @@ class CircleStore:
         r = self.conn.execute("SELECT m.role FROM circle_members m JOIN api_devices d ON d.token_hash=m.token_hash WHERE d.id=?",
                               (device_id,)).fetchone()
         return r[0] if r else "owner"
+
+    def role_by_hash(self, token_hash: str) -> str:
+        """The role for a feature-layer device id (the token hash), for people.caregiver_guard."""
+        r = self.conn.execute("SELECT role FROM circle_members WHERE token_hash=?", (token_hash,)).fetchone()
+        return r[0] if r else "owner"
+
+    # ------------------------------------------------------------ the caregiver log (#23)
+    def _name_for(self, device: str | int) -> str:
+        if isinstance(device, int):
+            r = self.conn.execute("SELECT name FROM api_devices WHERE id=?", (device,)).fetchone()
+        else:
+            r = self.conn.execute("SELECT name FROM api_devices WHERE token_hash=?", (device,)).fetchone()
+        return r[0] if r else str(device)[:12]
+
+    def log_caregiver(self, device: str | int, action: str, target: str | None = None) -> None:
+        """`device` is a Device id (circle routes) or a token hash (the feature layer's caregiver_guard)."""
+        self.conn.execute("INSERT INTO caregiver_log(ts, device, action, target) VALUES (?,?,?,?)",
+                          (time.time(), self._name_for(device)[:60], action[:60], (" ".join(redact(str(target)).text.split())[:120] if target else None)))
+        self.conn.execute("DELETE FROM caregiver_log WHERE ts<?", (time.time() - CAREGIVER_LOG_DAYS * 86400,))
+        self.conn.commit()
+
+    def caregiver_log(self, limit: int = 100) -> list[dict]:
+        rows = self.conn.execute("SELECT ts, device, action, target FROM caregiver_log ORDER BY ts DESC, id DESC LIMIT ?", (limit,)).fetchall()
+        return [{"ts": r[0], "who": r[1], "action": r[2], "target": r[3], "refused": r[2].endswith("(refused)")} for r in rows]
+
+    def ask_by_hash(self, token_hash: str, kind: str, summary: str, score: int) -> dict | None:
+        """A request raised on behalf of a phone known by its token hash (people.scan's 'Is this really you?')."""
+        r = self.conn.execute("SELECT id, name, kind, created_at, last_seen FROM api_devices WHERE token_hash=? AND revoked=0", (token_hash,)).fetchone()
+        if not r:
+            return None
+        return self.add_request(Device(*r), kind, summary, score, alert=True)
 
     def set_role(self, device_id: int, role: str) -> bool:
         th = self._hash(device_id)
@@ -150,29 +199,33 @@ class CircleStore:
         return [{"name": r[0], "kind": r[1], "last_seen": r[2]} for r in rows]
 
     # ------------------------------------------------------------ invites
-    def invite(self, name: str) -> tuple[str, float]:
+    def invite(self, name: str, role: str = "verifier") -> tuple[str, float]:
+        if role not in INVITE_ROLES:
+            raise ValueError("An invite is for a verifier or a caregiver")
         now = time.time()
         self.conn.execute("DELETE FROM circle_invites WHERE expires_at<? OR used_at IS NOT NULL", (now,))
         raw = "".join(secrets.choice(ALPHABET) for _ in range(10))
         code = raw[:5] + "-" + raw[5:]
-        self.conn.execute("INSERT INTO circle_invites(code_hash, name, created_at, expires_at) VALUES (?,?,?,?)",
-                          (_code_hash(code), name.strip()[:60], now, now + INVITE_TTL))
+        self.conn.execute("INSERT INTO circle_invites(code_hash, name, created_at, expires_at, role) VALUES (?,?,?,?,?)",
+                          (_code_hash(code), name.strip()[:60], now, now + INVITE_TTL, role))
         self.conn.commit()
         return code, now + INVITE_TTL
 
     def pending_invites(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM circle_invites WHERE used_at IS NULL AND expires_at>?", (time.time(),)).fetchone()[0]
 
-    def join(self, code: str, name: str) -> tuple[Device, str] | None:
+    def join(self, code: str, name: str) -> tuple[Device, str, str] | None:
         now = time.time()
-        cur = self.conn.execute("UPDATE circle_invites SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?",
-                                (now, _code_hash(code), now))
+        ch = _code_hash(code)
+        row = self.conn.execute("SELECT role FROM circle_invites WHERE code_hash=? AND used_at IS NULL AND expires_at>?", (ch, now)).fetchone()
+        cur = self.conn.execute("UPDATE circle_invites SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?", (now, ch, now))
         self.conn.commit()
-        if cur.rowcount != 1:
+        if cur.rowcount != 1 or not row:
             return None
+        role = row[0] if row[0] in INVITE_ROLES else "verifier"
         dev, token = self.tokens.mint(name, "phone")
-        self.set_role(dev.id, "verifier")
-        return dev, token
+        self.set_role(dev.id, role)
+        return dev, token, role
 
     # ------------------------------------------------------------ requests
     def _expire(self) -> None:
@@ -338,6 +391,7 @@ def dashboard(conn: sqlite3.Connection, db, store: CircleStore, app_state) -> di
         "tactics": tactics,
         "recent": recent,
         "circle": {"verifiers": sum(1 for m in members if m["role"] == "verifier"), "members": len(members),
+                   "caregivers": sum(1 for m in members if m["role"] == "caregiver"),
                    "open_requests": sum(1 for r in reqs if r["status"] == "open")},
         "devices": store.devices(),
         "network": nw.summary() if (nw := getattr(app_state, "netwatch", None)) is not None else {"devices": 0, "new": 0},
@@ -364,17 +418,26 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
 
     r = APIRouter(prefix="/api/circle", tags=["circle"])
 
+    def _log(d: Device, role: str, action: str, target: str | None = None) -> None:
+        if role == "caregiver":
+            store.log_caregiver(d.id, action, target)
+
     @r.get("")
     def view(d: Device = Depends(device)):
         role = store.role(d.id)
-        return {"me": {"id": d.id, "name": d.name, "role": role}, "members": store.members(d.id), "requests": store.requests(d.id),
-                # the protected person sees that something is held; only a verifier sees what, and decides
-                "holds": holds() if role == "verifier" else [], "holds_waiting": len(db.list_events("pending", 20)),
+        _log(d, role, "read_circle")
+        return {"me": {"id": d.id, "name": d.name, "role": role, "can_decide": role == "verifier",
+                       "barred": list(CAREGIVER_BARRED) if role == "caregiver" else []},
+                "members": store.members(d.id), "requests": store.requests(d.id),
+                # the protected person sees that something is held; a verifier sees what, and decides; a caregiver sees what
+                "holds": holds() if role in ("verifier", "caregiver") else [], "holds_waiting": len(db.list_events("pending", 20)),
                 "pending_invites": store.pending_invites()}
 
     @r.get("/dashboard")
     def dash(d: Device = Depends(device)):
-        return {**dashboard(conn, db, store, app.state), "me": {"name": d.name, "role": store.role(d.id)}}
+        role = store.role(d.id)
+        _log(d, role, "read_dashboard")
+        return {**dashboard(conn, db, store, app.state), "me": {"name": d.name, "role": role}}
 
     @r.post("/invite")
     def invite(body: InviteBody, d: Device = Depends(device)):
@@ -382,8 +445,20 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
             raise HTTPException(403, "Only the protected person's phone can invite someone")
         if len(store.members()) >= MAX_MEMBERS:
             raise HTTPException(409, "The circle is full. Remove someone first.")
-        code, expires = store.invite(body.name)
-        return {"code": code, "expires_at": expires}
+        if body.role not in INVITE_ROLES:
+            raise HTTPException(400, "An invite is for a verifier or a caregiver")
+        code, expires = store.invite(body.name, body.role)
+        return {"code": code, "expires_at": expires, "role": body.role}
+
+    @r.get("/caregiver_log")
+    def caregiver_log_view(d: Device = Depends(device)):
+        role = store.role(d.id)
+        if role == "caregiver":
+            raise HTTPException(403, "The caregiver log is for the family's verifiers")
+        entries = store.caregiver_log()
+        return {"log": [{"ts": e["ts"], "device": e["who"], "action": e["action"], "target": e["target"]} for e in entries],
+                "entries": entries, "caregivers": [m for m in store.members(d.id) if m["role"] == "caregiver"],
+                "barred": list(CAREGIVER_BARRED)}
 
     @r.post("/join")
     def join(body: JoinBody, request: Request):
@@ -400,9 +475,9 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         got = store.join(body.code, body.name)
         if not got:
             raise HTTPException(403, "That invite code is wrong, already used, or older than a day")
-        dev, token = got
-        notify("Security Center", f"{dev.name} joined the trusted circle as a verifier.")
-        return {"token": token, "device_id": dev.id, "name": dev.name, "role": "verifier"}
+        dev, token, role = got
+        notify("Security Center", f"{dev.name} joined the trusted circle as a {role}.")
+        return {"token": token, "device_id": dev.id, "name": dev.name, "role": role}
 
     @r.delete("/members/{device_id}")
     def remove(device_id: int, d: Device = Depends(device)):
@@ -419,6 +494,7 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         if body.kind not in KINDS:
             raise HTTPException(400, "Unknown kind")
         out = store.add_request(d, body.kind, body.summary, body.score)
+        _log(d, store.role(d.id), "ask", body.kind)
         notify("Security Center", f"{d.name} asks: is this safe? Open Security Center to answer.")
         return {"ok": True, **out}
 
@@ -433,11 +509,16 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
             raise HTTPException(409, "That request was already answered")
         if why == "own":
             raise HTTPException(403, "Someone else in the circle has to answer your request")
+        _log(d, store.role(d.id), "answer_request", body.verdict)
         return {"ok": True}
 
     @r.post("/holds/{event_id}")
     def decide(event_id: int, body: HoldBody, d: Device = Depends(device)):
-        if store.role(d.id) != "verifier":
+        role = store.role(d.id)
+        if role == "caregiver":
+            store.log_caregiver(d.id, "decide_hold (refused)", f"event {event_id}: {body.decision}")
+            raise HTTPException(403, CAREGIVER_REFUSED)
+        if role != "verifier":
             raise HTTPException(403, "A held site is decided by a verifier, not by the phone it protects")
         if body.decision not in ("approve", "deny"):
             raise HTTPException(400, "The decision is approve or deny")
@@ -465,8 +546,16 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
 
     @a.post("/invite")
     def admin_invite(body: InviteBody):
-        code, expires = store.invite(body.name)
-        return {"code": code, "expires_at": expires}
+        if body.role not in INVITE_ROLES:
+            raise HTTPException(400, "An invite is for a verifier or a caregiver")
+        code, expires = store.invite(body.name, body.role)
+        return {"code": code, "expires_at": expires, "role": body.role}
+
+    @a.get("/caregiver_log")
+    def admin_caregiver_log():
+        entries = store.caregiver_log()
+        return {"log": [{"ts": e["ts"], "device": e["who"], "action": e["action"], "target": e["target"]} for e in entries],
+                "entries": entries, "barred": list(CAREGIVER_BARRED)}
 
     @a.post("/members/{device_id}/role")
     def admin_role(device_id: int, body: RoleBody):

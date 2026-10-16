@@ -968,8 +968,11 @@ def mount(r, deps: dict) -> AssuranceWorker:
     either = device_or_admin(device_auth, require_auth)
     worker = AssuranceWorker(store, deps)
 
+    from .people import caregiver_guard   # a caregiver may read the family but never change who is what
+
     @r.post("/api/f/members/{device}/profile")
-    async def member_profile(device: str, body: dict = Body(...), me: str | None = Depends(either)):
+    async def member_profile(device: str, body: dict = Body(...), me: str | None = Depends(either),
+                             _cg=Depends(caregiver_guard(deps, "set_member_type"))):
         return set_profile(store, household_for(deps, me), device[:80], str(body.get("type", "")).strip().lower(), body.get("label"))
 
     @r.get("/api/f/members")

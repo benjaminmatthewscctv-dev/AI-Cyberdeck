@@ -8,6 +8,7 @@ import asyncio
 import base64
 import logging
 import os
+import time
 import socket
 from typing import Callable
 
@@ -160,13 +161,26 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
         return {"bound": sum(1 for ok in live.values() if ok) if live is not None else None,
                 "expected": len([b for b in str(getattr(s, "dns_bind", "")).split(",") if b.strip()])}
 
+    def holds_stats(days: int) -> dict:
+        """Held sites decided by the circle in the last N days (for the transparency report)."""
+        since = time.time() - days * 86400
+        rows = _conn.execute("SELECT status, COUNT(*) FROM events WHERE ts>=? AND status IN ('approved','denied') GROUP BY status",
+                             (since,)).fetchall()
+        d = {r[0]: r[1] for r in rows}
+        return {"decided": sum(d.values()), "approved": d.get("approved", 0), "denied": d.get("denied", 0)}
+
+    _circle = getattr(app.state, "circle", None)
+    extra_deps = {"contact_of": contact_of, "household_devices": household_devices, "roles_of": roles_of,
+                  "linked_devices": linked_devices, "dns_status": dns_status, "holds_stats": holds_stats,
+                  "watch": getattr(app.state, "watch", None),
+                  "circle_ask": (lambda h, kind, summary, score: _circle.ask_by_hash(h, kind, summary, score)) if _circle else None,
+                  "caregiver_log": (lambda h, action, target=None: _circle.log_caregiver(h, action, target)) if _circle else None,
+                  "categories": getattr(app.state, "categories", None), "settings": s}
     features = mount_features(
         app, require_auth=require_auth, device_auth=device_auth,
         check_site=check_site, lookup_caller=_callers.lookup, notify=features_notify,
         db_path=os.path.join(str(s.data_dir), "features.db"), ai=AINode(),
-        extra_deps={"contact_of": contact_of, "household_devices": household_devices, "roles_of": roles_of,
-                    "linked_devices": linked_devices, "dns_status": dns_status,
-                    "categories": getattr(app.state, "categories", None), "settings": s})
+        extra_deps=extra_deps)
     app.state.features = features
 
     @app.on_event("startup")

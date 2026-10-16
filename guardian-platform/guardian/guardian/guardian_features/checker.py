@@ -46,6 +46,17 @@ TEXT_SIGNALS = [
     (15, "Asks you to tap a link to confirm", r"\b(click|tap|press)\b[^.\n]{0,30}\b(confirm|verify|validate|update|re-?activate|unlock|reschedule|claim)\b"),
     (35, "Big-name sender on a free personal email account", r"\b(usps|ups|fedex|dhl|paypal|amazon|apple|chase|wells ?fargo|bank ?of ?america|citi|irs|medicare|netflix|microsoft|google|venmo|zelle|norton|mcafee|geek ?squad)[a-z0-9._-]*@(gmail|yahoo|outlook|hotmail|aol|icloud|proton|protonmail|gmx|mail)\.(com|me)\b"),
 ]
+# The teen cue pack (#24): the scams aimed at 13-19 year olds. Tagged "teen" so they only count when the phone
+# belongs to a teen or child (kids.cue_tags); an adult's "hiring immediately" email is not scored by these.
+TEEN_CUES = [
+    (22, "Job offer that is too easy or wants you to pay first", r"\b(hiring immediately|no experience (needed|necessary|required)|\$\s?\d{3,4}\s?(/|a |per )?(week|wk|day)\b.{0,30}\b(part[- ]time|easy|simple|flexible)|part[- ]time.{0,30}\$\s?\d{3,4}\s?(/|a |per )?(week|wk|day)|mystery shopper|secret shopper|personal assistant.{0,40}(work from home|remote))", "teen"),
+    (35, "Asks you to deposit a check and send money back", r"\b(deposit (this|the|a) check|cash (this|the) check|send (back|us|me) the (rest|difference|remaining)|keep \$?\d+ (for yourself|as your (pay|fee)))\b", "teen"),
+    (28, "Wants a deposit for an apartment before you have seen it", r"\b(apartment|room|rental|lease|sublet|studio)\b.{0,80}\b(deposit|first month|holding fee|application fee)\b.{0,80}\b(before|without|can'?t|cannot|unable to) (you )?(see|view|tour|visit|showing)|\b(deposit|holding fee)\b.{0,60}\b(out of (town|the country)|overseas|military|missionary)\b", "teen"),
+    (28, "Crypto 'mentor', 'signals' or guaranteed trading profits", r"\b(crypto|bitcoin|forex|trading)\b.{0,40}\b(mentor|coach|signals?|guaranteed (profit|return)s?|double your|passive income)\b|\b(mentor|coach)\b.{0,40}\b(crypto|bitcoin|forex|trading)\b|\binvestment signals?\b|\bflip(ping)? (your )?\$?\d+\b", "teen"),
+    (35, "Asks for a card or ID to 'verify your age'", r"\b(verify|confirm|prove) (your )?age\b.{0,60}\b(card|credit card|debit card|id|photo id|driver'?s licen[cs]e|passport)\b|\bage verification\b.{0,40}\b(card|payment|\$)", "teen"),
+    (20, "Free followers, likes or verification badge", r"\b(free (followers|likes|views|subscribers|coins|nitro|robux|v-?bucks)|get verified (for free|today|now)|verification badge\b.{0,30}\b(free|\$|pay))", "teen"),
+]
+TEXT_SIGNALS += TEEN_CUES
 HARD = {"Asks to install remote-control software", "Asks for a verification or security code",
         "A bank sending a link and asking for a code is never real"}
 BANK_RE = re.compile(r"\b(bank|credit union|chase|wells ?fargo|bank ?of ?america|citi(bank)?|capital ?one|us ?bank|pnc|truist|td bank|regions|navy federal|usaa|fraud (team|department|dept))\b", re.I)
@@ -109,10 +120,19 @@ def detect_kind(s: str) -> str:
     return "text"
 
 
-def score_text(text: str, sender: str | None = None) -> dict:
-    """Rules over a message body. `sender` (the From: line, if the app knows it) adds the spoof check."""
+def _signal(sig) -> tuple[int, str, str, str | None]:
+    """TEXT_SIGNALS rows are (weight, label, regex) or (weight, label, regex, tag). A tagged cue applies only when
+    the caller passes that tag (the teen pack for a teen's or child's phone)."""
+    return (sig[0], sig[1], sig[2], sig[3] if len(sig) > 3 else None)
+
+
+def score_text(text: str, sender: str | None = None, tags: set | frozenset | None = None) -> dict:
+    """Rules over a message body. `sender` (the From: line, if the app knows it) adds the spoof check.
+    `tags` switches on cue packs for a kind of person ({"teen"} for a teen's or child's phone)."""
     t = text.lower()
-    hits = [(w, lab) for w, lab, rx in TEXT_SIGNALS if re.search(rx, t, re.I | re.M)]
+    active = set(tags or ())
+    hits = [(w, lab) for w, lab, rx, tag in map(_signal, TEXT_SIGNALS)
+            if (tag is None or tag in active) and re.search(rx, t, re.I | re.M)]
     # a bank that sends a link AND wants a code: the two together are the whole account-takeover play
     if BANK_RE.search(t) and CODE_RE.search(t) and URL_RE.search(t):
         hits.append((25, "A bank sending a link and asking for a code is never real"))
@@ -150,7 +170,9 @@ def _category(labels: list[str]) -> str:
              ("arrest", "impersonation"), ("Family emergency", "family_emergency"), ("job", "job_scam"),
              ("Prize", "prize"), ("payment app", "payment_scam"), ("locked", "account_takeover"),
              ("flagged", "account_takeover"), ("verify before", "phishing"), ("tap a link", "phishing"),
-             ("personal email", "impersonation"), ("different website", "impersonation")]
+             ("personal email", "impersonation"), ("different website", "impersonation"),
+             ("deposit a check", "job_scam"), ("too easy", "job_scam"), ("apartment", "rental_scam"),
+             ("Crypto", "investment_scam"), ("verify your age", "phishing"), ("followers", "account_takeover")]
     for key, cat in order:
         if any(key.lower() in l.lower() for l in labels):
             return cat
@@ -273,7 +295,8 @@ class Checker:
         self.lookup_caller = lookup_caller
         self.fetcher = fetcher  # tests inject one; None = real HEAD/GET requests
 
-    async def check(self, content: str, kind: str | None = None) -> dict:
+    async def check(self, content: str, kind: str | None = None, tags: set | None = None) -> dict:
+        """`tags` switches on cue packs for the person the phone belongs to (kids.cue_tags -> {"teen"})."""
         content = (content or "").strip()[:8000]
         kind = kind or detect_kind(content)
         if kind == "email":
@@ -284,15 +307,16 @@ class Checker:
         elif kind in ("url", "qr"):  # qr = the phone decoded a code and it held a link
             v = await self._url(content, follow=True)
         else:
-            v = await self.check_message(content)
+            v = await self.check_message(content, tags=tags)
         return await self.finalize(v, content, kind)
 
-    async def check_message(self, text: str, sender: str | None = None, links: list[str] | None = None) -> dict:
+    async def check_message(self, text: str, sender: str | None = None, links: list[str] | None = None,
+                            tags: set | None = None) -> dict:
         """Rules over a message body plus every link in it (and any extra links the caller found).
 
         Returns the raw rule verdict; `finalize` adds the AI opinion, level and advice.
         """
-        v = score_text(text, sender)
+        v = score_text(text, sender, tags)
         urls = list(dict.fromkeys(URL_RE.findall(text) + [u for u in (links or []) if u]))[:5]
         for u in urls:
             uv = await self._url(u, follow=is_shortener(u))

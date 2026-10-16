@@ -16,7 +16,11 @@ class MainActivity : FlutterActivity() {
     private var launchMessage: String? = null
     private var launchShared: String? = null
     private var launchImage: String? = null
+    private var launchAudio: String? = null
     private var launchKidCard: Boolean = false
+    private var launchKidCardKind: String = "purchase"
+    private var launchKidCardJson: String? = null
+    private var launchInstallCard: String? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -59,8 +63,14 @@ class MainActivity : FlutterActivity() {
         launchMessage = intent?.getStringExtra(FlaggedMessages.EXTRA_ID)
         launchShared = sharedText(intent)
         launchImage = sharedImage(intent)
+        launchAudio = sharedAudio(intent)
         launchKidCard = intent?.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false) == true
+        launchKidCardKind = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"
+        launchKidCardJson = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)
+        launchInstallCard = intent?.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)
         SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
+        CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
+        InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
         wc.setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> result.success(MessageWatch.enabled(this))
@@ -71,8 +81,9 @@ class MainActivity : FlutterActivity() {
                 "riskyApps" -> result.success(WatchedApps.risky(this))
                 "setMuted" -> { WatchedApps.setMuted(this, (call.arguments as? List<*>)?.map { it.toString() } ?: emptyList()); result.success(null) }
                 "launch" -> {
-                    result.success(mapOf("message" to launchMessage, "shared" to launchShared, "sharedImage" to launchImage, "kidCard" to launchKidCard))
-                    launchMessage = null; launchShared = null; launchImage = null; launchKidCard = false
+                    result.success(mapOf("message" to launchMessage, "shared" to launchShared, "sharedImage" to launchImage, "sharedAudio" to launchAudio,
+                        "kidCard" to launchKidCard, "kidCardKind" to launchKidCardKind, "kidCardJson" to launchKidCardJson, "installCard" to launchInstallCard))
+                    launchMessage = null; launchShared = null; launchImage = null; launchAudio = null; launchKidCard = false; launchKidCardKind = "purchase"; launchKidCardJson = null; launchInstallCard = null
                 }
                 // area 3: SIM swap alerts (Settings toggle; Flutter asks for READ_PHONE_STATE first)
                 "simWatchStatus" -> result.success(mapOf("on" to SimCanary.enabled(this), "permitted" to SimCanary.permitted(this)))
@@ -81,6 +92,22 @@ class MainActivity : FlutterActivity() {
                 "setChild" -> { KidsMode.set(this, call.argument<Boolean>("on") ?: false, (call.argument<Number>("limit") ?: 20).toDouble()); result.success(null) }
                 // area 4: compare enabled accessibility services with the baseline now
                 "accessibilityCheck" -> { AccessibilityWatch.check(this); result.success(null) }
+                // Part 3 #3: "Warn me near crypto ATMs" (Flutter asks for coarse location first)
+                "atmWatchStatus" -> result.success(mapOf("on" to CryptoAtm.enabled(this), "permitted" to CryptoAtm.permitted(this)))
+                "atmWatch" -> { CryptoAtm.setEnabled(this, call.argument<Boolean>("on") ?: false); result.success(null) }
+                // Part 3 #1: the node's money templates, cached for MessageWatch
+                "setMoneyTemplates" -> { MoneyWatch.setTemplates(this, call.argument<String>("json") ?: ""); result.success(null) }
+                // Part 3 #25: the parent's consent and the node's pattern list, mirrored for the listener
+                "setKidPatterns" -> { KidPatterns.set(this, call.argument<Boolean>("on") ?: false, call.argument<String>("patterns") ?: ""); result.success(null) }
+                // Part 3 #11: the app-install guard
+                "installGuard" -> result.success(InstallGuard.enabled(this))
+                "setInstallGuard" -> { InstallGuard.setEnabled(this, call.argument<Boolean>("on") ?: true); result.success(null) }
+                "drainInstalls" -> result.success(InstallGuard.drain(this))
+                "uninstall" -> { InstallGuard.uninstall(this, call.argument<String>("pkg") ?: ""); result.success(null) }
+                "appInfo" -> { InstallGuard.appInfo(this, call.argument<String>("pkg") ?: ""); result.success(null) }
+                // Part 3 #9: play a shared voicemail through the loudspeaker for listen-along
+                "playAudio" -> result.success(VoicemailPlayer.play(this, call.argument<String>("path") ?: ""))
+                "stopAudio" -> { VoicemailPlayer.stop(); result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -89,23 +116,30 @@ class MainActivity : FlutterActivity() {
     /** A scammer's "allow accessibility" is usually granted while the app is in the background: look on every return. */
     override fun onResume() {
         super.onResume()
-        try { AccessibilityWatch.check(this); SimCanary.start(this) } catch (_: Throwable) { }
+        try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
     }
+
+    override fun onDestroy() { try { InstallGuard.unregister(this); VoicemailPlayer.stop() } catch (_: Throwable) { }; super.onDestroy() }
 
     private fun sharedText(i: Intent?): String? =
         if (i?.action == Intent.ACTION_SEND && i.type == "text/plain") i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000) else null
 
     /** A picture shared in ("Share" → Security Center): copied into this app's cache so Flutter can read it after the grant lapses. */
-    private fun sharedImage(i: Intent?): String? {
-        if (i?.action != Intent.ACTION_SEND || i.type?.startsWith("image/") != true) return null
+    private fun sharedImage(i: Intent?): String? = sharedFile(i, "image/", "img", 12L * 1024 * 1024)   // the phone shrinks it, but not a 40 MB RAW
+
+    /** Part 3 #9: a voicemail recording shared in, copied the same way for VoicemailPlayer. */
+    private fun sharedAudio(i: Intent?): String? = sharedFile(i, "audio/", "audio", 40L * 1024 * 1024)
+
+    private fun sharedFile(i: Intent?, mime: String, ext: String, maxBytes: Long): String? {
+        if (i?.action != Intent.ACTION_SEND || i.type?.startsWith(mime) != true) return null
         @Suppress("DEPRECATION")
         val uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM)) ?: return null
         return try {
             val dir = File(cacheDir, "shared").apply { mkdirs() }
             dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
-            val out = File(dir, "shared_${System.currentTimeMillis()}.img")
+            val out = File(dir, "shared_${System.currentTimeMillis()}.$ext")
             contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { o -> input.copyTo(o) } } ?: return null
-            if (out.length() > 12L * 1024 * 1024) { out.delete(); return null }      // the phone shrinks it, but not a 40 MB RAW
+            if (out.length() > maxBytes) { out.delete(); return null }
             out.absolutePath
         } catch (_: Exception) { null }
     }
@@ -118,7 +152,10 @@ class MainActivity : FlutterActivity() {
         intent.getStringExtra(FlaggedMessages.EXTRA_ID)?.let { watch?.invokeMethod("message", it) }
         sharedText(intent)?.let { watch?.invokeMethod("shared", it) }
         sharedImage(intent)?.let { watch?.invokeMethod("sharedImage", it) }
-        if (intent.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false)) watch?.invokeMethod("kidCard", null)
+        sharedAudio(intent)?.let { watch?.invokeMethod("sharedAudio", it) }
+        if (intent.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false)) watch?.invokeMethod("kidCard",
+            mapOf("kind" to (intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"), "card" to intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)))
+        intent.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)?.let { watch?.invokeMethod("installCard", it) }
     }
 
     private fun hasRole(): Boolean {

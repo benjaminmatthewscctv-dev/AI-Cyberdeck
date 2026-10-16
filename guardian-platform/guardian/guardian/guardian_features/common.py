@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+import typing
 
 from fastapi import Depends, HTTPException
 
@@ -23,9 +24,23 @@ def soft(dep):
             if exc.status_code in (401, 403):
                 return _DENIED
             raise
-    wrapper.__signature__ = inspect.signature(dep)
+    wrapper.__signature__ = _resolved_signature(dep)
     wrapper.__name__ = getattr(dep, "__name__", "dep")
     return wrapper
+
+
+def _resolved_signature(dep) -> inspect.Signature:
+    """The dependency's signature with string annotations (`from __future__ import annotations` in the
+    integrator's module) turned back into real types. FastAPI evaluates a copied signature in THIS module's
+    namespace, where e.g. `Request` is not defined, and would otherwise read `request: "Request"` as a
+    query parameter and answer 422."""
+    sig = inspect.signature(dep)
+    try:
+        hints = typing.get_type_hints(dep)
+    except Exception:  # noqa: BLE001 - unresolvable hints: keep the signature as it is
+        return sig
+    params = [p.replace(annotation=hints.get(p.name, p.annotation)) for p in sig.parameters.values()]
+    return sig.replace(parameters=params)
 
 
 def device_or_admin(device_auth, require_auth):

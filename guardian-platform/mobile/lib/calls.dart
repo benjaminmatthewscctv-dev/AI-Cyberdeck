@@ -18,19 +18,30 @@ class SuspectCall {
   int score;
   List<String> cues;
   List<String> keys, evidence;      // cue keys and matched phrases, for corrections
+  /// Part 3 #8: what the phone network said about the caller's number (STIR/SHAKEN, Android 11+):
+  /// "verified", "not_verified", "failed" or "" when the network said nothing.
+  final String verification;
   SuspectCall({required this.id, required this.number, required this.at, required this.action, required this.category,
       this.reason = '', this.durationSec, this.durationFromLog = false, List<String>? transcript, this.score = 0, List<String>? cues,
-      List<String>? keys, List<String>? evidence})
+      List<String>? keys, List<String>? evidence, this.verification = ''})
       : transcript = transcript ?? [], cues = cues ?? [], keys = keys ?? [], evidence = evidence ?? [];
 
   bool get hasTranscript => transcript.isNotEmpty;
   String get level => score >= 75 ? 'danger' : score >= 50 ? 'warning' : score >= 25 ? 'caution' : 'clear';
+  /// The Calls-tab line for the network's verdict, or '' when there is nothing to say.
+  String get verificationWords => switch (verification) {
+    'failed' => 'The phone network says this number was faked',
+    'not_verified' => 'The phone network could not verify this number',
+    'verified' => 'The phone network verified this number is real',
+    _ => '' };
 
   Map<String, dynamic> toJson() => {'id': id, 'number': number, 'at': at, 'action': action, 'category': category, 'reason': reason,
-      'duration': durationSec, 'fromLog': durationFromLog, 'transcript': transcript, 'score': score, 'cues': cues, 'keys': keys, 'evidence': evidence};
+      'duration': durationSec, 'fromLog': durationFromLog, 'transcript': transcript, 'score': score, 'cues': cues, 'keys': keys, 'evidence': evidence,
+      if (verification.isNotEmpty) 'verification': verification};
   factory SuspectCall.fromJson(Map<String, dynamic> j) => SuspectCall(
       id: j['id'] as String, number: (j['number'] ?? '') as String, at: (j['at'] as num).toInt(), action: (j['action'] ?? 'allow') as String,
       category: (j['category'] ?? 'unknown') as String, reason: (j['reason'] ?? '') as String, durationSec: (j['duration'] as num?)?.toInt(),
+      verification: (j['verification'] ?? '').toString(),
       durationFromLog: j['fromLog'] == true, transcript: ((j['transcript'] as List?) ?? []).map((e) => e.toString()).toList(),
       score: ((j['score'] as num?) ?? 0).toInt(), cues: ((j['cues'] as List?) ?? []).map((e) => e.toString()).toList(),
       keys: ((j['keys'] as List?) ?? []).map((e) => e.toString()).toList(), evidence: ((j['evidence'] as List?) ?? []).map((e) => e.toString()).toList());
@@ -164,9 +175,10 @@ class _CallsTabState extends State<CallsTab> {
     'clear' => Risk.ok, _ => Theme.of(c).colorScheme.outline };
 
   String _status(SuspectCall s) {
-    if (s.action == 'reject') return 'Rejected before it rang';
-    if (s.hasTranscript) return '${s.level == 'clear' ? 'Transcribed, nothing suspicious' : 'Transcribed: ${s.level}'} (score ${s.score})';
-    return s.category == 'unknown' ? 'Unknown number, not transcribed' : 'Reported ${s.category}, not transcribed';
+    final v = s.verification == 'failed' || s.verification == 'not_verified' ? '\n${s.verificationWords}' : '';
+    if (s.action == 'reject') return 'Rejected before it rang$v';
+    if (s.hasTranscript) return '${s.level == 'clear' ? 'Transcribed, nothing suspicious' : 'Transcribed: ${s.level}'} (score ${s.score})$v';
+    return '${s.category == 'unknown' ? 'Unknown number, not transcribed' : 'Reported ${s.category}, not transcribed'}$v';
   }
 
   @override
@@ -235,6 +247,12 @@ class _CallDetailState extends State<CallDetail> {
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Text('${formatWhen(s.at)} · ${formatDuration(s.durationSec)}${s.durationFromLog ? '' : (s.durationSec != null ? ' listened' : '')}', style: t.titleMedium),
         if (s.reason.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(s.reason, style: t.bodyMedium)),
+        if (s.verificationWords.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(s.verification == 'verified' ? Icons.verified_outlined : Icons.phonelink_erase_outlined, size: 20, color: s.verification == 'verified' ? Risk.ok : Risk.caution),
+          const SizedBox(width: 8),
+          Expanded(child: Text('${s.verificationWords}.${s.verification == 'verified' ? '' : ' Scammers fake the number they call from, so a familiar-looking number means nothing here.'}',
+              style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+        ])),
         const SizedBox(height: 16),
         if (s.cues.isNotEmpty) ...[
           Text('What sounded wrong (score ${s.score})', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),

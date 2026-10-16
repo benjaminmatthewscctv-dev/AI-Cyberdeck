@@ -68,3 +68,25 @@ def test_releases_travel_with_peer_sync(tmp_path):
     assert rel[0]["build"] == 5 and rel[0]["source"] == "peer:a" and rel[0]["notes"] == "from A"
     assert cb.post(f"/api/admin/peers/{pid}/sync").json()["result"]["app_releases"] == 0     # already have it
     asyncio.run(det_b.api_client.aclose())
+
+
+def test_signed_manifest_and_pubkey(tmp_path):
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from guardian.guardian_addons.appupdate import manifest_bytes
+    c, db, login = _app(tmp_path)
+    login(c)
+    rel = c.put("/api/admin/app/releases?version=0.3.0&build=7&abi=universal&notes=signed", content=APK).json()["release"]
+    pk = c.get("/api/app/pubkey").json()                                           # public key, no auth needed
+    assert pk["algorithm"] == "ed25519" and pk["public_key"]
+    tok = c.post("/api/devices/tokens", json={"name": "phone", "kind": "phone"}).json()["token"]
+    latest = c.get("/api/app/latest?abi=universal", headers={"Authorization": f"Bearer {tok}"}).json()
+    man = latest["manifest"]
+    assert man["version"] == "0.3.0" and man["build"] == 7 and man["sha256"] == rel["sha256"]
+    # the phone verifies Ed25519 over the canonical bytes of {version, build, sha256}
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pk["public_key"]))
+    pub.verify(base64.b64decode(man["signature"]), manifest_bytes(man["version"], man["build"], man["sha256"]))
+    # a tampered sha256 fails verification
+    import pytest
+    with pytest.raises(Exception):
+        pub.verify(base64.b64decode(man["signature"]), manifest_bytes(man["version"], man["build"], "c" * 64))

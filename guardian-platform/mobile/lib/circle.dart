@@ -2,14 +2,21 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'assurance.dart';
+import 'drills.dart';
 import 'theme.dart';
+
+/// Where the phone mirrors its own member type (elder, teen, child…) so the Android cue engine can apply the
+/// teen pack (Part 3 #24) without a round trip.
+const kMemberTypePref = 'member_type';
 
 /// What the node knows about the trusted circle and the week's numbers, kept fresh for every tab.
 ///
 /// Roles: an "owner" is the protected person's own phone; a "verifier" is a second person who joined
-/// with an invite and answers "is this safe?" requests and held sites.
+/// with an invite and answers "is this safe?" requests and held sites; a "caregiver" (Part 3 #23) may read
+/// alerts, documents, payees and computers but decides nothing, and everything it does is logged for the verifiers.
 class CircleModel extends ChangeNotifier {
   final Api api;
   CircleModel(this.api);
@@ -18,14 +25,26 @@ class CircleModel extends ChangeNotifier {
   bool loading = false;
   DateTime? updated;
 
-  String get role => (view?['me']?['role'] ?? 'owner') as String;
+  String get role => (view?['me']?['role'] ?? 'owner').toString();
   bool get isVerifier => role == 'verifier';
-  List<Map<String, dynamic>> _list(String k) => ((view?[k] as List?) ?? []).cast<Map<String, dynamic>>();
+  bool get isCaregiver => role == 'caregiver';
+  /// Owners and verifiers decide (holds, answers, member types, payees, authorised people); a caregiver only reads.
+  bool get canDecide => !isCaregiver;
+  String get roleLabel => isCaregiver ? 'Caregiver' : isVerifier ? 'Verifier' : 'Protected';
+  List<Map<String, dynamic>> _list(String k) => ((view?[k] as List?) ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
   List<Map<String, dynamic>> get members => _list('members');
   List<Map<String, dynamic>> get requests => _list('requests');
   List<Map<String, dynamic>> get holds => _list('holds');
   int get holdsWaiting => ((view?['holds_waiting'] as num?) ?? 0).toInt();
   int get verifiers => members.where((m) => m['role'] == 'verifier').length;
+  bool get hasCaregiver => members.any((m) => m['role'] == 'caregiver');
+  /// Protected phones a verifier may run a family drill with (#27): not verifiers, not caregivers, not this phone.
+  /// Each carries the `device` key the node knows the phone by (from the member profiles) when there is one.
+  List<Map<String, dynamic>> get drillable => members.where((m) => m['you'] != true && m['role'] != 'verifier' && m['role'] != 'caregiver')
+      .map((m) { final d = profileFor(m)?['device']; return d == null ? m : {...m, 'device': d}; }).toList();
+
+  /// The caregiver's actions, for verifiers and the owner (empty when there is no caregiver or the node has no log).
+  List<Map<String, dynamic>> caregiverLog = [];
 
   /// Open requests somebody else is waiting on this phone to answer.
   List<Map<String, dynamic>> get toAnswer => requests.where((r) => r['status'] == 'open' && r['from_you'] != true).toList();
@@ -51,8 +70,26 @@ class CircleModel extends ChangeNotifier {
       final c = await api.assuranceCard();
       coverage = (((c['coverage'] as Map?)?['members']) as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
     } catch (_) {}
+    if (hasCaregiver && canDecide) {
+      try {
+        final l = await api.caregiverLog();
+        caregiverLog = ((l['log'] ?? l['actions'] ?? l['items']) as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+      } catch (_) {}
+    } else { caregiverLog = []; }
+    await _mirrorOwnType();
     loading = false;
     notifyListeners();
+  }
+
+  /// This phone's own member type, by the circle "me" name or the `you` flag on a profile.
+  String? get ownType {
+    final me = (view?['me']?['name'] ?? '').toString();
+    for (final p in profiles) { if (p['you'] == true || (me.isNotEmpty && (p['device'] == me || p['label'] == me))) return p['type']?.toString(); }
+    return null;
+  }
+
+  Future<void> _mirrorOwnType() async {
+    try { final p = await SharedPreferences.getInstance(); final tp = ownType; if (tp != null) { await p.setString(kMemberTypePref, tp); } } catch (_) {}
   }
 
   /// The profile for a circle member: the device key or label matches the circle name.
@@ -69,7 +106,7 @@ class CircleModel extends ChangeNotifier {
   List<Map<String, dynamic>> get extraProfiles =>
       profiles.where((p) => !members.any((m) => m['name'] == p['device'] || m['name'] == p['label'])).toList();
 
-  void clear() { dash = null; view = null; error = null; profiles = []; coverage = []; notifyListeners(); }
+  void clear() { dash = null; view = null; error = null; profiles = []; coverage = []; caregiverLog = []; notifyListeners(); }
 }
 
 const _kinds = {'call': ('A phone call', Icons.phone_in_talk_outlined), 'site': ('A website or link', Icons.language),
@@ -112,23 +149,37 @@ class CircleTab extends StatelessWidget {
     return SafeArea(child: RefreshIndicator(onRefresh: model.refresh, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
       Row(children: [
         Expanded(child: Text('Trusted circle', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
-        Pill(model.isVerifier ? 'Verifier' : 'Protected', color: model.isVerifier ? cs.tertiary : cs.primary,
-            icon: model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
+        Pill(model.roleLabel, color: model.isCaregiver ? cs.secondary : model.isVerifier ? cs.tertiary : cs.primary,
+            icon: model.isCaregiver ? Icons.volunteer_activism_outlined : model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
       ]),
       const SizedBox(height: 6),
-      Text(model.isVerifier
+      Text(model.isCaregiver
+          ? 'You help look after the person this circle protects. You can see alerts, letters, payees and computers here; decisions stay with the family, and what you do is noted for them.'
+          : model.isVerifier
           ? 'You check things for the person this circle protects. Their requests and held sites appear here.'
           : 'Not sure about a call, a link or a message? Ask. The people below can answer from their own phones.', style: t.bodyLarge),
       if (model.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(model.error!, style: TextStyle(color: cs.error))),
 
-      if (model.toAnswer.isNotEmpty || model.holds.isNotEmpty) const SectionHeader('Waiting for you'),
-      for (final r in model.toAnswer) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r, onAnswer: (v) async {
+      if (model.toAnswer.isNotEmpty || model.holds.isNotEmpty) SectionHeader(model.canDecide ? 'Waiting for you' : 'Waiting for the family'),
+      for (final r in model.toAnswer) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r, onAnswer: !model.canDecide ? null : (v) async {
         final note = await _askNote(context, v);
         if (note == null || !context.mounted) return;
         await _run(context, () => api.circleAnswer(r['id'] as String, v, note), 'Answer sent');
       })),
       for (final h in model.holds) Padding(padding: const EdgeInsets.only(bottom: 10), child: _HoldCard(h: h,
-          onDecide: (d) => _run(context, () => api.circleHold((h['id'] as num).toInt(), d), d == 'approve' ? 'Allowed for a day' : 'Kept blocked'))),
+          onDecide: !model.canDecide ? null : (d) => _run(context, () => api.circleHold((h['id'] as num).toInt(), d), d == 'approve' ? 'Allowed for a day' : 'Kept blocked'))),
+
+      // Part 3 #27: a verifier practises a pretend scam with a protected person, in person, and records how it went
+      if (model.isVerifier && model.drillable.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Panel(
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RunDrillScreen(api: api, members: model.drillable))),
+          child: Row(children: [
+            Icon(Icons.theater_comedy_outlined, color: cs.primary, size: 28), const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Run a drill', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Text('Practise a pretend scam together, in person, so the real one is easy to spot', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            ])),
+            const Icon(Icons.chevron_right),
+          ]))),
 
       if (!model.isVerifier && model.holdsWaiting > 0) Padding(padding: const EdgeInsets.only(top: 16), child: Panel(
           color: Risk.caution.withValues(alpha: .14), child: Row(children: [
@@ -148,7 +199,7 @@ class CircleTab extends StatelessWidget {
       if (mine.isNotEmpty) const SectionHeader('Your questions'),
       for (final r in mine.take(10)) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r)),
 
-      SectionHeader('People', action: model.isVerifier ? null : 'Add', onAction: () => _invite(context)),
+      SectionHeader('People', action: (model.isVerifier || model.isCaregiver) ? null : 'Add', onAction: () => _invite(context)),
       if (model.verifiers == 0 && !model.isVerifier) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(
           color: cs.primaryContainer, onTap: () => _invite(context), child: Row(children: [
         Icon(Icons.person_add_alt_1, color: cs.onPrimaryContainer), const SizedBox(width: 14),
@@ -158,12 +209,12 @@ class CircleTab extends StatelessWidget {
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
         for (final m in model.members) Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-            leading: CircleAvatar(backgroundColor: (m['role'] == 'verifier' ? cs.tertiaryContainer : cs.primaryContainer),
-                child: Text(_initials(m['name'] as String), style: TextStyle(fontWeight: FontWeight.w700,
-                    color: m['role'] == 'verifier' ? cs.onTertiaryContainer : cs.onPrimaryContainer))),
+            leading: CircleAvatar(backgroundColor: m['role'] == 'caregiver' ? cs.secondaryContainer : (m['role'] == 'verifier' ? cs.tertiaryContainer : cs.primaryContainer),
+                child: Text(_initials((m['name'] ?? '').toString()), style: TextStyle(fontWeight: FontWeight.w700,
+                    color: m['role'] == 'caregiver' ? cs.onSecondaryContainer : m['role'] == 'verifier' ? cs.onTertiaryContainer : cs.onPrimaryContainer))),
             title: Text('${m['name']}${m['you'] == true ? ' (this phone)' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('${m['role'] == 'verifier' ? 'Verifier' : 'Protected phone'} · seen ${timeAgo(m['last_seen'] as num?)}'),
-            trailing: !model.isVerifier && m['you'] != true ? IconButton(icon: const Icon(Icons.person_remove_outlined), tooltip: 'Remove',
+            subtitle: Text('${m['role'] == 'caregiver' ? 'Caregiver (reads, does not decide)' : m['role'] == 'verifier' ? 'Verifier' : 'Protected phone'} · seen ${timeAgo(m['last_seen'] as num?)}'),
+            trailing: !model.isVerifier && model.canDecide && m['you'] != true ? IconButton(icon: const Icon(Icons.person_remove_outlined), tooltip: 'Remove',
                 onPressed: () async {
                   final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
                     title: Text('Remove ${m['name']}?'),
@@ -186,9 +237,27 @@ class CircleTab extends StatelessWidget {
         ]),
       ])),
 
+      // Part 3 #23: what the caregiver's phone did, for the people who decide
+      if (model.caregiverLog.isNotEmpty) const SectionHeader('What the caregiver did'),
+      if (model.caregiverLog.isNotEmpty) Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
+        for (final e in model.caregiverLog.take(20)) ListTile(dense: true,
+          leading: const Icon(Icons.history, size: 20),
+          title: Text(caregiverActionWords(e), style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text([if ((e['device'] ?? e['who'] ?? '').toString().isNotEmpty) (e['device'] ?? e['who']).toString(), timeAgo(e['ts'] as num?)].join(' · '))),
+      ])),
+
       if (answeredByMe.isNotEmpty) const SectionHeader('Answered'),
       for (final r in answeredByMe) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r)),
     ])));
+  }
+
+  /// "read alerts", "viewed payees · Alabama Power"… from a caregiver_log row {action, target}.
+  static String caregiverActionWords(Map<String, dynamic> e) {
+    final a = (e['action'] ?? '').toString().replaceAll('_', ' ').trim();
+    final tgt = (e['target'] ?? '').toString().trim();
+    if (a.isEmpty) return tgt.isNotEmpty ? tgt : 'Something';
+    final words = a[0].toUpperCase() + a.substring(1);
+    return tgt.isEmpty ? words : '$words · $tgt';
   }
 
   static String _initials(String name) {
@@ -209,18 +278,25 @@ class CircleTab extends StatelessWidget {
 
   Future<void> _invite(BuildContext context) async {
     final name = TextEditingController();
-    final go = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+    var role = 'verifier';
+    final go = await showDialog<bool>(context: context, builder: (d) => StatefulBuilder(builder: (d, set) => AlertDialog(
       title: const Text('Add a trusted person'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('They will be able to answer your questions and decide held sites. They never see your calls, numbers or browsing.'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(role == 'caregiver'
+            ? 'A caregiver can see alerts, letters, payees and computers, but cannot decide held sites, add payees or change who is who. Everything they do is noted for the family.'
+            : 'They will be able to answer your questions and decide held sites. They never see your calls, numbers or browsing.'),
         const SizedBox(height: 12),
         TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'Their name')),
-      ]),
+        RadioGroup<String>(groupValue: role, onChanged: (v) => set(() => role = v ?? role), child: const Column(children: [
+          RadioListTile<String>(value: 'verifier', contentPadding: EdgeInsets.zero, title: Text('Family member who decides', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A son, daughter or close friend')),
+          RadioListTile<String>(value: 'caregiver', contentPadding: EdgeInsets.zero, title: Text('Caregiver', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A helper who reads but does not decide')),
+        ])),
+      ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Make a code'))]));
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Make a code'))])));
     if (go != true || !context.mounted) return;
     try {
-      final r = await api.circleInvite(name.text);
+      final r = await api.circleInvite(name.text, role: role);
       if (!context.mounted) return;
       final code = r['code'] as String;
       // the node that made the invite goes first: that is where the code is known
@@ -244,7 +320,7 @@ class _MemberExtras extends StatelessWidget {
     final cov = model.coverageFor(device);
     if (profile == null && cov == null) return const SizedBox.shrink();
     return Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Row(children: [
-      MemberTypeChip(type: profile?['type']?.toString(), onPick: model.isVerifier ? null : onPick),
+      MemberTypeChip(type: profile?['type']?.toString(), onPick: (model.isVerifier || !model.canDecide) ? null : onPick),
       const SizedBox(width: 12),
       Expanded(child: cov != null ? CoverageBar(member: cov) : const SizedBox.shrink()),
     ]));
@@ -312,7 +388,7 @@ class _RequestCard extends StatelessWidget {
 }
 
 class _HoldCard extends StatelessWidget {
-  final Map<String, dynamic> h; final void Function(String decision) onDecide;
+  final Map<String, dynamic> h; final void Function(String decision)? onDecide;
   const _HoldCard({required this.h, required this.onDecide});
   @override
   Widget build(BuildContext context) {
@@ -329,12 +405,12 @@ class _HoldCard extends StatelessWidget {
       SelectableText(h['domain'] as String, style: t.bodyLarge),
       for (final reason in (h['reasons'] as List? ?? [])) Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $reason', style: t.bodyMedium)),
       const SizedBox(height: 14),
-      Row(children: [
+      if (onDecide != null) Row(children: [
         Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Risk.danger, foregroundColor: Colors.white),
-            onPressed: () => onDecide('deny'), child: const Text('Keep blocked'))),
+            onPressed: () => onDecide!('deny'), child: const Text('Keep blocked'))),
         const SizedBox(width: 10),
-        Expanded(child: OutlinedButton(onPressed: () => onDecide('approve'), child: const Text('Allow for a day'))),
-      ]),
+        Expanded(child: OutlinedButton(onPressed: () => onDecide!('approve'), child: const Text('Allow for a day'))),
+      ]) else Text('A family member decides this one.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic)),
     ]));
   }
 }

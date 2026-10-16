@@ -180,3 +180,67 @@ async def test_dns_handler_hooks(tmp_path):
     # default: no hooks at all
     handler.on_query = handler.is_quarantined = None
     assert DNSRecord.parse(await handler.handle(DNSRecord.question("www.example.com").pack(), "192.168.1.5")).rr
+
+
+# ---------------- #18 / #19: consent check, firmware, offboarding ----------------
+import httpx                                                                       # noqa: E402
+
+from guardian.guardian_features.devices import default_credential_check, firmware_advisory, load_cve_table  # noqa: E402
+
+
+def _cred_factory(status):
+    def handler(req):
+        return httpx.Response(status)
+    return lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_default_credential_check_is_consent_gated_and_once(tmp_path):
+    c, admin, store, sent, deps, (watch,) = build(tmp_path, devices,
+                                                  extra_deps={"cred_client_factory": _cred_factory(200)})
+    store.x("INSERT INTO lan_devices(ip,mac,vendor,label,first_seen,last_seen,baseline_until) VALUES(?,?,?,?,?,?,?)",
+            ("192.168.1.50", "AA:BB:CC:00:00:01", "Hikvision", "Front camera", 1, 1, 1))
+    # no consent row -> no probing
+    assert c.post("/api/f/devices/192.168.1.50/check", headers=DEV).status_code == 401   # admin only
+    assert admin.post("/api/f/devices/192.168.1.50/check").status_code == 403            # needs consent first
+    # consent is admin only
+    assert c.post("/api/f/devices/192.168.1.50/consent", json={"checks": True}, headers=DEV).status_code == 401
+    assert admin.post("/api/f/devices/192.168.1.50/consent", json={"checks": True}).json()["consent"] is True
+    r = admin.post("/api/f/devices/192.168.1.50/check").json()
+    assert r["default_login_works"] is True and r["checked"] is True
+    # once per consent
+    assert admin.post("/api/f/devices/192.168.1.50/check").status_code == 409
+    row = {d["ip"]: d for d in watch.view()}["192.168.1.50"]
+    assert row["default_login_works"] is True and "Change the factory password" in " ".join(row["gaps"])
+    assert sent and "factory password" in sent[-1][2]
+
+
+async def test_default_credential_check_no_docs_no_probe(tmp_path):
+    # Wyze has an empty documented-default list: nothing is attempted, result is None
+    res = await default_credential_check("192.168.1.9", "Wyze", client_factory=_cred_factory(200))
+    assert res["default_login_works"] is None and res["checked"] is False
+
+
+def test_firmware_entry_and_cve_advisory(tmp_path):
+    c, admin, store, sent, deps, (watch,) = build(tmp_path, devices)
+    store.x("INSERT INTO lan_devices(ip,mac,vendor,label,first_seen,last_seen,baseline_until) VALUES(?,?,?,?,?,?,?)",
+            ("192.168.1.51", "AA:BB:CC:00:00:02", "Hikvision", "NVR", 1, 1, 1))
+    r = c.post("/api/f/devices/192.168.1.51/firmware", json={"version": "V5.5.700"}, headers=DEV).json()
+    assert r["firmware"] == "V5.5.700" and r["advisory"] and "CVE-2021-36260" == r["advisory"]["id"]
+    row = {d["ip"]: d for d in watch.view()}["192.168.1.51"]
+    assert row["firmware"] == "V5.5.700" and row["advisory"]["id"] == "CVE-2021-36260"
+    # a current firmware clears the advisory
+    assert c.post("/api/f/devices/192.168.1.51/firmware", json={"version": "V5.5.900"}, headers=DEV).json()["advisory"] is None
+    table = load_cve_table()
+    assert firmware_advisory(table, "Dahua", None) and firmware_advisory(table, "Unknownmaker", None) is None
+
+
+def test_offboard_hides_and_quarantines(tmp_path):
+    c, admin, store, sent, deps, (watch,) = build(tmp_path, devices)
+    watch.set_label("192.168.1.52", "Old doorbell")
+    r = c.post("/api/f/devices/192.168.1.52/offboard", headers=DEV).json()
+    assert r["left"] is True and all(isinstance(s, str) for s in r["checklist"]) and watch.is_quarantined("192.168.1.52")
+    ips = [d["ip"] for d in c.get("/api/f/devices", headers=DEV).json()["devices"]]
+    assert "192.168.1.52" not in ips                                              # hidden by default
+    shown = c.get("/api/f/devices?include_left=true", headers=DEV).json()["devices"]
+    assert any(d["ip"] == "192.168.1.52" and d["left"] and d["status"] == "grey" for d in shown)
+    assert devices.summary(store, "home")["devices"]["offboarded"] == 1

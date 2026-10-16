@@ -46,12 +46,14 @@ class MessageWatch : NotificationListenerService() {
     private val tick = object : Runnable {
         override fun run() {
             try { AccessibilityWatch.check(this@MessageWatch); SimCanary.start(this@MessageWatch) } catch (_: Throwable) { }
+            // Part 3: the crypto-ATM look (only while a call is active) and the install-guard receiver, which must be runtime-registered
+            try { CryptoAtm.start(this@MessageWatch); CryptoAtm.check(this@MessageWatch); InstallGuard.register(this@MessageWatch) } catch (_: Throwable) { }
             timer.postDelayed(this, PERIOD_MS)
         }
     }
 
     override fun onListenerConnected() { super.onListenerConnected(); timer.removeCallbacks(tick); timer.post(tick) }
-    override fun onDestroy() { timer.removeCallbacks(tick); super.onDestroy() }
+    override fun onDestroy() { timer.removeCallbacks(tick); try { InstallGuard.unregister(this) } catch (_: Throwable) { }; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         try { handle(sbn) } catch (_: Throwable) { /* another app's odd notification must never crash the listener */ }
@@ -63,6 +65,7 @@ class MessageWatch : NotificationListenerService() {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (pkg in KidsMode.STORES) { purchase(pkg, n.extras); return }          // a store receipt on a child's phone, nothing else
+        if (MoneyWatch.watched(this, pkg)) { money(pkg, n); return }              // Part 3 #1: a bank / payment / retailer alert -> an event, never the text
         if (!WatchedApps.isOn(this, pkg)) return
         val label = WatchedApps.label(pkg)
         if (n.category == Notification.CATEGORY_CALL) {
@@ -77,7 +80,9 @@ class MessageWatch : NotificationListenerService() {
             if (!seen.add(h)) return                         // apps re-post the same notification as it updates
             if (seen.size > 300) seen.remove(seen.first())
         }
-        val r = Cues.score(text, WatchedApps.muted(this))
+        try { KidPatterns.scan(this, label, text) } catch (_: Throwable) { }   // Part 3 #25: only with the parent's consent; ids only
+        val base = Cues.score(text, WatchedApps.muted(this))
+        val r = if (TeenCues.applies(this)) TeenCues.merge(base, TeenCues.score(text, WatchedApps.muted(this))) else base   // Part 3 #24
         if (r.score == 0) return                             // ordinary message: nothing kept, nothing sent
         // a sign-in code arriving by text is normal; someone *asking* for one is the scam, and that takes another cue
         if (r.keys == listOf("credential_request")) return
@@ -108,6 +113,21 @@ class MessageWatch : NotificationListenerService() {
             if (calls.size > 50) calls.entries.removeIf { now - it.value > 600_000 }
         }
         SuspectCalls.record(this, t, "allow", "unknown", "$label call")
+    }
+
+    /**
+     * Part 3 #1/#3: a notification from a bank, P2P or retailer app. The template decides the kind of event and the
+     * amount bucket; MoneyWatch posts it. The text is not kept, and it is not run through the scam cues (it is the
+     * bank's own alert, not a message from a stranger).
+     */
+    private fun money(pkg: String, n: Notification) {
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val all = "$title ${lastText(n.extras)}".trim()
+        if (all.length < 8) return
+        val h = (pkg + all).hashCode()
+        synchronized(seen) { if (!seen.add(h)) return; if (seen.size > 300) seen.remove(seen.first()) }
+        MoneyWatch.handle(this, pkg, all)
     }
 
     /**

@@ -61,7 +61,7 @@ class FakeApi extends Api {
     {'id': 'breach_password_changed', 'text': 'Change the password on the account that was in a breach', 'done': false}]};
   @override Future<Map<String, dynamic>> accountChecklist(String id, bool done) async { ticked[id] = done; return {'ok': true}; }
   @override Future<Map<String, dynamic>> kidsProfile() async => {'child': true, 'label': 'Sam', 'purchase_limit': 20};
-  @override Future<Map<String, dynamic>> setKidsProfile(bool child, {String? label, num? purchaseLimit}) async => {'child': child};
+  @override Future<Map<String, dynamic>> setKidsProfile(bool child, {String? label, num? purchaseLimit, bool? patterns}) async => {'child': child};
   @override Future<Map<String, dynamic>> kidsCard() async => {'title': 'This looks like a scam, here\'s why', 'lines': [
     'Nobody gives away free Robux. The "generator" takes your password instead.', 'A real game never asks you to pay a fee to unlock a prize.', 'Tell a parent what happened. You are not in trouble.']};
   @override Future<Map<String, dynamic>> devices() async => {'devices': [
@@ -222,8 +222,8 @@ void main() {
 
   testWidgets('home devices list', (t) async {
     await _show(t, 'devices', HomeDevicesScreen(api: FakeApi()), Brightness.dark);
-    expect(find.text('Living room TV'), findsOneWidget);
-    expect(find.text('Wyze device'), findsOneWidget);
+    expect(await _reach(t, 'Living room TV'), findsOneWidget);
+    expect(await _reach(t, 'Wyze device'), findsOneWidget);                 // the list builds lazily (Part 3 added a router row above it)
     expect(find.textContaining('23 new places'), findsOneWidget);
   });
 }

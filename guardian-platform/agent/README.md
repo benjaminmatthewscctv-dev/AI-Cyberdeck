@@ -49,12 +49,38 @@ appears with two big buttons: **End session and call <contact>** (stops the tool
 `python -m sentinel status` prints the last computer event. Without tkinter (trimmed Python, headless
 Linux) the message is only logged.
 
+## Download guard, extension audit, clipboard swap (#13 / #14 / #15)
+**Downloads.** When the extension reports a download, the sentinel waits for the file to finish in the
+Downloads folder (Chrome's `.crdownload` gone, size unchanged for 2 s), moves it to
+`~/.guardian-agent/quarantine/<id>/` (marked from the internet, execution denied), runs the server's
+`filescan.analyze` locally (Defender, publisher signature, hash reputation, strings) on a worker thread,
+posts the result to `POST /api/f/downloads/scan` (plus `machine` and the download's origin host) and
+shows a small topmost window: verdict colour, the findings in plain words, **Keep it** / **Delete it**.
+Keep releases the file back to Downloads, posts `/decision {decision: keep}` and starts a 24-hour watch:
+processes running the kept file (or started by it — an installer's children) have their connections
+named (recent sites from the browser, else a 1 s reverse lookup) and posted to `/observed {hosts}`; when
+the server flags one, a second window asks **Keep it** / **Remove it** → `/final {decision: keep|uninstall}`.
+Delete destroys the file and posts `/decision {decision: delete}`. Linux/macOS or no tkinter: logged, the
+file stays in quarantine. `python -m sentinel test-download <file>` runs the whole thing on a *copy* of a
+file and posts nothing.
+
+**Extensions.** The browser extension lists its installed siblings weekly (and on each new install). The
+sentinel scores them (every-site access, webRequest, tabs+scripting, nativeMessaging, sideloaded) and
+posts `POST /api/f/computers/event {kind: "extension_risky", tool: <name>}` for risky ones, once a week
+each; the server's reply can raise the interrupt screen like a remote tool. Benign names stay on the PC.
+
+**Clipboard.** The clipboard is read every second as a *class* (crypto address / account number) plus a
+hash and the first/last four characters — never the value. The same class changing to a different value
+within 2 s is what clipboard-swapper malware does, so the overlay says "What you pasted is not what you
+copied" with both ends of each value, and a session opens.
+
 ## Install
 ```
 pip install -r requirements.txt
 python -m sentinel link --server https://your-box --password <admin password> --name "Mom's PC" \
        --client-cert ~/pki/moms-pc.crt --client-key ~/pki/moms-pc.key --ca-cert ~/pki/guardian-ca.crt
 python -m sentinel test-session          # synthetic scam through the whole pipeline, sends nothing
+python -m sentinel test-download x.exe   # analyse a copy of a file + the Keep/Delete window, sends nothing
 python -m sentinel run                   # shadow mode
 ```
 Autostart on Windows: shortcut to `pythonw -m sentinel run` in `shell:startup`, or a logon scheduled task.

@@ -293,6 +293,22 @@ class WatchStore:
         rows = self.conn.execute(sql + " ORDER BY published DESC LIMIT ?", (*args, limit)).fetchall()
         return [self._row(r) for r in rows]
 
+    def find(self, terms: list[str], days: int = 8, tier: str | None = None, limit: int = 50) -> list[dict]:
+        """Items whose headline (or stored excerpt) contains every term, case-insensitively — the profile-cloning
+        watch (guardian_features.people) looks for a member's own name here. Community posts keep only a headline,
+        so that is all a match can rest on."""
+        terms = [t.lower() for t in terms if t and t.strip()]
+        if not terms:
+            return []
+        out = []
+        for it in self.items(400, tier=tier, days=days):
+            hay = f"{it['title']} {it['excerpt']}".lower()
+            if all(t in hay for t in terms):
+                out.append(it)
+                if len(out) >= limit:
+                    break
+        return out
+
     def trending(self) -> list[dict]:
         """Topic counts for the last 7 days against the 7 before, across every tier."""
         now = time.time()

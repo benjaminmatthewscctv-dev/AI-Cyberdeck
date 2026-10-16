@@ -96,10 +96,60 @@ def test_dashboard_counts_without_addresses(app):
     c.post("/api/calls/escalate", json={"call_id": "call-2", "score": 80, "summary": "Threats"}, headers=owner)
     d = c.get("/api/circle/dashboard", headers=owner).json()
     assert len(d["week"]) == 7 and d["week"][-1]["checked"] == 120 and d["week"][-1]["stopped"] == 7 and d["week"][-1]["calls"] == 1
-    assert d["totals"]["scam_calls"] == 1 and d["circle"] == {"verifiers": 0, "members": 1, "open_requests": 1}
+    assert d["totals"]["scam_calls"] == 1 and d["circle"] == {"verifiers": 0, "members": 1, "caregivers": 0, "open_requests": 1}
     assert d["me"]["role"] == "owner" and {r["label"] for r in d["recent"]} == {"Scam call", "Known scam or malware site"}
     assert "bad.example" not in str(d)
     assert c.get("/api/circle/dashboard").status_code == 401
+
+
+def test_caregiver_role_reads_but_never_decides_and_is_logged(app):
+    c, db, owner, owner_id = app
+    # an invite carries the role; a bad role is refused; the old invite shape is still a verifier invite
+    assert c.post("/api/circle/invite", json={"name": "Aunt May", "role": "boss"}, headers=owner).status_code == 400
+    inv = c.post("/api/circle/invite", json={"name": "Aunt May", "role": "caregiver"}, headers=owner).json()
+    assert inv["role"] == "caregiver"
+    j = c.post("/api/circle/join", json={"code": inv["code"], "name": "Aunt May"})
+    assert j.status_code == 200 and j.json()["role"] == "caregiver"
+    care = {"Authorization": f"Bearer {j.json()['token']}"}
+    ver, _, _ = _join(c, owner)                                                                  # the default role is still verifier
+    eid = db.add_event(3, "Mom's iPad", "secure-paypal-login.com", "secure-paypal-login.com", "credential_harvest", 88, ["Fake sign-in"], "pending")
+    v = c.get("/api/circle", headers=care).json()
+    assert v["me"]["role"] == "caregiver" and v["me"]["can_decide"] is False and "decide_hold" in v["me"]["barred"]
+    assert v["holds"][0]["id"] == eid                                                            # may read what is held
+    assert {m["role"] for m in v["members"]} == {"owner", "verifier", "caregiver"}
+    assert c.get("/api/circle/dashboard", headers=care).json()["circle"]["caregivers"] == 1
+    # may NOT decide the hold, invite or remove anyone
+    r = c.post(f"/api/circle/holds/{eid}", json={"decision": "approve"}, headers=care)
+    assert r.status_code == 403 and "caregiver" in r.json()["detail"].lower() and db.get_event(eid)["status"] == "pending"
+    assert c.post("/api/circle/invite", json={"name": "x"}, headers=care).status_code == 403
+    assert c.delete(f"/api/circle/members/{owner_id}", headers=care).status_code == 403
+    assert c.post(f"/api/circle/holds/{eid}", json={"decision": "deny"}, headers=ver).status_code == 200    # a verifier still decides
+    # may ask and answer, and it all lands on the caregiver log that verifiers and the owner see
+    rid = c.post("/api/circle/ask", json={"kind": "message", "summary": "Mom got a text from 256-555-0101 about a parcel", "score": 40}, headers=care).json()["id"]
+    assert c.post(f"/api/circle/requests/{rid}/answer", json={"verdict": "scam"}, headers=ver).status_code == 200
+    assert c.get("/api/circle/caregiver_log", headers=care).status_code == 403
+    log = c.get("/api/circle/caregiver_log", headers=ver).json()
+    actions = [e["action"] for e in log["entries"]]
+    assert actions[0] == "ask" and "decide_hold (refused)" in actions and "read_circle" in actions and "read_dashboard" in actions
+    refused = next(e for e in log["entries"] if e["refused"])
+    assert refused["who"] == "Aunt May" and "approve" in refused["target"]
+    assert log["caregivers"][0]["name"] == "Aunt May" and "add_payee" in log["barred"]
+    assert c.get("/api/circle/caregiver_log", headers=owner).status_code == 200
+    assert "256-555-0101" not in "\n".join(db.conn.iterdump())                                   # the log is redacted like everything else
+    admin_log = c.get("/api/admin/circle/caregiver_log").json()
+    assert admin_log["entries"] and admin_log["barred"]
+    # the feature layer's view of the same facts: role by token hash, a request raised on a phone's behalf
+    s: CircleStore = c.app.state.circle
+    from guardian.guardian_addons.tokens import TokenStore
+    assert s.role_by_hash(TokenStore._hash(care["Authorization"][7:])) == "caregiver" and s.role_by_hash("nope") == "owner"
+    s.log_caregiver(TokenStore._hash(care["Authorization"][7:]), "add_payee (refused)", "Plumber")
+    assert s.caregiver_log()[0] == {"ts": s.caregiver_log()[0]["ts"], "who": "Aunt May", "action": "add_payee (refused)", "target": "Plumber", "refused": True}
+    out = s.ask_by_hash(TokenStore._hash(owner["Authorization"][7:]), "other", "Is this really you? A post about Mary", 60)
+    assert out and c.get("/api/circle", headers=ver).json()["requests"][0]["alert"] is True
+    assert s.ask_by_hash("nope", "other", "x", 1) is None
+    # the admin panel can set the role too, and the dashboard roles hook sees it
+    assert c.post(f"/api/admin/circle/members/{j.json()['device_id']}/role", json={"role": "verifier"}).status_code == 200
+    assert c.get("/api/circle", headers=care).json()["me"]["role"] == "verifier"
 
 
 def test_admin_panel_manages_the_circle(app):

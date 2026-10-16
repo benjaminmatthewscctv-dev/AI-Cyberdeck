@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS computers (
     PRIMARY KEY (household, machine));
 """
 
-ACTIVE_KINDS = {"remote_tool", "screen_share", "danger", "accessibility_grant"}
+ACTIVE_KINDS = {"remote_tool", "screen_share", "danger", "accessibility_grant", "extension_risky"}
 CALM_KINDS = {"ended", "cleared", "user_started"}
 KINDS = ACTIVE_KINDS | CALM_KINDS
 INTERRUPT_AT = 70
@@ -54,13 +54,14 @@ ARM_HOURS = 24
 DEDUPE_S = 10 * 60
 SUSPICIOUS_WINDOW_MIN = 10
 
-BASE = {"remote_tool": 60, "accessibility_grant": 60, "screen_share": 50, "danger": 100}
+BASE = {"remote_tool": 60, "accessibility_grant": 60, "screen_share": 50, "danger": 100, "extension_risky": 45}
 SIGNED_REMOTE = 40
 
 _PLAIN_KIND = {
     "remote_tool": "a remote-control program ({tool}) started",
     "accessibility_grant": "an app ({tool}) was given control of the phone",
     "screen_share": "the screen started being shared",
+    "extension_risky": "a browser add-on ({tool}) that can read every website was installed",
     "danger": "a scam is in progress",
 }
 

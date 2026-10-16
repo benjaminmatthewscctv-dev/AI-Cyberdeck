@@ -1,8 +1,10 @@
 package com.guardian.securitycenter
 
+import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import android.telecom.CallScreeningService.CallResponse
+import android.telecom.Connection
 import kotlinx.coroutines.*
 import java.security.MessageDigest
 
@@ -17,10 +19,11 @@ class ScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respond(details, allow()); return }
         val number = details.handle?.schemeSpecificPart ?: run { respond(details, allow()); return }
+        val verification = verification(details)
         val cached = LocalCache.category(this, number)
         if (cached != null) {
             respond(details, decide(cached))
-            SuspectCalls.record(this, number, cached, cached, "Marked on this phone")
+            SuspectCalls.record(this, number, cached, cached, "Marked on this phone", verification)
             return
         }
         scope.launch {
@@ -29,8 +32,26 @@ class ScreeningService : CallScreeningService() {
             respond(details, decide(action))
             // Every call reaching a screening app is from a number not in the contacts; record the suspect ones
             // for the Calls list and offer "Transcribe" (see SuspectCalls). Never blocks the answer above.
-            SuspectCalls.record(this@ScreeningService, number, action, verdict?.get("category"), verdict?.get("label"))
+            // A number the network could not verify (STIR/SHAKEN) is worth the list even when nothing else is known.
+            val reason = verdict?.get("label").orEmpty().ifEmpty { if (verification == "failed" || verification == "not_verified") "The phone network could not verify this number" else "" }
+            SuspectCalls.record(this@ScreeningService, number, action, verdict?.get("category"), reason, verification)
         }
+    }
+
+    /**
+     * Part 3 #8: what the carrier network said about the caller's number (Android 11+). "failed" = the number was
+     * signed as someone else's (spoofed); "not_verified" = no attestation reached this phone; "verified" = passed.
+     */
+    private fun verification(d: Call.Details): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        return try {
+            when (d.callerNumberVerificationStatus) {
+                Connection.VERIFICATION_STATUS_PASSED -> "verified"
+                Connection.VERIFICATION_STATUS_FAILED -> "failed"
+                Connection.VERIFICATION_STATUS_NOT_VERIFIED -> "not_verified"
+                else -> ""
+            }
+        } catch (_: Throwable) { "" }
     }
 
     private fun decide(action: String): CallResponse = when (action) {

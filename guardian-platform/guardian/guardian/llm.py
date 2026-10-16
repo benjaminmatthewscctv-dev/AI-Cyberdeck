@@ -69,7 +69,24 @@ async def openai_chat(client: httpx.AsyncClient, base_url: str, headers: dict, b
     if 400 <= r.status_code < 500:
         r = await client.post(url, timeout=timeout, headers=headers, json=body)
     r.raise_for_status()
-    return r.json()
+    data = r.json()
+    try:
+        msg = data["choices"][0]["message"]
+        empty = not (msg.get("content") or "").strip() and msg.get("reasoning")
+    except (KeyError, IndexError, TypeError):
+        empty = False
+    if empty and base_url.endswith("/v1"):
+        # Ollama's OpenAI endpoint ignores reasoning_effort for qwen3.5/gemma4: the answer came back as hidden
+        # reasoning and an empty message. Its native endpoint can switch thinking off, so ask there instead.
+        native = {"model": body["model"], "stream": False, "think": False, "messages": body["messages"],
+                  "options": {"temperature": body.get("temperature", 0), "num_predict": body.get("max_tokens", 300)}}
+        if (body.get("response_format") or {}).get("type") == "json_object":
+            native["format"] = "json"
+        r2 = await client.post(base_url[:-3] + "/api/chat", timeout=timeout, headers=headers, json=native)
+        r2.raise_for_status()
+        content = (r2.json().get("message") or {}).get("content", "")
+        data = {"choices": [{"message": {"role": "assistant", "content": content}}]}
+    return data
 
 
 class LLMJudge:

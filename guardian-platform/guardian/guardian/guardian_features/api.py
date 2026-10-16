@@ -60,7 +60,8 @@ WEB = Path(__file__).parent / "web"
 # interrupt (computers), account takeover / SIM swap (accounts), kids gaming scams (kids), home devices (devices).
 # Each module owns its tables and routes: mount(router, deps) and an optional summary(store, household) for /api/f/family.
 # assurance (courts, canary drill, seal card) goes last: it reads the other areas' tables and must see them mounted.
-AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "devices", "assurance")
+AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "devices", "downloads", "reach",
+                "moneywatch", "bankhook", "mailbox", "people", "assurance")
 
 
 async def _call(fn, *a, **k):
@@ -122,6 +123,7 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     scanner = Scanner(store, ai, _notify, breach, lambda region: brief_mod.build_brief(store, ai, region),
                       _push_brief)
     r = APIRouter()
+    deps: dict[str, Any] = {}          # filled below, before any request is served; routes read it at call time
     mounted: dict[str, Any] = {}
     workers: list[Any] = []          # area modules with background timers (start/stop with the app)
 
@@ -132,7 +134,13 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
         if not content:
             raise HTTPException(400, "Nothing to check")
         store.touch_device(device)
-        v = await checker.check(content, body.get("kind"))
+        tags = None
+        try:                                           # a teen's or child's phone also gets the teen cue pack
+            from . import kids as _kids
+            tags = _kids.cue_tags(store, deps, household_of(device), device) or None
+        except Exception:  # noqa: BLE001 - cues are an extra, never a reason to fail a check
+            tags = None
+        v = await checker.check(content, body.get("kind"), tags=tags)
         store.log_check(device, "check", v)
         if 25 <= v["score"] < 70 and not v.get("ai"):
             scanner.enqueue(device, "check", content, v["score"])
@@ -275,9 +283,9 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
         return await brief_mod.build_brief(store, ai, str(body.get("region", "")), force=True)
 
     # ---------------- the six protection areas ----------------
-    deps = {"store": store, "ai": ai, "checker": checker, "habits": habits, "breach": breach, "notify": _notify,
-            "device_auth": device_auth, "require_auth": require_auth, "household_of": household_of,
-            "check_site": check_site, "scanner": scanner, "app": app, **(extra_deps or {})}
+    deps.update({"store": store, "ai": ai, "checker": checker, "habits": habits, "breach": breach, "notify": _notify,
+                 "device_auth": device_auth, "require_auth": require_auth, "household_of": household_of,
+                 "check_site": check_site, "scanner": scanner, "app": app, **(extra_deps or {})})
     for name in AREA_MODULES:
         try:
             mod = importlib.import_module(f".{name}", __package__)

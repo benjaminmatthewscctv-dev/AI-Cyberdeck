@@ -12,14 +12,17 @@ import 'circle.dart';
 import 'corrections.dart';
 import 'cues.dart';
 import 'home_tab.dart';
+import 'install_card.dart';
 import 'kids.dart';
 import 'learned_cues.dart';
 import 'listen_along.dart';
 import 'messages.dart';
+import 'phone_guard.dart';
 import 'photo_check.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 import 'updater.dart';
+import 'voicemail.dart';
 
 void main() => runApp(const SecurityCenterApp());
 
@@ -64,7 +67,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
       final i = _pendingImage; _pendingImage = null;
       if (i != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedImage(i));
-      if (_pendingKidCard) { _pendingKidCard = false; WidgetsBinding.instance.addPostFrameCallback((_) => _openKidCard()); }
+      final a = _pendingAudio; _pendingAudio = null;
+      if (a != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedAudio(a));
+      final ic = _pendingInstall; _pendingInstall = null;
+      if (ic != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openInstallCard(ic));
+      if (_pendingKidCard) { _pendingKidCard = false; WidgetsBinding.instance.addPostFrameCallback((_) => _openKidCard(_pendingKidKind, _pendingKidData)); }
+      _refreshMoneyTemplates();
     });
     CallerId.bind(_onIncoming);
     WidgetsBinding.instance.addObserver(this);
@@ -75,9 +83,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (await Permission.notification.isDenied) await Permission.notification.request();
     });
     messages.load().then((_) async {
-      final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared, onSharedImage: _openSharedImage, onKidCard: _openKidCard);
+      final l = await MessageStore.bind(onMessage: (_) => _openMessages(), onShared: _openShared, onSharedImage: _openSharedImage, onKidCard: _openKidCard,
+          onSharedAudio: _openSharedAudio, onInstallCard: _openInstallCard);
       if (l.shared != null) { _openShared(l.shared!); } else if (l.sharedImage != null) { _openSharedImage(l.sharedImage!); }
-      else if (l.kidCard) { _openKidCard(); } else if (l.message != null) { _openMessages(); }
+      else if (l.sharedAudio != null) { _openSharedAudio(l.sharedAudio!); } else if (l.installCard != null) { _openInstallCard(l.installCard!); }
+      else if (l.kidCard) { _openKidCard(l.kidCardKind, l.kidCardData); } else if (l.message != null) { _openMessages(); }
+      else { for (final c in await PhoneGuard.drainInstalls()) { _openInstallCard(c); break; } }   // a verdict queued while the app was closed
       _postFlags();                                               // every launch: what this phone has switched on
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
@@ -169,12 +180,32 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
   String? _pendingImage;
 
-  /// A purchase alert fired on a child's phone: show the calm card.
-  void _openKidCard() {
-    if (!mounted || !ready) { _pendingKidCard = true; return; }
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => KidCardScreen(api: api)));
+  /// A purchase alert (or, Part 3 #25, a grooming pattern) fired on a child's phone: show the calm card.
+  void _openKidCard([String kind = 'purchase', Map<String, dynamic>? card]) {
+    if (!mounted || !ready) { _pendingKidCard = true; _pendingKidKind = kind; _pendingKidData = card; return; }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => KidCardScreen(api: api, kind: kind, initial: card)));
   }
-  bool _pendingKidCard = false;
+  bool _pendingKidCard = false; String _pendingKidKind = 'purchase'; Map<String, dynamic>? _pendingKidData;
+
+  /// Part 3 #9: a voicemail recording shared in. Android copied it to the app's cache.
+  void _openSharedAudio(String path) {
+    if (!mounted || !ready) { _pendingAudio = path; return; }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => VoicemailCheckScreen(api: api, path: path)));
+  }
+  String? _pendingAudio;
+
+  /// Part 3 #11: the keep / delete card for an app that was just installed.
+  void _openInstallCard(Map<String, dynamic> card) {
+    if (!mounted || !ready) { _pendingInstall = card; return; }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => AppInstallCardScreen(api: api, card: card)));
+  }
+  Map<String, dynamic>? _pendingInstall;
+
+  /// Part 3 #1: the node's notification templates for bank / payment apps, cached for MessageWatch (bundled defaults otherwise).
+  Future<void> _refreshMoneyTemplates() async {
+    if (!api.linked) return;
+    try { await PhoneGuard.setMoneyTemplates(await api.moneyTemplates()); } catch (_) { /* the bundled defaults stay in force */ }
+  }
 
   Future<void> _openMessages() async {
     await messages.sync();
@@ -212,8 +243,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         CircleTab(api: api, model: circle, onJoin: _joinFromCircle),
         SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
             onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
-            onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); _postFlags(); },
-            onFlagsChanged: _postFlags),
+            onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); _postFlags(); _refreshMoneyTemplates(); },
+            onFlagsChanged: _postFlags, caregiver: circle.isCaregiver),
         AdminTab(api: api),
       ];
       return Scaffold(
@@ -244,7 +275,7 @@ class _UpdateDialog extends StatefulWidget {
 }
 
 class _UpdateDialogState extends State<_UpdateDialog> {
-  double? progress; String? error; String? path;
+  double? progress; String? error; String? path; ManifestTrust? trust;
 
   Future<void> _go() async {
     setState(() { error = null; progress = 0; });
@@ -254,7 +285,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         await widget.updater.openInstallSettings();
         return;
       }
-      final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); });
+      final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); },
+          onTrust: (v) { if (mounted) setState(() => trust = v); });
       path = p;
       await widget.updater.install(p);
       if (mounted) setState(() => progress = null);
@@ -269,7 +301,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on your Security Center node.'),
       const SizedBox(height: 8),
-      Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. The file is checked against the node\'s checksum before Android installs it.',
+      Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. '
+           '${trust == ManifestTrust.signed ? 'Your node\'s signature on this release checked out, and the file is checked against its checksum before Android installs it.'
+             : trust == ManifestTrust.checksumOnly ? 'Your node does not sign releases yet; the file is checked against its checksum before Android installs it.'
+             : 'The node\'s signature and checksum are checked before Android installs it.'}',
            style: Theme.of(context).textTheme.bodySmall),
       if (progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: progress), const SizedBox(height: 4), Text('Downloading ${(progress! * 100).round()}%')],
       if (error != null) ...[const SizedBox(height: 12), Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],

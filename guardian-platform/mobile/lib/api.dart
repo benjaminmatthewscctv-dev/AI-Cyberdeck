@@ -138,7 +138,11 @@ class Api {
   // Trusted circle: the people who verify for the protected person, and the dashboard numbers.
   Future<Map<String, dynamic>> circle() => _get('/api/circle');
   Future<Map<String, dynamic>> dashboard() => _get('/api/circle/dashboard');
-  Future<Map<String, dynamic>> circleInvite(String name) => _post('/api/circle/invite', {'name': name});
+  /// An invite carries a role: a verifier decides, a caregiver (Part 3 #23) may only read and is logged.
+  Future<Map<String, dynamic>> circleInvite(String name, {String role = 'verifier'}) =>
+      _post('/api/circle/invite', {'name': name, if (role != 'verifier') 'role': role});
+  /// What the caregiver's phone did, for the verifiers.
+  Future<Map<String, dynamic>> caregiverLog() => _get('/api/circle/caregiver_log');
   Future<void> circleRemove(int deviceId) => _delete('/api/circle/members/$deviceId');
   Future<Map<String, dynamic>> circleAsk(String kind, String summary, int score) =>
       _post('/api/circle/ask', {'kind': kind, 'summary': summary, 'score': score});
@@ -220,8 +224,10 @@ class Api {
   Future<Map<String, dynamic>> accountChecklist(String id, bool done) => _post('/api/f/account/checklist', {'id': id, 'done': done});
   // Area 5: a child's phone.
   Future<Map<String, dynamic>> kidsProfile() => _get('/api/f/kids/profile');
-  Future<Map<String, dynamic>> setKidsProfile(bool child, {String? label, num? purchaseLimit}) =>
-      _post('/api/f/kids/profile', {'child': child, if (label != null) 'label': label, if (purchaseLimit != null) 'purchase_limit': purchaseLimit});
+  /// [patterns] is the parent's consent for message-pattern checks on this child's phone (Part 3 #25).
+  Future<Map<String, dynamic>> setKidsProfile(bool child, {String? label, num? purchaseLimit, bool? patterns}) =>
+      _post('/api/f/kids/profile', {'child': child, if (label != null) 'label': label, if (purchaseLimit != null) 'purchase_limit': purchaseLimit,
+          if (patterns != null) 'patterns': patterns});
   Future<Map<String, dynamic>> kidsPurchase(String app, num amount, {String currency = 'USD'}) =>
       _post('/api/f/kids/purchase', {'app': app, 'amount': amount, 'currency': currency});
   Future<Map<String, dynamic>> kidsCard() => _get('/api/f/kids/card');
@@ -240,8 +246,47 @@ class Api {
   /// What this phone has switched on, sent on every launch so the node can measure the "calls" and "messages" layers.
   Future<Map<String, dynamic>> postFlags(Map<String, bool> flags) => _post('/api/f/members/flags', {'flags': flags});
 
+  // ---- Part 3 (CONTRACT-PART3.md). One method per endpoint; every reply is read defensively by the screens.
+  // #1/#3/#4 money: notification templates for the phone, money events (amount bucket only, never a payee name),
+  // the people allowed near the money.
+  Future<Map<String, dynamic>> moneyTemplates() => _get('/api/f/money/templates');
+  Future<Map<String, dynamic>> moneyEvent(Map<String, dynamic> event) => _post('/api/f/money/event', event);
+  Future<Map<String, dynamic>> moneyAuthorised() => _get('/api/f/money/authorised');
+  Future<Map<String, dynamic>> addAuthorised(String name, String role, {String addedBy = 'phone'}) =>
+      _post('/api/f/money/authorised', {'name': name, 'role': role, 'added_by': addedBy});
+  Future<void> deleteAuthorised(dynamic id) => _delete('/api/f/money/authorised/$id');
+  // #5 mailbox connector (read-only; the node only ever keeps counts and kinds).
+  Future<Map<String, dynamic>> mailStatus() => _get('/api/f/mail/status');
+  Future<Map<String, dynamic>> mailConnect(String provider) => _get('/api/f/mail/connect?provider=${Uri.encodeQueryComponent(provider)}');
+  Future<Map<String, dynamic>> mailRecent() => _get('/api/f/mail/recent');
+  Future<Map<String, dynamic>> mailDisconnect() => _post('/api/f/mail/disconnect', {});
+  // #7 "watch for someone pretending to be me": own name only, with consent.
+  Future<Map<String, dynamic>> peopleWatch(String displayName, String town, {bool consent = true}) =>
+      _post('/api/f/people/watch', {'display_name': displayName, 'town': town, 'consent': consent});
+  Future<Map<String, dynamic>> peopleWatchStatus() => _get('/api/f/people/watch');
+  // #27 family drills: consent from the member's own phone; scripts, start and outcome from the verifier's.
+  Future<Map<String, dynamic>> drillScripts() => _get('/api/f/drill/scripts');
+  Future<Map<String, dynamic>> drillConsent(bool on) => _post('/api/f/drill/consent', {'on': on});
+  Future<Map<String, dynamic>> drillStart(String script, String member) => _post('/api/f/drill/start', {'script': script, 'member': member});
+  Future<Map<String, dynamic>> drillResult(String script, String member, String outcome) =>
+      _post('/api/f/drill/result', {'script': script, 'member': member, 'outcome': outcome});
+  // #32 what Guardian did and what it keeps, the last 30 days.
+  Future<Map<String, dynamic>> transparency() => _get('/api/f/transparency');
+  // #25 kids message patterns: ids only ever leave the phone, and only with the parent's consent.
+  Future<Map<String, dynamic>> kidsPatterns() => _get('/api/f/kids/patterns');
+  Future<Map<String, dynamic>> kidsPattern(List<String> patternIds, String app) => _post('/api/f/kids/pattern', {'pattern_ids': patternIds, 'app': app});
+  // #11 app-install guard shares the download-guard table (kind "apk", machine = this phone).
+  Future<Map<String, dynamic>> downloadsScan(Map<String, dynamic> body) => _post('/api/f/downloads/scan', body);
+  Future<Map<String, dynamic>> downloadDecision(dynamic id, String decision) => _post('/api/f/downloads/$id/decision', {'decision': decision});
+  Future<Map<String, dynamic>> downloads() => _get('/api/f/downloads');
+  // #19/#18 devices: a device that left the house; the firmware version typed by the person.
+  Future<Map<String, dynamic>> offboardDevice(String ip) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/offboard', {});
+  Future<Map<String, dynamic>> deviceFirmware(String ip, String version) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/firmware', {'version': version});
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
+  /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).
+  Future<Map<String, dynamic>> appPubkey() => _get('/api/app/pubkey');
   /// A bare request with the bearer header, for streamed downloads.
   http.Request request(String method, String path) => http.Request(method, Uri.parse('$server$path'))..headers.addAll(_h);
   Future<Map<String, dynamic>> ingestSession(Map<String, dynamic> body) => _post('/api/ingest/session', body);

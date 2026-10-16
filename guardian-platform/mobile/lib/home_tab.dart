@@ -36,8 +36,8 @@ class HomeTab extends StatelessWidget {
     return SafeArea(child: RefreshIndicator(onRefresh: circle.refresh, child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
       Row(children: [
         Expanded(child: Text('Security Center', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
-        if (api.linked) Pill(circle.isVerifier ? 'Verifier' : 'Protected', color: circle.isVerifier ? cs.tertiary : cs.primary,
-            icon: circle.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
+        if (api.linked) Pill(circle.roleLabel, color: circle.isCaregiver ? cs.secondary : circle.isVerifier ? cs.tertiary : cs.primary,
+            icon: circle.isCaregiver ? Icons.volunteer_activism_outlined : circle.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
       ]),
       // ---- the protection certificate: green only when the node's own measurement says CERTIFIED
       CertificateCard(api: api, stamp: circle.updated, onOpenTab: (tab) => switch (tab) {

@@ -144,6 +144,9 @@ class AdminApi {
 
   // ---- home devices (area 1): cutting a device off from the internet is an admin decision
   Future<Map<String, dynamic>> quarantine(String ip, bool on) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/quarantine', {'on': on});
+  // ---- Part 3: the one-time factory-password check needs consent (#18); the router audit is admin-only (#16/#17)
+  Future<Map<String, dynamic>> deviceConsent(String ip, bool checks) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/consent', {'checks': checks});
+  Future<Map<String, dynamic>> netAudit() => _get('/api/f/net/audit');
 
   // ---- assurance (Part 2): the court ledger (every serious alert's verdict, including the refuted ones) and a drill now
   Future<Map<String, dynamic>> courtLedger() => _get('/api/f/assurance/court');

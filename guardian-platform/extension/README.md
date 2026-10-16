@@ -33,3 +33,9 @@ site visited (origin + path, with the verdict), search query, download file name
 focused sensitive field (password / card / otp / ssn / routing / account — never its value), and the
 title of a page that looks like a fake virus alert. Loopback only; if the agent is not running the
 request fails silently and nothing changes.
+Two more things go over the same loopback: each download also carries where it came from as
+scheme + host only (`url: "https://dl.example.com"`, never the path or query) so the sentinel's download
+guard can list it among the file's expected servers; and once a week (plus on every new install) the
+list of installed extensions (`chrome.management.getAll()`: id, name, permissions, install type, enabled
+— the `management` permission) so the sentinel can report the risky ones. The sentinel scores them;
+names of ordinary extensions never leave the PC.

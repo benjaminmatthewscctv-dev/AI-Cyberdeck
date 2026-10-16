@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'admin_api.dart';
 import 'api.dart';
 import 'assurance.dart';
+import 'router_screen.dart';
 import 'theme.dart';
 
 String _ago(dynamic ts) {
@@ -98,6 +99,11 @@ class _AdminTabState extends State<AdminTab> {
             label: const Text('Sign out')),
       ]),
       Text('Node: ${admin.server}', style: t.bodySmall),
+      const SizedBox(height: 12),
+      // Part 3 #16/#17: the weekly router audit (admin only)
+      Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RouterChecklistScreen(admin: admin))),
+          child: const ListTile(leading: Icon(Icons.router_outlined), title: Text('Router checks', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('Guest isolation, UPnP, remote admin, firmware, open ports'), trailing: Icon(Icons.chevron_right))),
       const SizedBox(height: 12),
       SegmentedButton<int>(
         segments: const [

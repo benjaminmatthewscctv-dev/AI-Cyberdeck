@@ -49,6 +49,9 @@ GAMING_SCAMS_FILE = Path(__file__).resolve().parent.parent / "guardian_features"
 GAMING_SCAMS_RE = re.compile(r"free-?robux|robux-?(gen|free|hack)|v-?bucks-?(free|gen)|free-?v-?bucks|free-?primogems|"
                              r"skinswap|fortnite-?free|free-?skins?(?![a-z])", re.I)
 
+TV_SCAMS_FILE = Path(__file__).resolve().parent.parent / "guardian_features" / "data" / "tv_scams.txt"
+TV_SCAMS_RE = re.compile(r"(roku|firetv|fire-tv|netflix|hulu|disney)[a-z0-9.-]*(activate|renew|billing|support)", re.I)
+
 CATEGORIES: dict[str, dict] = {
     "ads": {"label": "Ads and trackers", "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
             "note": "Ad networks, trackers and known malware hosts. Ads are a common way fake virus warnings and fake support pages arrive."},
@@ -57,6 +60,9 @@ CATEGORIES: dict[str, dict] = {
     "gaming_scams": {"label": "Gaming scams (kids)", "url": None, "file": GAMING_SCAMS_FILE, "regex": GAMING_SCAMS_RE,
                      "note": "'Free Robux', 'free V-Bucks', free-skin and skin-gambling sites that take a child's login or a parent's card. "
                              "Comes on when a child's phone is set up."},
+    "tv_scams": {"label": "Streaming TV scams", "url": None, "file": TV_SCAMS_FILE, "regex": TV_SCAMS_RE, "default_on": True,
+                 "note": "Fake 'subscription renewal', 'activation code' and 'billing problem' pages for Roku, Fire TV, "
+                         "Netflix, Hulu and Disney+. On by default."},
 }
 REFRESH_S = 24 * 3600
 MAX_BYTES = 20 * 1024 * 1024
@@ -76,7 +82,32 @@ _HOST = re.compile(r"^(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]{0,62}[a-z0-9_])?(\.[a-z0
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS category_daily (day TEXT NOT NULL, category TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, category));
 CREATE TABLE IF NOT EXISTS category_state (category TEXT PRIMARY KEY, enabled INTEGER NOT NULL, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS list_pins (url TEXT PRIMARY KEY, sha256 TEXT NOT NULL, entries INTEGER NOT NULL,
+    ts REAL NOT NULL, refused INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '');
 """
+# #31: a downloaded list is refused (the previous copy is kept) when its hash changed AND either its entry
+# count fell by more than this fraction or it now contains a host the node itself must reach.
+PIN_DROP_FRACTION = 0.30
+
+
+def list_sha(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()
+
+
+def contains_essential(text: str) -> list[str]:
+    """Essential hosts present in a raw list (before parse_list drops them) — a poisoned list trying to
+    blackhole the node's own lifelines."""
+    hit = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip().lower()
+        if not line:
+            continue
+        parts = line.split()
+        host = (parts[1] if len(parts) >= 2 and parts[0] in ("0.0.0.0", "127.0.0.1", "::", "::1") else parts[0]).rstrip(".")
+        if host in ESSENTIAL:
+            hit.append(host)
+    return hit
 
 
 class ToggleBody(BaseModel):
@@ -119,13 +150,29 @@ class CategoryStore:
 
     # ------------------------------------------------------------ state
     def _load_state(self) -> None:
-        self.enabled = {c for c, e in self.conn.execute("SELECT category, enabled FROM category_state").fetchall() if e and c in CATEGORIES}
+        rows = {c: bool(e) for c, e in self.conn.execute("SELECT category, enabled FROM category_state").fetchall() if c in CATEGORIES}
+        # default-on categories (e.g. tv_scams) start enabled until the household explicitly turns them off,
+        # which writes an enabled=0 row that then wins.
+        self.enabled = {k for k, c in CATEGORIES.items() if c.get("default_on") and k not in rows}
+        self.enabled |= {c for c, on in rows.items() if on}
 
     def set_enabled(self, key: str, on: bool, ts: float | None = None) -> None:
         self.conn.execute("INSERT INTO category_state(category, enabled, ts) VALUES (?,?,?) ON CONFLICT(category) DO UPDATE SET "
                           "enabled=excluded.enabled, ts=excluded.ts", (key, int(on), ts or time.time()))
         self.conn.commit()
         self._load_state()
+
+    # ------------------------------------------------------------ pins (#31)
+    def pin_get(self, url: str) -> dict | None:
+        r = self.conn.execute("SELECT url, sha256, entries, ts, refused, reason FROM list_pins WHERE url=?", (url,)).fetchone()
+        return dict(zip(("url", "sha256", "entries", "ts", "refused", "reason"), r)) if r else None
+
+    def pin_set(self, url: str, sha256: str, entries: int, refused: int = 0, reason: str = "") -> None:
+        self.conn.execute("INSERT INTO list_pins(url, sha256, entries, ts, refused, reason) VALUES (?,?,?,?,?,?) "
+                          "ON CONFLICT(url) DO UPDATE SET sha256=excluded.sha256, entries=excluded.entries, "
+                          "ts=excluded.ts, refused=excluded.refused, reason=excluded.reason",
+                          (url, sha256, entries, time.time(), refused, reason))
+        self.conn.commit()
 
     # ------------------------------------------------------------ lists
     def _path(self, key: str) -> Path:
@@ -160,12 +207,27 @@ class CategoryStore:
             self.info[key]["error"] = (str(exc).splitlines() or ["download failed"])[0][:160]
             log.warning("category %s refresh failed: %s", key, self.info[key]["error"])
             return {"ok": False, "error": self.info[key]["error"]}
+        # #31 hash-pin: refuse a changed list that lost most of its entries or now blackholes an essential host.
+        count = len(wild) + len(exact)
+        sha = list_sha(text)
+        pin = self.pin_get(url)
+        if pin and pin["sha256"] != sha:
+            essential = contains_essential(text)
+            dropped = count < pin["entries"] * (1 - PIN_DROP_FRACTION)
+            if essential or dropped:
+                reason = (f"contains hosts the node needs ({', '.join(essential[:3])})" if essential
+                          else f"entry count fell from {pin['entries']} to {count}")
+                log.warning("category %s list REFUSED and previous copy kept: %s", key, reason)
+                self.pin_set(url, pin["sha256"], pin["entries"], refused=1, reason=reason)
+                self.info[key]["error"] = "update refused (kept the previous list): " + reason
+                return {"ok": False, "refused": True, "error": reason}
         tmp = self._path(key).with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(self._path(key))
         self.lists[key] = (wild, exact)
-        self.info[key].update(updated=time.time(), entries=len(wild) + len(exact), error="")
-        return {"ok": True, "entries": len(wild) + len(exact)}
+        self.info[key].update(updated=time.time(), entries=count, error="")
+        self.pin_set(url, sha, count)
+        return {"ok": True, "entries": count}
 
     def match(self, host: str) -> str | None:
         """The first switched-on category that lists this host (or a parent of it), or None."""
@@ -210,10 +272,16 @@ class CategoryStore:
 
     def view(self) -> list[dict]:
         t = self.totals()
-        return [{"key": k, "label": c["label"], "note": c["note"], "enabled": k in self.enabled, "entries": self.info[k]["entries"],
-                 "updated": self.info[k]["updated"], "error": self.info[k]["error"], "blocked_7d": t[k],
-                 "source": c.get("url") or "bundled with Guardian"}
-                for k, c in CATEGORIES.items()]
+        out = []
+        for k, c in CATEGORIES.items():
+            pin = self.pin_get(c["url"]) if c.get("url") else None
+            out.append({"key": k, "label": c["label"], "note": c["note"], "enabled": k in self.enabled,
+                        "entries": self.info[k]["entries"], "updated": self.info[k]["updated"],
+                        "error": self.info[k]["error"], "blocked_7d": t[k],
+                        "source": c.get("url") or "bundled with Guardian",
+                        "pin": ({"sha256": pin["sha256"][:16], "entries": pin["entries"], "ts": pin["ts"],
+                                 "refused": bool(pin["refused"]), "reason": pin["reason"]} if pin else None)})
+        return out
 
     # ------------------------------------------------------------ replication
     def export(self) -> list[dict]:

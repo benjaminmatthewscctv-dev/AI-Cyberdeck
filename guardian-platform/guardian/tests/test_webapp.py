@@ -1,6 +1,8 @@
 """The web app at /app (iPhones): its files, and the API fields its page reads."""
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -51,6 +53,21 @@ AREA_ROUTES = [
     # Part 2: assurance (certificate, member profiles, courts, drill)
     ("GET", "/api/f/assurance/card"), ("GET", "/api/f/assurance/court"), ("POST", "/api/f/assurance/drill"),
     ("GET", "/api/f/members"), ("POST", "/api/f/members/{device}/profile"), ("POST", "/api/f/members/flags"),
+    # Part 3 (Oct 2026): money, bank link, mailbox, people watch, drills, caregiver log, transparency, router audit,
+    # device consent/firmware/offboarding, iPhone profile, downloads
+    ("GET", "/api/circle/caregiver_log"),
+    ("GET", "/api/f/money/events"), ("GET", "/api/f/money/authorised"), ("POST", "/api/f/money/authorised"),
+    ("DELETE", "/api/f/money/authorised/{id}"),
+    ("GET", "/api/f/bank/link"), ("POST", "/api/f/bank/link"), ("DELETE", "/api/f/bank/link"),
+    ("GET", "/api/f/mail/status"), ("GET", "/api/f/mail/connect"), ("GET", "/api/f/mail/recent"), ("POST", "/api/f/mail/disconnect"),
+    ("GET", "/api/f/people/watch"), ("POST", "/api/f/people/watch"),
+    ("GET", "/api/f/drill/consent"), ("POST", "/api/f/drill/consent"), ("GET", "/api/f/drill/scripts"),
+    ("POST", "/api/f/drill/start"), ("POST", "/api/f/drill/result"),
+    ("GET", "/api/f/transparency"),
+    ("GET", "/api/f/net/audit"),
+    ("POST", "/api/f/devices/{ip}/consent"), ("POST", "/api/f/devices/{ip}/firmware"), ("POST", "/api/f/devices/{ip}/offboard"),
+    ("POST", "/api/f/ios/profile"),
+    ("GET", "/api/f/downloads"), ("POST", "/api/f/downloads/{id}/decision"), ("POST", "/api/f/downloads/{id}/final"),
 ]
 
 
@@ -80,6 +97,23 @@ def test_app_files(client):
     assert client.get("/app/icon-99.png").status_code == 404
     sw = client.get("/app/sw.js")
     assert sw.status_code == 200 and "/api/" in sw.text            # API answers are never cached
+
+
+def test_share_target(client):
+    man = client.get("/app/manifest.webmanifest").json()
+    st = man["share_target"]
+    assert st["action"] == "/app/share" and st["method"] == "POST" and st["enctype"] == "multipart/form-data"
+    assert st["params"]["url"] == "url" and st["params"]["files"][0]["accept"] == ["image/*"]
+    assert client.get("/app/share").status_code == 200          # landing serves the app page
+    body = "----b\r\nContent-Disposition: form-data; name=\"url\"\r\n\r\nhttps://scam.example/x\r\n----b--\r\n"
+    r = client.post("/app/share", content=body.encode(),
+                    headers={"content-type": "multipart/form-data; boundary=--b"}, follow_redirects=False)
+    assert r.status_code == 303 and "/app/share?" in r.headers["location"] and "scam.example" in r.headers["location"]
+    img = ("----b\r\nContent-Disposition: form-data; name=\"image\"; filename=\"p.jpg\"\r\n"
+           "Content-Type: image/jpeg\r\n\r\n\xff\xd8\xff\r\n----b--\r\n")
+    r2 = client.post("/app/share", content=img.encode("latin-1"),
+                     headers={"content-type": "multipart/form-data; boundary=--b"}, follow_redirects=False)
+    assert r2.status_code == 303 and "share=image" in r2.headers["location"]
 
 
 def test_security_headers(client):
@@ -149,6 +183,26 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/assurance/drill": ("POST", "/api/f/assurance/drill"),              # admin cookie: run a drill now
     "/api/f/members": ("GET", "/api/f/members"),                               # member profiles (type per device)
     "/api/f/members/": ("POST", "/api/f/members/moms-phone/profile"),          # set a member's type
+    # Part 3 (Oct 2026). Protect -> Money / Accounts / People / Devices / Downloads, More -> transparency, Circle -> caregiver.
+    "/api/circle/caregiver_log": ("GET", "/api/circle/caregiver_log"),         # what a caregiver looked at or did (owner + verifiers)
+    "/api/f/money/events": ("GET", "/api/f/money/events"),                     # money alerts: counts and kinds only, no amounts or names
+    "/api/f/money/authorised": ("GET", "/api/f/money/authorised"),             # also POST (add a POA / joint / caregiver-card holder)
+    "/api/f/money/authorised/": ("DELETE", "/api/f/money/authorised/1"),
+    "/api/f/bank/link": ("POST", "/api/f/bank/link"),                          # mint the household code; also GET (status), DELETE (revoke)
+    "/api/f/mail/status": ("GET", "/api/f/mail/status"),                       # {configured, connected, provider}
+    "/api/f/mail/connect": ("GET", "/api/f/mail/connect?provider=gmail"),      # -> the provider's read-only sign-in link
+    "/api/f/mail/recent": ("GET", "/api/f/mail/recent"),                       # counts and kinds only
+    "/api/f/mail/disconnect": ("POST", "/api/f/mail/disconnect"),
+    "/api/f/people/watch": ("POST", "/api/f/people/watch"),                    # own name + town, consent toggle; also GET (state)
+    "/api/f/drill/consent": ("POST", "/api/f/drill/consent"),                  # {on} from the member's own phone; also GET
+    "/api/f/drill/scripts": ("GET", "/api/f/drill/scripts"),                   # the verifier's practice scripts
+    "/api/f/drill/start": ("POST", "/api/f/drill/start"),                      # {script, member}: checks the member's consent
+    "/api/f/drill/result": ("POST", "/api/f/drill/result"),                    # {script, member, outcome}
+    "/api/f/transparency": ("GET", "/api/f/transparency"),                     # what Guardian did and keeps, last 30 days
+    "/api/f/net/audit": ("GET", "/api/f/net/audit"),                            # admin cookie: router checklist
+    "/api/f/ios/profile": ("POST", "/api/f/ios/profile"),                      # one-time link to /app/guardian-dns.mobileconfig
+    "/api/f/downloads": ("GET", "/api/f/downloads"),                           # downloads and new apps with verdicts
+    "/api/f/downloads/": ("POST", "/api/f/downloads/1/decision"),               # keep|delete; also .../final (keep|uninstall)
 }
 
 
@@ -187,3 +241,35 @@ def test_invite_join_flow(client):
     assert j.status_code == 200 and j.json()["role"] == "verifier"
     mom = {"authorization": f"Bearer {j.json()['token']}"}
     assert client.get("/api/circle", headers=mom).json()["me"]["role"] == "verifier"
+
+
+def test_invite_body_carries_a_role(client):
+    """The invite form posts {name, role}; the server takes the body today and gives the role meaning when circle.py learns 'caregiver'."""
+    h = phone(client)
+    r = client.post("/api/circle/invite", headers=h, json={"name": "Aunt Jo", "role": "caregiver"})
+    assert r.status_code == 200 and r.json()["code"]
+
+
+def test_part3_surfaces_in_the_page():
+    """The Part 3 surfaces the phone app mirrors: every card the page's script fills must exist in its HTML."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    for el_id in ("invite-role", "money-week", "auth-list", "bank-link", "mail-state", "watch-consent", "drill-consent", "drill-run",
+                  "cg-list", "net-list", "ios-go", "dl-list", "tr-out", "share-note", "payee-add-form", "auth-add"):
+        assert f'id="{el_id}"' in html, el_id
+    assert "/app/guardian-dns.mobileconfig" in html                    # the iPhone profile link the page builds from the token
+    assert "shareLanding" in html and "/share" in html                 # the share-target landing (/app/share?text=&url=)
+
+
+def test_family_page_script_parses(tmp_path):
+    """family.html lives outside static/, so test_static_js does not see it; parse its inline scripts with node too."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    page = Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html"
+    scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)
+    assert scripts
+    for i, js in enumerate(scripts):
+        f = tmp_path / f"family.{i}.js"
+        f.write_text(js, encoding="utf-8")
+        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, f"family.html script {i}: {r.stderr[:400]}"

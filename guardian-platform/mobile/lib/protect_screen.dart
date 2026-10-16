@@ -5,18 +5,25 @@
 //   • Letters and bills — scan a letter, known payees, checks I mailed, the tax-season checklist (area 6)
 //   • Protected computers — the sentinel's remote-access reports (area 4)
 //   • Home devices     — what the house resolver sees, with rename and admin quarantine (area 1)
+//   • Money            — bank/payment alerts, crypto ATMs, people allowed near the money (Part 3 #1/#3/#4)
+//   • Your accounts    — account health, the mailbox watch, "someone pretending to be me" (Part 3 #5/#7/#12)
 // All use the existing linked Api; nothing new is sent beyond the answers.
 import 'package:flutter/material.dart';
+import 'account_health.dart';
+import 'accounts_extras.dart';
 import 'api.dart';
 import 'computers_screen.dart';
 import 'devices_screen.dart';
 import 'docs_screens.dart';
+import 'money_screen.dart';
 import 'photo_check.dart';
 import 'theme.dart';
 
 class ProtectScreen extends StatelessWidget {
   final Api api;
-  const ProtectScreen({super.key, required this.api});
+  /// A caregiver's phone (Part 3 #23) reads but may not add payees or authorised people.
+  final bool caregiver;
+  const ProtectScreen({super.key, required this.api, this.caregiver = false});
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +43,16 @@ class ProtectScreen extends StatelessWidget {
           const SectionHeader('Letters, bills and payees'),
           _Documents(api: api),
           TaxSeasonCard(api: api),
+          const SectionHeader('Money'),
+          _Tool(icon: Icons.account_balance_outlined, title: 'Money', subtitle: 'Bank and payment alerts, crypto ATM warnings, and the people allowed near the money',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MoneyScreen(api: api, canAdd: !caregiver)))),
+          const SectionHeader('Your accounts'),
+          _Tool(icon: Icons.manage_accounts_outlined, title: 'Account health', subtitle: 'SIM swap, breaches, passkeys and what to do if you lose this phone',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountChecklistScreen(api: api)))),
+          const SizedBox(height: 10),
+          MailboxCard(api: api),
+          const SizedBox(height: 10),
+          Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: ImpersonationWatchTile(api: api)),
           const SectionHeader('Your computers and home'),
           _Tool(icon: Icons.computer_outlined, title: 'Protected computers', subtitle: 'Remote-control sessions the family PCs reported, and the payment pause',
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectedComputersScreen(api: api)))),

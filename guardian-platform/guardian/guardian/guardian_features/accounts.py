@@ -8,7 +8,9 @@ dropping while Wi-Fi is still up (so it is not just a dead spot), and reports it
 What this module does:
   * records SIM events per device (state and carrier only; no numbers, no ICCID),
   * tells the trusted contact straight away on 'changed' or on 'lost_service' while on Wi-Fi,
-  * keeps a five-item hardening checklist per person,
+  * keeps a hardening checklist per person: the five takeover items, plus (Part 3) #6 "move your breached
+    accounts to a passkey or authenticator first" and #12 the lost-phone basics (Find My Device, screen
+    lock, SIM PIN),
   * works out an account-health light: red when a SIM event happened in the last 7 days, or a
     watched email is in a known leak and the password has not been changed; amber when there are
     open checklist items; green otherwise.
@@ -16,14 +18,13 @@ What this module does:
 Carrier fraud lines (the number on the back of your bill is best — use these when it is not to hand):
     AT&T 800-331-0500     Verizon 800-922-0204     T-Mobile 800-937-8997
 
-TODO (not built, needs the mailbox connector): reset-email clustering — several "reset your
-password" emails from different services within an hour is the clearest takeover signal there is.
-It needs read access to the person's inbox, so it waits for the mailbox connector and its own
-privacy review (only sender domain and subject class would be read; nothing stored).
+Reset-email clustering (several "reset your password" emails from different services within
+minutes) lives in mailbox.py now that the read-only mailbox connector exists.
 
 Routes (bearer device token):
     POST /api/f/account/sim        {state: changed|lost_service|restored, carrier?, had_wifi?}
-    GET  /api/f/account/health
+    GET  /api/f/account/health     checklist ids: port_out_pin, authenticator, carrier_account_pin, email_recovery,
+                                   breach_password_changed, passkeys_top3, find_my_device, screen_lock, sim_pin
     POST /api/f/account/checklist  {id, done}
 """
 from __future__ import annotations
@@ -56,8 +57,27 @@ CHECKLIST = [
     {"id": "carrier_account_pin", "text": "Set an account PIN or passcode with your carrier for any changes."},
     {"id": "email_recovery", "text": "Check the recovery phone and email on your main email account are yours."},
     {"id": "breach_password_changed", "text": "Change the password on the account that showed up in a data leak."},
+    # Part 3 #6: passkeys, starting with the accounts already in a leak (text is built per person in health())
+    {"id": "passkeys_top3", "text": "Set up a passkey or authenticator app on your email and bank — they cannot be phished or guessed.",
+     "how": "In the account's security settings look for 'Passkey' or 'Sign in with your phone'. Your phone's fingerprint or face unlock does the rest."},
+    # Part 3 #12: a lost or stolen phone
+    {"id": "find_my_device", "text": "Turn on Find My Device, so a lost phone can be found, locked or wiped from a computer.",
+     "how": "Android: Settings → Google → Find My Device. iPhone: Settings → your name → Find My → Find My iPhone."},
+    {"id": "screen_lock", "text": "Use a screen lock (PIN, fingerprint or face) that comes on within a minute of putting the phone down.",
+     "how": "Android: Settings → Security → Screen lock. iPhone: Settings → Face ID & Passcode. Avoid 1234 or a birthday."},
+    {"id": "sim_pin", "text": "Set a SIM PIN, so a stolen SIM card does not work in another phone.",
+     "how": "Android: Settings → Security → SIM card lock. iPhone: Settings → Cellular → SIM PIN. Write the PIN down at home; three wrong tries lock the SIM."},
 ]
 _IDS = {c["id"] for c in CHECKLIST}
+PASSKEY_MAX_SITES = 3
+LOST_PHONE_IDS = ("find_my_device", "screen_lock", "sim_pin", "port_out_pin")
+LOST_PHONE_STEPS = [
+    "From a computer, open Find My Device (android.com/find) or iCloud Find My and lock the phone with a message and a number to call.",
+    "Call your carrier and ask them to suspend the SIM so nobody can receive your codes.",
+    "From a computer, change your main email password, then your bank's. Sign out of all other devices if the option is there.",
+    "Tell a family member in your circle — they can watch for odd sign-ins and money moving while you sort it out.",
+    "If it was stolen, make a police report; the bank and insurer may ask for the number.",
+]
 
 
 def _whose_phone(store, device: str) -> str:
@@ -103,26 +123,48 @@ def set_checklist(store, device: str, item: str, done: bool) -> dict:
     return {"ok": True, "id": item, "done": done}
 
 
-def _breaches(store, device: str) -> int:
-    n = 0
+def _breached_sites(store, device: str) -> list[str]:
+    """Names of the leaks the watched email(s) appear in (HIBP breach names, e.g. 'Adobe'), in order."""
+    out: list[str] = []
     for r in store.q("SELECT known FROM breach_watch WHERE device=?", (device,)):
         try:
-            n += len(json.loads(r["known"] or "[]"))
+            out += [str(x) for x in json.loads(r["known"] or "[]")]
         except (TypeError, ValueError):
             continue
-    return n
+    return list(dict.fromkeys(out))
+
+
+def _breaches(store, device: str) -> int:
+    return len(_breached_sites(store, device))
+
+
+def passkey_text(sites: list[str]) -> str:
+    """#6: 'Move these to a passkey or authenticator first: <up to 3 breached site names>'."""
+    if not sites:
+        return next(c["text"] for c in CHECKLIST if c["id"] == "passkeys_top3")
+    top = sites[:PASSKEY_MAX_SITES]
+    more = f" (and {len(sites) - len(top)} more)" if len(sites) > len(top) else ""
+    return "Move these to a passkey or authenticator first: " + ", ".join(top) + more + "."
 
 
 def health(store, device: str) -> dict:
     """{status, next_action, checklist, breaches, sim_event_days}"""
     now = int(time.time())
     done = {r["item"]: bool(r["done"]) for r in store.q("SELECT item, done FROM account_checklist WHERE device=?", (device,))}
-    breaches = _breaches(store, device)
+    sites = _breached_sites(store, device)
+    breaches = len(sites)
     sim = store.q("SELECT state, carrier, ts FROM sim_events WHERE device=? AND alerted=1 AND ts>=? ORDER BY ts DESC LIMIT 1",
                   (device, now - RED_DAYS * 86400))
-    checklist = [{"id": c["id"], "text": c["text"], "done": done.get(c["id"], False),
-                  "needed": c["id"] != "breach_password_changed" or breaches > 0} for c in CHECKLIST]
+    checklist = []
+    for c in CHECKLIST:
+        item = {"id": c["id"], "text": passkey_text(sites) if c["id"] == "passkeys_top3" else c["text"],
+                "done": done.get(c["id"], False), "needed": c["id"] != "breach_password_changed" or breaches > 0}
+        if c.get("how"):
+            item["how"] = c["how"]
+        checklist.append(item)
     open_items = [c for c in checklist if c["needed"] and not c["done"]]
+    if breaches:                       # next_action prefers a breached account: passkeys for those sites come first
+        open_items.sort(key=lambda c: 0 if c["id"] == "passkeys_top3" else 1)
     if sim:
         carrier = sim[0]["carrier"]
         num = CARRIER_NUMBERS.get(carrier or "", "")
@@ -131,14 +173,20 @@ def health(store, device: str) -> dict:
                        "Call your carrier (the number on the back of your bill) and ask whether your number was moved to another SIM.")
     elif breaches and not done.get("breach_password_changed"):
         status = "red"
-        next_action = "Your email was in a data leak. Change that account's password, then tick it off here."
+        named = ", ".join(sites[:PASSKEY_MAX_SITES])
+        next_action = (f"Your email was in a data leak ({named}). Change that account's password first, then tick it off here. "
+                       f"A passkey or authenticator on it is the best fix.")
     elif open_items:
         status = "amber"
         next_action = open_items[0]["text"]
     else:
         status = "green"
         next_action = "Nothing to do right now. Your accounts have the basic protections in place."
+    lost = [c for c in checklist if c["id"] in LOST_PHONE_IDS]
     return {"status": status, "next_action": next_action, "checklist": checklist, "breaches": breaches,
+            "breached_sites": sites[:PASSKEY_MAX_SITES],
+            "lost_phone": {"ready": all(c["done"] for c in lost), "open": [c["id"] for c in lost if not c["done"]],
+                           "if_lost": LOST_PHONE_STEPS},
             "sim_event": {"state": sim[0]["state"], "ts": sim[0]["ts"]} if sim else None}
 
 

@@ -107,6 +107,16 @@
   .counts b { display: block; font-size: 22px; }
   .counts span { font-size: 13px; color: var(--muted); }
   .member-type { width: auto; padding: 6px 10px; font-size: 14px; margin-top: 6px; }
+  /* Part 3: money, mail, people, devices, downloads */
+  .sect { margin: 10px 0 -4px; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .jump { display: flex; gap: 8px; flex-wrap: wrap; }
+  .jump button { background: var(--card); color: var(--fg); border: 1px solid var(--line); padding: 8px 12px; font-size: 14px; border-radius: 99px; }
+  .switch { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 0; font-weight: 500; }
+  .switch input { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 2px; }
+  .script { background: var(--chip); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 16px; line-height: 1.5; }
+  .steps { margin: 8px 0 0; padding-left: 22px; } .steps li { margin: 6px 0; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0 0; font-size: 15px; } .kv b { text-align: right; }
+  .extra { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
 </style>
 </head>
 <body>
@@ -156,6 +166,7 @@
   <div class="card row">
     <button id="home-check">Check something</button>
     <button class="ghost" id="home-ask">Ask my circle</button>
+    <button class="ghost" id="home-transparency">What Guardian did and keeps</button>
   </div>
 </main>
 
@@ -164,6 +175,7 @@
   <div class="card">
     <h2>Is this safe?</h2>
     <p class="muted small">Paste a link, a phone number, or a whole text message or email. Security Center checks every link and number in it.</p>
+    <p class="small hidden" id="share-note" role="status">Shared from another app. It's in the box below: tap <b>Check</b>.</p>
     <textarea id="check-text" placeholder="Paste here"></textarea>
     <div class="row" style="margin-top:10px">
       <button id="check-paste" class="ghost">Paste</button>
@@ -236,7 +248,14 @@
     <ul class="list" id="circle-members"></ul>
     <div id="circle-invite" class="hidden">
       <label for="invite-name">Invite someone you trust</label>
-      <div class="row"><input id="invite-name" placeholder="Their name"><button id="invite-go" style="flex:0 0 auto">Invite</button></div>
+      <input id="invite-name" placeholder="Their name">
+      <label for="invite-role">They will be</label>
+      <select id="invite-role">
+        <option value="verifier">A verifier: answers your questions and decides on held sites</option>
+        <option value="caregiver">A caregiver: can look, but cannot decide or change money matters</option>
+      </select>
+      <p class="muted small" id="invite-role-note">A caregiver sees alerts, letters, payees and computers. They cannot decide holds, change payees, change who people are, or add anyone to the money list. Everything they do is written down for your verifiers.</p>
+      <div class="row tight"><button id="invite-go">Invite</button></div>
       <div id="invite-out"></div>
     </div>
   </div>
@@ -276,6 +295,12 @@
     <div class="row" style="margin-top:10px"><button id="breach-go">Watch this email</button></div>
     <div id="breach-out"></div>
   </div>
+  <div class="card" id="transparency-card">
+    <h2>What Guardian did and keeps</h2>
+    <p class="muted small">The last 30 days in plain numbers: what was blocked, what your circle decided, which alerts a separate judge confirmed or threw out, and exactly what Security Center stores and for how long. Nothing here names a site, a message or a person.</p>
+    <div class="row tight"><button class="ghost" id="tr-go">Show the report</button></div>
+    <div id="tr-out" aria-live="polite"></div>
+  </div>
   <div class="card">
     <h2>This phone</h2>
     <p class="small" id="more-me"></p>
@@ -292,6 +317,16 @@
     <p class="muted small">Scammers pretend to be the IRS most between January and April. The real IRS writes first; it never calls, texts or emails out of the blue, and never asks for gift cards.</p>
     <ul class="list" id="season-list"></ul>
   </div>
+  <div class="jump" role="navigation" aria-label="Parts of this page">
+    <button data-jump="sect-money">Money</button>
+    <button data-jump="sect-help">If something went wrong</button>
+    <button data-jump="sect-accounts">Accounts</button>
+    <button data-jump="sect-people">People</button>
+    <button data-jump="sect-letters">Letters and payees</button>
+    <button data-jump="sect-devices">Devices</button>
+    <button data-jump="sect-downloads">Downloads</button>
+  </div>
+  <h2 class="sect" id="sect-money" tabindex="-1">Money</h2>
   <div class="card">
     <h2>Before you pay</h2>
     <p class="muted small">About to send money because someone asked you to? Answer a few quick questions first.</p>
@@ -311,6 +346,31 @@
     <div class="row" style="margin-top:10px"><button id="sw-go">Check the word</button></div>
     <div id="sw-out"></div>
   </div>
+  <div class="card" id="money-card">
+    <h2>Money watch</h2>
+    <p class="muted small">When a bank, Zelle, Venmo or store app on a linked phone mentions money going to someone new, a big gift-card purchase or a Bitcoin ATM nearby, Security Center notices and tells your circle if it looks wrong. It never sees account numbers or names, only what kind of thing happened.</p>
+    <div class="grid" id="money-week"></div>
+    <ul class="list" id="money-recent"></ul>
+    <h2 style="margin-top:18px">People allowed near the money</h2>
+    <p class="muted small">Anyone who holds power of attorney, shares an account, or has a caregiver card. When someone is added, everyone in your circle is told.</p>
+    <ul class="list" id="auth-list"></ul>
+    <div id="auth-add">
+      <label for="auth-name">Add a person</label>
+      <input id="auth-name" autocomplete="off" placeholder="Their name">
+      <label for="auth-role">What they hold</label>
+      <select id="auth-role">
+        <option value="poa">Power of attorney</option>
+        <option value="joint">A joint account</option>
+        <option value="caregiver_card">A caregiver card</option>
+      </select>
+      <div class="row tight"><button id="auth-go">Add this person</button></div>
+    </div>
+    <h2 style="margin-top:18px">Link my bank</h2>
+    <p class="muted small" id="bank-state">If your bank works with Security Center, it can ask "is this transfer safe?" before money leaves your account. Linking makes a code your bank asks for once. The code is shown one time only, so write it down or share it straight away.</p>
+    <div class="row tight"><button id="bank-link">Link my bank</button><button class="ghost hidden" id="bank-revoke">Unlink my bank</button></div>
+    <div id="bank-out" aria-live="polite"></div>
+  </div>
+  <h2 class="sect" id="sect-help" tabindex="-1">If something went wrong</h2>
   <div class="card">
     <h2>I got scammed</h2>
     <p class="muted small">It happens to careful people every day. Pick what happened and you'll get the steps, most urgent first.</p>
@@ -318,16 +378,58 @@
     <div class="row" style="margin-top:12px"><button id="rec-go">Show my steps</button></div>
     <div id="rec-out"></div>
   </div>
+  <h2 class="sect" id="sect-accounts" tabindex="-1">Accounts</h2>
   <div class="card">
     <h2>Account health</h2>
     <div id="acct-status" class="status" style="margin-bottom:8px"></div>
     <div id="acct-list"></div>
     <p class="muted small" id="acct-sim">If this phone suddenly loses service while the Wi-Fi still works, someone may have moved your number to their SIM card. Security Center warns your circle; call your carrier from another phone straight away.</p>
   </div>
+  <div class="card" id="mail-card">
+    <h2>Watch my mailbox</h2>
+    <p class="muted small" id="mail-state">Security Center can watch your email for "reset your password" and "new sign-in" messages that arrive in a bunch: the sign that someone is taking over your accounts. It reads only the subject lines of those messages, on the home PC, and keeps counts, never the mail itself.</p>
+    <div class="grid" id="mail-week"></div>
+    <div class="row tight" id="mail-actions"></div>
+    <div id="mail-out" aria-live="polite"></div>
+  </div>
+  <h2 class="sect" id="sect-people" tabindex="-1">People</h2>
+  <div class="card" id="watch-card">
+    <h2>Someone pretending to be me</h2>
+    <p class="muted small">Scammers copy a real person's name and photos to fool their friends and family. With your say-so, Security Center looks for posts using your name and town, and asks your circle "is this really you?" when it finds one. Only your own name, please.</p>
+    <label for="watch-name">Your name as people know it</label>
+    <input id="watch-name" autocomplete="name" placeholder="e.g. Mary Johnson">
+    <label for="watch-town">Your town</label>
+    <input id="watch-town" autocomplete="address-level2" placeholder="e.g. Madison, AL">
+    <label class="switch"><input type="checkbox" id="watch-consent"><span>Watch for someone pretending to be me</span></label>
+    <p class="muted small" id="watch-state"></p>
+  </div>
+  <div class="card" id="drill-card">
+    <h2>Family drills</h2>
+    <p class="muted small">A practice run. Someone in your circle reads you a made-up scam in person, and you practise what to do: check with the circle, or use the safe word. Nothing is ever sent to your phone. Only that you practised, and how it went, is kept.</p>
+    <label class="switch"><input type="checkbox" id="drill-consent"><span>I'm happy to practise with my family</span></label>
+    <p class="muted small" id="drill-state"></p>
+    <div id="drill-run" class="hidden">
+      <h2 style="margin-top:18px">Run a practice</h2>
+      <p class="muted small">Pick who you are with and which practice. Read the script to them in person, then note how it went. The other person must have said yes to practising on their own phone first.</p>
+      <label for="drill-member">Who you're practising with</label>
+      <select id="drill-member"></select>
+      <label for="drill-script">Which practice</label>
+      <select id="drill-script"></select>
+      <div class="row tight"><button id="drill-start">Show me the script</button></div>
+      <div id="drill-out" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="card hidden" id="cg-card">
+    <h2>What the caregiver did</h2>
+    <p class="muted small">A caregiver can look at alerts, letters, payees and computers, but cannot decide holds, change payees or add anyone to the money list. Everything they look at or do is listed here.</p>
+    <ul class="list" id="cg-list"></ul>
+  </div>
+  <h2 class="sect" id="sect-letters" tabindex="-1">Letters and payees</h2>
   <div class="card">
     <h2>Known payees</h2>
     <p class="muted small">The people and companies you pay, with the phone number and account you already trust. When a "new" bill or a "we've moved" notice turns up, check it against this list before you pay.</p>
     <ul class="list" id="payee-list"></ul>
+    <div id="payee-add-form">
     <label for="payee-name">Add a payee</label>
     <input id="payee-name" autocomplete="organization" placeholder="e.g. Huntsville Utilities">
     <div class="row tight">
@@ -335,6 +437,7 @@
       <input id="payee-last4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Account last 4 (optional)" aria-label="Payee account, last 4 digits">
     </div>
     <div class="row tight"><button id="payee-add">Save payee</button></div>
+    </div>
     <h2 style="margin-top:18px">Is this payee new?</h2>
     <p class="muted small">Got a bill, a "new account number" or a "send payments here now" notice? Type what it says and compare.</p>
     <label for="verify-name">Who it says to pay</label>
@@ -358,6 +461,7 @@
     </div>
     <div class="row tight"><button id="check-add">Save check</button></div>
   </div>
+  <h2 class="sect" id="sect-devices" tabindex="-1">Devices</h2>
   <div class="card">
     <h2>Protected computers</h2>
     <p class="muted small">Family computers running Guardian. If a remote-control tool starts during a phone call, the screen is interrupted and payments pause for a day.</p>
@@ -367,7 +471,24 @@
     <h2>Home devices</h2>
     <p class="muted small">Everything on your home network that Security Center can see: TVs, cameras, speakers, plugs. Green means normal. Give each one a name you'll recognise.</p>
     <ul class="list" id="dev-list"></ul>
-    <p class="muted small hidden" id="dev-admin-note">Sign in to the Security Center admin page on this device to cut a device off from the internet.</p>
+    <p class="muted small hidden" id="dev-admin-note">Sign in to the Security Center admin page on this device to cut a device off from the internet, or to let Security Center check a camera's factory password.</p>
+  </div>
+  <div class="card hidden" id="net-card">
+    <h2>Router checklist</h2>
+    <p class="muted small" id="net-state">The five router settings that matter most for a home. Green is good. Each red one comes with what to change.</p>
+    <ul class="list" id="net-list"></ul>
+  </div>
+  <div class="card" id="ios-card">
+    <h2>Protect an iPhone</h2>
+    <p class="muted small">iPhones can't run the Guardian app, but they can send their web lookups through the home PC's scam filter wherever they are. Tap below, then open the link on the iPhone.</p>
+    <div class="row tight"><button id="ios-go">Protect an iPhone</button></div>
+    <div id="ios-out" aria-live="polite"></div>
+  </div>
+  <h2 class="sect" id="sect-downloads" tabindex="-1">Downloads</h2>
+  <div class="card" id="dl-card">
+    <h2>Downloads and new apps</h2>
+    <p class="muted small">Files downloaded on family computers, and apps installed on linked phones, are checked first. Anything doubtful waits here for a keep-or-remove decision. For a day after you keep a program, Security Center watches where it talks to.</p>
+    <ul class="list" id="dl-list"></ul>
   </div>
 </main>
 
@@ -526,7 +647,7 @@
         await api("/api/ext/policy");              // proves the link code is known here
       }
       store.set("sc_token", token);
-      show("home");
+      show(pendingShare ? "check" : "home");
     } catch (e) {
       if (kind === "token") token = "";
       $("link-err").textContent = e.message;
@@ -604,6 +725,7 @@
   $("check-paste").addEventListener("click", async () => {
     try { $("check-text").value = await navigator.clipboard.readText(); } catch (e) { toast("Long-press the box and choose Paste."); }
   });
+  $("check-go").addEventListener("click", () => $("share-note").classList.add("hidden"));
   $("check-go").addEventListener("click", async () => {
     const text = $("check-text").value.trim();
     const out = $("check-out");
@@ -900,6 +1022,21 @@
   });
 
   // ---------------------------------------------------------------- circle
+  // Roles (Part 3): owner = the protected person; verifier = answers and decides; caregiver = may look at alerts,
+  // letters, payees and computers but may NOT decide holds, change payees or member types, or add anyone to the
+  // money list. The server refuses those anyway; the page simply does not offer them to a caregiver.
+  const ROLE_WORDS = { owner: "Protected", verifier: "Verifier", caregiver: "Caregiver" };
+  const roleWord = r => ROLE_WORDS[r] || "Protected";
+  const myRole = () => (circle && circle.me && circle.me.role) || "";
+  const isCaregiver = () => myRole() === "caregiver";
+  async function ensureCircle() { if (!circle) { try { circle = await api("/api/circle"); } catch (e) {} } return circle; }
+  function applyRole() {
+    const cg = isCaregiver(), role = myRole();
+    $("payee-add-form").classList.toggle("hidden", cg);
+    $("auth-add").classList.toggle("hidden", cg);
+    $("drill-run").classList.toggle("hidden", role !== "verifier");
+    if (!(role === "owner" || role === "verifier")) $("cg-card").classList.add("hidden");
+  }
   async function loadCircle() {
     try { circle = await api("/api/circle"); } catch (e) { $("circle-requests").replaceChildren(el("li", {}, e.message)); return; }
     const me = circle.me || {};
@@ -909,7 +1046,7 @@
     $("circle-holds").replaceChildren(...holds.map(h => el("li", {},
       el("div", {}, el("b", {}, h.label), " · ", h.domain),
       el("div", { class: "muted small" }, (h.device || "") + " · " + ago(h.ts) + (h.reasons && h.reasons.length ? " · " + h.reasons.join(", ") : "")),
-      el("div", { class: "row", style: "margin-top:8px" },
+      me.role === "caregiver" ? el("div", { class: "muted small", style: "margin-top:8px" }, "A verifier decides this.") : el("div", { class: "row", style: "margin-top:8px" },
         el("button", { class: "bad", onclick: () => decide(h.id, "deny") }, "Keep blocked"),
         el("button", { class: "ghost", onclick: () => decide(h.id, "approve") }, "Allow for a day")))));
     const reqs = circle.requests || [];
@@ -936,17 +1073,18 @@
       const p = profileFor(m.name), device = p ? str(p.device) : m.name;
       return el("li", {}, el("div", { class: "row" },
         el("div", { style: "flex:1 1 auto" }, el("div", {}, m.name + (m.you ? " (you)" : "")),
-          el("span", { class: "muted small" }, (m.role === "verifier" ? "Verifier" : "Protected") + (m.last_seen ? " · seen " + ago(m.last_seen) : ""))),
+          el("span", { class: "muted small" }, roleWord(m.role) + (m.last_seen ? " · seen " + ago(m.last_seen) : ""))),
         me.role === "owner" && !m.you ? el("button", { class: "ghost", style: "flex:0 0 auto", onclick: () => removeMember(m) }, "Remove") : null),
         extras(device, p));
     });
     // linked phones and devices the circle list does not show (another family phone, a smart TV)
     for (const p of profiles.filter(p => !members.some(m => m.name === p.device || m.name === p.label))) {
       rows.push(el("li", {}, el("div", {}, el("div", {}, str(p.label) || str(p.device)),
-        el("span", { class: "muted small" }, (p.role === "verifier" ? "Verifier" : "Linked device") + (p.last_seen ? " · seen " + ago(p.last_seen) : ""))), extras(str(p.device), p)));
+        el("span", { class: "muted small" }, (p.role === "verifier" || p.role === "caregiver" ? roleWord(p.role) : "Linked device") + (p.last_seen ? " · seen " + ago(p.last_seen) : ""))), extras(str(p.device), p)));
     }
     $("circle-members").replaceChildren(...rows);
     $("circle-invite").classList.toggle("hidden", me.role !== "owner");
+    applyRole();
     updateBadge(reqs.filter(r => r.status === "open" && !r.from_you).length + (circle.holds_waiting || 0));
   }
   function requestItem(r) {
@@ -1002,18 +1140,20 @@
   $("invite-go").addEventListener("click", async () => {
     const name = $("invite-name").value.trim();
     if (!name) { toast("Enter their name."); return; }
+    const role = $("invite-role").value === "caregiver" ? "caregiver" : "verifier";
     try {
-      const r = await api("/api/circle/invite", { method: "POST", body: { name } });
-      const msg = "Join my Security Center circle: open " + location.origin + "/app , choose “invite code” and enter " + r.code;
-      $("invite-out").replaceChildren(el("p", { class: "small" }, "Give " + name + " this code. It works once, for a day:"), el("div", { class: "code" }, r.code),
+      const r = await api("/api/circle/invite", { method: "POST", body: { name, role } });
+      const msg = "Join my Security Center circle as a " + role + ": open " + location.origin + "/app , choose “invite code” and enter " + r.code;
+      $("invite-out").replaceChildren(el("p", { class: "small" }, "Give " + name + " this code. It works once, for a day, and makes them a " + role + ":"), el("div", { class: "code" }, r.code),
         navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: msg }).catch(() => {}) }, "Send it") : null);
       $("invite-name").value = "";
     } catch (e) { toast(e.message); }
   });
 
   // ---------------------------------------------------------------- more
+  const linkedAs = () => circle && circle.me ? "Linked as " + circle.me.name + " (" + roleWord(circle.me.role).toLowerCase() + ")" : "Linked";
   async function loadMore() {
-    $("more-me").textContent = circle && circle.me ? "Linked as " + circle.me.name + " (" + (circle.me.role === "verifier" ? "verifier" : "protected") + ")" : "Linked";
+    $("more-me").textContent = linkedAs();
     try {
       const r = await api("/api/corrections/mine");
       const label = { false_alarm: "Flagged by mistake", missed: "Scam got through", problem: "App problem" };
@@ -1025,7 +1165,7 @@
     } catch (e) { $("fix-mine").replaceChildren(el("li", {}, e.message)); }
     if (!circle) { try { circle = await api("/api/circle"); loadMoreName(); } catch (e) {} }
   }
-  function loadMoreName() { if (circle && circle.me) $("more-me").textContent = "Linked as " + circle.me.name + " (" + (circle.me.role === "verifier" ? "verifier" : "protected") + ")"; }
+  function loadMoreName() { $("more-me").textContent = linkedAs(); }
   $("fix-go").addEventListener("click", async () => {
     const note = $("fix-note").value.trim();
     if (!note) { toast("Add a few words about what happened."); return; }
@@ -1060,7 +1200,9 @@
     el("input", Object.assign({ type: "checkbox", style: "flex:0 0 auto; width:auto; margin-top:5px" }, { [attr]: id })), el("span", {}, text));
 
   async function loadProtect() {
-    loadAreas();                                                       // the six protection areas, each on its own
+    await ensureCircle();                                              // the role decides which actions are offered
+    applyRole();
+    loadAreas();                                                       // every protection area, each on its own
     if (!payQ) {
       try {
         payQ = await api("/api/f/pay/questions");
@@ -1078,10 +1220,16 @@
       $("sw-word").disabled = !s.set;
     } catch (e) {}
     try {
+      // playbooks come from the server (new ones such as estate scams, deed fraud or sextortion appear by themselves)
       const o = await api("/api/f/recovery/options");
-      $("rec-opts").replaceChildren(...o.options.map(x => cbRow("data-rec", x.id, x.label)));
+      const opts = listOf(o, "options").filter(x => x && typeof x === "object" && x.id != null);
+      $("rec-opts").replaceChildren(...opts.map(x => cbRow("data-rec", String(x.id), str(x.label || x.title || x.name) || String(x.id).replace(/_/g, " "))));
     } catch (e) {}
   }
+  for (const b of document.querySelectorAll(".jump button")) b.addEventListener("click", () => {
+    const t = $(b.dataset.jump);
+    if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); try { t.focus({ preventScroll: true }); } catch (e) {} }
+  });
   $("pay-go").addEventListener("click", async () => {
     const answers = {};
     for (const cb of document.querySelectorAll("#pay-q input[data-q]")) answers[cb.getAttribute("data-q")] = cb.checked;
@@ -1109,11 +1257,11 @@
   function renderPlan(plan) {
     $("rec-out").replaceChildren(el("div", { style: "margin-top:12px" },
       el("h2", { style: "font-size:16px" }, plan.remaining + " step" + (plan.remaining === 1 ? "" : "s") + " left"),
-      el("ul", { class: "list" }, plan.steps.map(s => el("li", {},
+      el("ul", { class: "list" }, listOf(plan, "steps").map(s => el("li", {},
         el("label", { class: "row", style: "align-items:flex-start; gap:10px" },
           el("input", Object.assign({ type: "checkbox", style: "flex:0 0 auto; width:auto; margin-top:5px",
             onchange: ev => markStep(plan.plan, s.id, ev.target.checked) }, s.done ? { checked: "checked" } : {})),
-          el("span", {}, el("b", {}, (s.urgent ? "⚠ " : "") + s.title), el("div", { class: "muted small" }, s.detail))))))));
+          el("span", {}, el("b", {}, (s.urgent ? "⚠ " : "") + (s.title || s.id)), s.detail ? el("div", { class: "muted small" }, s.detail) : null)))))));
   }
   async function markStep(plan, step, done) {
     try { renderPlan(await api("/api/f/recovery/step", { method: "POST", body: { plan, step, done } })); } catch (e) { toast(e.message); }
@@ -1128,6 +1276,7 @@
   const oops = (id, e, tag) => $(id).replaceChildren(el(tag || "li", { class: "muted small" }, e.message));
   function loadAreas() {
     loadPayStatus(); loadSeason(); loadAccount(); loadPayees(); loadChecks(); loadComputers(); loadDevices();
+    loadMoney(); loadMail(); loadWatch(); loadDrills(); loadCaregiverLog(); loadNetAudit(); loadDownloads();   // Part 3
   }
 
   // Area 4: a remote-control session on a family computer arms a 24 h payment pause for the household.
@@ -1186,7 +1335,7 @@
       $("payee-list").replaceChildren(...(ps.length ? ps.map(p => el("li", { class: "row" },
         el("div", { style: "flex:1 1 auto" }, el("b", {}, p.name),
           el("div", { class: "muted small" }, [p.phone, p.account_last4 ? "account …" + p.account_last4 : "", p.note].filter(Boolean).join(" · ") || "No phone or account on file")),
-        el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Remove " + p.name, onclick: () => removePayee(p) }, "Remove"))) : [el("li", { class: "muted" }, "No payees saved yet.")]));
+        isCaregiver() ? null : el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Remove " + p.name, onclick: () => removePayee(p) }, "Remove"))) : [el("li", { class: "muted" }, "No payees saved yet.")]));
     } catch (e) { oops("payee-list", e); }
   }
   async function removePayee(p) {
@@ -1310,15 +1459,72 @@
     const cls = d.quarantined ? "bad" : /red|bad|alert|danger/.test(st) ? "bad" : /amber|yellow|warn|learning|new/.test(st) ? "warn" : /green|ok|normal/.test(st) ? "ok" : (d.baseline_until && d.baseline_until > Date.now() / 1000 ? "warn" : "ok");
     const label = d.label || ((d.vendor || "Unknown") + " device");
     const note = d.quarantined ? "Cut off from the internet" : cls === "bad" ? (d.note || "Talking to many new places. If you don't recognise it, cut it off.") : cls === "warn" ? (d.note || "Still learning what's normal for it") : "Normal";
+    const net = str(d.ssid || d.network);                                // #16/#17: which Wi-Fi network it is on
     const li = el("li", {},
       el("div", { class: "row" }, el("div", { style: "flex:1 1 auto" }, el("span", { class: "light " + cls }), el("b", {}, label),
-        el("div", { class: "muted small" }, [d.ip, d.vendor, d.last_seen ? "seen " + stamp(d.last_seen) : ""].filter(Boolean).join(" · ")),
-        el("div", { class: "small" }, note))));
+        el("div", { class: "muted small" }, [d.ip, d.vendor, net ? "on " + net : "", str(d.firmware) ? "version " + str(d.firmware) : "", d.last_seen ? "seen " + stamp(d.last_seen) : ""].filter(Boolean).join(" · ")),
+        el("div", { class: "small" }, note),
+        ...deviceGaps(d).map(g => el("div", { class: "small", style: "color:var(--warn)" }, g)))));
     const name = el("input", { value: d.label || "", placeholder: "Name it, e.g. Living room TV", "aria-label": "Name for " + label, maxlength: "40" });
     const actions = el("div", { class: "inline" }, name, el("button", { class: "ghost", onclick: () => renameDevice(d, name.value) }, "Rename"));
     if (devAdmin) actions.append(el("button", { class: d.quarantined ? "" : "bad", onclick: () => quarantine(d, !d.quarantined) }, d.quarantined ? "Let it back on" : "Cut it off"));
     li.append(actions);
+    // Part 3 (#18, #19): the less-used controls sit behind one button so the list stays calm.
+    const extra = el("div", { class: "extra hidden" });
+    const fw = el("input", { value: str(d.firmware), placeholder: "Software version, e.g. 4.36.9", "aria-label": "Software version of " + label, maxlength: "40" });
+    extra.append(el("div", { class: "small" }, el("b", {}, "Software version. "), "You'll find it in the device's own app, usually under About. Security Center compares it with known problems."),
+      el("div", { class: "inline" }, fw, el("button", { class: "ghost", onclick: () => setFirmware(d, fw.value) }, "Save")));
+    if (devAdmin) {
+      const consented = d.consent === true || d.checks_consent === true || (d.consent && typeof d.consent === "object" && d.consent.checks === true);
+      const cb = el("input", Object.assign({ type: "checkbox", onchange: ev => consentDevice(d, ev.target.checked) }, consented ? { checked: "checked" } : {}));
+      extra.append(el("label", { class: "switch" }, cb, el("span", {}, "Let Security Center try the factory password once",
+        el("div", { class: "muted small" }, "Only the maker's published default, only on this device, only once. If it still works, the password must be changed."))));
+      if (d.default_login_works === true) extra.append(el("div", { class: "small", style: "color:var(--bad)" }, "The factory password still works on this device. Change it in the device's app today."));
+      else if (d.default_login_works === false) extra.append(el("div", { class: "muted small" }, "Checked: the factory password does not work. Good."));
+    }
+    extra.append(el("div", { class: "row", style: "margin-top:10px" }, el("button", { class: "ghost", onclick: () => offboardDevice(d, li) }, "This device has left the house")));
+    const more = el("button", { class: "ghost", style: "margin-top:8px; padding:6px 10px; font-size:14px", "aria-expanded": "false" }, "More about this device");
+    more.addEventListener("click", () => { const hidden = extra.classList.toggle("hidden"); more.setAttribute("aria-expanded", hidden ? "false" : "true"); more.textContent = hidden ? "More about this device" : "Less"; });
+    li.append(more, extra);
     return li;
+  }
+  function deviceGaps(d) {
+    const out = listOf(d, "gaps").map(g => typeof g === "string" ? g : str(g.text || g.why || g.fix)).filter(Boolean);
+    if (str(d.gap)) out.push(str(d.gap));
+    const a = d.advisory || d.cve;
+    if (a && typeof a === "object" && (str(a.id) || str(a.fix))) out.push("Known problem" + (str(a.id) ? " " + str(a.id) : "") + (str(a.fix) ? ": " + str(a.fix) : ". Update the device's software."));
+    else if (typeof a === "string" && a) out.push("Known problem: " + a);
+    return out.slice(0, 3);
+  }
+  // Admin cookie when this browser has one (quarantine and the consent check need it), the phone's own link otherwise.
+  const devCall = (path, body) => devAdmin ? adminApi(path, { method: "POST", body }) : api(path, { method: "POST", body });
+  async function setFirmware(d, version) {
+    version = version.trim();
+    if (!version) { toast("Type the version first."); return; }
+    try {
+      const r = await devCall("/api/f/devices/" + encodeURIComponent(d.ip) + "/firmware", { version });
+      toast(str(r.message) || (r.advisory || r.cve ? "Saved. There is a known problem with this version; see the device." : "Saved. No known problems with this version."));
+    } catch (e) { toast(e.message); }
+    loadDevices();
+  }
+  async function consentDevice(d, on) {
+    try {
+      const r = await adminApi("/api/f/devices/" + encodeURIComponent(d.ip) + "/consent", { method: "POST", body: { checks: on } });
+      toast(r.default_login_works === true ? "The factory password works. Change it today." : r.default_login_works === false ? "Checked: the factory password doesn't work."
+        : (str(r.message) || (on ? "Allowed. The check runs once." : "Withdrawn.")));
+    } catch (e) { toast(e.message); if (e.status === 401 || e.status === 403) devAdmin = false; }
+    loadDevices();
+  }
+  async function offboardDevice(d, li) {
+    const label = d.label || ((d.vendor || "Unknown") + " device");
+    if (!confirm(label + " has left the house for good? It is cut off and taken off the list, and you get a short checklist.")) return;
+    try {
+      const r = await devCall("/api/f/devices/" + encodeURIComponent(d.ip) + "/offboard", {});
+      const items = listOf(r, "checklist").map(x => typeof x === "string" ? x : str(x.text || x.title)).filter(Boolean);
+      li.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, label + " is off the network"),
+        items.length ? el("ol", { class: "steps small" }, items.map(x => el("li", {}, x)))
+          : el("div", { class: "small" }, str(r.message) || "Factory-reset it, remove it from your accounts, and forget its Wi-Fi before it goes.")));
+    } catch (e) { toast(e.message); }
   }
   async function renameDevice(d, label) {
     label = label.trim();
@@ -1334,11 +1540,395 @@
     loadDevices();
   }
 
+  // ================================================================ Part 3 (Oct 2026)
+  // Every reply shape below is treated as optional: a missing key leaves a calm line, never a blank card.
+  const pick = (...vs) => vs.find(v => v != null);
+  const tile = (n, label) => el("div", { class: "num" }, el("b", {}, Number(n).toLocaleString()), el("span", {}, label));
+
+  // ---------------------------------------------------------------- money (#1 bank alerts, #3 gift cards / crypto ATMs, #4 authorised people, #2 bank link)
+  const MONEY_KIND = { transfer: "money sent", new_recipient: "money to someone new", purchase: "a purchase", gift_card: "a gift card bought",
+    crypto_atm_nearby: "near a Bitcoin ATM during a call", login: "a bank sign-in" };
+  const AUTH_ROLE = { poa: "Power of attorney", joint: "Joint account", caregiver_card: "Caregiver card" };
+  async function loadMoney() {
+    try {
+      const m = await api("/api/f/money/events");
+      const wk = (m.week && typeof m.week === "object") ? m.week : m;
+      const tiles = [["Money alerts this week", pick(wk.events_week, wk.events_count, wk.count, Array.isArray(wk.events) ? wk.events.length : null)],
+        ["Sent to your circle", pick(wk.escalations_week, wk.escalations)]].filter(([, n]) => n != null && !isNaN(Number(n)));
+      $("money-week").replaceChildren(...tiles.map(([k, n]) => tile(n, k)));
+      const evs = listOf(m, "events").filter(e => e && typeof e === "object").slice(0, 5);
+      $("money-recent").replaceChildren(...evs.map(e => el("li", {},
+        el("div", {}, (MONEY_KIND[str(e.kind)] || str(e.kind).replace(/_/g, " ") || "something unusual") + (str(e.app) ? " in " + str(e.app) : "")),
+        el("span", { class: "muted small" }, [e.device, str(e.amount_bucket) ? "about " + (PAY_LABEL[str(e.amount_bucket)] || str(e.amount_bucket).replace(/_/g, " ")) : "", e.escalated ? "your circle was told" : "", e.ts ? stamp(e.ts) : ""].filter(Boolean).join(" · ")))));
+      if (!tiles.length && !evs.length) $("money-recent").replaceChildren(el("li", { class: "muted small" }, "Nothing unusual with money this week."));
+    } catch (e) {
+      $("money-week").replaceChildren();
+      $("money-recent").replaceChildren(el("li", { class: "muted small" }, e.status === 404 ? "No money alerts yet. They appear when a linked phone's bank or payment app mentions something unusual." : e.message));
+    }
+    loadAuthorised(); loadBank();
+  }
+  async function loadAuthorised() {
+    try {
+      const r = await api("/api/f/money/authorised");
+      const ps = (listOf(r, "authorised").length ? listOf(r, "authorised") : listOf(r, "people")).filter(p => p && typeof p === "object");
+      $("auth-list").replaceChildren(...(ps.length ? ps.map(p => el("li", { class: "row" },
+        el("div", { style: "flex:1 1 auto" }, el("b", {}, str(p.name) || "Someone"),
+          el("div", { class: "muted small" }, [AUTH_ROLE[str(p.role)] || str(p.role).replace(/_/g, " "), str(p.added_by) ? "added by " + str(p.added_by) : "", p.ts ? stamp(p.ts) : ""].filter(Boolean).join(" · "))),
+        isCaregiver() ? null : el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Remove " + p.name, onclick: () => removeAuthorised(p) }, "Remove")))
+        : [el("li", { class: "muted" }, "Nobody is listed yet. If nobody holds power of attorney or shares an account with you, that's fine: leave it empty.")]));
+    } catch (e) { oops("auth-list", e); }
+  }
+  async function removeAuthorised(p) {
+    if (!confirm("Remove " + p.name + " from the people allowed near the money? Your circle will be told.")) return;
+    try { await api("/api/f/money/authorised/" + encodeURIComponent(p.id), { method: "DELETE" }); toast(p.name + " was removed."); } catch (e) { toast(e.message); }
+    loadAuthorised();
+  }
+  $("auth-go").addEventListener("click", async () => {
+    const name = $("auth-name").value.trim();
+    if (!name) { toast("Enter the person's name."); return; }
+    try {
+      await api("/api/f/money/authorised", { method: "POST", body: { name, role: $("auth-role").value, added_by: (circle && circle.me && circle.me.name) || "web" } });
+      $("auth-name").value = "";
+      toast(name + " was added. Your circle has been told.");
+      loadAuthorised();
+    } catch (e) { toast(e.message); }
+  });
+  async function loadBank() {
+    let linked = false;
+    try {
+      const b = await api("/api/f/bank/link");
+      linked = b.linked === true || b.active === true || (Array.isArray(b.links) && b.links.length > 0);
+      if (linked) $("bank-state").textContent = "Your bank is linked" + (b.created ? " (since " + stamp(b.created) + ")" : "") + ". It can ask Security Center before a transfer goes through. Unlinking stops that until you link again.";
+    } catch (e) {}
+    $("bank-revoke").classList.toggle("hidden", !linked);
+    $("bank-link").textContent = linked ? "Make a new code" : "Link my bank";
+  }
+  $("bank-link").addEventListener("click", async () => {
+    $("bank-link").disabled = true;
+    try {
+      const r = await api("/api/f/bank/link", { method: "POST", body: {} });
+      const code = str(pick(r.household_token, r.token, r.code));
+      $("bank-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Your bank code"),
+        el("div", { class: "small" }, "Give this to your bank's app or online banking when it asks for your Security Center code. It is shown only this once. It is not a password, and it does not let anyone move money."),
+        code ? el("div", { class: "code", style: "margin-top:8px" }, code) : el("div", { class: "small" }, str(r.message) || "The code was created but could not be shown."),
+        code && navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "My Security Center bank code: " + code }).catch(() => {}) }, "Send it to myself") : null));
+      $("bank-revoke").classList.remove("hidden");
+      $("bank-link").textContent = "Make a new code";
+    } catch (e) { toast(e.message); } finally { $("bank-link").disabled = false; }
+  });
+  $("bank-revoke").addEventListener("click", async () => {
+    if (!confirm("Unlink your bank? It stops asking Security Center before transfers until you link it again.")) return;
+    try { await api("/api/f/bank/link", { method: "DELETE" }); toast("Your bank is unlinked."); $("bank-out").replaceChildren(); } catch (e) { toast(e.message); }
+    loadBank();
+  });
+
+  // ---------------------------------------------------------------- mailbox watch (#5): read-only, subject lines only, counts kept
+  const MAIL_PROVIDERS = [["gmail", "Connect Gmail", "Continue with Google"], ["outlook", "Connect Outlook", "Continue with Microsoft"]];
+  async function loadMail() {
+    const st = $("mail-state"), acts = $("mail-actions"), week = $("mail-week");
+    let m;
+    try { m = await api("/api/f/mail/status"); }
+    catch (e) { acts.replaceChildren(); week.replaceChildren(); st.textContent = e.status === 404 ? "Mailbox watching isn't set up on the home PC yet." : e.message; return; }
+    if (m.configured === false) {
+      acts.replaceChildren(); week.replaceChildren();
+      st.textContent = str(m.how) || "Mailbox watching isn't set up on the home PC yet. Whoever looks after Security Center can turn it on.";
+      return;
+    }
+    if (m.connected) {
+      st.textContent = "Watching " + (str(m.provider) ? str(m.provider) + " " : "") + "for password-reset and new-sign-in messages. Subject lines only, on the home PC; only counts are kept." + (m.last_check || m.last_run ? " Last looked " + stamp(m.last_check || m.last_run) + "." : "");
+      acts.replaceChildren(el("button", { class: "ghost", onclick: disconnectMail }, "Stop watching my mailbox"));
+      try {
+        const r = await api("/api/f/mail/recent");
+        const tiles = [["Reset or sign-in mails this week", pick(r.events_week, r.events_count, r.count, Array.isArray(r.events) ? r.events.length : null)],
+          ["Bursts that looked like a takeover", pick(r.clusters_week, r.clusters)]].filter(([, n]) => n != null && !isNaN(Number(n)));
+        week.replaceChildren(...tiles.map(([k, n]) => tile(n, k)));
+      } catch (e) { week.replaceChildren(); }
+    } else {
+      st.textContent = "Not connected. Connecting asks Google or Microsoft for read-only access to your mail. You can stop it any time, and Security Center never asks for permission to send or delete anything.";
+      week.replaceChildren();
+      acts.replaceChildren(...MAIL_PROVIDERS.map(([p, label]) => el("button", { class: "ghost", onclick: () => connectMail(p) }, label)));
+    }
+  }
+  async function connectMail(provider) {
+    try {
+      const r = await api("/api/f/mail/connect?provider=" + encodeURIComponent(provider));
+      const url = str(pick(r.url, r.auth_url, r.authorize_url));
+      if (!url) throw new Error(str(r.message) || "No sign-in link came back.");
+      const cta = (MAIL_PROVIDERS.find(([p]) => p === provider) || [])[2] || "Continue";
+      $("mail-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "One more step"),
+        el("div", { class: "small" }, "Open the link, sign in, and allow read-only access. Then come back here."),
+        el("a", { class: "btn", style: "margin-top:10px", href: url, target: "_blank", rel: "noopener" }, cta)));
+    } catch (e) { toast(e.message); }
+  }
+  async function disconnectMail() {
+    if (!confirm("Stop watching your mailbox? The saved permission is deleted.")) return;
+    try { await api("/api/f/mail/disconnect", { method: "POST", body: {} }); toast("Mailbox watching is off."); $("mail-out").replaceChildren(); } catch (e) { toast(e.message); }
+    loadMail();
+  }
+
+  // ---------------------------------------------------------------- someone pretending to be me (#7): own name only, with consent
+  async function loadWatch() {
+    try {
+      const w = await api("/api/f/people/watch");
+      if (str(w.display_name)) $("watch-name").value = str(w.display_name);
+      if (str(w.town)) $("watch-town").value = str(w.town);
+      const on = w.consent === true || w.on === true || w.active === true || w.watching === true;
+      $("watch-consent").checked = on;
+      $("watch-state").textContent = on ? "Watching. If a post using your name and town turns up, your circle is asked \"is this really you?\"" + (w.hits != null ? " Found so far: " + num(w.hits) + "." : "")
+        : "Off. Nothing is looked up until you switch it on.";
+    } catch (e) { $("watch-state").textContent = "Your name and town are kept only for this, and only while it is switched on."; }
+  }
+  $("watch-consent").addEventListener("change", async ev => {
+    const on = ev.target.checked, display_name = $("watch-name").value.trim(), town = $("watch-town").value.trim();
+    if (on && (!display_name || !town)) { ev.target.checked = false; toast("Enter your name and town first."); return; }
+    try {
+      const r = await api("/api/f/people/watch", { method: "POST", body: { display_name, town, consent: on } });
+      toast(on ? "Watching for someone pretending to be you." : "Switched off.");
+      if (str(r.message)) $("watch-state").textContent = str(r.message);
+    } catch (e) { ev.target.checked = !on; toast(e.message); }
+  });
+
+  // ---------------------------------------------------------------- family drills (#27): consent on your own phone; a verifier reads the script in person
+  const OUTCOMES = [["checked_with_circle", "Checked with the circle"], ["used_safe_word", "Asked for the safe word"], ["ignored", "Ignored it"], ["fell_for_it", "Went along with it"]];
+  const drillWords = () => $("drill-consent").checked ? "Your family may practise with you. Switch this off any time." : "Nobody can run a practice with you until you switch this on.";
+  let drillScripts = [];
+  async function loadDrills() {
+    try { const c = await api("/api/f/drill/consent"); $("drill-consent").checked = c.on === true || c.consent === true; } catch (e) {}
+    $("drill-state").textContent = drillWords();
+    if (myRole() !== "verifier") return;
+    try {
+      const sc = await api("/api/f/drill/scripts");
+      drillScripts = listOf(sc, "scripts").filter(x => x && typeof x === "object" && x.id != null);
+      $("drill-script").replaceChildren(...(drillScripts.length ? drillScripts.map(x => el("option", { value: String(x.id) }, str(x.title || x.label || x.name) || String(x.id).replace(/_/g, " ")))
+        : [el("option", { value: "" }, "No practice scripts yet")]));
+      const others = ((circle && circle.members) || []).filter(m => !m.you);
+      $("drill-member").replaceChildren(...(others.length ? others.map(m => el("option", { value: m.name }, m.name)) : [el("option", { value: "" }, "Nobody else in the circle yet")]));
+    } catch (e) { $("drill-out").replaceChildren(el("div", { class: "muted small" }, e.message)); }
+  }
+  $("drill-consent").addEventListener("change", async ev => {
+    const on = ev.target.checked;
+    try { await api("/api/f/drill/consent", { method: "POST", body: { on } }); toast(on ? "Practising is on." : "Practising is off."); }
+    catch (e) { ev.target.checked = !on; toast(e.message); }
+    $("drill-state").textContent = drillWords();
+  });
+  $("drill-start").addEventListener("click", async () => {
+    const script = $("drill-script").value, member = $("drill-member").value;
+    if (!member) { toast("Pick who you're practising with."); return; }
+    if (!script) { toast("Pick a practice."); return; }
+    const sc = drillScripts.find(x => String(x.id) === script) || {};
+    $("drill-start").disabled = true;
+    try {
+      const r = await api("/api/f/drill/start", { method: "POST", body: { script, member } });
+      const text = str(pick(r.text, r.script, sc.text, sc.script, sc.body)) || (Array.isArray(sc.lines) ? sc.lines.join("\n") : "");
+      $("drill-out").replaceChildren(
+        el("p", { class: "small", style: "margin-top:12px" }, el("b", {}, "Read this to " + member + " in person. "), "Say it as if you were the scammer, then stop and ask what they would do."),
+        el("div", { class: "script" }, text || "The script didn't come through. Try again in a moment."),
+        str(sc.what_to_look_for || sc.tip) ? el("p", { class: "muted small" }, str(sc.what_to_look_for || sc.tip)) : null,
+        el("p", { class: "small" }, el("b", {}, "How did it go?")),
+        el("div", { class: "row" }, ...OUTCOMES.map(([id, label]) => el("button", { class: id === "fell_for_it" ? "ghost" : "", onclick: () => recordDrill(script, member, id) }, label))));
+    } catch (e) { $("drill-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Can't start that practice"), el("div", { class: "small" }, e.message))); }
+    finally { $("drill-start").disabled = false; }
+  });
+  async function recordDrill(script, member, outcome) {
+    try {
+      const r = await api("/api/f/drill/result", { method: "POST", body: { script, member, outcome } });
+      const good = outcome !== "fell_for_it";
+      $("drill-out").replaceChildren(el("div", { class: "verdict " + (good ? "ok" : "warn") }, el("b", {}, good ? "Well done, both of you" : "Good to know, and no shame in it"),
+        el("div", { class: "small" }, str(r.message) || (good ? "That is exactly the habit that stops real scams. The next reminder comes in about three months." : "Talk through what gave it away. Scammers count on surprise; practice takes it away."))));
+    } catch (e) { toast(e.message); }
+  }
+
+  // ---------------------------------------------------------------- what the caregiver did (#23): shown to the protected person and verifiers
+  const CG_ACTION = { view_alerts: "looked at alerts", view_documents: "looked at letters", view_payees: "looked at payees", view_computers: "looked at computers", view: "looked at" };
+  async function loadCaregiverLog() {
+    const role = myRole();
+    if (!(role === "owner" || role === "verifier")) { $("cg-card").classList.add("hidden"); return; }
+    try {
+      const r = await api("/api/circle/caregiver_log");
+      const rows = (listOf(r, "log").length ? listOf(r, "log") : listOf(r, "actions")).filter(x => x && typeof x === "object");
+      const hasCaregiver = ((circle && circle.members) || []).some(m => m.role === "caregiver");
+      $("cg-card").classList.toggle("hidden", !rows.length && !hasCaregiver);
+      $("cg-list").replaceChildren(...(rows.length ? rows.slice(0, 30).map(x => el("li", {},
+        el("div", {}, el("b", {}, str(x.device || x.who || x.name) || "Caregiver"), " " + (CG_ACTION[str(x.action)] || str(x.action).replace(/_/g, " ") || "did something") + (str(x.target) ? ": " + str(x.target) : "")),
+        el("span", { class: "muted small" }, x.ts ? stamp(x.ts) : ""))) : [el("li", { class: "muted" }, "No caregiver actions yet.")]));
+    } catch (e) { $("cg-card").classList.add("hidden"); }
+  }
+
+  // ---------------------------------------------------------------- router checklist (#16/#17): admin only
+  const NET_WORDS = { guest_isolation_on: "Guests and gadgets kept apart from your computers", upnp_off: "UPnP switched off", wan_admin_off: "No router admin from the internet",
+    firmware_current: "Router software up to date", no_iot_port_forwards: "No gadgets opened up to the internet" };
+  async function loadNetAudit() {
+    try {
+      const r = await adminApi("/api/f/net/audit");
+      let checks = (listOf(r, "router_checks").length ? listOf(r, "router_checks") : listOf(r, "checks")).filter(c => c && typeof c === "object");
+      if (!checks.length && r.router_checks && typeof r.router_checks === "object" && !Array.isArray(r.router_checks))
+        checks = Object.entries(r.router_checks).map(([id, v]) => Object.assign({ id }, v && typeof v === "object" ? v : { ok: v === true }));
+      $("net-card").classList.remove("hidden");
+      if (r.configured === false) {
+        $("net-state").textContent = str(r.how || r.message) || "Router checking isn't set up. It works with a UniFi router; whoever looks after Security Center can connect it.";
+        $("net-list").replaceChildren();
+        return;
+      }
+      if (r.checked_at || r.ts) $("net-state").textContent = "Last looked " + stamp(r.checked_at || r.ts) + ". Green is good. Each red one comes with what to change.";
+      $("net-list").replaceChildren(...(checks.length ? checks.map(c => el("li", {},
+        el("div", {}, el("span", { class: "light " + (c.ok === true ? "ok" : c.ok === false ? "bad" : "") }), el("b", {}, NET_WORDS[str(c.id)] || str(c.id || c.name).replace(/_/g, " "))),
+        str(c.why) ? el("div", { class: "muted small" }, str(c.why)) : null,
+        c.ok !== true && str(c.fix) ? el("div", { class: "small" }, el("b", {}, "What to change: "), str(c.fix)) : null))
+        : [el("li", { class: "muted" }, "The router hasn't been checked yet.")]));
+    } catch (e) { $("net-card").classList.add("hidden"); }
+  }
+
+  // ---------------------------------------------------------------- protect an iPhone (#28): a one-time link to the DNS profile
+  $("ios-go").addEventListener("click", async () => {
+    $("ios-go").disabled = true;
+    try {
+      const r = await api("/api/f/ios/profile", { method: "POST", body: {} });
+      let url = str(pick(r.url, r.link));
+      if (!url && str(r.token)) url = "/app/guardian-dns.mobileconfig?t=" + encodeURIComponent(str(r.token));
+      if (!url) throw new Error(str(r.message) || "No link came back. Try again in a moment.");
+      if (url.startsWith("/")) url = location.origin + url;
+      const exp = clockOf(r.expires || r.expires_at);
+      $("ios-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "On the iPhone, do this"),
+        el("ol", { class: "steps small" },
+          el("li", {}, "Open this link in Safari on the iPhone. If you're on another phone, send it across first."),
+          el("li", {}, "When Safari asks, tap Allow. It downloads a small settings file."),
+          el("li", {}, "Open Settings. Near the top it says Profile Downloaded: tap it, then Install, and enter the iPhone's passcode."),
+          el("li", {}, "Done. The iPhone now checks every website against the home PC, at home and away.")),
+        el("a", { class: "btn", style: "margin-top:10px", href: url }, "Open the link on this iPhone"),
+        navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "Protect your iPhone with our home Security Center: open this in Safari and install the profile. " + url }).catch(() => {}) }, "Send the link to the iPhone")
+          : el("div", { class: "gist", style: "user-select:all" }, url),
+        el("div", { class: "muted small", style: "margin-top:8px" }, "The link works once" + (exp ? ", until " + exp : "") + ". Tap the button again for a new one.")));
+    } catch (e) { toast(e.message); } finally { $("ios-go").disabled = false; }
+  });
+
+  // ---------------------------------------------------------------- downloads and new apps (#13, #11): keep or remove, then a day's watch
+  const VERDICT = { danger: ["bad", "Dangerous"], malicious: ["bad", "Dangerous"], caution: ["warn", "Doubtful"], suspicious: ["warn", "Doubtful"], unknown: ["warn", "Unknown"], safe: ["ok", "Looks safe"], clean: ["ok", "Looks safe"] };
+  async function loadDownloads() {
+    try {
+      const r = await api("/api/f/downloads");
+      const ds = listOf(r, "downloads").filter(x => x && typeof x === "object");
+      $("dl-list").replaceChildren(...(ds.length ? ds.slice(0, 20).map(downloadItem) : [el("li", { class: "muted" }, "Nothing has been downloaded or installed lately.")]));
+    } catch (e) { oops("dl-list", e); }
+  }
+  function downloadItem(d) {
+    const v = VERDICT[str(d.verdict).toLowerCase()] || (Number(d.score) >= 70 ? VERDICT.danger : Number(d.score) >= 40 ? VERDICT.caution : VERDICT.safe);
+    const isApp = str(d.kind) === "apk";
+    const findings = listOf(d, "findings").map(f => typeof f === "string" ? f : str(f.text || f.title || f.detail)).filter(Boolean);
+    const flagged = listOf(d, "flagged_hosts").map(String).filter(Boolean);
+    const decided = str(d.decision), final = str(d.final || d.final_decision);
+    const li = el("li", {},
+      el("div", { class: "row" }, el("div", { style: "flex:1 1 auto" }, el("span", { class: "light " + v[0] }), el("b", {}, str(d.name) || (isApp ? "An app" : "A file")),
+        el("div", { class: "muted small" }, [isApp ? "app" : "file", str(d.machine) ? "on " + str(d.machine) : "", d.ts ? stamp(d.ts) : ""].filter(Boolean).join(" · "))),
+        el("span", { class: "chip " + v[0] }, v[1])),
+      findings.length ? el("ul", { class: "small", style: "margin:6px 0 0; padding-left:20px" }, findings.slice(0, 4).map(f => el("li", {}, f))) : null,
+      str(d.advice) ? el("div", { class: "small", style: "margin-top:4px" }, str(d.advice)) : null);
+    if (!decided) {
+      li.append(el("div", { class: "row", style: "margin-top:8px" },
+        el("button", { class: "bad", onclick: () => decideDownload(d, "decision", "delete") }, isApp ? "Remove the app" : "Delete it"),
+        el("button", { class: "ghost", onclick: () => decideDownload(d, "decision", "keep") }, "Keep it")));
+    } else if (flagged.length && !final) {
+      li.append(el("div", { class: "verdict warn", style: "margin-top:8px" }, el("b", {}, "It's talking to somewhere it never mentioned"),
+        el("div", { class: "small" }, "Since you kept it, it has contacted: " + flagged.slice(0, 3).join(", ") + ". Keep it, or remove it?"),
+        el("div", { class: "row", style: "margin-top:8px" },
+          el("button", { class: "bad", onclick: () => decideDownload(d, "final", "uninstall") }, "Remove it"),
+          el("button", { class: "ghost", onclick: () => decideDownload(d, "final", "keep") }, "Keep it"))));
+    } else {
+      const wu = typeof d.watch_until === "number" ? d.watch_until : (d.watch_until ? Date.parse(d.watch_until) / 1000 : 0);
+      const watching = wu && wu > Date.now() / 1000;
+      li.append(el("div", { class: "muted small", style: "margin-top:4px" }, final ? (final === "keep" ? "Kept, after a day's watch." : "Removed.") : decided === "keep" ? (watching ? "Kept. Watching where it talks to for a day." : "Kept.") : "Removed."));
+    }
+    return li;
+  }
+  async function decideDownload(d, step, choice) {
+    if (choice !== "keep" && !confirm("Really remove " + (str(d.name) || "this") + "?")) return;
+    try { await api("/api/f/downloads/" + encodeURIComponent(d.id) + "/" + step, { method: "POST", body: { decision: choice } }); toast(choice === "keep" ? "Kept." : "It will be removed."); }
+    catch (e) { toast(e.message); }
+    loadDownloads();
+  }
+
+  // ---------------------------------------------------------------- what Guardian did and keeps (#32): the last 30 days, in numbers
+  const CAT_WORDS = { toll_smishing: "Fake toll texts", delivery_smishing: "Fake delivery texts", tech_support: "Fake tech support", gift_card: "Gift card demands",
+    account_takeover: "Requests for login codes", impersonation: "Impersonators", family_emergency: "'Family emergency' calls", job_scam: "Job scams", prize: "Fake prizes",
+    payment_scam: "Payment pressure", marketplace_scam: "Fake sellers", rental_scam: "Fake rentals", callback_scam: "One-ring calls", phishing: "Fake sign-in pages",
+    gaming_scams: "Gaming scam sites", tv_scams: "Fake TV activation sites", ads: "Ads and trackers", malware: "Malware sites", medical_identity: "Medical identity theft" };
+  const TR_TITLES = { blocked: "Blocked, by kind", blocked_by_category: "Blocked, by kind", holds: "Held sites your circle decided", holds_decided: "Held sites your circle decided",
+    alerts: "Serious alerts", checks: "Checks run, by kind", checks_by_kind: "Checks run, by kind", drills: "Practice drills",
+    stores: "What Guardian keeps, and for how long", retention: "What Guardian keeps, and for how long", keeps: "What Guardian keeps, and for how long" };
+  const TR_SKIP = new Set(["days", "period", "since", "from", "to", "household", "generated", "generated_at", "ts", "ok", "message", "device"]);
+  const words = k => { const w = str(k); return CAT_WORDS[w] || (w.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase())); };
+  const plain = v => typeof v === "boolean" ? (v ? "yes" : "no") : Array.isArray(v) ? String(v.length) : String(v);
+  function trBlock(title, v) {
+    if (v == null) return null;
+    const kids = [h2(title)];
+    if (typeof v !== "object") kids.push(el("div", { class: "kv" }, el("span", {}, title), el("b", {}, plain(v))));
+    else if (Array.isArray(v)) {
+      const rows = v.filter(x => x != null);
+      if (!rows.length) kids.push(el("p", { class: "muted small" }, "Nothing in this period."));
+      else kids.push(el("ul", { class: "list" }, rows.slice(0, 40).map(x => {
+        if (typeof x !== "object") return el("li", {}, String(x));
+        const name = words(pick(x.store, x.name, x.kind, x.category, x.what, x.id, x.title, ""));
+        const n = pick(x.count, x.n, x.total);
+        const keep = str(pick(x.retention, x.for, x.keeps_for, x.days != null ? x.days + " days" : null));
+        const about = str(pick(x.what !== name ? x.what : null, x.description, x.detail, x.text));
+        return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, name || "Item"), n != null ? el("span", { class: "chip" }, String(n)) : keep ? el("span", { class: "chip" }, keep) : null),
+          about ? el("div", { class: "muted small" }, about) : null, keep && n != null ? el("div", { class: "muted small" }, "Kept " + keep) : null);
+      })));
+    } else {
+      const ents = Object.entries(v).filter(([, x]) => x != null);
+      if (!ents.length) kids.push(el("p", { class: "muted small" }, "Nothing in this period."));
+      else {
+        const kv = el("div", { class: "kv" });
+        for (const [k, x] of ents) {
+          if (typeof x === "object" && !Array.isArray(x)) {
+            const about = str(pick(x.what, x.description, x.detail)), keep = str(pick(x.retention, x.for, x.days != null ? x.days + " days" : null));
+            kv.append(el("span", {}, words(k), about ? el("div", { class: "muted small" }, about) : null), el("b", {}, keep || plain(pick(x.count, x.n, x.total, ""))));
+          } else kv.append(el("span", {}, words(k)), el("b", {}, plain(x)));
+        }
+        kids.push(kv);
+      }
+    }
+    return el("div", {}, ...kids);
+  }
+  async function loadTransparency() {
+    const out = $("tr-out");
+    out.replaceChildren(el("p", { class: "muted small" }, "Adding it up…"));
+    let t;
+    try { t = await api("/api/f/transparency"); }
+    catch (e) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "The report isn't available yet"), el("div", { class: "small" }, e.message))); return; }
+    const order = ["blocked", "blocked_by_category", "holds", "holds_decided", "alerts", "checks", "checks_by_kind", "drills", "stores", "retention", "keeps"];
+    const seen = new Set(), blocks = [];
+    for (const k of order) if (t[k] != null && !seen.has(TR_TITLES[k])) { seen.add(TR_TITLES[k]); const b = trBlock(TR_TITLES[k], t[k]); if (b) blocks.push(b); }
+    for (const [k, x] of Object.entries(t)) if (!order.includes(k) && !TR_SKIP.has(k) && x != null && (typeof x !== "object" || Object.keys(x).length)) { const b = trBlock(words(k), x); if (b) blocks.push(b); }
+    out.replaceChildren(el("p", { class: "muted small", style: "margin-top:10px" }, "The last " + (num(t.days) || 30) + " days." + (str(t.message) ? " " + str(t.message) : "")),
+      ...(blocks.length ? blocks : [el("p", { class: "muted small" }, "Nothing to report yet.")]));
+  }
+  $("tr-go").addEventListener("click", loadTransparency);
+  $("home-transparency").addEventListener("click", () => {
+    show("more"); loadTransparency();
+    setTimeout(() => $("transparency-card").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  });
+
+  // ---------------------------------------------------------------- share target (#28): /app/share?text=…&url=… (or ?share=1)
+  // The phone's share sheet opens the app here; a posted share is forwarded by the server as query parameters.
+  // Whatever was shared lands in the Check box, and the address is tidied back to /app so a refresh won't repeat it.
+  let pendingShare = false;
+  function shareLanding() {
+    let u;
+    try { u = new URL(location.href); } catch (e) { return; }
+    const p = u.searchParams;
+    const isShare = /\/share\/?$/.test(u.pathname) || p.has("share");
+    const text = [p.get("title"), p.get("text"), p.get("url")].filter(Boolean).join("\n").trim();
+    if (!isShare && !text) return;
+    if (text) { $("check-text").value = text.slice(0, 4000); $("share-note").classList.remove("hidden"); pendingShare = true; }
+    try { history.replaceState(null, "", "/app"); } catch (e) {}
+  }
+
   // ---------------------------------------------------------------- start
   document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); } });
   setInterval(() => { if (!document.hidden && token && (view === "home" || view === "circle")) (view === "home" ? loadHome : loadCircle)(); }, 30000);
   if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => {});
-  loadNodes().then(() => show(token ? "home" : "link"));
+  shareLanding();
+  loadNodes().then(() => show(token ? (pendingShare ? "check" : "home") : "link"));
 })();
 </script>
 </body>

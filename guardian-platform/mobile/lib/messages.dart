@@ -86,21 +86,36 @@ class MessageStore extends ChangeNotifier {
   Future<void> remove(FlaggedMessage m) async { messages.remove(m); await _save(); }
   Future<void> clear() async { messages = []; await _save(); }
 
-  /// Wire notification taps and "Share to Security Center" (text or a picture). Returns what the app was launched with:
-  /// a flagged message id, shared text, the path of a shared image, or the child's purchase card.
-  static Future<({String? message, String? shared, String? sharedImage, bool kidCard})> bind({required void Function(String id) onMessage,
-      required void Function(String text) onShared, void Function(String path)? onSharedImage, VoidCallback? onKidCard}) async {
+  /// Wire notification taps and "Share to Security Center" (text, a picture or a voicemail recording). Returns what the
+  /// app was launched with: a flagged message id, shared text, the path of a shared image or audio file, the child's
+  /// card (with its kind: "purchase" or "pattern"), or an app-install verdict card (Part 3 #11).
+  static Future<({String? message, String? shared, String? sharedImage, String? sharedAudio, bool kidCard, String kidCardKind, Map<String, dynamic>? kidCardData, Map<String, dynamic>? installCard})> bind({
+      required void Function(String id) onMessage, required void Function(String text) onShared, void Function(String path)? onSharedImage,
+      void Function(String kind, Map<String, dynamic>? card)? onKidCard, void Function(String path)? onSharedAudio, void Function(Map<String, dynamic> card)? onInstallCard}) async {
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'message') onMessage(call.arguments as String);
       if (call.method == 'shared') onShared(call.arguments as String);
       if (call.method == 'sharedImage') onSharedImage?.call(call.arguments as String);
-      if (call.method == 'kidCard') onKidCard?.call();
+      if (call.method == 'sharedAudio') onSharedAudio?.call(call.arguments as String);
+      if (call.method == 'kidCard') {
+        final a = call.arguments;
+        if (a is Map) { onKidCard?.call((a['kind'] ?? 'purchase').toString(), _card(a['card'])); } else { onKidCard?.call((a ?? 'purchase').toString(), null); }
+      }
+      if (call.method == 'installCard') { final c = _card(call.arguments); if (c != null) onInstallCard?.call(c); }
       return null;
     });
     try {
       final r = (await _ch.invokeMethod<Map>('launch')) ?? {};
-      return (message: r['message'] as String?, shared: r['shared'] as String?, sharedImage: r['sharedImage'] as String?, kidCard: r['kidCard'] == true);
-    } catch (_) { return (message: null, shared: null, sharedImage: null, kidCard: false); }
+      return (message: r['message'] as String?, shared: r['shared'] as String?, sharedImage: r['sharedImage'] as String?, sharedAudio: r['sharedAudio'] as String?,
+          kidCard: r['kidCard'] == true, kidCardKind: (r['kidCardKind'] ?? 'purchase').toString(), kidCardData: _card(r['kidCardJson']), installCard: _card(r['installCard']));
+    } catch (_) { return (message: null, shared: null, sharedImage: null, sharedAudio: null, kidCard: false, kidCardKind: 'purchase', kidCardData: null, installCard: null); }
+  }
+
+  /// An install card arrives as a JSON string from Kotlin (or a map in tests).
+  static Map<String, dynamic>? _card(dynamic v) {
+    if (v == null) return null;
+    if (v is Map) return v.cast<String, dynamic>();
+    try { final j = jsonDecode(v.toString()); return j is Map ? j.cast<String, dynamic>() : null; } catch (_) { return null; }
   }
 }
 

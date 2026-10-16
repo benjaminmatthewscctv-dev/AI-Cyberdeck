@@ -34,7 +34,7 @@ SCREEN_SHARE = re.compile(r"(?i)(is sharing your screen|stop sharing|screen shar
 CALL_WINDOW = re.compile(r"(?i)(\bin call\b|\bon a call\b|call in progress|incoming call|ongoing call|"
                          r"\bphone link\b|zoom meeting|teams meeting|\bskype\b|whatsapp call|facetime|google voice)")
 
-EVENT_KINDS = ("remote_tool", "screen_share", "danger", "ended", "cleared", "user_started")
+EVENT_KINDS = ("remote_tool", "screen_share", "danger", "ended", "cleared", "user_started", "extension_risky")
 
 # Plain-words fallbacks when the server did not answer (or answered without a message).
 FALLBACK_MESSAGE = {
@@ -43,7 +43,11 @@ FALLBACK_MESSAGE = {
     "screen_share": "This computer's screen is being shared. If someone on the phone asked you to do this, "
                     "that is a scam.",
     "danger": "Someone may be controlling this computer while a bank or payment site is open. Stop now.",
+    "extension_risky": "A browser add-on with very broad powers was installed on this computer. If you did not "
+                       "add it on purpose, remove it from the browser's extensions page.",
 }
+# Overlays that are a warning, not a remote session: one button, no process to end, nothing posted.
+ACKNOWLEDGE_KINDS = {"clipboard_swap": "I understand. I will check before I pay."}
 
 
 # ---------------------------------------------------------------- reporting
@@ -242,6 +246,9 @@ class Overlay:
         self._post(state, "ended")
 
     def _user_started(self, state: dict) -> None:
+        if (state.get("kind") or "") in ACKNOWLEDGE_KINDS:
+            log.info("the person acknowledged the %s warning", state.get("kind"))
+            return
         log.info("the person says they started the remote session themselves")
         self._post(state, "user_started")
 
@@ -311,6 +318,13 @@ class Overlay:
             current["state"] = st
             body.config(text=st["message"])
             end_btn.config(text=end_label(st))
+            ack = ACKNOWLEDGE_KINDS.get(st.get("kind") or "")
+            if ack:
+                end_btn.pack_forget()
+                mine_btn.config(text=ack)
+            else:
+                end_btn.pack(side="left", padx=20, before=mine_btn)
+                mine_btn.config(text="I started this myself")
             root.lift()
 
         def on_end() -> None:

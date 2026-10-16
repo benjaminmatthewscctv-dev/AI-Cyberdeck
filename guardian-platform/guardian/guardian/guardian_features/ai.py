@@ -33,6 +33,40 @@ SYSTEM = (
 MAX_AI_DISCOUNT = 15  # how far the AI may pull a soft rule score down
 
 
+def _native_body(body: dict) -> dict:
+    """The same request for Ollama's own /api/chat: thinking off (qwen3.5 / gemma4 otherwise spend the whole budget
+    on hidden reasoning and answer with an empty message), JSON mode kept, image parts moved to `images`."""
+    msgs = []
+    for m in body["messages"]:
+        c = m.get("content")
+        if isinstance(c, list):
+            text = " ".join(p.get("text", "") for p in c if p.get("type") == "text")
+            images = [p["image_url"]["url"].split(",", 1)[1] for p in c
+                      if p.get("type") == "image_url" and "," in p.get("image_url", {}).get("url", "")]
+            msgs.append({"role": m["role"], "content": text, **({"images": images} if images else {})})
+        else:
+            msgs.append({"role": m["role"], "content": c})
+    out = {"model": body["model"], "stream": False, "think": False, "messages": msgs,
+           "options": {"temperature": body.get("temperature", 0.1), "num_predict": body.get("max_tokens", 300)}}
+    if (body.get("response_format") or {}).get("type") == "json_object":
+        out["format"] = "json"
+    return out
+
+
+async def _complete(c: "httpx.AsyncClient", url: str, body: dict, headers: dict) -> str:
+    """Text of the assistant message. Tries the OpenAI-style endpoint first (llama-server, Ollama, cloud);
+    an answer that is only hidden reasoning is asked again on Ollama's native endpoint with thinking off."""
+    r = await c.post(f"{url}/v1/chat/completions", json=body, headers=headers)
+    r.raise_for_status()
+    msg = r.json()["choices"][0]["message"]
+    text = (msg.get("content") or "").strip()
+    if text or not msg.get("reasoning"):
+        return text
+    r2 = await c.post(f"{url}/api/chat", json=_native_body(body), headers=headers)
+    r2.raise_for_status()
+    return ((r2.json().get("message") or {}).get("content") or "").strip()
+
+
 class AINode:
     def __init__(self, url: str | None = None, key: str | None = None, model: str | None = None,
                  timeout: float = 25.0):
@@ -94,9 +128,7 @@ class AINode:
         }
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as c:
-                r = await c.post(f"{self.url}/v1/chat/completions", json=body, headers=self._headers())
-            r.raise_for_status()
-            text = r.json()["choices"][0]["message"]["content"]
+                text = await _complete(c, self.url, body, self._headers())
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             self._mark_down()
             return None
@@ -128,9 +160,7 @@ class AINode:
         }
         try:
             async with httpx.AsyncClient(timeout=self.timeout * 3) as c:
-                r = await c.post(f"{self.url}/v1/chat/completions", json=body, headers=self._headers())
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"]
+                return await _complete(c, self.url, body, self._headers())
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             self._mark_down()
             return None
@@ -145,9 +175,7 @@ class AINode:
                              {"role": "user", "content": f"{instruction}\n\nFacts:\n{facts}"}]}
         try:
             async with httpx.AsyncClient(timeout=self.timeout * 2) as c:
-                r = await c.post(f"{self.url}/v1/chat/completions", json=body, headers=self._headers())
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"].strip()
+                return await _complete(c, self.url, body, self._headers())
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             self._mark_down()
             return None

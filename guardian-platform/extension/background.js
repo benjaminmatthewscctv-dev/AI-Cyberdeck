@@ -161,11 +161,19 @@ async function stopRemoteTool(item, name) {
     action: "block", domain: "" }) });
 }
 function baseName(s) { return (s || "").split(/[\\/]/).pop().split("?")[0].slice(0, 120).toLowerCase(); }
+// Where the bytes came from, as scheme + host only (never the path or query): the sentinel's download
+// guard adds it to the file's expected servers and the server shows it next to the verdict.
+function originOf(url) { try { const u = new URL(url || ""); return /^https?:$/.test(u.protocol) ? u.origin : ""; } catch (_) { return ""; } }
 async function inspectDownload(item, filename) {
   const { enabled } = await settings();
   if (!enabled) return;
   const name = baseName(filename || item.filename) || baseName(item.url);
-  if (name) agent({ kind: "download", name });
+  if (name) {
+    const ev = { kind: "download", name };
+    const origin = originOf(item.finalUrl || item.url) || originOf(item.referrer);
+    if (origin) ev.url = origin;
+    agent(ev);
+  }
   if (RC.test(name) || RC.test(baseName(item.url))) stopRemoteTool(item, name);
 }
 chrome.downloads.onCreated.addListener((item) => inspectDownload(item));
@@ -179,6 +187,48 @@ if (chrome.downloads.onDeterminingFilename) {
   });
 }
 
+// ---------------------------------------------------------------- installed extensions (weekly audit)
+// A browser add-on that can read every site, alter traffic, run code in tabs or talk to native programs
+// is as dangerous as a remote tool, and scam "support" installs them. Once a week (and on every new
+// install) the list goes to the local sentinel, which scores it with the same rules and reports only the
+// risky ones to the server. Benign extensions' names never leave the PC. Everything is guarded so a
+// browser without the `management` API is a no-op.
+const EVERY_SITE = /^(<all_urls>|\*:\/\/\*\/\*|https?:\/\/\*\/\*|file:\/\/\/\*)$/;
+export function scoreExtension(x) {
+  const perms = [...(x.permissions || []), ...(x.hostPermissions || [])];
+  const has = (p) => perms.includes(p);
+  let points = 0; const reasons = [];
+  if (perms.some((p) => EVERY_SITE.test(p))) { points += 2; reasons.push("can read and change every site you visit"); }
+  if (has("webRequest") || has("webRequestBlocking") || has("declarativeNetRequestWithHostAccess")) { points += 1; reasons.push("can watch or alter web traffic"); }
+  if (has("tabs") && has("scripting")) { points += 1; reasons.push("can run its own code in your open tabs"); }
+  if (has("nativeMessaging")) { points += 2; reasons.push("can talk to programs installed on this computer"); }
+  const sideloaded = x.installType === "development" || x.installType === "sideload";
+  if (sideloaded) { points += 3; reasons.push("was not installed from the browser's own store"); }
+  const risky = x.enabled !== false && ((sideloaded && reasons.length > 1) || points >= 4);
+  return { points, reasons, risky };
+}
+function extensionItem(x) {
+  return { id: x.id, name: String(x.name || "").slice(0, 80), perms: [...(x.permissions || []), ...(x.hostPermissions || [])].slice(0, 60),
+           installType: x.installType || "", enabled: x.enabled !== false };
+}
+async function auditExtensions(event) {
+  if (!chrome.management?.getAll) return;
+  let all;
+  try { all = await chrome.management.getAll(); } catch (_) { return; }
+  const items = all.filter((x) => x.type === "extension" && x.id !== chrome.runtime.id).map(extensionItem);
+  for (let i = 0; i < items.length; i += 12) agent({ kind: "extensions", items: items.slice(i, i + 12), event });   // stays under the feed's body limit
+}
+if (chrome.management?.onInstalled) {
+  chrome.management.onInstalled.addListener((x) => {
+    if (x.type !== "extension" || x.id === chrome.runtime.id) return;
+    if (scoreExtension(x).risky) agent({ kind: "extensions", items: [extensionItem(x)], event: "installed" });
+  });
+}
+
 chrome.alarms.create("policy", { periodInMinutes: 15 });
-chrome.alarms.onAlarm.addListener((a) => a.name === "policy" && refreshPolicy());
-chrome.runtime.onInstalled.addListener(() => refreshPolicy());
+chrome.alarms.create("extensions", { periodInMinutes: 7 * 24 * 60 });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "policy") refreshPolicy();
+  if (a.name === "extensions") auditExtensions("audit");
+});
+chrome.runtime.onInstalled.addListener(() => { refreshPolicy(); auditExtensions("audit"); });

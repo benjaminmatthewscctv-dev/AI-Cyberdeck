@@ -16,12 +16,18 @@ import java.net.URL
 
 /**
  * Plain-words local notifications for the phone-side watchers (accessibility grants, SIM changes, a child's
- * purchase), and one POST helper that reaches the person's own node with the phone's link code, the way
- * NodeCheck does for links. Both nodes are tried, like api.dart does.
+ * purchase, a money event, a new app, a crypto ATM), and the GET/POST helpers that reach the person's own node
+ * with the phone's link code, the way NodeCheck does for links. Both nodes are tried, like api.dart does.
  */
 object PhoneAlerts {
     private const val CHANNEL = "phone_safety"
     const val EXTRA_KID_CARD = "kid_card"
+    /** "purchase" (default) or "pattern" (Part 3 #25): which calm card the child sees. */
+    const val EXTRA_KID_CARD_KIND = "kid_card_kind"
+    /** The node's own card {title, lines} for a pattern hit, so the child sees exactly what it said. */
+    const val EXTRA_KID_CARD_JSON = "kid_card_json"
+    /** Part 3 #11: the JSON of an app-install verdict card to show. */
+    const val EXTRA_INSTALL_CARD = "install_card"
 
     /** The label the node shows for this phone in computer events. */
     fun phoneLabel(): String {
@@ -30,7 +36,8 @@ object PhoneAlerts {
         return if (m.startsWith(maker, true) || maker.isEmpty()) m else "$maker $m"
     }
 
-    fun notify(ctx: Context, id: Int, title: String, text: String, openKidCard: Boolean = false) {
+    fun notify(ctx: Context, id: Int, title: String, text: String, openKidCard: Boolean = false, kidCardKind: String = "purchase",
+               extras: Map<String, String> = emptyMap()) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -40,7 +47,8 @@ object PhoneAlerts {
             })
         }
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (openKidCard) open.putExtra(EXTRA_KID_CARD, true)
+        if (openKidCard) { open.putExtra(EXTRA_KID_CARD, true); open.putExtra(EXTRA_KID_CARD_KIND, kidCardKind) }
+        for ((k, v) in extras) open.putExtra(k, v)
         val pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -48,8 +56,8 @@ object PhoneAlerts {
             .setAutoCancel(true).setContentIntent(pi).build())
     }
 
-    /** POST [body] to [path] on the person's node(s). Null when the phone is not linked or nothing answered. */
-    fun post(ctx: Context, path: String, body: JSONObject): JSONObject? {
+    /** The phone's link token and node addresses from shared_preferences, or null when not linked. */
+    private fun link(ctx: Context): Pair<String, List<String>>? {
         val p = ctx.getSharedPreferences("FlutterSharedPreferences", 0)
         val token = p.getString("flutter.token", null)?.takeIf { it.isNotEmpty() } ?: return null
         val servers = LinkedHashSet<String>()
@@ -59,18 +67,50 @@ object PhoneAlerts {
             if (i >= 0) try { val a = org.json.JSONArray(raw.substring(i)); for (k in 0 until a.length()) servers.add(a.getString(k).trimEnd('/')) } catch (_: Exception) {}
         }
         p.getString("flutter.server", null)?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { servers.add(it) }
+        if (servers.isEmpty()) return null
+        return Pair(token, servers.toList())
+    }
+
+    /** POST [body] to [path] on the person's node(s). Null when the phone is not linked or nothing answered. */
+    fun post(ctx: Context, path: String, body: JSONObject): JSONObject? = send(ctx, "POST", path, body)
+
+    /** GET [path] from the person's node(s). Null when the phone is not linked or nothing answered. */
+    fun get(ctx: Context, path: String): JSONObject? = send(ctx, "GET", path, null)
+
+    private fun send(ctx: Context, method: String, path: String, body: JSONObject?): JSONObject? {
+        val (token, servers) = link(ctx) ?: return null
         for (base in servers) {
             val c = try { URL("$base$path").openConnection() as HttpURLConnection } catch (_: Exception) { continue }
             try {
-                c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 8000; c.doOutput = true
+                c.requestMethod = method; c.connectTimeout = 4000; c.readTimeout = 8000
                 c.setRequestProperty("content-type", "application/json"); c.setRequestProperty("authorization", "Bearer $token")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
                 val code = c.responseCode
                 if (code in 502..504) continue                      // the proxy is up but the node is not: try the other one
                 if (code != 200) return null
-                return JSONObject(c.inputStream.bufferedReader().readText())
+                val text = c.inputStream.bufferedReader().readText()
+                return if (text.trim().startsWith("{")) JSONObject(text) else JSONObject().put("value", text)
             } catch (_: Exception) { continue } finally { c.disconnect() }
         }
         return null
+    }
+}
+
+/** Is a phone or internet call going on right now? AudioManager needs no permission; telephony is used when allowed. */
+object CallActive {
+    fun now(ctx: Context): Boolean {
+        try {
+            val am = ctx.getSystemService(android.media.AudioManager::class.java)
+            if (am != null && (am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION)) return true
+        } catch (_: Exception) { }
+        try {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+                @Suppress("DEPRECATION")
+                val state = if (Build.VERSION.SDK_INT >= 31) tm?.callStateForSubscription else tm?.callState
+                if (state != null && state != android.telephony.TelephonyManager.CALL_STATE_IDLE) return true
+            }
+        } catch (_: Exception) { }
+        return false
     }
 }

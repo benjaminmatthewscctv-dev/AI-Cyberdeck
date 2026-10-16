@@ -7,13 +7,16 @@ Sources
     windows     foreground/all window titles (Windows via pygetwindow; else the process list only)
     network     per-process established connections (remote tool with an outbound session = live remote control)
     nav feed    the browser extension POSTs {kind, url, title, query} to 127.0.0.1:<port>/event
-    clipboard   only a *classification* of the clipboard (crypto address / long number), never the text
+    clipboard   only a *classification* of the clipboard (crypto address / long number), never the text;
+                #15: a hash + the first/last 4 characters, so a swapped payment address can be caught
+                (same class, different value within 2 s) and shown without ever keeping the value
 
 Everything here produces event dicts in the attackshape vocabulary. No pixels, no page content,
 no keystrokes.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -208,13 +211,16 @@ def window_rect(title_substring: str, pid: int | None = None) -> tuple[int, int,
 
 
 # ---------------------------------------------------------------- clipboard
-def clipboard_class() -> str | None:
-    """'crypto' | 'number' | None. The clipboard text itself is never stored or sent."""
+def _clipboard_text() -> str:
     try:
         import pyperclip
-        t = (pyperclip.paste() or "").strip()
+        return (pyperclip.paste() or "").strip()
     except Exception:
-        return None
+        return ""
+
+
+def classify_clipboard(text: str) -> str | None:
+    t = (text or "").strip()
     if not t or len(t) > 120:
         return None
     if _CRYPTO.match(t):
@@ -222,6 +228,59 @@ def clipboard_class() -> str | None:
     if _LONGNUM.match(t):
         return "number"
     return None
+
+
+def clipboard_class() -> str | None:
+    """'crypto' | 'number' | None. The clipboard text itself is never stored or sent."""
+    return classify_clipboard(_clipboard_text())
+
+
+def fingerprint(text: str) -> dict | None:
+    """{class, hash, head, tail} for a crypto address / account number on the clipboard, None for
+    anything else. `hash` is sha256 of the value, `head`/`tail` its first and last 4 characters: enough
+    for the person to recognise it, never enough to reconstruct it."""
+    t = (text or "").strip()
+    c = classify_clipboard(t)
+    if not c:
+        return None
+    return {"class": c, "hash": hashlib.sha256(t.encode("utf-8", "replace")).hexdigest(), "head": t[:4], "tail": t[-4:]}
+
+
+def clipboard_fingerprint() -> dict | None:
+    return fingerprint(_clipboard_text())
+
+
+class SwapDetector:
+    """#15: clipboard-swapper malware replaces a copied payment address with its own a moment after the
+    copy. There is no paste hook, so the rule is: the clipboard changed twice within `window_s` to a
+    *different* value of the *same* class (crypto -> other crypto, account number -> other number).
+    observe() takes a fingerprint (or None) and returns a 'clipboard_swap' event when that happens."""
+
+    def __init__(self, window_s: float = 2.0):
+        self.window_s = window_s
+        self.last: dict | None = None
+        self.last_t = 0.0
+
+    def observe(self, fp: dict | None, now: float | None = None) -> dict | None:
+        now = now or time.time()
+        if not fp:
+            return None
+        prev, prev_t = self.last, self.last_t
+        if prev and prev["hash"] == fp["hash"]:
+            return None                                   # same value still there: not a change
+        self.last, self.last_t = fp, now
+        if prev and prev["class"] == fp["class"] and now - prev_t <= self.window_s:
+            return {"t": now, "kind": "clipboard_swap", "class": fp["class"],
+                    "was": f"{prev['head']}…{prev['tail']}", "now": f"{fp['head']}…{fp['tail']}"}
+        return None
+
+
+def swap_message(ev: dict) -> str:
+    """The overlay's words for a clipboard swap. Only the first/last 4 characters of each value appear."""
+    what, plural = ("payment address", "payment addresses") if ev.get("class") == "crypto" else ("account number", "account numbers")
+    return (f"What you pasted is not what you copied. You copied the {what} {ev.get('was', '?')} but the clipboard "
+            f"now holds {ev.get('now', '?')}. A program on this computer may be swapping {plural}. "
+            "Do not send any money until someone you trust has looked at this computer.")
 
 
 # ---------------------------------------------------------------- extension feed
@@ -253,7 +312,7 @@ class NavFeed:
                     self.send_response(403); self.end_headers(); return
                 try:
                     n = int(self.headers.get("content-length", "0") or 0)
-                    if n < 0 or n > 8192:
+                    if n < 0 or n > 32768:                       # an extension list (#14) is the biggest body
                         self.send_response(413); self.end_headers(); return
                     body = json.loads(self.rfile.read(n) or b"{}")
                     ev = feed.normalize(body) if isinstance(body, dict) else None
@@ -286,7 +345,22 @@ class NavFeed:
         if kind == "search":
             return {"t": t, "kind": "search", "query": redact(str(body.get("query", ""))).text[:200]}
         if kind == "download":
-            return {"t": t, "kind": "download", "name": str(body.get("name", ""))[:120]}
+            ev = {"t": t, "kind": "download", "name": str(body.get("name", ""))[:120]}
+            origin = str(body.get("url", "") or "").split("?")[0].split("#")[0]          # scheme + host only
+            m = re.match(r"^(https?)://([a-z0-9.-]+)", origin, re.I)
+            if m:
+                ev["origin"] = f"{m.group(1).lower()}://{m.group(2).lower()}"
+            return ev
+        if kind == "extensions":
+            # #14: the browser's installed extensions, scored by the sentinel; names of benign ones never leave the PC
+            items = []
+            for it in (body.get("items") or [])[:60]:
+                if not isinstance(it, dict):
+                    continue
+                items.append({"id": str(it.get("id", ""))[:64], "name": str(it.get("name", ""))[:80],
+                              "perms": [str(p)[:80] for p in (it.get("perms") or [])[:60]],
+                              "installType": str(it.get("installType", ""))[:20], "enabled": bool(it.get("enabled", True))})
+            return {"t": t, "kind": "extensions", "items": items, "event": "installed" if body.get("event") == "installed" else "audit"}
         if kind == "field_focus":
             f = str(body.get("field", ""))
             return {"t": t, "kind": "field_focus", "field": f if f in ("password", "account", "card", "ssn", "otp", "routing") else "other"}

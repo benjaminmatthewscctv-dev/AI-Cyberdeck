@@ -15,6 +15,11 @@ const _ids = {
   'carrier_account_pin': 'Put an account PIN on your mobile carrier account',
   'email_recovery': 'Check who the recovery email and phone on your main email account are',
   'breach_password_changed': 'Change the password on any account that was in a breach',
+  // Part 3 #6/#12: passkeys and the lost-phone items. The node sends the text; these are the fallbacks.
+  'passkeys_top3': 'Move your most important accounts to a passkey or an authenticator app',
+  'find_my_device': 'Turn on Find My Device so a lost phone can be found, locked or wiped',
+  'screen_lock': 'Use a screen lock (PIN, fingerprint or face) so a lost phone is a brick to a thief',
+  'sim_pin': 'Set a SIM PIN so your number cannot be moved to another phone by taking the card out',
 };
 
 class AccountHealthCard extends StatefulWidget {
@@ -106,6 +111,13 @@ class _AccountChecklistScreenState extends State<AccountChecklistScreen> {
             onChanged: (v) => _tick(c['id'].toString(), v == true)),
         ])),
         const SizedBox(height: 14),
+        if (list.any((c) => const {'find_my_device', 'screen_lock', 'sim_pin'}.contains(c['id'].toString())))
+          Padding(padding: const EdgeInsets.only(bottom: 14), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('If you lose this phone', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('With a screen lock, Find My Device and a SIM PIN in place, a lost phone can be found or wiped from any computer and its number cannot be moved. '
+                'Tick those three off above and a lost phone is an inconvenience, not an emergency.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ]))),
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('If your phone suddenly loses service', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),

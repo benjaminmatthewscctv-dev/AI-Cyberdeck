@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'caller_id.dart';
+import 'drills.dart';
 import 'kids.dart';
 import 'messages.dart';
 import 'phone_guard.dart';
@@ -9,6 +10,7 @@ import 'protect_screen.dart';
 import 'scan.dart';
 import 'testing_phase.dart';
 import 'theme.dart';
+import 'transparency.dart';
 import 'updater.dart';
 
 /// Settings: link or join, protection setup, updates, privacy.
@@ -16,8 +18,10 @@ class SettingsTab extends StatefulWidget {
   final Api api; final CallerId callerId; final MessageStore messages; final VoidCallback onOpenMessages, onOpenCorrections; final VoidCallback onSaved; final Updater updater; final Future<void> Function() onCheck;
   /// A protection toggle changed (SIM alerts, child mode, call screening): the node is told what is on now.
   final VoidCallback? onFlagsChanged;
+  /// This phone belongs to a caregiver (Part 3 #23): the safety tools hide what a caregiver may not do.
+  final bool caregiver;
   const SettingsTab({super.key, required this.api, required this.callerId, required this.messages, required this.onOpenMessages, required this.onOpenCorrections, required this.onSaved, required this.updater, required this.onCheck,
-      this.onFlagsChanged});
+      this.onFlagsChanged, this.caregiver = false});
   @override
   State<SettingsTab> createState() => SettingsTabState();
 }
@@ -153,14 +157,24 @@ class SettingsTabState extends State<SettingsTab> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showDialog(context: context, builder: (_) => _DnsDialog(server: api.server, token: api.token))),
         ListTile(leading: const Icon(Icons.verified_user_outlined), title: const Text('Safety tools', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Before you pay, the family safe word, "I got scammed" steps, letters and payees, computers and home devices'),
+            subtitle: const Text('Before you pay, the family safe word, "I got scammed" steps, letters and payees, money, accounts, computers and home devices'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectScreen(api: api)))),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProtectScreen(api: api, caregiver: widget.caregiver)))),
         _SimToggle(onChanged: widget.onFlagsChanged),
+        _AtmToggle(onChanged: widget.onFlagsChanged),                       // Part 3 #3
+        _InstallGuardToggle(onChanged: widget.onFlagsChanged),              // Part 3 #11
+        DrillConsentTile(api: api),                                         // Part 3 #27
       ])),
 
       const SectionHeader("Child's phone"),
       ChildPhonePanel(api: api, onChanged: widget.onFlagsChanged),
+
+      const SectionHeader('What Guardian keeps'),
+      Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.fact_check_outlined),
+          title: const Text('What Guardian did and keeps', style: TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: const Text('The last 30 days in numbers, and exactly what is stored and for how long'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TransparencyScreen(api: api))))),
 
       const SectionHeader('Help it improve'),
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.rate_review_outlined),
@@ -221,6 +235,58 @@ class _SimToggleState extends State<_SimToggle> {
     title: const Text('SIM swap alerts', style: TextStyle(fontWeight: FontWeight.w600)),
     subtitle: Text(on ? "Warns you and your circle if this phone's SIM changes or it loses service for no reason"
         : 'Watch for a thief moving your number to another phone (needs the phone-state permission)'));
+}
+
+/// Part 3 #3: "Warn me near crypto ATMs". Coarse location, looked at only while a call is active, compared on the
+/// phone with the node's list of machines (and a bundled starter list for Huntsville/Madison, AL).
+class _AtmToggle extends StatefulWidget {
+  final VoidCallback? onChanged;
+  const _AtmToggle({this.onChanged});
+  @override
+  State<_AtmToggle> createState() => _AtmToggleState();
+}
+
+class _AtmToggleState extends State<_AtmToggle> {
+  bool on = false, busy = false;
+  @override
+  void initState() {
+    super.initState();
+    PhoneGuard.atmStatus().then((s) { if (mounted) setState(() => on = s.on && s.permitted); });
+  }
+  Future<void> _set(bool v) async {
+    setState(() => busy = true);
+    final r = await PhoneGuard.setAtmWatch(v);
+    final s = await PhoneGuard.atmStatus();
+    if (mounted) setState(() { on = r && s.on && s.permitted; busy = false; });
+    widget.onChanged?.call();
+  }
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    secondary: const Icon(Icons.currency_bitcoin), value: on, onChanged: busy ? null : _set,
+    title: const Text('Warn me near crypto ATMs', style: TextStyle(fontWeight: FontWeight.w600)),
+    subtitle: Text(on ? 'If you are standing at a Bitcoin machine during a phone call, this phone warns you and pauses payments for a day'
+        : 'Scammers send people to Bitcoin machines mid-call. Checks your rough location only while a call is active (needs the location permission)'));
+}
+
+/// Part 3 #11: the app-install guard. On by default; the switch is here so it can be turned off.
+class _InstallGuardToggle extends StatefulWidget {
+  final VoidCallback? onChanged;
+  const _InstallGuardToggle({this.onChanged});
+  @override
+  State<_InstallGuardToggle> createState() => _InstallGuardToggleState();
+}
+
+class _InstallGuardToggleState extends State<_InstallGuardToggle> {
+  bool on = true;
+  @override
+  void initState() { super.initState(); PhoneGuard.installGuardOn().then((v) { if (mounted) setState(() => on = v); }); }
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    secondary: const Icon(Icons.install_mobile_outlined), value: on,
+    onChanged: (v) async { await PhoneGuard.setInstallGuard(v); if (mounted) setState(() => on = v); widget.onChanged?.call(); },
+    title: const Text('Check new apps', style: TextStyle(fontWeight: FontWeight.w600)),
+    subtitle: Text(on ? 'When an app is installed, its powers and where it came from are checked, and you get a keep-or-delete card'
+        : 'Off. Newly installed apps are not looked at'));
 }
 
 class _DnsDialog extends StatelessWidget {

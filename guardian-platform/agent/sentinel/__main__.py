@@ -6,6 +6,7 @@
     python -m sentinel mode enforce|shadow
     python -m sentinel test-session                                         feed a synthetic scam and show what would be sent
     python -m sentinel test-overlay                                         show the remote-access interrupt screen (no server)
+    python -m sentinel test-download <file>                                 analyse a copy of a file + show the Keep/Delete window (no server)
 
 Runs as the logged-in user (no admin needed). Windows: put a shortcut to `pythonw -m sentinel run`
 in shell:startup, or register a scheduled task at logon. Everything lives in ~/.guardian-agent/.
@@ -22,7 +23,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import capture, collector, interrupt
+from . import capture, collector, downloads, extensions, interrupt
 from .baseline import Baseline
 from .config import HOME, Config
 from .rules import REMOTE_TOOLS, RuleState
@@ -59,9 +60,23 @@ class Agent:
         self._titles: list[dict] = []                   # last window-title poll, for the call_active hint
         self._seen_titles: set[str] = set()
         self._last_titles = 0.0
+        # #13 download guard, #14 extension audit, #15 clipboard swap
+        self.downloads = downloads.DownloadGuard(self.submitter, self.machine, home=HOME, dry_run=dry_run)
+        self.extensions = extensions.ExtensionAudit(HOME / "extensions_reported.json", self.report)
+        self.swaps = collector.SwapDetector()
 
     # ---------------------------------------------------------------- core
     def handle(self, ev: dict) -> None:
+        kind = ev.get("kind")
+        if kind == "extensions":                       # #14: scored and reported, never part of a session
+            self.extensions.handle(ev)
+            return
+        if kind == "download":
+            self.downloads.note_download(ev)
+        elif kind == "nav":
+            self.downloads.note_nav(ev.get("domain", ""))
+        elif kind == "process":
+            self.downloads.note_process(ev)
         events, trigger = self.rules.evaluate(ev)
         for a in self.baseline.observe(events[0] if events else ev):
             e2, t2 = self.rules.evaluate(a)
@@ -95,6 +110,9 @@ class Agent:
                 if e.get("kind") in ("search", "nav", "download", "process", "field_focus", "window"):
                     self.recent.append(e)
         self.area4(ev, events, trigger, now, was_danger)
+        if kind == "clipboard_swap":                   # #15: the warning itself; the values stay on this PC
+            how = self.overlay.show(collector.swap_message(ev), {}, [], post=None, kind="clipboard_swap")
+            log.warning("clipboard swap (%s) %s", ev.get("class"), how)
 
     # ---------------------------------------------------------------- area 4: remote-access interrupt
     def area4(self, ev: dict, events: list[dict], trigger: str | None, now: float, was_danger: bool) -> None:
@@ -200,8 +218,13 @@ class Agent:
                     self.session.add({"t": now, "kind": "remote_session", "state": "end", "tool": self.rules.remote_pids.get(pid, {}).get("name", "")})
         while not self.inbox.empty():
             self.handle(self.inbox.get_nowait())
+        self.downloads.tick(now)
+        fp = collector.clipboard_fingerprint()         # a class + hash, never the text
+        swap = self.swaps.observe(fp, now)
+        if swap:
+            self.handle(swap)
         if self.session:
-            c = collector.clipboard_class()
+            c = fp["class"] if fp else None
             if c and c != self._last_clip:
                 self.handle({"t": now, "kind": "clipboard", "kind2": c})
             self._last_clip = c
@@ -326,6 +349,29 @@ def cmd_test_overlay(a):
     print(f"closed. the sentinel would have posted: {posted or ['nothing']}")
 
 
+def cmd_test_download(a):
+    """Analyse a COPY of a file exactly as a real download would be (quarantine, filescan, the results
+    window) and print what would have been posted. The original file is not touched; nothing is sent."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    win = downloads.DecisionWindow()
+    guard = downloads.dry_run(Path(a.path), machine=socket.gethostname(), window=win)
+    scan = next(iter(guard.scans.values()))
+    an = scan.analysis
+    print(json.dumps({"file": scan.src.name, "verdict": an.get("verdict"), "score": an.get("score"), "kind": an.get("kind"),
+                      "sha256": an.get("sha256"), "findings": downloads.plain_findings(an, limit=10),
+                      "expected_hosts": (an.get("expected_hosts") or [])[:20], "quarantined_at": str(scan.qpath),
+                      "would_post": [{"path": p, "body_keys": sorted(b)} for p, b in guard.posted]}, indent=2))
+    if not win.available:
+        print("tkinter is not available in this Python; the window was logged instead. The copy stays in quarantine.")
+        return
+    print("the results window is open: press Keep or Delete")
+    win.wait()
+    time.sleep(1.0)                                            # the button's work runs on a short thread
+    print(f"decision: {scan.decision or 'none'}; would have posted: "
+          + json.dumps([{"path": p, "body": (b if 'decision' in b else '<analysis>')} for p, b in guard.posted]))
+    print(f"scratch copy folder: {guard.folder} (safe to delete)")
+
+
 def cmd_mode(a):
     cfg = Config.load()
     cfg.mode = a.mode
@@ -374,6 +420,8 @@ def main(argv=None):
     p = sub.add_parser("test-overlay", help="show the remote-access interrupt screen with sample words (no server)")
     p.add_argument("--contact", default="Sam"); p.add_argument("--phone", default="256-555-0142"); p.set_defaults(fn=cmd_test_overlay)
     sub.add_parser("hook", help="print the browser-extension hook secret").set_defaults(fn=cmd_hook)
+    p = sub.add_parser("test-download", help="analyse a copy of a file and show the Keep/Delete window (no server)")
+    p.add_argument("path"); p.set_defaults(fn=cmd_test_download)
     a = ap.parse_args(argv)
     a.fn(a)
 

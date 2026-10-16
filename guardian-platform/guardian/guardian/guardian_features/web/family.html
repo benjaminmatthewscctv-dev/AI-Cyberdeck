@@ -65,6 +65,10 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 .matrix-wrap{overflow-x:auto}
 .counts{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem} .counts span{display:block} .counts b{font-size:1.5rem;display:block;line-height:1.1}
 .counts .v b{color:var(--safe)} .counts .c b{color:var(--warn)}
+/* Part 3 summaries */
+.nums{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.3rem} .nums span{display:block} .nums b{font-size:1.5rem;display:block;line-height:1.1}
+.kvs{display:grid;grid-template-columns:1fr auto;gap:.25rem .8rem;margin:.4rem 0 0;font-size:.95rem} .kvs b{text-align:right}
+.panel h3{font-size:1.05rem;margin:1rem 0 .2rem}
 @media (max-width:520px){h1{font-size:1.85rem}.state{font-size:1.6rem}}
 </style>
 </head>
@@ -105,6 +109,24 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 
   <h2>Home devices</h2>
   <div class="panel" id="devices"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Router</h2>
+  <div class="panel" id="netaudit"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Money</h2>
+  <div class="panel" id="moneywatch"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Mailbox watch</h2>
+  <div class="panel" id="mailbox"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>People</h2>
+  <div class="panel" id="people-sum"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Downloads and new apps</h2>
+  <div class="panel" id="downloads"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>What Guardian did and keeps</h2>
+  <div class="panel" id="transparency"><p class="empty" style="margin:0">Loading…</p></div>
 
   <h2>Unusual activity</h2>
   <div class="panel" id="unusual"><p class="empty">Loading…</p></div>
@@ -280,6 +302,103 @@ async function renderAssurance(f) {
   renderCourts(c, ledger);
 }
 
+// ---- Part 3 summaries (moneywatch, mailbox, people, downloads, netaudit). Each key is optional and its exact shape may
+// still be settling, so the renderer is generic: numbers become tiles, booleans a line, lists a short list, nothing names
+// a person, a site or an amount.
+const P3_LABELS = {
+  moneywatch: {events_week:"money alerts this week", escalations_week:"sent to the circle", authorised:"people allowed near the money"},
+  mailbox: {events_week:"reset or sign-in mails this week", clusters_week:"bursts that looked like a takeover", connected:"mailbox connected", configured:"set up on the home PC"},
+  people: {watch_terms:"names watched", watching:"names watched", hits_week:"look-alike posts found", drills:"practice drills", drills_quarter:"practice drills this quarter",
+    drills_week:"practice drills this week", consented:"members who said yes to practising", caregivers:"caregivers", caregiver_actions_week:"caregiver actions this week"},
+  downloads: {quarantined:"waiting for a decision", watching:"kept, being watched for a day", flagged:"talking to somewhere unexpected"},
+  netaudit: {configured:"router connected", ok:"settings right", passing:"settings right", failing:"settings to change", issues:"settings to change"},
+};
+const NET_WORDS = {guest_isolation_on:"Guests and gadgets kept apart from your computers", upnp_off:"UPnP switched off", wan_admin_off:"No router admin from the internet",
+  firmware_current:"Router software up to date", no_iot_port_forwards:"No gadgets opened up to the internet"};
+const humanKey = k => String(k).replace(/_/g, " ");
+const plainVal = v => typeof v === "boolean" ? (v ? "yes" : "no") : String(v);
+function summaryHtml(d, labels) {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return "";
+  labels = labels || {};
+  const nums = Object.entries(d).filter(([, v]) => typeof v === "number" && isFinite(v));
+  const flags = Object.entries(d).filter(([, v]) => typeof v === "boolean");
+  const lists = Object.entries(d).filter(([, v]) => Array.isArray(v) && v.length);
+  const notes = Object.entries(d).filter(([k, v]) => typeof v === "string" && v && /^(how|message|note|status|next_action)$/.test(k));
+  const subs = Object.entries(d).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v));
+  let h = "";
+  if (nums.length) h += `<div class="nums">` + nums.map(([k, v]) => `<span><b>${v}</b>${esc(labels[k] || humanKey(k))}</span>`).join("") + `</div>`;
+  if (flags.length) h += `<p class="small" style="margin:.5rem 0 0">` + flags.map(([k, v]) => `${esc(labels[k] || humanKey(k))}: <b>${plainVal(v)}</b>`).join(" · ") + `</p>`;
+  for (const [k, v] of lists) {
+    h += `<p class="small" style="margin:.6rem 0 0"><b>${esc(labels[k] || humanKey(k))}</b></p><ul class="plain">` + v.slice(0, 8).map(x => {
+      if (!x || typeof x !== "object") return `<li>${esc(x)}</li>`;
+      const name = NET_WORDS[x.id] || x.text || x.title || x.name || x.label || humanKey(x.id || x.kind || x.category || "item");
+      const light = x.ok === true ? "ok" : x.ok === false ? "bad" : "";
+      const tail = x.ok === false && x.fix ? ` <span class="small">— ${esc(x.fix)}</span>` : (x.count != null || x.n != null) ? ` <b>${esc(x.count != null ? x.count : x.n)}</b>` : "";
+      return `<li>${light ? `<span class="light ${light}"></span>` : ""}${esc(name)}${tail}</li>`;
+    }).join("") + `</ul>`;
+  }
+  for (const [k, v] of subs) {
+    const ents = Object.entries(v).filter(([, x]) => typeof x === "number" || typeof x === "boolean" || typeof x === "string");
+    if (!ents.length) continue;
+    h += `<p class="small" style="margin:.6rem 0 0"><b>${esc(labels[k] || humanKey(k))}</b></p><div class="kvs">` + ents.slice(0, 12).map(([kk, x]) => `<span>${esc(labels[kk] || NET_WORDS[kk] || humanKey(kk))}</span><b>${esc(plainVal(x))}</b>`).join("") + `</div>`;
+  }
+  for (const [, v] of notes) h += `<p class="small" style="margin:.5rem 0 0">${esc(v)}</p>`;
+  return h;
+}
+function renderSummary(id, d, labels, empty) {
+  const box = document.getElementById(id);
+  if (!box) return;
+  if (d && typeof d === "object" && !Array.isArray(d) && d.router_checks && typeof d.router_checks === "object" && !Array.isArray(d.router_checks))
+    d = {...d, router_checks: Object.entries(d.router_checks).map(([k, v]) => ({id: k, ...(v && typeof v === "object" ? v : {ok: v === true})}))};
+  const h = summaryHtml(d, labels);
+  box.innerHTML = h || `<p class="empty" style="margin:0">${esc(empty)}</p>`;
+}
+function renderPart3(f) {
+  renderSummary("moneywatch", f.moneywatch, P3_LABELS.moneywatch, "No money alerts yet. They appear when a linked phone's bank or payment app mentions something unusual. Guardian never sees amounts, account numbers or names.");
+  renderSummary("mailbox", f.mailbox, P3_LABELS.mailbox, "No mailbox is being watched. Each person can connect theirs from the app under Protect → Accounts; only subject-line counts are kept.");
+  renderSummary("people-sum", f.people, P3_LABELS.people, "Nothing yet: no name watch, no practice drills, no caregiver in the circle.");
+  renderSummary("downloads", f.downloads, P3_LABELS.downloads, "Nothing downloaded or installed lately on a family computer or phone.");
+  renderSummary("netaudit", f.netaudit, P3_LABELS.netaudit, "The router isn't connected. Router checks work with a UniFi router; connect it in the Security Center settings.");
+}
+// ---- what Guardian did and keeps (#32): the last 30 days, in numbers; its own endpoint
+const TR_TITLES = {blocked:"Blocked, by kind", blocked_by_category:"Blocked, by kind", holds:"Held sites the circle decided", holds_decided:"Held sites the circle decided",
+  alerts:"Serious alerts", checks:"Checks run, by kind", checks_by_kind:"Checks run, by kind", drills:"Practice drills",
+  stores:"What Guardian keeps, and for how long", retention:"What Guardian keeps, and for how long", keeps:"What Guardian keeps, and for how long"};
+const TR_SKIP = new Set(["days","period","since","from","to","household","generated","generated_at","ts","ok","message","device"]);
+async function renderTransparency() {
+  const box = document.getElementById("transparency");
+  let t;
+  try { t = await api("/api/f/transparency"); } catch (e) { box.innerHTML = `<p class="empty" style="margin:0">Not available yet. ${esc(e.message)}</p>`; return; }
+  const seen = new Set(); let h = `<p class="small" style="margin-top:0">The last ${Number(t.days) || 30} days. Counts and kinds only.${t.message ? " " + esc(t.message) : ""}</p>`;
+  for (const [k, v] of Object.entries(t)) {
+    if (TR_SKIP.has(k) || v == null) continue;
+    const title = TR_TITLES[k] || humanKey(k).replace(/^\w/, c => c.toUpperCase());
+    if (seen.has(title)) continue; seen.add(title);
+    let body = "";
+    if (typeof v !== "object") body = `<div class="kvs"><span>${esc(title)}</span><b>${esc(plainVal(v))}</b></div>`;
+    else if (Array.isArray(v)) body = v.length ? `<ul class="plain">` + v.slice(0, 40).map(x => {
+      if (!x || typeof x !== "object") return `<li>${esc(x)}</li>`;
+      const name = x.store || x.name || x.kind || x.category || x.what || x.id || x.title || "item";
+      const keep = x.retention || x.for || x.keeps_for || (x.days != null ? x.days + " days" : "");
+      const n = x.count != null ? x.count : x.n != null ? x.n : x.total;
+      const about = [x.what !== name ? x.what : "", x.description, x.detail, x.text].filter(Boolean)[0] || "";
+      return `<li><b>${esc(LABEL[name] || humanKey(name))}</b>${n != null ? ` · ${esc(n)}` : ""}${keep ? ` · kept ${esc(keep)}` : ""}${about ? `<br><span class="small">${esc(about)}</span>` : ""}</li>`;
+    }).join("") + `</ul>` : `<p class="small">Nothing in this period.</p>`;
+    else {
+      const ents = Object.entries(v).filter(([, x]) => x != null);
+      body = ents.length ? `<div class="kvs">` + ents.map(([kk, x]) => {
+        if (x && typeof x === "object" && !Array.isArray(x)) {
+          const keep = x.retention || x.for || (x.days != null ? x.days + " days" : ""), about = x.what || x.description || x.detail || "";
+          return `<span>${esc(LABEL[kk] || humanKey(kk))}${about ? `<br><span class="small">${esc(about)}</span>` : ""}</span><b>${esc(keep || (x.count != null ? x.count : x.n != null ? x.n : x.total != null ? x.total : ""))}</b>`;
+        }
+        return `<span>${esc(LABEL[kk] || humanKey(kk))}</span><b>${esc(Array.isArray(x) ? x.length : plainVal(x))}</b>`;
+      }).join("") + `</div>` : `<p class="small">Nothing in this period.</p>`;
+    }
+    h += `<h3>${esc(title)}</h3>` + body;
+  }
+  box.innerHTML = h;
+}
+
 async function load() {
   try {
     const f = await api("/api/f/family");
@@ -312,6 +431,8 @@ async function load() {
       ? "A safe word is set. Saving a new one replaces it." : "No safe word yet. Set one so callers can prove they're family.";
     renderComputers(f); renderDevices(f); renderSeason(f);
     renderAssurance(f);
+    renderPart3(f);
+    renderTransparency();
 
     const a = await api("/api/f/anomalies");
     const u = document.getElementById("unusual");
@@ -322,6 +443,8 @@ async function load() {
   } catch (e) {
     document.getElementById("people").innerHTML = `<p>${esc(e.message)}</p>`;
     renderAssurance(null);                                             // the certificate has its own endpoint
+    renderPart3({});
+    renderTransparency();
   }
   try {
     const s = await api("/api/f/ai/status");

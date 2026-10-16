@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
     <!-- "lost service while on Wi-Fi" needs to know whether Wi-Fi is up -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Part 3 #3 "Warn me near crypto ATMs" (CryptoAtm.kt): rough location, read only while a call is active; asked for at runtime from Settings only -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Part 3 #11 install guard (InstallGuard.kt): "Delete" opens Android's own uninstall confirmation -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
     <application
         android:label="Security Center"
         android:name="${applicationName}"
@@ -49,6 +53,12 @@
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="image/*"/>
+            </intent-filter>
+            <!-- Part 3 #9: "Share" a voicemail recording; it is played out loud for the on-phone recogniser (VoicemailPlayer.kt) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="audio/*"/>
             </intent-filter>
         </activity>
         <provider android:name="androidx.core.content.FileProvider"
@@ -124,5 +134,27 @@
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService"/>
         </intent>
+        <!-- Part 3 #11 install guard: visibility of newly installed launcher apps (their permissions and installer), without QUERY_ALL_PACKAGES -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <!-- Part 3 #1: bank, payment and retailer apps whose own alerts MoneyWatch.kt turns into money events -->
+        <package android:name="com.fifththird.mobilebanking"/>
+        <package android:name="com.chase.sig.android"/>
+        <package android:name="com.infonow.bofa"/>
+        <package android:name="com.regions.mobbanking"/>
+        <package android:name="com.redstone.mobile"/>
+        <package android:name="com.wf.wellsfargomobile"/>
+        <package android:name="com.konylabs.capitalone"/>
+        <package android:name="com.paypal.android.p2pmobile"/>
+        <package android:name="com.venmo"/>
+        <package android:name="com.squareup.cash"/>
+        <package android:name="com.zellepay.zelle"/>
+        <package android:name="com.walmart.android"/>
+        <package android:name="com.target.ui"/>
+        <package android:name="com.cvs.launchers.cvs"/>
+        <package android:name="com.walgreens.android.app"/>
+        <package android:name="com.kroger.mobile"/>
     </queries>
 </manifest>
