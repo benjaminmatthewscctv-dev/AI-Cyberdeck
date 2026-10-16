@@ -461,6 +461,11 @@ class Deck:
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
                 if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
                 if self.path.startswith("/programs"): return self._json(200, {"ok": True, "programs": deck.programs.snapshot()})
+                if self.path.startswith("/update/"):                           # DeckD's dev channel: ~/www/gaugelink-dev/{version.json, DeckD-dev-x.y.apk}
+                    name = os.path.basename(self.path.split("?")[0]); p = os.path.join(os.path.expanduser("~/www/gaugelink-dev"), name)
+                    if not name or not os.path.isfile(p): return self._json(404, {"error": "no such update file"})
+                    body = open(p, "rb").read(); ctype = "application/json" if name.endswith(".json") else "application/vnd.android.package-archive"
+                    self.send_response(200); self.send_header("Content-Type", ctype); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
                 if self.path.startswith("/camera.jpg"):                        # the ultrawide's newest frame while the camera program runs
                     deck.programs.touch("camera")
                     try: body = open("/dev/shm/pi-camera/latest.jpg", "rb").read()

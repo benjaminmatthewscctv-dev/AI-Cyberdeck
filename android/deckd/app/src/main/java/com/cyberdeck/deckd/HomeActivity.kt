@@ -242,7 +242,7 @@ class HomeActivity : ComponentActivity() {
             Card(colors = CardDefaults.cardColors(containerColor = if (release.value != null) Color(0xFF123A37) else Panel),
                  shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(release.value?.let { "Update available: ${it.name}" } ?: "Updates", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(release.value?.let { "Update available: ${it.name}" } ?: (if (Updater.IS_DEV) "Updates (dev channel, from the deck)" else "Updates"), color = Color.White, fontWeight = FontWeight.Bold)
                     release.value?.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFB8C4D0), fontSize = 13.sp) }
                     if (updateMsg.value.isNotBlank()) Text(updateMsg.value, color = Color.White, fontSize = 14.sp)
                     if (progress.intValue >= 0) LinearProgressIndicator(progress = { progress.intValue / 100f }, modifier = Modifier.fillMaxWidth())

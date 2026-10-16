@@ -61,15 +61,18 @@ class DeckActivity : ComponentActivity() {
             DeckTheme {
                 val canBack = remember { mutableStateOf(false) }
                 val failed = remember { mutableStateOf(false) }
+                val base = remember { mutableStateOf<String?>(null) }           // the address that answered, found off the main thread
                 val tick = remember { mutableLongStateOf(0L) }
+                LaunchedEffect(Unit) { base.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DeckApi.reachableBase(this@DeckActivity) } ?: DeckApi.base(this@DeckActivity); if (base.value == null) failed.value = true }
                 LaunchedEffect(Unit) { while (true) { delay(1000); tick.longValue += 1 } }
                 BackHandler(enabled = canBack.value) { web?.goBack() }
                 Box(Modifier.fillMaxSize().background(Deck.Bg).systemBarsPadding()) {
                     val net = BtLink.deckNetwork
                     val host = if (net != null) BtLink.hosts().firstOrNull() else null
-                    val start = (if (host != null) "http://$host:${DeckApi.PORT}" else DeckApi.base(this@DeckActivity)) + "/"
-                    // when DeckNet arrives after the page failed, bind to it and load the page there
+                    val start = (if (host != null) "http://$host:${DeckApi.PORT}" else (base.value ?: DeckApi.base(this@DeckActivity))) + "/"
+                    // when DeckNet arrives after the page failed, bind to it and load the page there; when the probe finds an address, load it
                     LaunchedEffect(net) { if (net != null) { getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(net); failed.value = false; web?.loadUrl(start) } }
+                    LaunchedEffect(base.value) { if (base.value != null && net == null) { failed.value = false; web?.loadUrl(start) } }
                     AndroidView(factory = { ctx ->
                         WebView(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -78,12 +81,14 @@ class DeckActivity : ComponentActivity() {
                             setBackgroundColor(0xFF0A0E14.toInt())
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
+                                var errorThisLoad = false
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
                                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { canBack.value = view.canGoBack() }
-                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) failed.value = true }
-                                override fun onPageFinished(view: WebView, url: String?) { if (view.progress == 100 && !url.isNullOrBlank() && !url.startsWith("about:")) failed.value = failed.value && false }
+                                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { errorThisLoad = false }
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) { errorThisLoad = true; failed.value = true } }
+                                override fun onPageFinished(view: WebView, url: String?) { failed.value = errorThisLoad || url.isNullOrBlank() || url.startsWith("about:") }
                             }
-                            loadUrl(start)
+                            if (base.value != null) loadUrl(start)
                             web = this
                         }
                     }, modifier = Modifier.fillMaxSize())

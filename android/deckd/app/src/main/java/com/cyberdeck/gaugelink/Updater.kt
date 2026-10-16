@@ -28,6 +28,16 @@ import java.security.MessageDigest
 object Updater {
     // MagicDNS name first; the tailnet address as a fallback for phones where short names do not resolve
     val DEFAULT_URLS = listOf("http://deckhub:8110/gaugelink/version.json", "http://100.100.233.56:8110/gaugelink/version.json")
+    val IS_DEV = BuildConfig.APPLICATION_ID != "com.cyberdeck.gaugelink"
+
+    /**
+     * The dev build has its own channel (release-dev.sh publishes it): served by the cyberdeck app on :8130/update/ at every
+     * address the deck answers on (hotspot, DeckNet, Tailscale), and by deckhub's update server as gaugelink-dev. Every dev
+     * build is signed with the same debug key on the build PC, so Android lets them install over each other.
+     */
+    fun urls(ctx: Context): List<String> =
+        if (IS_DEV) com.cyberdeck.deckd.DeckApi.candidates(ctx).map { "$it/update/version.json" } + listOf("http://deckhub:8110/gaugelink-dev/version.json", "http://100.100.233.56:8110/gaugelink-dev/version.json")
+        else DEFAULT_URLS
     private const val PREFS = "updates"
 
     data class Release(val code: Int, val name: String, val apkUrl: String, val sha256: String, val notes: String)
@@ -45,10 +55,7 @@ object Updater {
 
     /** The newest release on the server if it is newer than this app, null if this app is up to date. Blocking: call off the main thread. */
     fun check(ctx: Context): Release? {
-        // the dev build has its own application id: a release APK cannot install over it, so it never offers one
-        if (BuildConfig.APPLICATION_ID != "com.cyberdeck.gaugelink")
-            throw IllegalStateException("this is the dev build (${BuildConfig.APPLICATION_ID}) - it does not update itself; install new dev builds by hand")
-        val urls = customUrl(ctx).let { if (it.isNotEmpty()) listOf(it) else DEFAULT_URLS }
+        val urls = customUrl(ctx).let { if (it.isNotEmpty()) listOf(it) else urls(ctx) }
         var last: Exception? = null
         for (u in urls) {
             try {
@@ -61,7 +68,7 @@ object Updater {
                 return if (r.code > BuildConfig.VERSION_CODE) r else null
             } catch (e: Exception) { last = e }
         }
-        throw IllegalStateException("could not reach deckhub - is Tailscale on? (${last?.message?.take(60)})")
+        throw IllegalStateException((if (IS_DEV) "could not reach the deck's dev channel" else "could not reach deckhub - is Tailscale on?") + " (${last?.message?.take(60)})")
     }
 
     /** Downloads the release and checks its SHA-256. Blocking: call off the main thread. */

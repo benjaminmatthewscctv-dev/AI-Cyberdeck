@@ -56,6 +56,15 @@ object DeckApi {
         } finally { c.disconnect() }
     }
 
+    /** Every address the deck might answer on, best first: the configured one, then what the Pi reported over Bluetooth. */
+    fun candidates(ctx: Context): List<String> = (listOf(base(ctx)) + BtLink.hosts().map { "http://$it:$PORT" }).distinct()
+
+    /** The first address that answers /state, probed quickly (blocking: call off the main thread); null when none does. */
+    fun reachableBase(ctx: Context, timeoutMs: Int = 2500): String? {
+        for (b in candidates(ctx)) { try { if (direct(ctx, b, "GET", "/state", null, timeoutMs).code == 200) return b } catch (_: Exception) {} }
+        return null
+    }
+
     /** The deck's live state (/state): radar, nav, programs, links. */
     fun state(ctx: Context): JSONObject = get(ctx, "/state").json
 
