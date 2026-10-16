@@ -25,7 +25,13 @@ godseye:
   ai_tools: true                                          # offer the globe's MCP tools to the mind on ASK AI (flights, quakes, weather, places, routes, show on map...)
   ai_tool_limit: 32
   nav_tools: true                                         # navigate_to / stop_navigation / where_am_i
-  layers: []                                              # globe layers kept on in the MAP tab, e.g. [flights, earthquakes]
+  layers: [traffic, cctv, alpr-cameras]                   # globe layers on by default (MAP SET tab changes them; saved in ~/.config/cyberdeck/gev.json)
+  style: normal                                           # normal | crt | nvg | flir | anime | noir | snow
+  map: ""                                                 # "" = upstream's keyless default (Esri/OSM 2D); osm | esri-imagery | bing-aerial | bing-labels | photoreal (needs a Google key)
+  camera: chase                                           # chase (behind the deck) | top (straight down) | free (the globe's camera is left alone)
+  deck_readers: true                                      # ALPR readers near the deck from roadwatch (:8096, this Pi) as red pins
+  readers_km: 3
+  roadwatch_url: "http://127.0.0.1:8096"
 
 # the drive: driving directions spoken through the deck's voice, the route on the MAP tab and the NAV page
 nav:

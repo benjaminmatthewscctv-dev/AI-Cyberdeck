@@ -24,7 +24,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from core import State
 from stats import StatsFeed
-from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs
+from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYLES, GEV_MAPS
 try: import serial
 except ImportError: serial = None
 
@@ -348,6 +348,15 @@ class Deck:
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/view"): return self._json(200, deck.nav.view())
+                if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
+                if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
+                    keys = {}
+                    try:
+                        for k in (http_json(deck.gev.base + "/api/setup/status", timeout=6).get("keys") or []):
+                            for ev in k.get("envVars") or []: keys[ev] = bool(k.get("set"))
+                    except Exception: pass
+                    return self._json(200, {"ok": True, "layers": [{"id": i, "label": l, "needs": k, "key_set": (keys.get(k) if k else None)} for i, l, k in GEV_LAYERS],
+                                            "styles": GEV_STYLES, "maps": GEV_MAPS, "keys": keys})
                 if self.path.startswith("/gev/tools"):
                     try: return self._json(200, {"ok": True, "tools": [{"name": t["name"], "title": t.get("title"), "description": str(t.get("description") or "")[:200]} for t in deck.gev.tools()]})
                     except Exception as e: return self._json(503, {"ok": False, "error": str(e)[:100]})
@@ -378,6 +387,7 @@ class Deck:
                     else: return self._json(400, {"error": "to, or lat and lon, required"})
                     deck.say_nav(msg); return self._json(200, {"ok": deck.state.get("nav.active", False), "message": msg})
                 if self.path.startswith("/nav/stop"): m = deck.nav.stop(); deck.toast(m); return self._json(200, {"ok": True, "message": m})
+                if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/gev/tool"):                         # the globe's tools, or the deck's, for scripts and the mind's helpers
                     name = str(body.get("name") or "")
                     if not name: return self._json(400, {"error": "name required"})

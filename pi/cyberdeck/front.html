@@ -61,14 +61,28 @@
   .btns { display:flex; gap:6px; height:66px; padding-top:8px; }
   .btn { flex:1; border-radius:12px; background:var(--key); display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; cursor:pointer; user-select:none; }
   .btn:active { background:#5a8cd2; } .btn.warn { background:var(--warn); color:var(--bg); }
-  /* map */
-  #map iframe { flex:1; width:100%; border:0; border-radius:clamp(6px,1.5vw,12px); background:#000; min-height:0; }
-  .navbar { display:flex; gap:6px; align-items:center; height:clamp(26px,9vh,40px); margin-bottom:4px; }
-  .navbar input { flex:1; min-width:0; background:var(--panel); color:var(--text); border:1px solid var(--key); border-radius:8px; padding:4px 10px; font-size:clamp(10px,1.8vw,14px); height:100%; }
-  .navbar .btn { flex:0 0 auto; padding:0 clamp(8px,2vw,16px); height:100%; }
-  .turn { display:flex; align-items:center; gap:10px; background:var(--panel); border-radius:8px; padding:3px 10px; margin-bottom:4px; min-height:clamp(22px,8vh,36px); font-size:clamp(10px,2vw,16px); }
-  .turn b { font-size:clamp(12px,2.6vw,20px); color:var(--acc); } .turn .dist { font-weight:700; font-variant-numeric:tabular-nums; } .turn .eta { margin-left:auto; color:var(--dim); font-size:clamp(9px,1.7vw,13px); }
-  .turn.off { background:var(--warn); color:var(--bg); } .turn.off b { color:var(--bg); }
+  /* map: the globe fills the page; the drive strip floats over it; double-tap MAP hides the tab bar */
+  #map { padding:0; position:relative; }
+  #map iframe { flex:1; width:100%; border:0; background:#000; min-height:0; }
+  .hud { position:absolute; left:8px; top:8px; right:8px; display:flex; gap:6px; align-items:center; pointer-events:none; z-index:2; }
+  .hud > * { pointer-events:auto; }
+  .turn { display:flex; align-items:center; gap:10px; background:rgba(22,28,38,.88); border-radius:8px; padding:4px 10px; min-height:clamp(22px,8vh,36px); font-size:clamp(10px,2vw,16px); flex:1; min-width:0; }
+  .turn b { font-size:clamp(12px,2.6vw,20px); color:var(--acc); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .turn .dist { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; } .turn .eta { margin-left:auto; color:var(--dim); font-size:clamp(9px,1.7vw,13px); white-space:nowrap; }
+  .turn.off { background:rgba(240,180,50,.92); color:var(--bg); } .turn.off b { color:var(--bg); }
+  .hud .btn { flex:0 0 auto; padding:0 clamp(8px,2vw,14px); height:clamp(22px,8vh,36px); background:rgba(38,48,62,.92); font-size:clamp(10px,1.9vw,14px); }
+  #gevst { position:absolute; right:10px; bottom:6px; font-size:clamp(9px,1.6vw,12px); color:var(--dim); background:rgba(10,14,20,.6); padding:2px 6px; border-radius:6px; z-index:2; }
+  body.fs .tabs { display:none; } body.fs #unfs { display:flex; }
+  #unfs { display:none; position:absolute; left:8px; bottom:8px; z-index:3; width:34px; height:34px; border-radius:8px; background:rgba(38,48,62,.92); align-items:center; justify-content:center; font-weight:700; cursor:pointer; }
+  /* map settings */
+  #mapset { overflow:auto; gap:6px; }
+  .sect { background:var(--panel); border-radius:10px; padding:6px 10px; }
+  .sect .lab { font-size:clamp(9px,1.6vw,12px); letter-spacing:.06em; color:var(--dim); text-transform:uppercase; margin-bottom:4px; display:flex; gap:10px; align-items:center; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { padding:clamp(3px,.9vh,6px) clamp(8px,1.6vw,12px); border-radius:999px; background:var(--key); font-size:clamp(10px,1.8vw,14px); cursor:pointer; user-select:none; white-space:nowrap; border:1px solid transparent; }
+  .chip.on { background:var(--acc); color:var(--bg); font-weight:600; } .chip.needkey { border-color:var(--warn); } .chip.needkey.on { background:var(--warn); }
+  .row { display:flex; gap:6px; align-items:center; }
+  .row input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--key); border-radius:8px; padding:5px 10px; font-size:clamp(10px,1.8vw,14px); }
+  .row .btn { flex:0 0 auto; padding:0 clamp(10px,2vw,16px); height:clamp(26px,8vh,36px); }
   .toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:var(--key); padding:8px 16px; border-radius:8px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
   .toast.show { opacity:1; }
 </style>
@@ -79,6 +93,7 @@
   <div class="tab" data-tab="radar">RADAR</div>
   <div class="tab" data-tab="rad">RAD</div>
   <div class="tab" data-tab="map">MAP</div>
+  <div class="tab" data-tab="mapset">MAP SET</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -108,9 +123,18 @@
   <div style="display:flex;gap:6px;padding-top:6px"><input id="cmd" placeholder="console: help, sens 6, sf 1 24150 K, wifi on, save ..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="send" style="flex:0 0 90px">SEND</div></div>
 </div>
 <div class="page" id="map">
-  <div class="navbar"><input id="dest" placeholder="destination: address, place, or lat,lon"><div class="btn" id="go">GO</div><div class="btn" id="navstop">STOP</div><div class="btn" id="follow" title="chase camera">FOLLOW</div><span id="gevst" style="font-size:clamp(9px,1.6vw,12px);color:var(--dim);white-space:nowrap"></span></div>
-  <div class="turn" id="turn"><b id="tstep">no route</b><span class="dist" id="tdist"></span><span class="eta" id="teta"></span></div>
+  <div class="hud"><div class="turn" id="turn"><b id="tstep">no route</b><span class="dist" id="tdist"></span><span class="eta" id="teta"></span></div><div class="btn" id="navstop">STOP</div><div class="btn" id="follow">FOLLOW</div></div>
   <iframe id="globe" title="God's Eye View" allow="geolocation; fullscreen" referrerpolicy="no-referrer"></iframe>
+  <span id="gevst"></span><div id="unfs" title="show tabs">&#9776;</div>
+</div>
+<div class="page" id="mapset">
+  <div class="sect"><div class="lab">Drive <span id="navnote" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></div>
+    <div class="row"><input id="dest" placeholder="destination: address, place, or lat,lon"><div class="btn" id="go">GO</div><div class="btn" id="navstop2">STOP</div></div>
+    <div class="chips" style="margin-top:6px" id="camchips"><span class="chip" data-k="camera" data-v="chase">chase camera</span><span class="chip" data-k="camera" data-v="top">straight down</span><span class="chip" data-k="camera" data-v="free">free camera</span><span class="chip" data-k="units" data-v="us">miles</span><span class="chip" data-k="units" data-v="metric">km</span><span class="chip" id="chip-readers">deck readers (roadwatch)</span></div>
+  </div>
+  <div class="sect"><div class="lab">Layers <span id="keynote" style="text-transform:none;letter-spacing:0"></span></div><div class="chips" id="layerchips">loading...</div></div>
+  <div class="sect"><div class="lab">Look</div><div class="chips" id="stylechips"></div><div class="chips" style="margin-top:5px" id="mapchips"></div></div>
+  <div class="sect"><div class="lab">Keys <span style="text-transform:none;letter-spacing:0">(optional; edit ~/godseye/godseye.env on the Pi, then rerun the setup)</span></div><div class="chips" id="keychips"></div></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -202,39 +226,69 @@ document.querySelectorAll('#rad .btn[data-cmd]').forEach(b => b.onclick = () => 
 $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) { radCmd(c); $('cmd').value = ''; } };
 $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('send').onclick(); });
 setInterval(pollRad, 3000); setTimeout(pollRad, 500);
-// ---- MAP: God's Eye View (upstream, on this Pi at :4173) in embed mode; the deck posts views (camera + pins + route) from /gev/view
-let gevReady = false, gevSrc = '', lastPost = 0, lastCam = null, lastReq = 0, followCam = true, viewId = 0;
+// ---- MAP: God's Eye View (upstream, on this Pi at :4173) in embed mode; the deck posts views (camera + pins + route + layers + look) from /gev/view
+let gevReady = false, gevSrc = '', lastPost = 0, lastCam = null, lastReq = 0, lastSeq = -1, viewId = 0, settings = {}, catalog = null;
 const globe = $('globe');
-window.addEventListener('message', e => { if (e.source === globe.contentWindow && e.data && e.data.type === 'gev:ready') { gevReady = true; lastCam = null; $('gevst').textContent = 'globe ready'; } });
+window.addEventListener('message', e => { if (e.source === globe.contentWindow && e.data && e.data.type === 'gev:ready') { gevReady = true; lastCam = null; lastSeq = -1; $('gevst').textContent = 'globe ready'; } });
 function camMoved(a, b) { if (!a || !b) return true; const d = Math.hypot((a.lat - b.lat) * 110540, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)); const h = Math.abs(((a.heading_deg - b.heading_deg) + 540) % 360 - 180); return d > 12 || h > 15 || Math.abs(a.altitude_m - b.altitude_m) > 80; }
 function postView(view) { viewId += 1; globe.contentWindow.postMessage({type: 'gev:view', id: viewId, view}, '*'); lastPost = Date.now(); }
-async function pollMap() {
-  if (!$('map').classList.contains('on')) return;
-  let v; try { v = await (await fetch('/gev/view', {cache: 'no-store'})).json(); } catch (e) { return; }
+function drawTurn(v) {
   const n = v.nav || {}; const t = $('turn'); t.classList.toggle('off', !!n.off_route);
-  if (n.active) { $('tstep').textContent = n.step_text && n.step_text !== '--' ? n.step_text : (n.status || 'routing'); $('tdist').textContent = n.step_dist && n.step_dist !== '--' ? 'in ' + n.step_dist : ''; $('teta').textContent = (n.remaining ? n.remaining + ' left' : '') + (n.eta ? ' · ETA ' + n.eta : '') + (n.dest ? ' · ' + n.dest : ''); }
-  else { $('tstep').textContent = v.fix ? 'no route' : 'no GPS fix'; $('tdist').textContent = ''; $('teta').textContent = n.said ? n.said : ''; }
+  if (n.active) { $('tstep').textContent = n.step_text && n.step_text !== '--' ? n.step_text : (n.status || 'routing'); $('tdist').textContent = n.step_dist && n.step_dist !== '--' ? 'in ' + n.step_dist : ''; $('teta').textContent = (n.remaining ? n.remaining + ' left' : '') + (n.eta ? ' · ETA ' + n.eta : ''); }
+  else { $('tstep').textContent = v.fix ? 'no route' : 'no GPS fix'; $('tdist').textContent = ''; $('teta').textContent = n.said ? n.said : (n.readers_near ? n.readers_near + ' readers near' : ''); }
+  $('navnote').textContent = n.active ? ('to ' + (n.dest || '') + ' · ' + (n.remaining || '') + ' · ETA ' + (n.eta || '')) : (v.fix ? 'GPS fix, no route' : 'no GPS fix');
+}
+async function pollMap() {
+  const mapOn = $('map').classList.contains('on'), setOn = $('mapset').classList.contains('on');
+  if (!mapOn && !setOn) return;
+  let v; try { v = await (await fetch('/gev/view', {cache: 'no-store'})).json(); } catch (e) { return; }
+  drawTurn(v); if (v.settings && JSON.stringify(v.settings) !== JSON.stringify(settings)) { settings = v.settings; drawSettings(); }
+  if (!mapOn) return;
   if (!gevSrc && gev.url) { gevSrc = gev.url + '/?embed=1'; globe.src = gevSrc; $('gevst').textContent = 'loading globe'; }
   if (!gevReady) return;
-  // a view the mind asked for (show_in_gods_eye_view) is applied once; otherwise the drive's chase view, when it has moved enough
   if (v.requested && v.requested.seq !== lastReq) { lastReq = v.requested.seq; postView(v.requested.view); lastCam = null; $('gevst').textContent = 'showing the mind\'s view'; return; }
   if (!v.camera) return;
-  const view = {camera: v.camera, layers: v.layers || [], annotations: v.annotations || []};
-  if (!followCam && n.active && lastCam) view.camera = lastCam;
-  const due = Date.now() - lastPost > (n.active ? 3000 : 20000);
-  if (due && (camMoved(view.camera, lastCam) || (v.annotations || []).length !== (window._lastAnn || 0))) { postView(view); lastCam = view.camera; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = n.active ? 'following' : 'on the map'; }
+  const n = v.nav || {}; const free = v.camera_mode === 'free';
+  const view = {camera: v.camera, layers: v.layers || [], annotations: v.annotations || []}; if (v.style) view.style = v.style; if (v.map) view.map = v.map;
+  if (free && lastCam) view.camera = lastCam;
+  const changed = v.seq !== lastSeq; const due = Date.now() - lastPost > (n.active ? 3000 : 20000);
+  if (changed || (due && (camMoved(view.camera, lastCam) || (v.annotations || []).length !== (window._lastAnn || 0)))) { postView(view); lastCam = view.camera; lastSeq = v.seq; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = changed ? 'settings applied' : (n.active ? (free ? 'camera free' : 'following') : 'on the map'); }
 }
+// ---- MAP SET: chips write settings to the deck (POST /gev/settings); the next poll re-posts the view with them
+async function saveSettings(part) { try { const r = await (await fetch('/gev/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(part)})).json(); settings = r.settings || settings; drawSettings(); toast('saved'); } catch (e) { toast('deck app?'); } }
+function chip(label, on, cls, onclick) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; return c; }
+function drawSettings() {
+  if (!catalog) return;
+  const L = $('layerchips'); L.innerHTML = '';
+  for (const l of catalog.layers) {
+    const on = (settings.layers || []).includes(l.id); const needkey = l.needs && l.key_set === false;
+    L.appendChild(chip(l.label + (needkey ? ' (key)' : ''), on, needkey ? 'needkey' : '', () => { const set = new Set(settings.layers || []); set.has(l.id) ? set.delete(l.id) : set.add(l.id); saveSettings({layers: [...set]}); }));
+  }
+  const S = $('stylechips'); S.innerHTML = ''; for (const st of catalog.styles) S.appendChild(chip('style ' + st, settings.style === st, '', () => saveSettings({style: st})));
+  const M = $('mapchips'); M.innerHTML = ''; M.appendChild(chip('map default', !settings.map, '', () => saveSettings({map: ''}))); for (const m of catalog.maps) M.appendChild(chip('map ' + m + (m === 'photoreal' && catalog.keys.GOOGLE_MAPS_API_KEY === false ? ' (key)' : ''), settings.map === m, m === 'photoreal' && catalog.keys.GOOGLE_MAPS_API_KEY === false ? 'needkey' : '', () => saveSettings({map: m})));
+  document.querySelectorAll('#camchips .chip[data-k]').forEach(c => c.classList.toggle('on', settings[c.dataset.k] === c.dataset.v));
+  $('chip-readers').classList.toggle('on', !!settings.deck_readers);
+  const K = $('keychips'); K.innerHTML = ''; for (const [k, set] of Object.entries(catalog.keys || {})) K.appendChild(chip(k.replace(/_API_KEY|_MAP_KEY|_TOKEN/, '').toLowerCase() + (set ? ' set' : ' missing'), set, set ? '' : 'needkey', () => {}));
+  const missing = catalog.layers.filter(l => l.needs && l.key_set === false && (settings.layers || []).includes(l.id)).map(l => l.label);
+  $('keynote').textContent = missing.length ? '(' + missing.join(', ') + ': on, but the globe has no key for it yet)' : '';
+}
+async function loadCatalog() { try { catalog = await (await fetch('/gev/layers', {cache: 'no-store'})).json(); const r = await (await fetch('/gev/settings', {cache: 'no-store'})).json(); settings = r.settings || {}; drawSettings(); } catch (e) { $('layerchips').textContent = 'deck app not answering'; } }
+document.querySelectorAll('#camchips .chip[data-k]').forEach(c => c.onclick = () => saveSettings({[c.dataset.k]: c.dataset.v}));
+$('chip-readers').onclick = () => saveSettings({deck_readers: !settings.deck_readers});
 $('go').onclick = async () => {
   const q = $('dest').value.trim(); if (!q) return; const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  $('tstep').textContent = 'routing...';
-  try { const r = await (await fetch('/nav/go', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(m ? {lat: +m[1], lon: +m[2]} : {to: q})})).json(); toast(r.message || r.error || 'ok'); } catch (e) { toast('deck app?'); }
+  $('navnote').textContent = 'routing...';
+  try { const r = await (await fetch('/nav/go', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(m ? {lat: +m[1], lon: +m[2]} : {to: q})})).json(); toast(r.message || r.error || 'ok'); if (r.ok) document.querySelector('.tab[data-tab="map"]').click(); } catch (e) { toast('deck app?'); }
 };
 $('dest').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').onclick(); });
-$('navstop').onclick = async () => { try { const r = await (await fetch('/nav/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json(); toast(r.message || 'stopped'); } catch (e) { toast('deck app?'); } };
-$('follow').onclick = () => { followCam = !followCam; $('follow').style.background = followCam ? 'var(--key)' : 'var(--warn)'; $('follow').style.color = followCam ? '' : 'var(--bg)'; toast(followCam ? 'chase camera' : 'camera free'); };
-setInterval(pollMap, 1000);
-
-
+const stopNav = async () => { try { const r = await (await fetch('/nav/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json(); toast(r.message || 'stopped'); } catch (e) { toast('deck app?'); } };
+$('navstop').onclick = stopNav; $('navstop2').onclick = stopNav;
+$('follow').onclick = () => saveSettings({camera: settings.camera === 'free' ? 'chase' : 'free'});
+// double-tap MAP (or tap it while it is open) hides the tab bar: the globe takes the whole window; the corner button brings the tabs back
+document.querySelector('.tab[data-tab="map"]').addEventListener('click', e => { if (window._mapWasOn) document.body.classList.add('fs'); window._mapWasOn = true; setTimeout(() => { window._mapWasOn = $('map').classList.contains('on'); }, 0); });
+document.querySelectorAll('.tab').forEach(t => { if (t.dataset.tab !== 'map') t.addEventListener('click', () => { window._mapWasOn = false; }); });
+$('unfs').onclick = () => document.body.classList.remove('fs');
+loadCatalog(); setInterval(pollMap, 1000);
 </script>
 </body>
 </html>

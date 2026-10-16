@@ -15,7 +15,21 @@ module is the deck's side of it:
 The AI is BIMO's mind on the PC (HOME-LLM): the deck's ASK AI offers it the globe's tools (tools/list) plus navigate_to /
 stop_navigation / where_am_i, runs what it calls here, and hands a show_in_gods_eye_view answer to the globe.
 """
-import json, math, threading, time, urllib.parse, urllib.request
+import json, math, os, threading, time, urllib.parse, urllib.request
+
+# the globe's layers the deck offers on the MAP SET tab (ids = upstream's REGISTERED_LAYER_IDS, src/data/layerState.js); keyless unless noted
+GEV_LAYERS = [
+    ("traffic", "Traffic flow", "TOMTOM_API_KEY"), ("cctv", "Traffic cameras", None), ("alpr-cameras", "ALPR readers", None),
+    ("flights", "Flights", None), ("military", "Military flights", None), ("ais-live-vessels", "Ships", "AISSTREAM_API_KEY"),
+    ("satellites", "Satellites", None), ("weather-radar", "Weather radar", None), ("weather-lightning", "Lightning", None),
+    ("weather-satellite", "Weather satellite", None), ("wind", "Wind", None), ("weather-cyclones", "Cyclones", None),
+    ("fire-perimeters", "Fire perimeters", None), ("rocket-launches", "Launches", None), ("radio", "Radio stations", None),
+    ("street-level", "Street level", None), ("military-installations", "Military bases", None), ("gnss-integrity", "GPS jamming", None),
+    ("local-datacenters", "Data centers", None), ("telegeography-submarine-cables", "Sea cables", None), ("recent-imagery", "Recent imagery", None),
+]
+GEV_STYLES = ["normal", "crt", "nvg", "flir", "anime", "noir", "snow"]
+GEV_MAPS = ["osm", "esri-imagery", "bing-aerial", "bing-labels", "photoreal"]
+SETTINGS_FILE = os.path.expanduser("~/.config/cyberdeck/gev.json")
 
 EARTH_M = 6371008.8
 
@@ -119,6 +133,41 @@ class Nav(threading.Thread):
         self.lock = threading.Lock(); self.route = None; self.dest = None; self.cum = []; self.spoken = {}; self.off_since = None; self.last_route_t = 0
         self.trail = []; self._view_seq = 0; self.requested_view = None
         state.update("nav", {"active": False, "status": "idle", "dest": "", "step_text": "--", "step_dist": "--", "remaining": "--", "eta": "--"})
+        # the MAP SET tab's choices: persisted on this Pi, defaults from cyberdeck.yaml (godseye.layers / style / map / camera)
+        g = cfg.get("godseye") or {}
+        self.settings = {"layers": list(g.get("layers") or []), "style": g.get("style") or "normal", "map": g.get("map") or "", "camera": g.get("camera") or "chase",
+                         "deck_readers": bool(g.get("deck_readers", True)), "readers_km": float(g.get("readers_km", 3)), "units": self.units}
+        try: self.settings.update({k: v for k, v in (json.load(open(SETTINGS_FILE)) or {}).items() if k in self.settings})
+        except (OSError, ValueError): pass
+        self.units = str(self.settings.get("units") or self.units); self.roadwatch = str(g.get("roadwatch_url") or "http://127.0.0.1:8096").rstrip("/")
+        self._cams = []; self._cams_at = 0; self._cams_pos = None
+
+    def set_settings(self, new):
+        """from the MAP SET tab; unknown keys and bad values are dropped; saved to ~/.config/cyberdeck/gev.json"""
+        ids = {l[0] for l in GEV_LAYERS}; s = self.settings
+        if isinstance(new.get("layers"), list): s["layers"] = [x for x in new["layers"] if x in ids][:24]
+        if new.get("style") in GEV_STYLES: s["style"] = new["style"]
+        if "map" in new: s["map"] = new["map"] if new["map"] in GEV_MAPS else ""
+        if new.get("camera") in ("chase", "top", "free"): s["camera"] = new["camera"]
+        if "deck_readers" in new: s["deck_readers"] = bool(new["deck_readers"])
+        if new.get("units") in ("us", "metric"): s["units"] = new["units"]; self.units = new["units"]
+        try: os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True); json.dump(s, open(SETTINGS_FILE, "w"))
+        except OSError: pass
+        self._view_seq += 1; return s
+
+    def deck_readers(self, pos):
+        """ALPR readers near the deck from roadwatch (this Pi, OpenStreetMap data): pins for the globe, refreshed every 30 s or 500 m"""
+        if not pos or not self.settings.get("deck_readers"): return []
+        moved = self._cams_pos is None or haversine_m(self._cams_pos[0], self._cams_pos[1], pos["lat"], pos["lon"]) > 500
+        if moved or time.time() - self._cams_at > 30:
+            try:
+                d = json.loads(urllib.request.urlopen(self.roadwatch + "/api/cameras?lat=%.5f&lon=%.5f&r=%d" % (pos["lat"], pos["lon"], int(self.settings.get("readers_km", 3) * 1000)), timeout=4).read())
+                cams = [c for c in (d.get("cameras") or []) if c.get("lat") is not None]
+                cams.sort(key=lambda c: haversine_m(pos["lat"], pos["lon"], float(c["lat"]), float(c["lon"]))); self._cams = cams[:20]
+            except Exception: self._cams = []
+            self._cams_at = time.time(); self._cams_pos = (pos["lat"], pos["lon"])
+        self.state.set("nav.readers_near", len(self._cams))
+        return [{"type": "pin", "latitude": round(float(c["lat"]), 6), "longitude": round(float(c["lon"]), 6), "label": ("ALPR " + str(c.get("operator") or c.get("manufacturer") or "reader"))[:40], "color": "red"} for c in self._cams]
 
     # ---- position: the deck hub's u-blox first (cyberdeck.py keeps gps.* on it while it has a fix), cyberbuff's GPS otherwise
     def position(self):
@@ -271,8 +320,9 @@ class Nav(threading.Thread):
         if near < dist_m <= far and speed_ms > 12 and "far" not in said and step.get("type") not in ("arrive",): said.add("far"); return self.say(self._step_sentence(key, dist_m=dist_m))
 
     # ---- the globe's view for the MAP tab (embed.js applies: layers, annotations, a 2 s camera flight)
-    def view(self, follow=True, layers=None):
-        pos = self.position(); n = self.state.get("nav") or {}
+    def view(self, follow=None, layers=None):
+        pos = self.position(); n = self.state.get("nav") or {}; st = self.settings
+        if follow is None: follow = st.get("camera", "chase") == "chase"
         with self.lock: dest, r = self.dest, self.route
         ann = []
         if pos:
@@ -281,16 +331,19 @@ class Nav(threading.Thread):
             ann.append({"type": "pin", "latitude": round(dest["lat"], 6), "longitude": round(dest["lon"], 6), "label": dest["label"][:60], "color": "red"})
             if r:                                                            # origin fixed at the route's start so the globe's own route fetch stays cached
                 o = r["origin"]; ann.append({"type": "route", "points": [{"latitude": round(o[0], 6), "longitude": round(o[1], 6)}, {"latitude": round(dest["lat"], 6), "longitude": round(dest["lon"], 6)}], "label": "to " + dest["label"][:40], "color": "amber"})
+        ann += self.deck_readers(pos)[:24 - len(ann)]
         if pos:
             mph = pos["mph"]; hd = pos["heading"] if pos["heading"] is not None and mph > 2 else 0.0
             alt = 400 + min(1600, mph * 25) if dest else 1200
-            if follow and dest:                                              # chase camera: behind the deck, looking along the heading
+            if st.get("camera") == "top": cam = {"lat": round(pos["lat"], 6), "lon": round(pos["lon"], 6), "altitude_m": round(alt), "heading_deg": round(hd, 1) if dest else 0, "pitch_deg": -90}
+            elif follow and dest:                                            # chase camera: behind the deck, looking along the heading
                 back = alt * 0.9; lat2 = pos["lat"] - (back / 110540.0) * math.cos(math.radians(hd)); lon2 = pos["lon"] - (back / (111320.0 * math.cos(math.radians(pos["lat"])) or 1)) * math.sin(math.radians(hd))
                 cam = {"lat": round(lat2, 6), "lon": round(lon2, 6), "altitude_m": round(alt), "heading_deg": round(hd, 1), "pitch_deg": -48}
             else: cam = {"lat": round(pos["lat"], 6), "lon": round(pos["lon"], 6), "altitude_m": round(alt), "heading_deg": round(hd, 1) if dest else 0, "pitch_deg": -90 if not dest else -60}
         elif dest: cam = {"lat": round(dest["lat"], 6), "lon": round(dest["lon"], 6), "altitude_m": 3000, "heading_deg": 0, "pitch_deg": -90}
         else: cam = None
-        return {"ok": True, "fix": bool(pos), "camera": cam, "annotations": ann[:24], "layers": list(layers or self.cfg.get("layers") or []), "nav": n, "seq": self._view_seq, "requested": self.requested_view}
+        return {"ok": True, "fix": bool(pos), "camera": cam, "annotations": ann[:24], "layers": list(layers or st.get("layers") or []), "style": st.get("style") or None, "map": st.get("map") or None,
+                "camera_mode": st.get("camera"), "nav": n, "seq": self._view_seq, "requested": self.requested_view, "settings": st}
 
     def request_view(self, view):
         """a show_in_gods_eye_view answer from the mind: the MAP tab applies it once (and leaves the chase camera until the next drive update)"""
