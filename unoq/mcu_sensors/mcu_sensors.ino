@@ -15,7 +15,7 @@
 #include <Arduino_Modulino.h>
 #include <Wire.h>
 
-#define FW_VERSION "0.5"
+#define FW_VERSION "0.6"
 
 ModulinoThermo thermo;
 ModulinoMovement movement;
@@ -31,6 +31,7 @@ static int svVisible = -1, svBestCno = 0; static uint32_t svMs = 0; static uint8
 static const uint32_t gpsBauds[] = { 115200, 9600, 38400, 57600, 230400 };
 static const int NB = sizeof gpsBauds / sizeof gpsBauds[0];
 static int gpsB = 0; static uint32_t gpsBMs = 0, gpsRaw = 0; static char gpsProto[6] = "-";
+static bool gpsRateSet = false; static uint32_t gpsRateAt = 0; static uint32_t gpsFixesPerSec = 0, gpsFixCount = 0, gpsFixCountMs = 0;   // 0.6: 5 Hz request state, fixes per second
 
 static double nmeaDeg(const char *v, const char *hemi) {
   if (!*v) return 0; double d = atof(v); int deg = (int)(d / 100); double r = deg + (d - deg * 100) / 60.0;
@@ -43,7 +44,7 @@ static void gpsSentence(char *s) {
   *star = 0;
   char *f[20]; int n = 0; f[n++] = s;
   for (char *p = s; *p && n < 20; p++) if (*p == ',') { *p = 0; f[n++] = p + 1; }
-  gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "NMEA");
+  gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "NMEA"); if (strlen(s) >= 6 && !strncmp(s + 3, "GGA", 3)) gpsFixCount++;
   if (strlen(f[0]) < 6) return;
   const char *type = f[0] + 3;
   if (!strcmp(type, "GGA") && n >= 10) {
@@ -58,7 +59,7 @@ static void gpsSentence(char *s) {
 }
 static int32_t ubxI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); }
 static void ubxFrame(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t len) {
-  gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "UBX");
+  gps.frames++; gps.lastMs = millis(); strcpy(gpsProto, "UBX"); if (cls == 0x01 && (id == 0x02 || id == 0x07)) gpsFixCount++;
   if (cls != 0x01) return;
   navSeen[id >> 3] |= 1 << (id & 7);
   if (id == 0x35 && len >= 8) {                                   // NAV-SAT: numSvs at 5, 12-byte blocks from 8, cno at +2
@@ -104,8 +105,24 @@ static void ubxSend(uint8_t cls, uint8_t id, const uint8_t *p, uint16_t n) {
   Serial1.write(0xB5); Serial1.write(0x62); Serial1.write(h, 4); if (n) Serial1.write(p, n); Serial1.write(ckA); Serial1.write(ckB);
 }
 static void askForSatellites() {                                  // CFG-MSG (class, id, rate on this port): once per navigation solution
-  static const uint8_t sat[] = { 0x01, 0x35, 0x01 }, svinfo[] = { 0x01, 0x30, 0x01 };
+  static const uint8_t sat[] = { 0x01, 0x35, 0x05 }, svinfo[] = { 0x01, 0x30, 0x05 };   // 0.6: every 5th solution (= once a second at 5 Hz)
   ubxSend(0x06, 0x01, sat, 3); ubxSend(0x06, 0x01, svinfo, 3);
+}
+// 0.6 (2026-10-16): 5 fixes a second for the deck's map follow. RAM only (nothing saved on the module): after a power cycle the
+// module is back at its defaults, the baud hunt finds it again and this is re-applied. Order matters: thin the NMEA chatter
+// first (GSV/GSA every 5th fix, GLL/VTG off: GGA+RMC alone are ~160 bytes a fix), move the port to 38400 if it is at 9600 (5 Hz
+// with the satellite reports is ~1.3 kB/s, too much for 9600), then CFG-RATE 200 ms.
+static void gpsSetRate() {
+  static const uint8_t gsv[] = { 0xF0, 0x03, 0x05 }, gsa[] = { 0xF0, 0x02, 0x05 }, gll[] = { 0xF0, 0x01, 0x00 }, vtg[] = { 0xF0, 0x05, 0x00 };
+  ubxSend(0x06, 0x01, gsv, 3); ubxSend(0x06, 0x01, gsa, 3); ubxSend(0x06, 0x01, gll, 3); ubxSend(0x06, 0x01, vtg, 3);
+  if (gpsBauds[gpsB] < 38400) {                                   // CFG-PRT: UART1, 8N1, 38400, in UBX+NMEA+RTCM, out UBX+NMEA
+    uint8_t prt[20] = { 0x01, 0x00, 0x00, 0x00, 0xD0, 0x08, 0x00, 0x00, 0x00, 0x96, 0x00, 0x00, 0x07, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    ubxSend(0x06, 0x00, prt, 20); Serial1.flush(); delay(120);
+    Serial1.end(); for (int i = 0; i < NB; i++) if (gpsBauds[i] == 38400) gpsB = i; Serial1.begin(38400); gpsBMs = millis(); delay(50);
+  }
+  static const uint8_t rate[] = { 0xC8, 0x00, 0x01, 0x00, 0x01, 0x00 };   // measRate 200 ms, navRate 1, timeRef GPS
+  ubxSend(0x06, 0x08, rate, 6);
+  gpsRateSet = true; gpsRateAt = millis();
 }
 static void gpsPoll() {
   static uint32_t lastAsk = 0;                                    // until per-satellite reports arrive, ask every 20 s
@@ -113,6 +130,10 @@ static void gpsPoll() {
     lastAsk = millis(); askForSatellites();
   }
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
+  if (alive && !gpsRateSet && gps.frames > 5) gpsSetRate();        // the module is talking at a known rate: ask for 5 Hz
+  if (!alive) gpsRateSet = false;                                  // it went quiet (power cycle?): re-apply once it is back
+  if (gpsFixCountMs == 0) gpsFixCountMs = millis();
+  if (millis() - gpsFixCountMs >= 1000) { gpsFixesPerSec = gpsFixCount; gpsFixCount = 0; gpsFixCountMs = millis(); }
   // no valid frames at this rate: try the next one (a rate that has worked before gets 30 s of patience)
   if (!alive && millis() - gpsBMs > (gps.frames ? 30000u : 3000u)) {
     Serial1.end(); gpsB = (gpsB + 1) % NB; Serial1.begin(gpsBauds[gpsB]); gpsBMs = millis();
@@ -173,10 +194,11 @@ String read_gps() {
   bool alive = gps.lastMs && millis() - gps.lastMs < 5000;
   for (int i = 0; i < 256 && o < (int)sizeof ids - 4; i++) if (navSeen[i >> 3] & (1 << (i & 7))) o += snprintf(ids + o, sizeof ids - o, "%s%02X", o ? " " : "", i);
   bool svFresh = svMs && millis() - svMs < 10000;
-  snprintf(b, sizeof b, "%d,%.7f,%.7f,%.1f,%d,%.2f,%.1f,%s,%s,%lu,%s,%lu,%lu,%s,%.1f,%.0f,%.0f,%.0f,%s,%d,%d,%s",
+  snprintf(b, sizeof b, "%d,%.7f,%.7f,%.1f,%d,%.2f,%.1f,%s,%s,%lu,%s,%lu,%lu,%s,%.1f,%.0f,%.0f,%.0f,%s,%d,%d,%s,%lu,%d",
            alive ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy,
            (unsigned long)gpsBauds[gpsB], alive ? gpsProto : "-", (unsigned long)gps.frames, (unsigned long)gpsRaw,
-           magName, heading, mx, my, mz, i2cSeen[0] ? i2cSeen : "none", svFresh ? svVisible : -1, svFresh ? svBestCno : 0, ids[0] ? ids : "none");
+           magName, heading, mx, my, mz, i2cSeen[0] ? i2cSeen : "none", svFresh ? svVisible : -1, svFresh ? svBestCno : 0, ids[0] ? ids : "none",
+           (unsigned long)gpsFixesPerSec, gpsRateSet ? 1 : 0);
   return String(b);
 }
 String mcu_version() { return String("mcu_sensors " FW_VERSION); }

@@ -132,10 +132,9 @@ class Sources(threading.Thread):
         url = str(self.cfg.get("sensors", {}).get("worker_url") or "http://127.0.0.1:18090").rstrip("/")
         d = http_json(url + "/sensors", timeout=4)
         if not isinstance(d, dict): return
-        for k in ("thermo", "move", "gps"):
-            if isinstance(d.get(k), dict):
-                self.state.update(k, d[k])
-                if k == "gps": self.state.set("gps.source", "uno-q")
+        for k in ("thermo", "move"):
+            if isinstance(d.get(k), dict): self.state.update(k, d[k])
+        if isinstance(d.get("gps"), dict) and not self.state.get("gps.t"): self.state.update("gps", d["gps"]); self.state.set("gps.source", "uno-q")
         self.state.set("links.mcu", bool(d.get("ok", True))); self.state.set("links.worker", True)
 
     def pi(self):
@@ -155,7 +154,21 @@ class Sources(threading.Thread):
         try: self.state.set("links.tailscale", "Running" in subprocess.run(["tailscale", "status", "--peers=false"], capture_output=True, text=True, timeout=3).stdout)
         except Exception: self.state.set("links.tailscale", None)
 
+    def gps_fast(self):
+        """the deck hub's GPS at its own rate (5 Hz with mcu_sensors 0.6): only the gps part of /sensors, stamped when it changes"""
+        url = str(self.cfg.get("sensors", {}).get("worker_url") or "http://127.0.0.1:18090").rstrip("/"); last = None
+        hz = float((self.cfg.get("sensors") or {}).get("gps_hz") or 5)
+        while True:
+            try:
+                g = (http_json(url + "/sensors", timeout=2) or {}).get("gps")
+                if isinstance(g, dict):
+                    key = (g.get("utc"), g.get("lat"), g.get("lon"), g.get("knots"))
+                    if key != last: last = key; g = dict(g); g["t"] = time.time(); self.state.update("gps", g); self.state.set("gps.source", "uno-q")
+            except Exception: pass
+            time.sleep(1.0 / max(1.0, hz))
+
     def run(self):
+        threading.Thread(target=self.gps_fast, daemon=True).start()
         while True:
             try: self.worker()
             except Exception as e: self.state.set("links.worker", False); self.state.set("links.mcu_error", str(e)[:60])
@@ -347,6 +360,7 @@ class Deck:
                     self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
+                if self.path.startswith("/gev/pos"): return self._json(200, deck.nav.pos())
                 if self.path.startswith("/gev/view"): return self._json(200, deck.nav.view())
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has

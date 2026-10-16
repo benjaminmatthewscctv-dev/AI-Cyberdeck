@@ -251,8 +251,13 @@ async function pollMap() {
   const n = v.nav || {}; const free = v.camera_mode === 'free';
   const view = {camera: v.camera, layers: v.layers || [], annotations: v.annotations || []}; if (v.style) view.style = v.style; if (v.map) view.map = v.map;
   if (free && lastCam) view.camera = lastCam;
+  // the globe's own follow script (deck/follow.js in the fork) moves the camera every frame in chase/top mode, so a posted view is
+  // only for settings and pins: never because the deck moved
+  const smooth = !free && v.fix;
   const changed = v.seq !== lastSeq; const due = Date.now() - lastPost > (n.active ? 3000 : 20000);
-  if (changed || (due && (camMoved(view.camera, lastCam) || (v.annotations || []).length !== (window._lastAnn || 0)))) { postView(view); lastCam = view.camera; lastSeq = v.seq; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = changed ? 'settings applied' : (n.active ? (free ? 'camera free' : 'following') : 'on the map'); }
+  const moved = !smooth && camMoved(view.camera, lastCam);
+  if (changed || (due && (moved || (v.annotations || []).length !== (window._lastAnn || 0)))) { postView(view); lastCam = view.camera; lastSeq = v.seq; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = changed ? 'settings applied' : (free ? 'camera free' : (smooth ? 'following (smooth)' : 'on the map')); }
+  else if (smooth && $('gevst').textContent === 'globe ready') $('gevst').textContent = 'following (smooth)';
 }
 // ---- MAP SET: chips write settings to the deck (POST /gev/settings); the next poll re-posts the view with them
 async function saveSettings(part) { try { const r = await (await fetch('/gev/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(part)})).json(); settings = r.settings || settings; drawSettings(); toast('saved'); } catch (e) { toast('deck app?'); } }

@@ -181,6 +181,14 @@ class Nav(threading.Thread):
             return {"lat": lat, "lon": lon, "mph": sp, "heading": float(hd) if hd is not None else None, "source": g.get("source") or self.state.get("gps.source") or "gps"}
         except (TypeError, ValueError): return None
 
+    def pos(self):
+        """the globe's follow script polls this a few times a second: the latest fix with its stamp, speed, heading, and the camera mode"""
+        g = self.state.get("gps") or {}; p = self.position(); n = self.state.get("nav") or {}
+        out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
+               "fixes_per_s": g.get("fixes_per_s"), "source": p["source"] if p else None}
+        if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
+        return out
+
     # ---- commands
     def go(self, dest, label=None):
         """dest: 'text' or {lat, lon[, label]}; returns a spoken-style sentence"""

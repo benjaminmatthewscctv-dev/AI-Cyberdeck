@@ -71,7 +71,9 @@ class Sensors(threading.Thread):
                 "source": "uno-q",
                 # mcu_sensors 0.5+: satellites heard at all (-1 = no per-satellite report yet), strongest C/N0 (dB-Hz), NAV ids seen
                 "visible": int(f[19]) if len(f) > 21 else None, "best_cno": int(f[20]) if len(f) > 21 else None,
-                "nav_msgs": f[21] if len(f) > 21 else None}
+                "nav_msgs": f[21] if len(f) > 21 else None,
+                # mcu_sensors 0.6+: fixes per second as the module delivers them, and whether the 5 Hz request has been sent
+                "fixes_per_s": int(f[22]) if len(f) > 23 else None, "rate_set": bool(int(f[23])) if len(f) > 23 else None}
 
     def run(self):
         r = Router(SOCKET); down_since = None

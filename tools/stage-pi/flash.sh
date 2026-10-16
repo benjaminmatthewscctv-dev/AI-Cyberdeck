@@ -20,7 +20,7 @@ need_deckd() {
   [ -n "${DECK_HOST:-}" ] || { echo "the UNO Q's deckd is not reachable (tried pansie, 100.124.191.33, 192.168.1.184)"; exit 1; }
   echo "deckd at $DECK_HOST"
 }
-case "${1:-all}" in all|deckd|giga|gauge|status) need_deckd ;; esac
+case "${1:-all}" in all|deckd|giga|gauge|status|mcu) need_deckd ;; esac
 case "${1:-all}" in
   all)    python3 tools/deckflash.py deckd && python3 tools/deckflash.py giga deck_input.ino.bin ;;
   deckd)  python3 tools/deckflash.py deckd ;;
@@ -33,8 +33,10 @@ case "${1:-all}" in
           mkdir -p ~/deck/sketches/roadscout_esp32 && cp radar/nano/roadscout_esp32.ino ~/deck/sketches/roadscout_esp32/           && ~/.local/bin/arduino-cli compile --fqbn arduino:esp32:nano_nora --output-dir /tmp/nano_build ~/deck/sketches/roadscout_esp32           && ~/.local/bin/arduino-cli upload --fqbn arduino:esp32:nano_nora -p "$(readlink -f /dev/serial/by-id/usb-Arduino_Nano_ESP32_*-if01 | head -1)" --input-dir /tmp/nano_build
           (setsid nohup flock -n ~/radar_log/.lock /usr/bin/python3 ~/radar_ingest.py >> ~/radar_log/ingest.out 2>&1 < /dev/null &) ;;
   analyze) python3 ~/radar_analyze.py && python3 ~/radar_dataset.py --csv --llm ;;
+  mcu)    python3 tools/deckflash.py mcu ;;                                  # the deck hub's MCU sketch, built and uploaded on the UNO Q by deckd
+  worker) adb push unoq/worker/worker.py /home/arduino/deckworker/worker.py && adb push unoq/worker/bridge.py /home/arduino/deckworker/bridge.py           && adb shell "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart deckworker" && sleep 4 && adb forward tcp:18090 tcp:8090 >/dev/null && curl -s -m 5 http://127.0.0.1:18090/sensors | head -c 300; echo ;;
   godseye) bash godseye/setup.sh ;;                                        # God's Eye View on this Pi (Node 24 via nvm, upstream pinned, :4173) - the MAP tab
-  *) echo "targets: all deckd giga gauge status | cyberdeck bridge rad analyze godseye"; exit 1 ;;
+  *) echo "targets: all deckd giga gauge status mcu | cyberdeck bridge rad analyze godseye worker"; exit 1 ;;
 esac
 [ -n "${DECK_HOST:-}" ] || exit 0
 echo; echo "verify: curl -s -H \"X-Deck-Token: \$DECK_TOKEN\" http://$DECK_HOST/state | python3 -c 'import sys,json; s=json.load(sys.stdin); print(s.get(\"links\",{}).get(\"giga_version\"), s.get(\"stats\",{}).get(\"pages\"))'"
