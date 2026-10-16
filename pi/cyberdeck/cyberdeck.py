@@ -84,11 +84,11 @@ class Giga(threading.Thread):
                          "utc": f[7], "date": f[8], "mph": float(f[5]) * 1.15078, "kmh": float(f[5]) * 1.852, "alt_ft": float(f[3]) * 3.28084, "source": "giga"}
                     if len(f) >= 11: g["visible"] = int(f[9]); g["hdop"] = float(f[10])
                     prev = self.state.get("gps_giga") or {}; now = time.time()
+                    self._glines = [x for x in (getattr(self, "_glines", []) + [now]) if now - x <= 2.0]   # every G line, moving or not: the delivery rate
                     if (prev.get("utc"), prev.get("lat"), prev.get("lon")) == (g["utc"], g["lat"], g["lon"]) and g["fix"] > 0:
-                        self.state.set("gps_giga.rx", now)                                   # the same fix again (the 1 s fallback line): keep it fresh, no new sample
+                        self.state.set("gps_giga.rx", now); self.state.set("gps_giga.fixes_per_s", round(len(self._glines) / 2.0, 1))   # the same fix again: fresh, no new sample
                     else:
-                        g["t"] = now; g["rx"] = now
-                        self._gfix = [x for x in (getattr(self, "_gfix", []) + [now]) if now - x <= 2.0]; g["fixes_per_s"] = round(len(self._gfix) / 2.0, 1)
+                        g["t"] = now; g["rx"] = now; g["fixes_per_s"] = round(len(self._glines) / 2.0, 1)
                         self.state.update("gps_giga", g)
                     if self.state.get("gps.source") != "uno-q": self.state.update("gps", g)
             elif kind == "V":
@@ -448,7 +448,9 @@ class Deck:
         return {"ok": True, "names": NAMES, "version": VERSION, "pages": (s.get("stats") or {}).get("pages") or [], "radar": s.get("radar_view") or {},
                 "links": s.get("links") or {}, "ai": s.get("ai") or {}, "voice": {k: (s.get("voice") or {}).get(k) for k in ("status", "muted", "error")},
                 "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {},
-                "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")}, "t": time.time()}
+                "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")},
+                "receivers": {"hub": {k: (s.get("gps") or {}).get(k) for k in ("fix", "sats", "fixes_per_s", "baud", "rate_set")}, "giga": {k: (s.get("gps_giga") or {}).get(k) for k in ("fix", "sats", "visible", "fixes_per_s")},
+                              "giga_port": s.get("giga_gps"), "phone": {k: (s.get("gps_phone") or {}).get(k) for k in ("fix", "acc_m")}}, "t": time.time()}
 
     @staticmethod
     def deck_net():
