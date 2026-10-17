@@ -69,8 +69,10 @@ def load_gps():
             if len(p) >= 8 and p[4] and p[5] and p[1] not in ("ERR", "0", "utc"):
                 t = iso_t(p[0])
                 if t:
-                    try: pts.append((t, float(p[4]), float(p[5]), float(p[7] or 0)))
-                    except ValueError: pass
+                    try: lat, lon = float(p[4]), float(p[5])
+                    except ValueError: continue
+                    if abs(lat) < 1 or abs(lon) < 1 or abs(lat) > 90 or abs(lon) > 180: continue    # a corrupt row (seen: lat 0.07, lon +86.6) must not place an alert
+                    pts.append((t, lat, lon, float(p[7] or 0)))
     return pts
 
 

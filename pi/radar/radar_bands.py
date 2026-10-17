@@ -24,6 +24,7 @@ import argparse, collections, json, math, os
 
 DATA = os.path.expanduser("~/radar_data")
 SITE_M = 120.0
+LASER2_FIX = "2026-10-16 18:14"          # laser alerts before this came from the level rule that fired on light (BANDS.md, laser2)
 
 
 def haversine_m(lat1, lon1, lat2, lon2):
@@ -53,7 +54,10 @@ def guess(e, site_n, site_days, site_parked_share):
     dur = float(e.get("dur_s") or 0); over = e.get("over_floor_v"); over = float(over) if over is not None else None
     pulsed = (e.get("pulses_max") or 0) > 5
     if e.get("sim"): return "simulated", "sim", "a simulated alert (sim command)"
-    if e.get("src") == "laser": return "laser", "laser", "the laser path alerted"
+    if e.get("src") == "laser":
+        if e.get("start_iso", "") < LASER2_FIX: return "laser", "laser (old light rule, false)", "before the 2026-10-16 laser rule fix the diode fired on room light and sunlight; not a lidar gun"
+        return "laser", "laser", "the laser path alerted (pulse rule)"
+    if dur >= 600: return "K", "bench source", "a continuous signal for %.0f minutes: a source sitting next to Rad (the 24 GHz test sensor), not the road" % (dur / 60)
     if site_n >= 3 and site_days >= 2 and site_parked_share >= 0.6 and not pulsed:
         return "K", "fixed source", "seen %d times over %d days at this spot with the deck parked/slow and a continuous signal: a door opener, traffic sensor or speed sign" % (site_n, site_days)
     if moving and dur < 2.5 and pulsed:
