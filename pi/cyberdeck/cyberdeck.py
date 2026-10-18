@@ -57,6 +57,7 @@ class Giga(threading.Thread):
         super().__init__(daemon=True); self.cfg = cfg; self.state = state; self.on_event = on_event; self.on_audio = on_audio
         self.ser = None; self.tx = queue.Queue(); self.labels_sent = False; self.stats_sent = False
         self._rec_mode = None; self._rec = bytearray(); self._rate = 16000
+        self._snf = None; self._snf_path = ""; self._snf_rx = 0.0; self._snf_n = 0; self._snf_tail = bytearray()   # the SNIFF page's U lines
 
     @staticmethod
     def _esc(t): return t.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
@@ -69,6 +70,21 @@ class Giga(threading.Thread):
     def labels(self, buttons):
         for i, b in enumerate(buttons[:12]): self.send("B,%d,%s" % (i, str(b.get("label", ""))[:19]))
 
+    def _sniff(self, data):
+        """sniffed UART bytes from cyberbuff's SNIFF page: one file per burst (a new one after 10 s of quiet) under ~/sniff"""
+        now = time.time()
+        if self._snf is None or now - self._snf_rx > 10:
+            try: self._snf and self._snf.close()
+            except OSError: pass
+            d = os.path.expanduser("~/sniff"); os.makedirs(d, exist_ok=True)
+            self._snf_path = os.path.join(d, time.strftime("sniff_%Y%m%d_%H%M%S.bin")); self._snf = open(self._snf_path, "ab"); self._snf_n = 0
+        self._snf.write(data); self._snf.flush(); self._snf_rx = now; self._snf_n += len(data)
+        self._snf_tail = (self._snf_tail + data)[-8192:]
+        self.state.update("sniff", {"file": self._snf_path, "file_bytes": self._snf_n, "rx": now})
+    def sniff_tail(self, n=4096):
+        t = bytes(self._snf_tail[-n:]).decode("latin1").replace(chr(13), "")
+        return "".join(c if (32 <= ord(c) < 127 or c in (chr(10), chr(9))) else "." for c in t)
+
     def port(self):
         pat = str(self.cfg.get("giga", {}).get("port") or "/dev/serial/by-id/usb-Arduino_Giga_*-if01")
         hits = sorted(glob.glob(pat)); return os.path.realpath(hits[0]) if hits else ""
@@ -78,6 +94,7 @@ class Giga(threading.Thread):
         try:
             if kind == "A":
                 if self._rec_mode: self._rec += base64.b64decode(rest)
+            elif kind == "U": self._sniff(base64.b64decode(rest))
             elif kind == "G":
                 f = rest.split(",")
                 if len(f) >= 9:
@@ -101,6 +118,18 @@ class Giga(threading.Thread):
             elif kind == "E":
                 k, _, arg = rest.partition(","); threading.Thread(target=self.on_event, args=(k, arg), daemon=True).start()
             elif kind == "D":
+                if rest.startswith("snif,"):                                   # D,snif,<armed>,<baud>,<total>,<rate>,<stream>
+                    f = rest.split(",")
+                    if len(f) >= 6: self.state.update("sniff", {"armed": f[1] == "1", "baud": int(f[2]), "total": int(f[3]), "rate": int(f[4]), "stream": f[5] == "1", "t": time.time()})
+                    return
+                if rest.startswith("pinid,"):                                  # D,pinid,<A|B|C>,<pin>,<verdict>,<edges>,<idle>,<pd>,<bitcyc>,<baud>,<std>   D,pinid,END,<msg>
+                    f = rest.split(",", 2)
+                    if f[1] == "END": self.state.update("sniff", {"pinid_msg": f[2] if len(f) > 2 else "", "pinid_t": time.time()})
+                    else:
+                        g = rest.split(",")
+                        if len(g) >= 10: self.state.update("sniff", {"pinid_" + g[1]: {"pin": "D" + g[2], "verdict": g[3], "edges": int(g[4]), "idle_pct": int(g[5]), "pulldown_pct": int(g[6]),
+                                                                                          "bit_cycles": int(g[7]), "baud": int(g[8]), "std_baud": int(g[9]) or None}})
+                    return
                 f = rest.split(",", 5)
                 if len(f) >= 6 and f[0] == "gps": self.state.update("giga_gps", {"locked": f[1] == "1", "port": f[2], "baud": int(f[3]), "sentences": int(f[4]), "raw_bytes": int(f[5])})
             elif kind == "H": self.state.set("links.giga_version", rest); self.labels_sent = False; self.stats_sent = False
@@ -437,6 +466,10 @@ class Deck:
             dest = str((self.cfg.get("nav") or {}).get("home") or "") if arg == "home" else arg
             if not dest: return self.toast("no home set in cyberdeck.yaml (nav.home)")
             return threading.Thread(target=lambda: self.say_nav(self.nav.go(dest)), daemon=True).start()
+        if verb == "sniff":                                                  # sniff:on|off|stat|clear|pins|pinid|baud=<n>  -> cyberbuff's SNIFF page
+            a = arg.strip().upper().replace("BAUD=", "BAUD,")
+            if a in ("ON", "OFF", "STAT", "CLEAR", "PINS", "PINID") or a.startswith("BAUD,"): self.giga.send("U," + a); return self.toast("sniff " + arg.lower())
+            return self.toast("sniff: on|off|stat|clear|pins|pinid|baud=<n>")
         if verb == "sh":
             out = subprocess.run(arg, shell=True, capture_output=True, text=True, timeout=60).stdout.strip()[-300:]; return self.toast(out or "done")
 
@@ -474,6 +507,7 @@ class Deck:
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
                 if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
                 if self.path.startswith("/programs"): return self._json(200, {"ok": True, "programs": deck.programs.snapshot()})
+                if self.path.startswith("/sniff"): return self._json(200, {"ok": True, **(deck.state.get("sniff") or {}), "tail": deck.giga.sniff_tail()})
                 if self.path.startswith("/update/"):                           # DeckD's dev channel: ~/www/gaugelink-dev/{version.json, DeckD-dev-x.y.apk}
                     name = os.path.basename(self.path.split("?")[0]); p = os.path.join(os.path.expanduser("~/www/gaugelink-dev"), name)
                     if not name or not os.path.isfile(p): return self._json(404, {"error": "no such update file"})
@@ -509,6 +543,10 @@ class Deck:
                 for k in ("to", "text", "lat", "lon", "label", "verb", "name"):
                     if k in qs and k not in body: body[k] = qs[k][0]
                 if raw and not body and self.path.startswith(("/nav/go", "/ask")): body = {"to" if self.path.startswith("/nav/go") else "text": raw.decode("utf-8", "ignore").strip().strip('"')}
+                if self.path.startswith("/sniff"):                            # {cmd: on|off|stat|clear|pins|pinid|baud=<n>}  or  ?cmd=...
+                    cmd = str(body.get("cmd") or (qs.get("cmd") or [""])[0]).strip()
+                    if not cmd: return self._json(400, {"error": "cmd required: on|off|stat|clear|pins|pinid|baud=<n>"})
+                    deck.action("sniff:" + cmd); return self._json(200, {"ok": True, "sent": "U," + cmd.upper().replace("BAUD=", "BAUD,")})
                 if self.path.startswith("/action"):
                     verb = str(body.get("verb") or "").upper()
                     if verb in ("VOLUP", "VOLDN", "MUTE", "TEST", "FALSE", "CLEAR"): return self._json(200, {"ok": True, "message": deck.stats.radar.event(verb)})

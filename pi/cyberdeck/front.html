@@ -96,6 +96,7 @@
   <div class="tab" data-tab="map">MAP</div>
   <div class="tab" data-tab="mapset">MAP SET</div>
   <div class="tab" data-tab="cam">CAM</div>
+  <div class="tab" data-tab="sniff">SNIFF</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -147,6 +148,16 @@
   <div class="sect"><div class="lab">Look</div><div class="chips" id="stylechips"></div><div class="chips" style="margin-top:5px" id="mapchips"></div></div>
   <div class="sect"><div class="lab">Programs <span style="text-transform:none;letter-spacing:0">(in reserve until asked for; back to reserve when idle)</span></div><div class="chips" id="progchips"></div></div>
   <div class="sect"><div class="lab">Keys <span style="text-transform:none;letter-spacing:0">(optional; edit ~/godseye/godseye.env on the Pi, then rerun the setup)</span></div><div class="chips" id="keychips"></div></div>
+</div>
+<div class="page" id="sniff">
+  <div class="head"><h1>SNIFF</h1><span id="snst" style="margin-left:14px;font-size:clamp(10px,2vw,15px);font-weight:600"></span><span id="snfile" style="margin-left:auto;font-size:clamp(9px,1.6vw,12px);color:var(--dim)"></span></div>
+  <div class="grid" id="sngrid" style="flex:0 0 auto;height:clamp(64px,24vh,120px);grid-template-columns:repeat(3,1fr) 1.4fr;grid-template-rows:1fr"></div>
+  <div class="card" style="flex:1;margin-top:6px;display:flex;flex-direction:column;min-height:0"><div class="lab">cyberbuff D15 (Serial4 RX) - the last 4 KB streamed to this Pi</div>
+    <pre id="sntail" style="flex:1;margin:4px 0 0;overflow:auto;font:clamp(9px,1.5vw,12px)/1.35 ui-monospace,Consolas,monospace;color:var(--text);white-space:pre-wrap;word-break:break-all">nothing yet</pre></div>
+  <div class="btns">
+    <div class="btn" data-sn="pinid">PIN ID</div><div class="btn" data-sn="pins">QUICK LOOK</div><div class="btn" id="snstream">STREAM</div>
+    <div class="btn" id="snbaud">BAUD</div><div class="btn" data-sn="clear">CLEAR</div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -359,6 +370,50 @@ async function pollCam() {
 }
 setInterval(pollCam, 700);
 loadCatalog(); setInterval(pollMap, 1000);
+// ---- SNIFF: cyberbuff's UART sniffer (D15) and PIN ID, through the deck app's /sniff (U lines from the GIGA)
+const SN_BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000];
+let sn = {}, snBusyUntil = 0, snBusyWhat = '';
+const esc = t => String(t).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
+async function snCmd(cmd, quiet) {
+  try { const r = await (await fetch('/sniff?cmd=' + encodeURIComponent(cmd), {method: 'POST'})).json(); if (!quiet) toast(r.ok ? 'sent ' + r.sent : (r.error || 'failed')); }
+  catch (e) { toast('deck app?'); }
+  setTimeout(pollSniff, 600);
+}
+function snProbe(tag) {
+  const p = sn['pinid_' + tag], busy = Date.now() < snBusyUntil;
+  if (busy) return kv(`probe ${tag}`, 'watching...', '');
+  if (!p) return kv(`probe ${tag}  ${tag === 'A' ? 'D15' : tag === 'B' ? 'D22' : 'D24'}`, '--', '');
+  const cls = p.verdict === 'TX' ? 'good' : p.verdict === 'PULL-UP' ? 'warn' : p.verdict === 'FLOAT' ? 'bad' : '';
+  const v = p.verdict === 'TX' ? `TX ${p.std_baud}` : p.verdict;
+  return `<div class="tile ${cls}"><div class="lab">probe ${tag}  ${p.pin}</div><div class="val text">${esc(v)}</div>` +
+         `<div class="lab" style="text-transform:none;letter-spacing:0">edges ${p.edges} - idle ${p.idle_pct}% - pull-down ${p.pulldown_pct}%${p.baud ? ` - ~${p.baud}` : ''}</div></div>`;
+}
+async function pollSniff() {
+  if (!$('sniff').classList.contains('on')) return;
+  try { sn = await (await fetch('/sniff', {cache: 'no-store'})).json(); } catch (e) { $('snst').textContent = 'deck app?'; return; }
+  const busy = Date.now() < snBusyUntil, left = Math.ceil((snBusyUntil - Date.now()) / 1000);
+  const fresh = sn.t && Date.now() / 1000 - sn.t < 30;
+  $('snst').textContent = busy ? `${snBusyWhat}: POWER-CYCLE THE TARGET NOW (${left} s)` :
+    sn.baud ? `D15 @ ${sn.baud} 8N1 - ${sn.armed ? 'armed' : 'idle'} - ${sn.total || 0} bytes - ${sn.rate || 0} B/s${sn.stream ? ' - streaming' : ''}` : 'waiting for cyberbuff (v0.28+)';
+  $('snst').style.color = busy ? 'var(--warn)' : sn.rate ? 'var(--ok)' : 'var(--dim)';
+  $('snfile').textContent = sn.file ? `${sn.file.split('/').pop()}  ${sn.file_bytes} B` : '';
+  const msg = busy ? 'the GIGA is busy watching the probes' : (sn.pinid_msg || 'PIN ID: wires on D15 / D22 / D24, GND to GND, never D14');
+  $('sngrid').innerHTML = ['A', 'B', 'C'].map(snProbe).join('') + `<div class="tile ${sn.pinid_msg && sn.pinid_msg.startsWith('TX') ? 'good' : ''}"><div class="lab">PIN ID</div><div class="val text" style="font-size:clamp(9px,1.7vw,14px)">${esc(msg)}</div></div>`;
+  const pre = $('sntail'), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  pre.textContent = sn.tail || (sn.stream ? 'streaming - nothing received yet (power-cycle the target)' : 'stream off - tap STREAM');
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+  $('snstream').textContent = sn.stream ? 'STREAM ON' : 'STREAM'; $('snstream').className = 'btn' + (sn.stream ? ' warn' : '');
+  $('snbaud').textContent = `BAUD ${sn.baud || '--'}`;
+}
+document.querySelectorAll('#sniff .btn[data-sn]').forEach(b => b.onclick = () => {
+  const c = b.dataset.sn;
+  if (c === 'pinid' || c === 'pins') { if (Date.now() < snBusyUntil) return; snBusyUntil = Date.now() + (c === 'pinid' ? 26000 : 6000); snBusyWhat = c === 'pinid' ? 'PIN ID' : 'QUICK LOOK'; }
+  snCmd(c);
+});
+$('snstream').onclick = () => snCmd(sn.stream ? 'off' : 'on');
+$('snbaud').onclick = () => { const i = SN_BAUDS.indexOf(sn.baud || 115200); snCmd('baud=' + SN_BAUDS[(i + 1) % SN_BAUDS.length]); };
+document.querySelector('.tab[data-tab="sniff"]').addEventListener('click', () => { setTimeout(async () => { await pollSniff(); if (!sn.stream && Date.now() > snBusyUntil) snCmd('on', true); }, 50); });
+setInterval(pollSniff, 1000);
 </script>
 </body>
 </html>
