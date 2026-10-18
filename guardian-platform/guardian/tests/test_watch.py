@@ -28,6 +28,9 @@ from datetime import datetime, timedelta, timezone
 # the community post must be "this week" whenever the suite runs, not only the week the fixture was written
 _RECENT = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
 ATOM = ATOM.replace("2026-09-30T14:02:11+00:00", _RECENT)
+# the official alerts are "older than this week" but must stay inside the feed's age window: 10 and 20 days ago
+RSS = RSS.replace("Thu, 17 Sep 2026 10:00:00 -04:00", (datetime.now(timezone.utc) - timedelta(days=20)).strftime("%a, %d %b %Y %H:%M:%S +0000"))
+RSS = RSS.replace("September 28, 2026 | 12:41PM", (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%B %d, %Y | %I:%M%p"))
 
 
 def _app(tmp_path, monkeypatch=None, community=True):
@@ -60,7 +63,8 @@ def _mock(routes):
 def test_parsers():
     items = parse_feed(RSS.encode())
     assert [i["guid"] for i in items] == ["a1", "https://example.gov/a2"]
-    assert items[0]["published"] and abs(items[0]["published"] - 1789653600) < 86400 * 2
+    twenty_days_ago = (datetime.now(timezone.utc) - timedelta(days=20)).timestamp()
+    assert items[0]["published"] and abs(items[0]["published"] - twenty_days_ago) < 86400 * 2
     assert items[1]["published"] is not None                                 # "September 28, 2026 | 12:41PM"
     assert "Read more" not in items[0]["body"] and "<" not in items[0]["body"]
     a = parse_feed(ATOM.encode())[0]

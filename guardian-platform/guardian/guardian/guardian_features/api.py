@@ -61,7 +61,9 @@ WEB = Path(__file__).parent / "web"
 # Each module owns its tables and routes: mount(router, deps) and an optional summary(store, household) for /api/f/family.
 # assurance (courts, canary drill, seal card) goes last: it reads the other areas' tables and must see them mounted.
 AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "devices", "downloads", "reach",
-                "moneywatch", "bankhook", "mailbox", "people", "assurance")
+                "moneywatch", "bankhook", "mailbox", "people",
+                # Guardian 2: approvals before purchases happen (agents first so their limits exist when purchases mounts)
+                "agents", "advisor", "budget", "purchases", "cards", "assurance")
 
 
 async def _call(fn, *a, **k):

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Security Center",
   "version": "0.2.0",
-  "description": "Stops scam sites before they load, and holds suspicious pages for your trusted contact.",
+  "description": "Stops scam sites before they load, holds suspicious pages for your trusted contact, and checks purchases before you pay.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "tabs", "webNavigation", "alarms", "downloads", "contextMenus", "notifications", "management"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
@@ -10,6 +10,10 @@
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*"],
     "js": ["content.js"],
+    "run_at": "document_idle"
+  }, {
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["carthash.js", "checkout.js"],
     "run_at": "document_idle"
   }],
   "action": { "default_popup": "popup.html", "default_title": "Security Center",

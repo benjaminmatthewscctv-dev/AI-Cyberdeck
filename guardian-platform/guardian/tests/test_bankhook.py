@@ -7,10 +7,10 @@ from features_harness import DEV, build
 from guardian.guardian_features import bankhook, computers, moneywatch, payment_pause
 from guardian.guardian_features.store import Store
 
-KEYS = {"BANK_PARTNER_KEYS": "fifththird:test-secret-53,other:second-secret"}
+KEYS = {"BANK_PARTNER_KEYS": "partner1:test-secret-1,other:second-secret"}
 
 
-def signed(body: dict, secret="test-secret-53", kid="fifththird", ts=None, nonce=None):
+def signed(body: dict, secret="test-secret-1", kid="partner1", ts=None, nonce=None):
     raw = json.dumps(body).encode()
     ts = int(time.time()) if ts is None else ts
     nonce = nonce or secrets.token_hex(12)
@@ -20,12 +20,12 @@ def signed(body: dict, secret="test-secret-53", kid="fifththird", ts=None, nonce
 
 def setup(tmp_path, *mods, env=KEYS):
     c, admin, store, sent, deps, _ = build(tmp_path, computers, moneywatch, bankhook, *mods, extra_deps={"bank_env": env})
-    tok = c.post("/api/f/bank/link", json={"label": "Fifth Third"}, headers=DEV).json()
+    tok = c.post("/api/f/bank/link", json={"label": "My bank"}, headers=DEV).json()
     return c, admin, store, sent, tok
 
 
 def test_partner_keys_parse():
-    assert bankhook.partner_keys(KEYS) == {"fifththird": "test-secret-53", "other": "second-secret"}
+    assert bankhook.partner_keys(KEYS) == {"partner1": "test-secret-1", "other": "second-secret"}
     assert bankhook.partner_keys({"BANK_PARTNER_KEYS": " , bad, :x, ok:y "}) == {"ok": "y"}
     assert bankhook.partner_keys({}) == {}
 
@@ -35,7 +35,7 @@ def test_link_lifecycle(tmp_path):
     assert tok["household_token"].startswith("gh_") and tok["prefix"] == tok["household_token"][:8] and "shown only now" in tok["note"]
     links = c.get("/api/f/bank/link", headers=DEV).json()
     assert links["linked"] is True and links["configured"] is True
-    assert links["links"] == [{**links["links"][0], "prefix": tok["prefix"], "label": "Fifth Third", "revoked": False, "uses": 0}]
+    assert links["links"] == [{**links["links"][0], "prefix": tok["prefix"], "label": "My bank", "revoked": False, "uses": 0}]
     assert {"id", "created", "label"} <= set(links["links"][0])
     assert "household_token" not in links["links"][0]                                    # never shown again
     assert store.q("SELECT token_hash FROM bank_links")[0]["token_hash"] != tok["household_token"]   # hashed at rest
@@ -167,6 +167,6 @@ def test_summary(tmp_path):
     assert bankhook.summary(store, "home")["links"] == 0
     bankhook.create_link(store, "home", "moms-phone")
     store.x("INSERT INTO bank_pretransfers(household,link_id,key_id,ts,method,amount_bucket,recipient_new,decision,armed) VALUES(?,?,?,?,?,?,?,?,?)",
-            ("home", 1, "fifththird", int(time.time()), "wire", "5000_plus", 1, "stop", 0))
+            ("home", 1, "partner1", int(time.time()), "wire", "5000_plus", 1, "stop", 0))
     s = bankhook.summary(store, "home")
     assert s["links"] == 1 and s["pretransfers_week"] == 1 and s["stops_week"] == 1

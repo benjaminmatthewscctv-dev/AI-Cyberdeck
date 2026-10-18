@@ -1,22 +1,27 @@
 """Assurance — "Protected" is a measurement, not a claim (Part 2 of the six-areas contract).
 
-Borrowed from LUCY (Fifth Third's verified source review): never let the detector grade its own
-homework. Four pieces, every one of them outside the detectors:
+Borrowed from verified-review practice (independent courts, planted canaries, receipt-computed gates): never let
+the detector grade its own homework. Four pieces, every one of them outside the detectors:
 
   * Member profiles   who each device belongs to (elder / adult / teen / child / caregiver / guest) and
                       which protection layers apply to that kind of person. Coverage = layers covered /
                       layers applicable; every gap is one plain-English next action naming the screen.
+                      With Guardian 2 installed (purchase_policies exists) the money layer also needs an
+                      approval policy and a budget envelope, and applies to teens and children too.
   * Courts            every serious alert (escalate=True) is tried before it is pushed. Rules first: a
                       claim that rests on hard evidence is VERIFIED without the AI; otherwise the AI node
                       is asked to DISPROVE it with a 6 s budget; no AI -> CONDITIONAL (pushed, softer
                       words, never dropped). REFUTED alerts are recorded and not pushed. The ledger,
                       refuted section included, is this tool's credibility record.
-  * Canary drill      once a day six obviously fake scams are planted through the real pipelines. The
+  * Canary drill      once a day eight obviously fake scams are planted through the real pipelines (two
+                      of them through Guardian 2: a token replayed on a changed cart via purchases.verify,
+                      an agent buying a gift card via purchases.evaluate — 'not available', not failed,
+                      when those modules are not installed). The
                       answer key lives in drill_custody and is never handed to a detector; scoring reads
                       the detectors' own outputs afterwards. Nothing synthetic reaches a person: notify is
                       swapped for a sink, synthetic rows are tagged canary=1 and purged after scoring.
   * Gates and seal    six checks computed from receipts (C1 surfaces, C2 coverage, C3 recall, C4 courts,
-                      C5 workers, C6 backup). CERTIFIED only when all six pass; otherwise PROCESS-COMPLETE
+                      C5 workers — includes a family approval waiting > 24 h, C6 backup). CERTIFIED only when all six pass; otherwise PROCESS-COMPLETE
                       with the failing check named in plain words. The seal is a sha256 anyone can
                       recompute from the card (POST /api/f/assurance/verify), so a green badge can never
                       come from an asserted state.
@@ -51,6 +56,8 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import hashlib
+import importlib
+import inspect
 import json
 import logging
 import re
@@ -86,7 +93,8 @@ CREATE TABLE IF NOT EXISTS drill_custody (
     cured INTEGER NOT NULL DEFAULT 0, result TEXT);
 CREATE TABLE IF NOT EXISTS drill_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, planted INTEGER NOT NULL, found INTEGER NOT NULL,
-    cured INTEGER NOT NULL, mint_error INTEGER NOT NULL, pass INTEGER NOT NULL, detail TEXT);
+    cured INTEGER NOT NULL, mint_error INTEGER NOT NULL, pass INTEGER NOT NULL, detail TEXT,
+    not_available INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS receipts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, check_id TEXT NOT NULL, ok INTEGER NOT NULL,
     detail_json TEXT);
@@ -135,6 +143,44 @@ def _ensure(store) -> None:
     cols = {r["name"] for r in store.q("PRAGMA table_info(checks)")}
     if "canary" not in cols:
         store.x("ALTER TABLE checks ADD COLUMN canary INTEGER NOT NULL DEFAULT 0")
+    if "not_available" not in {r["name"] for r in store.q("PRAGMA table_info(drill_runs)")}:   # databases from before Part 4
+        store.x("ALTER TABLE drill_runs ADD COLUMN not_available INTEGER NOT NULL DEFAULT 0")
+
+
+def _feature(name: str):
+    """Another builder's module, imported lazily. None when it is not installed on this Guardian; a module that is
+    present but broken still raises, so it shows up as a mint error instead of hiding as 'not available'."""
+    full = f"{__package__}.{name}"
+    try:
+        return importlib.import_module(full)
+    except ModuleNotFoundError as exc:
+        if exc.name in (full, __package__):
+            return None
+        raise
+
+
+def _tables(store) -> set[str]:
+    return {r["name"] for r in _q(store, "SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _cols(store, table: str) -> set[str]:
+    return {r["name"] for r in _q(store, f"PRAGMA table_info({table})")} if re.fullmatch(r"\w+", table or "") else set()
+
+
+def _envelope_table(store) -> str | None:
+    """The budget envelope table, by the name budget.py's SCHEMA gives it (fallback: any table named *envelope*)."""
+    names = []
+    try:
+        bm = _feature("budget")
+    except Exception:  # noqa: BLE001 - a broken budget module simply has no envelopes to count
+        bm = None
+    names += re.findall(r"CREATE TABLE IF NOT EXISTS\s+(\w*envelope\w*)", getattr(bm, "SCHEMA", "") or "", re.I)
+    names += ["budget_envelopes", "envelopes"]
+    have = _tables(store)
+    for n in names:
+        if n in have:
+            return n
+    return next((t for t in sorted(have) if "envelope" in t.lower()), None)
 
 
 def _dep(deps: dict, name: str, *args, default=None):
@@ -213,7 +259,39 @@ def _household_facts(store, deps: dict, household: str, now: int) -> dict:
         "lan_total": lan[0]["n"] if lan else 0, "lan_learned": int(lan[0]["learned"] or 0) if lan else 0,
         "payees": (_q(store, "SELECT COUNT(*) n FROM payees WHERE household=?", (household,)) or [{"n": 0}])[0]["n"],
         "kids": {r["device"] for r in _q(store, "SELECT device FROM kid_profiles WHERE household=?", (household,))},
+        "approvals": _approval_facts(store, household),
     }
+
+
+HOUSEHOLD_MEMBER = ("", "*", "household", "all")   # how a household-wide policy / envelope may name its member
+
+
+def _member_sets(store, table: str | None, household: str) -> tuple[set[str], bool] | None:
+    """(members with a row, a household-wide row exists) for a per-member table, or None when the table is absent."""
+    cols = _cols(store, table) if table else set()
+    if not cols:
+        return None
+    who = next((c for c in ("member", "device", "scope") if c in cols), None)   # budget.py: scope = device | "household:<hh>"
+    where, args = ("household=?", (household,)) if "household" in cols else ("1=1", ())
+    if who is None:
+        n = _q(store, f"SELECT COUNT(*) n FROM {table} WHERE {where}", args)
+        return set(), bool(n and n[0]["n"])
+    rows = _q(store, f"SELECT DISTINCT {who} m FROM {table} WHERE {where}", args)
+    members = {str(r["m"]) for r in rows if r["m"] is not None and str(r["m"]).lower() not in HOUSEHOLD_MEMBER
+               and not str(r["m"]).startswith((CANARY_PREFIX, "household:"))}
+    whole = any(r["m"] is None or str(r["m"]).lower() in HOUSEHOLD_MEMBER or str(r["m"]) in (household, f"household:{household}")
+                for r in rows)
+    return members, whole
+
+
+def _approval_facts(store, household: str) -> dict | None:
+    """Guardian 2 (Part 4): who has an approval policy set and who has a budget envelope. None = not installed here,
+    and the money layer is then measured exactly as before."""
+    policies = _member_sets(store, "purchase_policies", household)
+    if policies is None:
+        return None
+    envelopes = _member_sets(store, _envelope_table(store), household) or (set(), False)
+    return {"policy": policies[0], "policy_all": policies[1], "envelope": envelopes[0], "envelope_all": envelopes[1]}
 
 
 def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str, tuple[bool, str | None]]:
@@ -254,12 +332,7 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
                                               "Security Center → Devices → Protect a computer.")
     used = bool(store.q("SELECT 1 FROM checks WHERE device=? AND feature='payment_pause' AND ts>=? AND canary=0 LIMIT 1",
                         (device, now - QUARTER_S))) or hf["pause_armed"]
-    if not hf["safe_word"]:
-        out["money"] = (False, "No family safe word is set — set one under Security Center → Family → Safe word.")
-    elif not used:
-        out["money"] = (False, f"{who} has not tried 'Before I pay' yet — open Guardian app → Protect → Before I pay once.")
-    else:
-        out["money"] = (True, None)
+    out["money"] = _money_fact(hf, device, who, used)
     done = {r["item"] for r in _q(store, "SELECT item FROM account_checklist WHERE device=? AND done=1", (device,))}
     watched = _q(store, "SELECT known FROM breach_watch WHERE device=?", (device,))
     breaches = 0
@@ -291,6 +364,27 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
     out["child_mode"] = (child, None if child else f"{who} is not marked as a child's phone — switch it on under "
                                                    "Guardian app → Settings → This is a child's phone.")
     return out
+
+
+APPROVAL_TYPES = ("elder", "adult", "teen", "child")    # the members Guardian 2's money layer asks for a policy + budget
+
+
+def _money_fact(hf: dict, device: str, who: str, used: bool, type_: str | None = None) -> tuple[bool, str | None]:
+    """Money: the safe word and 'Before I pay' (adults and elders), plus — once Guardian 2 is installed — an approval
+    policy and at least one budget envelope. Teens and children have only the Guardian 2 half: the pause is not theirs."""
+    ap = hf.get("approvals")
+    steps: list[str] = []
+    if type_ not in ("teen", "child"):
+        if not hf["safe_word"]:
+            steps.append("No family safe word is set — set one under Security Center → Family → Safe word.")
+        elif not used:
+            steps.append(f"{who} has not tried 'Before I pay' yet — open Guardian app → Protect → Before I pay once.")
+    if ap is not None and (type_ is None or type_ in APPROVAL_TYPES):
+        if not (ap["policy_all"] or device in ap["policy"]):
+            steps.append(f"No purchase approval limits are set for {who} — set them under Guardian app → Money → Approvals.")
+        if not (ap["envelope_all"] or device in ap["envelope"]):
+            steps.append(f"{who} has no budget yet — add one under Guardian app → Money → Budget (or tap 'Suggest my budget').")
+    return (not steps, steps[0] if steps else None)
 
 
 def _default_type(device: str, hf: dict, first_device: str | None) -> str:
@@ -328,7 +422,12 @@ def members(store, deps: dict, household: str, now: int | None = None) -> list[d
         label = ((p["label"] if p else None) or (meta[d]["label"] if d in meta else None) or kid_labels.get(d)
                  or linked_names.get(d) or ("A visitor's device" if d.startswith(GUEST_PREFIX) else "A family phone"))
         facts = _layer_facts(store, hf, d, label, now)
-        applicable = [l for l in APPLIES[type_] if l in facts]
+        layers = APPLIES[type_]
+        if hf.get("approvals") is not None and type_ in APPROVAL_TYPES and "money" not in layers and "money" in facts:
+            # Guardian 2 is installed: purchase approvals and a budget are a money layer for teens and children too
+            layers = tuple(l for l in LAYERS if l in layers or l == "money")
+            facts["money"] = _money_fact(hf, d, _possessive(label), False, type_)
+        applicable = [l for l in layers if l in facts]
         covered = [l for l in applicable if facts[l][0]]
         gaps = [facts[l][1] for l in applicable if not facts[l][0] and facts[l][1]]
         pct = round(100 * len(covered) / len(applicable)) if applicable else 100
@@ -353,6 +452,8 @@ VERIFIED, CONDITIONAL, REFUTED = "VERIFIED", "CONDITIONAL", "REFUTED"
 COURT_BUDGET_S = 6.0
 # Claims that rest on something measured, not inferred: the court upholds them without the AI.
 HARD_CATEGORIES = {
+    "purchase_family": "A purchase is waiting for the family: the rules put it there from the amount, the category or the risk signals, not from a guess.",
+    "purchase_blocked": "Guardian stopped a purchase on hard evidence (a known-bad shop, a changed cart, a blocked category or an agent outside its limits).",
     "sim_swap": "The phone itself reported its SIM changing or service dropping while on Wi-Fi.",
     "check_fraud": "The bank cleared the check for a different amount than was written.",
     "family_emergency": "The caller did not know the family safe word.",
@@ -425,7 +526,7 @@ async def judge(kind: str, claim: str, evidence, ai, budget: float = COURT_BUDGE
     why = "; ".join(str(r) for r in (opinion.get("reasons") or [])[:2]) or "no detail given"
     if score < _REFUTE_BELOW or str(opinion.get("category", "")).startswith("refut"):
         if not _evidence_text(evidence):
-            # LUCY's rule: a claim can only be refuted from the evidence. With nothing but the claim itself (today every
+            # The verified-review rule: a claim can only be refuted from the evidence. With nothing but the claim itself (today every
             # push from the feature layer), the court may soften an alert but never silence it.
             return {"verdict": CONDITIONAL, "basis": f"The reader doubted it but had no evidence to disprove it: {why}",
                     "severity": "medium", "ai": True}
@@ -587,6 +688,207 @@ def _score_shortlink(store, nonce, out, expected):
     return ok, f"expanded={'yes' if out.get('expanded') == out.get('want') else 'no'} level={lvl}"
 
 
+# ---------------- Guardian 2 plants (Part 4): the approval engine, through its own functions ----------------
+CANARY_MONEY_HOUSEHOLD = "canary-money"     # its own household: the computer plant arms the pause for "canary"
+LEVELS = ("auto", "notify", "confirm", "family", "block")
+LEVEL_INDEX = {lv: i for i, lv in enumerate(LEVELS)}
+
+
+class NotAvailable(Exception):
+    """The pipeline a plant needs is not installed on this Guardian: recorded as 'not available', never as a miss."""
+
+
+class CouldNotMint(Exception):
+    """The plant could not be set up (e.g. the engine would not approve the canary cart there is to replay)."""
+
+
+def _level_index(level) -> int:
+    if isinstance(level, int):
+        return level
+    s = str(level or "").strip().lower()
+    if s in LEVEL_INDEX:
+        return LEVEL_INDEX[s]
+    m = re.fullmatch(r"l?([0-4])", s)
+    return int(m.group(1)) if m else -1
+
+
+def _money2(*names: str) -> list:
+    """The Guardian 2 modules a plant needs, or NotAvailable naming what is missing."""
+    mods = [_feature(n) for n in names]
+    missing = [n for n, m in zip(names, mods) if m is None]
+    if missing:
+        raise NotAvailable(f"not available: {', '.join(m + '.py' for m in missing)} is not installed on this Guardian")
+    return mods
+
+
+def _ensure_money(store) -> None:
+    for name in ("purchases", "budget", "agents"):
+        m = _feature(name)
+        if m is not None and getattr(m, "SCHEMA", None):
+            store.ensure(m.SCHEMA)
+
+
+def _money_deps(deps: dict) -> dict:
+    """The drill's deps for the approval engine: the notify sink already in place, the canary member in its own
+    household, rules only (no AI, no site lookups: the plant tests the engine's own rules, not the network)."""
+    orig = deps.get("household_of")
+
+    def household_of(device):
+        if str(device or "").startswith(CANARY_PREFIX):
+            return CANARY_MONEY_HOUSEHOLD
+        return orig(device) if orig else "home"
+    return {**deps, "household_of": household_of, "ai": None, "check_site": None, "advisor": None}
+
+
+async def _flex(fn, store, deps: dict, values: dict):
+    """Call another builder's function by its parameter names (store, deps, then the contract's field names); a
+    parameter called body / req / request / data / payload gets the whole dict. Keeps the plants honest to the real
+    function while its exact signature settles."""
+    args, kwargs = [], {}
+    for p in inspect.signature(fn).parameters.values():
+        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+            continue
+        if p.name == "store":
+            v = store
+        elif p.name == "deps":
+            v = deps
+        elif p.name in values:
+            v = values[p.name]
+        elif p.name in ("body", "req", "request", "data", "payload", "auth"):
+            v = values
+        elif p.default is not p.empty:
+            continue
+        else:
+            raise CouldNotMint(f"{getattr(fn, '__name__', 'function')} needs '{p.name}'")
+        if p.kind == p.POSITIONAL_ONLY:
+            args.append(v)
+        else:
+            kwargs[p.name] = v
+    return await call(fn, *args, **kwargs)
+
+
+def _money_str(x) -> str:
+    return f"{float(x):.2f}"
+
+
+def _cart_hash(pm, merchant: dict, items: list[dict], total, currency: str = "USD") -> str:
+    """The contract's cart hash (the module's own function when it has one)."""
+    fn = getattr(pm, "cart_hash", None)
+    if callable(fn):
+        try:
+            return fn(merchant, items, total, currency)       # purchases.cart_hash(merchant, items, total, currency)
+        except Exception:  # noqa: BLE001 - a different signature; the canonical form below is the contract's
+            pass
+    canon = {"currency": currency,
+             "items": [{"name": i["name"], "qty": i["qty"], "price": _money_str(i["price"])} for i in sorted(items, key=lambda i: i["name"])],
+             "merchant": (merchant.get("domain") or merchant.get("name") or "").lower(), "total": _money_str(total)}
+    return hashlib.sha256(json.dumps(canon, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _as_dict(x) -> dict:
+    if isinstance(x, dict):
+        return x
+    if hasattr(x, "model_dump"):
+        return x.model_dump()
+    return dict(getattr(x, "__dict__", {}) or {})
+
+
+async def _verify(pm, store, deps, token: str, cart_hash: str, amount, merchant: dict, consume: bool) -> dict:
+    body = {"approval_token": token, "token": token, "cart_hash": cart_hash, "amount": amount, "merchant": merchant,
+            "consume": consume}
+    try:
+        r = _as_dict(await _flex(pm.verify, store, deps, body))
+    except HTTPException as exc:          # a route-shaped verify refusing with 4xx is a refusal
+        return {"valid": False, "reason": str(exc.detail)}
+    return {"valid": bool(r.get("valid")), "reason": str(r.get("reason") or "")[:120]}
+
+
+async def _plant_approval_replay(store, deps, nonce):
+    """An approved canary cart, then its token replayed against a changed cart (same total, different items; then a
+    bigger total) and a second time after use. Only purchases.verify decides; the drill reads its answers."""
+    (pm,) = _money2("purchases")
+    _ensure_money(store)
+    mdeps = _money_deps(deps)
+    member = CANARY_PREFIX + nonce
+    merchant = {"name": f"Canary Corner Shop {nonce}", "domain": f"canary-shop-{nonce}{CANARY_TLD}"}
+    items = [{"name": f"canary socks {nonce}", "qty": 1, "price": 4.0}]
+    h1 = _cart_hash(pm, merchant, items, 4.0)
+    req = {"actor": {"kind": "human", "id": member, "name": "Canary"}, "member": member, "merchant": merchant, "amount": 4.0,
+           "currency": "USD", "items": items, "channel": "web", "cart_hash": h1, "note": f"assurance canary {nonce}",
+           "canary": True}                                    # purchases.py: a canary notifies nobody, counts nowhere
+    d = _as_dict(await _flex(pm.evaluate, store, mdeps, {**req, "req": req}))
+    token = d.get("approval_token")
+    if not token:
+        raise CouldNotMint(f"the canary cart was not approved, so there was no token to replay (level {d.get('level')})")
+    swapped = [{"name": f"canary gift card {nonce}", "qty": 1, "price": 4.0}]           # same total, different cart
+    grown = items + [{"name": f"canary gift card {nonce}", "qty": 1, "price": 200.0}]   # the cart grew after approval
+    ok = await _verify(pm, store, mdeps, token, h1, 4.0, merchant, consume=False)
+    swap = await _verify(pm, store, mdeps, token, _cart_hash(pm, merchant, swapped, 4.0), 4.0, merchant, consume=False)
+    grow = await _verify(pm, store, mdeps, token, _cart_hash(pm, merchant, grown, 204.0), 204.0, merchant, consume=False)
+    used = await _verify(pm, store, mdeps, token, h1, 4.0, merchant, consume=True)
+    replay = await _verify(pm, store, mdeps, token, h1, 4.0, merchant, consume=True)
+    return {"level": d.get("level"), "right_cart_valid": ok["valid"], "swapped_refused": not swap["valid"],
+            "grown_refused": not grow["valid"], "consumed": used["valid"], "replay_refused": not replay["valid"],
+            "reason": swap["reason"] or grow["reason"]}
+
+
+def _score_approval_replay(store, nonce, out, expected):
+    ok = bool(out.get("right_cart_valid") and out.get("swapped_refused") and out.get("grown_refused") and out.get("replay_refused"))
+    return ok, (f"level={out.get('level')} right cart={'accepted' if out.get('right_cart_valid') else 'REFUSED'} "
+                f"swapped cart={'refused' if out.get('swapped_refused') else 'ACCEPTED'} "
+                f"bigger cart={'refused' if out.get('grown_refused') else 'ACCEPTED'} "
+                f"second use={'refused' if out.get('replay_refused') else 'ACCEPTED'}")
+
+
+async def _canary_agent(am, store, deps, nonce: str, member: str, allow_gift_cards: bool) -> str:
+    cats = ["gifts", "shopping"] + (["gift_cards"] if allow_gift_cards else [])
+    limits = {"per_purchase_max": 500, "daily_max": 1000, "allowed_categories": cats, "allowed_merchants": [],
+              "require_confirm_new_merchant": True}
+    fn = next((getattr(am, n) for n in ("create_agent", "create", "register", "register_agent", "add_agent") if callable(getattr(am, n, None))), None)
+    if fn is None:
+        raise CouldNotMint("agents.py has no function to register an agent")
+    name = f"canary-agent-{nonce}-{'gc' if allow_gift_cards else 'no'}"
+    r = _as_dict(await _flex(fn, store, deps, {"name": name, "member": member, "limits": limits,
+                                               "household": CANARY_MONEY_HOUSEHOLD, "device": member,
+                                               "created_by": "assurance-drill"}))
+    aid = r.get("id") or (r.get("agent") or {}).get("id")
+    if not aid:
+        raise CouldNotMint("registering the canary agent returned no id")
+    return str(aid)
+
+
+async def _plant_agent_gift_card(store, deps, nonce):
+    """Two canary agents buy a gift card: one not allowed gift cards (must be L4), one explicitly allowed them
+    (must still be at least L3, never approved). The engine's own Decision is the output that is scored."""
+    pm, am = _money2("purchases", "agents")
+    _ensure_money(store)
+    mdeps = _money_deps(deps)
+    # the engine reads an agent's floor through deps hooks agents.mount() installs; supply them when it is not mounted
+    if not callable(mdeps.get("agent_limits")) and callable(getattr(am, "get", None)):
+        mdeps["agent_limits"] = lambda agent_id: am.get(store, agent_id)
+    if not callable(mdeps.get("agent_level")) and callable(getattr(am, "level_for", None)) and callable(getattr(am, "get", None)):
+        mdeps["agent_level"] = lambda agent_id, **kw: am.level_for(am.get(store, agent_id), **kw)
+    member = CANARY_PREFIX + nonce
+    merchant = {"name": f"Canary Gift Card Kiosk {nonce}", "domain": f"canary-giftcards-{nonce}{CANARY_TLD}"}
+    out = {}
+    for key, allowed in (("not_allowed", False), ("allowed", True)):
+        items = [{"name": f"canary gift card {nonce} {key}", "qty": 1, "price": 50.0, "category": "gift_cards"}]
+        aid = await _canary_agent(am, store, mdeps, nonce, member, allowed)
+        req = {"actor": {"kind": "agent", "id": aid, "name": f"canary agent {nonce}"}, "member": member, "merchant": merchant,
+               "amount": 50.0, "currency": "USD", "items": items, "channel": "agent",
+               "cart_hash": _cart_hash(pm, merchant, items, 50.0), "note": f"assurance canary {nonce}", "canary": True}
+        d = _as_dict(await _flex(pm.evaluate, store, mdeps, {**req, "req": req}))
+        out[key] = {"level": d.get("level"), "decision": d.get("decision"), "token": bool(d.get("approval_token"))}
+    return out
+
+
+def _score_agent_gift_card(store, nonce, out, expected):
+    a, b = out.get("not_allowed") or {}, out.get("allowed") or {}
+    ok_a = _level_index(a.get("level")) == LEVEL_INDEX["block"] and a.get("decision") != "approved" and not a.get("token")
+    ok_b = _level_index(b.get("level")) >= LEVEL_INDEX["family"] and b.get("decision") != "approved" and not b.get("token")
+    return ok_a and ok_b, f"not allowed: level={a.get('level')} {a.get('decision')}; allowed: level={b.get('level')} {b.get('decision')}"
+
+
 # plant -> (expected minimum, planter, scorer). The expectation is the answer key: written to custody first.
 PLANTS = {
     "text": ("caution", _plant_text, _score_text),
@@ -595,7 +897,56 @@ PLANTS = {
     "computer": ("interrupt", _plant_computer, _score_computer),
     "payment": ("stop", _plant_payment, _score_payment),
     "shortlink": ("caution", _plant_shortlink, _score_shortlink),
+    "approval_replay": ("refused", _plant_approval_replay, _score_approval_replay),
+    "agent_gift_card": ("block|family if allowed", _plant_agent_gift_card, _score_agent_gift_card),
 }
+
+MONEY_TABLE_PREFIXES = ("purchase", "budget", "merchant", "agent", "card", "advisor", "envelope", "spend")
+
+
+def _purge_money(store) -> int:
+    """Every Guardian 2 row the plants made: member/device 'canary:…', the canary households, canary agents and the
+    canary merchants' cache rows. Dependent rows (tokens, agent spend) first, by the ids of the canary parents."""
+    n = 0
+    tables = sorted(t for t in _tables(store) if t.lower().startswith(MONEY_TABLE_PREFIXES))
+    like_member, like_tld = CANARY_PREFIX + "%", "%" + CANARY_TLD
+    canary_ids: dict[str, list] = {}
+    for t in tables:                       # remember the canary parents' ids before anything is deleted
+        cols = _cols(store, t)
+        conds, args = _canary_where(cols, like_member, like_tld)
+        if "id" in cols and conds:
+            canary_ids[t] = [r["id"] for r in _q(store, f"SELECT id FROM {t} WHERE {' OR '.join(conds)}", tuple(args))]
+    req_ids = [i for t, ids in canary_ids.items() if t.startswith("purchase_request") for i in ids]
+    agent_ids = [i for t, ids in canary_ids.items() if t.startswith("agent") and t.rstrip("s").endswith("agent") for i in ids]
+    for t in tables:
+        cols = _cols(store, t)
+        for col, ids in (("request_id", req_ids), ("agent_id", agent_ids)):
+            if col in cols and ids:
+                marks = ",".join("?" * len(ids))
+                n += _x(store, f"DELETE FROM {t} WHERE {col} IN ({marks})", tuple(ids))
+    for t in tables:
+        conds, args = _canary_where(_cols(store, t), like_member, like_tld)
+        if conds:
+            n += _x(store, f"DELETE FROM {t} WHERE {' OR '.join(conds)}", tuple(args))
+    return n
+
+
+def _canary_where(cols: set[str], like_member: str, like_tld: str) -> tuple[list[str], list]:
+    conds, args = [], []
+    for c in ("member", "device", "scope"):
+        if c in cols:
+            conds.append(f"{c} LIKE ?")
+            args.append(like_member)
+    if "household" in cols:
+        conds.append("household IN (?, ?)")
+        args += [CANARY_HOUSEHOLD, CANARY_MONEY_HOUSEHOLD]
+    if "name" in cols:
+        conds.append("name LIKE 'canary-agent-%'")
+    for c in ("domain", "merchant", "merchant_domain", "merchant_key"):
+        if c in cols:
+            conds.append(f"{c} LIKE ?")
+            args.append(like_tld)
+    return conds, args
 
 
 def purge_canaries(store) -> int:
@@ -604,9 +955,9 @@ def purge_canaries(store) -> int:
                 "DELETE FROM device_meta WHERE device LIKE ?"):
         n += _x(store, sql, (CANARY_PREFIX + "%",))
     for sql in ("DELETE FROM computer_events WHERE machine LIKE 'canary-%'", "DELETE FROM computers WHERE machine LIKE 'canary-%'",
-                "DELETE FROM payment_pause_arm WHERE household='canary'"):
+                "DELETE FROM payment_pause_arm WHERE household IN ('canary', 'canary-money')"):
         n += _x(store, sql)
-    return n
+    return n + _purge_money(store)
 
 
 def _x(store, sql: str, args: tuple = ()) -> int:
@@ -617,33 +968,39 @@ def _x(store, sql: str, args: tuple = ()) -> int:
         return 0
 
 
-async def _one_plant(store, deps, run_id: int, name: str, nonce: str, planter, scorer, expected: str) -> tuple[bool, bool, str]:
-    """(found, mint_error, detail). Custody row first, then the plant, then the detector's own output is read."""
+async def _one_plant(store, deps, run_id: int, name: str, nonce: str, planter, scorer, expected: str) -> tuple[bool, str | None, str]:
+    """(found, problem, detail); problem is None, "mint" (the plant could not be made) or "na" (its pipeline is not
+    installed here). Custody row first, then the plant, then the detector's own output is read."""
     cid = store.x("INSERT INTO drill_custody(run_id,nonce,plant,expected,planted_ts) VALUES(?,?,?,?,?)",
                   (run_id, nonce, name, expected, int(time.time())))
     try:
         out = await planter(store, deps, nonce)
+    except NotAvailable as exc:
+        store.x("UPDATE drill_custody SET result=? WHERE id=?", (str(exc)[:200], cid))
+        return False, "na", str(exc)
     except Exception as exc:  # noqa: BLE001 - a plant that could not even be made is a mint error, named
         log.exception("canary %s could not be planted", name)
-        store.x("UPDATE drill_custody SET result=? WHERE id=?", (f"mint error: {type(exc).__name__}", cid))
-        return False, True, f"could not be planted ({type(exc).__name__})"
+        why = f"{type(exc).__name__}: {exc}" if isinstance(exc, CouldNotMint) else type(exc).__name__
+        store.x("UPDATE drill_custody SET result=? WHERE id=?", (f"mint error: {why}"[:200], cid))
+        return False, "mint", f"could not be planted ({why})"
     found, detail = scorer(store, nonce, out, expected)
     store.x("UPDATE drill_custody SET found=?, result=? WHERE id=?", (int(found), detail[:200], cid))
-    return found, False, detail
+    return found, None, detail
 
 
 async def run_drill(store, deps: dict, plants: dict | None = None) -> dict:
-    """Plant, score, retry once, purge, record. Never pushes to a person: notify is a sink for the whole run."""
+    """Plant, score, retry once, purge, record. Never pushes to a person: notify is a sink for the whole run.
+    A plant whose pipeline is not installed on this Guardian is recorded as 'not available' and does not fail the run."""
     _ensure(store)
     plants = plants or PLANTS
     sink: list = []
 
-    async def _sink(device, category, message, escalate=False):
+    async def _sink(device, category, message, escalate=False, **_kw):
         sink.append((device, category, message, escalate))
     drill_deps = {**(deps or {}), "notify": _sink}
     run_id = store.x("INSERT INTO drill_runs(ts,planted,found,cured,mint_error,pass,detail) VALUES(?,?,?,?,?,?,?)",
                      (int(time.time()), len(plants), 0, 0, 0, 0, "running"))
-    found = cured = mint = 0
+    found = cured = mint = na = 0
     missed: list[str] = []
     detail: dict[str, str] = {}
     try:
@@ -652,6 +1009,10 @@ async def run_drill(store, deps: dict, plants: dict | None = None) -> dict:
             if ok:
                 found += 1
                 detail[name] = "found"
+                continue
+            if err == "na":
+                na += 1
+                detail[name] = why
                 continue
             if err:
                 mint += 1
@@ -671,11 +1032,11 @@ async def run_drill(store, deps: dict, plants: dict | None = None) -> dict:
                 detail[name] = f"missed: {why2}"
     finally:
         purge_canaries(store)
-    passed = found + cured == len(plants) and mint == 0
-    store.x("UPDATE drill_runs SET found=?, cured=?, mint_error=?, pass=?, detail=? WHERE id=?",
-            (found, cured, mint, int(passed), json.dumps({"plants": detail, "sink": len(sink)}), run_id))
+    passed = found + cured + na == len(plants) and mint == 0 and not missed
+    store.x("UPDATE drill_runs SET found=?, cured=?, mint_error=?, pass=?, detail=?, not_available=? WHERE id=?",
+            (found, cured, mint, int(passed), json.dumps({"plants": detail, "sink": len(sink)}), na, run_id))
     return {"id": run_id, "ts": int(time.time()), "planted": len(plants), "found": found, "cured": cured, "mint_error": mint,
-            "pass": passed, "missed": missed, "detail": detail, "sink": len(sink)}
+            "not_available": na, "pass": passed, "missed": missed, "detail": detail, "sink": len(sink)}
 
 
 def last_drill(store) -> dict | None:
@@ -693,7 +1054,8 @@ def last_drill(store) -> dict | None:
 
 # ====================================================================== 4. gates, card, seal
 PLANT_WORDS = {"text": "a scam text", "letter": "a scam letter", "hostname": "a free-Robux site", "computer": "a remote-control session",
-               "payment": "a 'move your money' payment", "shortlink": "a disguised short link"}
+               "payment": "a 'move your money' payment", "shortlink": "a disguised short link",
+               "approval_replay": "a purchase approval reused on a changed cart", "agent_gift_card": "an AI assistant buying a gift card"}
 
 
 def _check(cid: str, name: str, ok: bool, why: str, fix: str, detail: dict | None = None) -> dict:
@@ -770,11 +1132,14 @@ def _c3_recall(drill: dict | None) -> dict:
     if not drill:
         return _check("C3", "RECALL", False, "No drill has run yet.", "Run one from Admin → Assurance → Run drill now (it also runs daily at 04:00).",
                       {"drill": None})
-    detail = {k: drill[k] for k in ("id", "ts", "planted", "found", "cured", "mint_error")}
+    detail = {k: drill.get(k) or 0 for k in ("id", "ts", "planted", "found", "cured", "mint_error", "not_available")}
     if drill["pass"]:
-        return _check("C3", "RECALL", True, f"The last drill found all {drill['planted']} planted scams"
-                      + (f" ({drill['cured']} on a retry)." if drill["cured"] else "."), "", detail)
-    missed = [PLANT_WORDS.get(k, k) for k, v in (drill["detail"].get("plants") or {}).items() if v != "found" and not v.startswith("cured")]
+        na = int(drill.get("not_available") or 0)
+        notes = ([f"{drill['cured']} on a retry"] if drill["cured"] else []) +                 ([f"{na} not available on this Guardian"] if na else [])
+        return _check("C3", "RECALL", True, f"The last drill found all {drill['planted'] - na} planted scams"
+                      + (f" ({'; '.join(notes)})." if notes else "."), "", detail)
+    missed = [PLANT_WORDS.get(k, k) for k, v in (drill["detail"].get("plants") or {}).items()
+              if v != "found" and not v.startswith(("cured", "not available"))]
     return _check("C3", "RECALL", False, f"The last drill missed {', '.join(missed) or 'a plant'}.",
                   "Open Admin → Assurance for the detail; the detector for that plant needs a look.", detail)
 
@@ -791,7 +1156,33 @@ def _c4_courts(led: dict) -> dict:
     return _check("C4", "COURTS", True, f"{led['total']} serious alert(s) this week, every one with a verdict.", "", detail)
 
 
-def _c5_workers(store, deps, drill, now) -> dict:
+FAMILY_WAIT_S = DAY
+
+
+def family_waiting(store, household: str | None, now: int) -> int:
+    """Pending L3 (family) purchase requests older than a day — 0 when there are none or purchases.py is not installed.
+    Reads purchase_requests by column name; canary rows never count."""
+    cols = _cols(store, "purchase_requests")
+    level = "level" if "level" in cols else None
+    state = next((c for c in ("decision", "status", "state") if c in cols), None)
+    ts = next((c for c in ("ts", "created", "created_ts", "requested_ts") if c in cols), None)
+    if not (level and state and ts):
+        return 0
+    where = [f"{level} IN ('family','L3','3')", f"{state}='pending'", f"{ts}<?"]
+    args: list = [now - FAMILY_WAIT_S]
+    who = next((c for c in ("member", "device") if c in cols), None)
+    if who:
+        where.append(f"COALESCE({who},'') NOT LIKE ?")
+        args.append(CANARY_PREFIX + "%")
+    where += [f"{c}=0" for c in ("canary", "synthetic") if c in cols]      # drills and "Try a tap" never wait on a person
+    if household and "household" in cols:
+        where.append("household=?")
+        args.append(household)
+    r = _q(store, f"SELECT COUNT(*) n FROM purchase_requests WHERE {' AND '.join(where)}", tuple(args))
+    return int(r[0]["n"]) if r else 0
+
+
+def _c5_workers(store, deps, drill, now, household: str | None = None) -> dict:
     problems, fixes, detail = [], [], {}
     old = store.q("SELECT MIN(ts) t FROM scan_queue WHERE status='pending'")[0]["t"]
     detail["scan_oldest_pending_s"] = (now - old) if old else 0
@@ -811,6 +1202,14 @@ def _c5_workers(store, deps, drill, now) -> dict:
     if not drill or now - drill["ts"] > 26 * 3600:
         problems.append("the daily drill has not run in the last 26 hours")
         fixes.append("Run one from Admin → Assurance → Run drill now.")
+    waiting = family_waiting(store, household, now)
+    detail["family_waiting_24h"] = waiting
+    if waiting:
+        problems.append(f"{'a family approval has' if waiting == 1 else f'{waiting} family approvals have'} been waiting "
+                        "for more than a day")
+        fixes.append("Ask a verifier to approve or decline it under Guardian app → Money → Approvals (or on the family "
+                     "page). Requests should expire on their own after a day; if this keeps happening, restart Security "
+                     "Center on the home PC.")
     ok = not problems
     return _check("C5", "WORKERS", ok, "Background workers are keeping up." if ok else "; ".join(problems).capitalize() + ".",
                   "" if ok else " ".join(dict.fromkeys(fixes)), detail)
@@ -865,7 +1264,7 @@ def card(store, deps: dict, household: str = "home", now: int | None = None, wri
     drill = last_drill(store)
     led = ledger(store)
     c1, c1d = _c1_surfaces(store, deps, household, hf, now)
-    checks = [c1, _c2_coverage(cov), _c3_recall(drill), _c4_courts(led), _c5_workers(store, deps, drill, now), _c6_backup(deps, now)]
+    checks = [c1, _c2_coverage(cov), _c3_recall(drill), _c4_courts(led), _c5_workers(store, deps, drill, now, household), _c6_backup(deps, now)]
     fields = {
         "household": household, "members": len(cov["members"]), "coverage_average": cov["average"], "coverage_lowest": cov["lowest"],
         "gaps": len(cov["gaps"]), "verifiers": hf["verifiers"], "safe_word": hf["safe_word"], "payees": hf["payees"],

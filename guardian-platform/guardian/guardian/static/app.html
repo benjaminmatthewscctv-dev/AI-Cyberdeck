@@ -117,6 +117,22 @@
   .steps { margin: 8px 0 0; padding-left: 22px; } .steps li { margin: 6px 0; }
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0 0; font-size: 15px; } .kv b { text-align: right; }
   .extra { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  /* Guardian 2: approvals, budget, cards, assistants */
+  .lvl { display: inline-block; font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 99px; color: #fff; background: var(--muted); white-space: nowrap; }
+  .lvl.L0 { background: var(--ok); } .lvl.L1 { background: #2b6cb0; } .lvl.L2 { background: var(--warn); } .lvl.L3 { background: #c05621; } .lvl.L4 { background: var(--bad); }
+  @media (prefers-color-scheme: dark) { .lvl { color: #0f1720; } .lvl.L1 { background: #63a4ff; } .lvl.L3 { background: #f6893b; } }
+  .amt { font-size: 20px; font-weight: 700; white-space: nowrap; }
+  .cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
+  .cats label { display: flex; gap: 8px; align-items: center; margin: 4px 0; font-weight: 500; font-size: 15px; }
+  .cats input { width: 20px; height: 20px; flex: none; margin: 0; }
+  .cardbox { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .cardart { border-radius: 12px; padding: 14px 16px; color: #fff; background: linear-gradient(135deg, #1f3b57, #1f8f63); min-height: 96px; display: grid; align-content: space-between; gap: 10px; }
+  .cardart.locked { background: linear-gradient(135deg, #3a4651, #5d6b78); }
+  .cardart .pan { font: 600 20px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; }
+  .cardart .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .snippet { font: 13px/1.45 ui-monospace, Menlo, monospace; background: var(--chip); border-radius: 12px; padding: 10px 12px; margin-top: 8px; white-space: pre-wrap; word-break: break-all; user-select: all; }
+  .ladder { margin: 10px 0 0; padding: 0; list-style: none; } .ladder li { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 15px; }
+  .answer { background: var(--chip); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -155,6 +171,12 @@
     <div id="cert-details" class="hidden" aria-live="polite"></div>
   </div>
   <div class="card status" id="home-status"></div>
+  <div class="card" id="ask-guardian-card">
+    <h2>Ask Guardian</h2>
+    <p class="muted small">Ask about your budget, a purchase that is waiting, or what something in this app does. For example: "How much is left for groceries?"</p>
+    <div class="inline"><input id="ag-q" autocomplete="off" maxlength="500" placeholder="Type your question" aria-label="Your question for Guardian"><button id="ag-go">Ask</button></div>
+    <div id="ag-out" aria-live="polite"></div>
+  </div>
   <div class="card">
     <h2>This week</h2>
     <div class="grid" id="home-week"></div>
@@ -167,6 +189,92 @@
     <button id="home-check">Check something</button>
     <button class="ghost" id="home-ask">Ask my circle</button>
     <button class="ghost" id="home-transparency">What Guardian did and keeps</button>
+  </div>
+</main>
+
+<!-- money: purchase approvals, budget, cards, assistants (Guardian 2) -->
+<main id="v-money" class="hidden">
+  <div class="jump" role="navigation" aria-label="Parts of this page">
+    <button data-jump="money-pending-card">Waiting</button>
+    <button data-jump="budget-card">Budget</button>
+    <button data-jump="cards-card">Cards</button>
+    <button data-jump="agents-card">Assistants</button>
+    <button data-jump="policy-card">My rules</button>
+    <button data-jump="history-card">History</button>
+  </div>
+  <div class="card" id="money-pending-card" tabindex="-1">
+    <h2>Waiting for a decision</h2>
+    <p class="muted small">Purchases that need a yes or no. Nothing is paid until someone says yes, and one nobody answers is turned down by itself.</p>
+    <ul class="list" id="pending-list"></ul>
+  </div>
+  <div class="card" id="levels-card" tabindex="-1">
+    <h2>How approvals work</h2>
+    <p class="muted small">Every purchase gets one of five levels, from "fine" to "stopped". Guardian's helper can make a level stricter, never looser.</p>
+    <ul class="list" id="levels-list"></ul>
+  </div>
+  <div class="card" id="budget-card" tabindex="-1">
+    <h2>Budget this month</h2>
+    <div id="budget-insight"></div>
+    <ul class="list" id="budget-list"></ul>
+    <p class="small" id="budget-total"></p>
+    <label for="budget-cat">Set a budget</label>
+    <div class="row tight">
+      <select id="budget-cat" aria-label="Which kind of spending"></select>
+      <input id="budget-limit" type="number" inputmode="decimal" min="0" step="1" placeholder="Dollars a month" aria-label="Dollars a month">
+    </div>
+    <label class="switch"><input type="checkbox" id="budget-rollover"><span>Carry what's left over into next month</span></label>
+    <div class="row tight"><button id="budget-save">Save this budget</button><button class="ghost" id="budget-suggest">Suggest my budget</button></div>
+    <div id="budget-suggest-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="cards-card" tabindex="-1">
+    <h2>Cards</h2>
+    <p class="muted small">These are practice cards: no real card number and no real money. Use <b>Try a tap</b> to see what Guardian would decide at a shop. When the card partner is connected, real cards appear here and every charge goes through the same check.</p>
+    <div id="cards-list"></div>
+    <div id="card-add-form">
+      <label for="card-label">Make a practice card</label>
+      <div class="inline"><input id="card-label" autocomplete="off" maxlength="40" placeholder="e.g. Groceries card"><button id="card-add">Make card</button></div>
+    </div>
+  </div>
+  <div class="card" id="agents-card" tabindex="-1">
+    <h2>Assistants that buy for you</h2>
+    <p class="muted small">An AI assistant can ask Guardian before it buys anything for you. Each one gets its own key and its own limits, and you can switch it off at any time.</p>
+    <ul class="list" id="agents-list"></ul>
+    <div id="agent-add-form">
+      <h2 style="margin-top:18px">Connect an assistant</h2>
+      <label for="agent-name">What do you call it?</label>
+      <input id="agent-name" autocomplete="off" maxlength="60" placeholder="e.g. My shopping assistant">
+      <div class="row tight">
+        <input id="agent-per" type="number" inputmode="decimal" min="0" step="1" placeholder="Most per purchase ($)" aria-label="Most it may spend on one purchase, in dollars">
+        <input id="agent-daily" type="number" inputmode="decimal" min="0" step="1" placeholder="Most per day ($)" aria-label="Most it may spend in one day, in dollars">
+      </div>
+      <fieldset><legend>What it may buy</legend><div class="cats" id="agent-cats"></div></fieldset>
+      <p class="muted small">Untick everything to allow any everyday kind of shopping. Gift cards, crypto and sending money always wait for your family, even when ticked.</p>
+      <label for="agent-shops">Shops it may use (optional)</label>
+      <input id="agent-shops" autocomplete="off" placeholder="e.g. kroger.com, target.com" aria-describedby="agent-shops-note">
+      <p class="muted small" id="agent-shops-note">Leave this empty to allow any shop Guardian trusts.</p>
+      <label class="switch"><input type="checkbox" id="agent-newshop" checked><span>Ask me first when it buys from a shop it hasn't used before</span></label>
+      <div class="row tight"><button id="agent-add">Connect this assistant</button></div>
+      <div id="agent-out" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="card" id="policy-card" tabindex="-1">
+    <h2>My purchase rules</h2>
+    <p class="muted small">Where the lines are for this phone's purchases. Gift cards, crypto and sending money always need your family.</p>
+    <label for="pol-auto">Approve by itself when it costs less than ($)</label>
+    <input id="pol-auto" type="number" inputmode="decimal" min="0" step="1">
+    <label for="pol-confirm">Ask me on my phone when it costs more than ($)</label>
+    <input id="pol-confirm" type="number" inputmode="decimal" min="0" step="1">
+    <label for="pol-family">Ask my family when it costs more than ($)</label>
+    <input id="pol-family" type="number" inputmode="decimal" min="0" step="1">
+    <ul class="ladder" id="pol-ladder" aria-live="polite"></ul>
+    <fieldset><legend>Never allow</legend><div class="cats" id="pol-blocked"></div></fieldset>
+    <div class="row tight"><button id="pol-save">Save my rules</button></div>
+    <p class="muted small" id="pol-note"></p>
+  </div>
+  <div class="card" id="history-card" tabindex="-1">
+    <h2>Purchase history</h2>
+    <p class="muted small">The last 30 days. Guardian keeps the shop, the amount and the kind of spending for 13 months for your budget. It never keeps card numbers.</p>
+    <ul class="list" id="history-list"></ul>
   </div>
 </main>
 
@@ -494,6 +602,7 @@
 
 <nav id="nav" class="hidden" aria-label="Sections">
   <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Home</button>
+  <button data-v="money"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg>Money<span class="badge hidden" id="nav-money-badge"></span></button>
   <button data-v="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Check</button>
   <button data-v="protect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Protect</button>
   <button data-v="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 6-5s4 1 4 3"/></svg>Circle<span class="badge hidden" id="nav-badge"></span></button>
@@ -613,18 +722,19 @@
   // ---------------------------------------------------------------- views
   function show(v) {
     view = v;
-    for (const id of ["link", "home", "check", "protect", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
+    for (const id of ["link", "home", "money", "check", "protect", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
     $("nav").classList.toggle("hidden", v === "link");
     for (const b of document.querySelectorAll("nav button")) {
       const on = b.dataset.v === v;
       b.classList.toggle("on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
-    const titles = { link: "Security Center", home: "Security Center", check: "Check", protect: "Protect", circle: "Trusted circle", more: "More" };
+    const titles = { link: "Security Center", home: "Security Center", money: "Money", check: "Check", protect: "Protect", circle: "Trusted circle", more: "More" };
     $("title").textContent = titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
     window.scrollTo(0, 0);
     if (v === "home") loadHome();
+    if (v === "money") loadMoneyTab();
     if (v === "protect") loadProtect();
     if (v === "circle") loadCircle();
     if (v === "more") loadMore();
@@ -681,6 +791,7 @@
     $("home-recent").replaceChildren(...(recent.length ? recent.map(r => el("li", {},
       el("div", {}, r.label), el("span", { class: "muted small" }, (r.device || "") + " · " + ago(r.ts)))) : [el("li", { class: "muted" }, "Nothing this week.")]));
     updateBadge(open + (d.pending_holds || 0));
+    refreshMoneyBadge();                                               // purchases waiting for a yes or no (Money tab)
   }
   $("home-check").addEventListener("click", () => show("check"));
   $("home-ask").addEventListener("click", () => { show("circle"); setTimeout(() => $("ask-text").focus(), 200); });
@@ -1908,6 +2019,492 @@
     setTimeout(() => $("transparency-card").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   });
 
+  // ---------------------------------------------------------------- Guardian 2: Money (approvals, budget, cards, assistants, rules, history)
+  // One check approves every purchase before it happens: web checkouts (the browser extension), cards, assistants
+  // (AI agents) and "I'm about to buy". Five levels: L0 approved by itself, L1 approved and you're told, L2 waits for
+  // your own OK, L3 waits for your family, L4 stopped. The server modules (purchases, budget, cards, agents, advisor)
+  // land on their own schedule and every key of every reply is optional: a missing one leaves a calm line, never a blank.
+  const LEVELS = { auto: ["L0", "Approved by itself"], notify: ["L1", "Approved, and you're told"], confirm: ["L2", "Waits for your OK"],
+    family: ["L3", "Waits for your family"], block: ["L4", "Stopped"] };
+  const LEVEL_IDS = Object.keys(LEVELS);
+  let levelWords = {};                                                // id -> {name, text} from GET /api/f/purchases/levels
+  const CATEGORIES = { groceries: "Groceries", dining: "Eating out", shopping: "Shopping", subscriptions: "Subscriptions", gifts: "Gifts",
+    travel: "Travel", utilities: "Bills and utilities", health: "Health", entertainment: "Entertainment", kids: "Kids", transport: "Getting around",
+    gift_cards: "Gift cards", crypto: "Crypto", money_transfer: "Sending money", other: "Other" };
+  const RISKY = new Set(["gift_cards", "crypto", "money_transfer"]);
+  const catWord = c => CATEGORIES[str(c)] || str(c).replace(/_/g, " ") || "Other";
+  const dollars = v => { const n = Number(v); return v == null || v === "" || !isFinite(n) ? "" : money(n); };
+  const numOrNull = v => { const t = str(v); if (!t) return null; const n = Number(t); return isFinite(n) && n >= 0 ? n : null; };
+  const dropEmpty = o => { const out = {}; for (const [k, v] of Object.entries(o)) if (v != null) out[k] = v; return out; };
+  function levelId(v) {                                               // "family", "L3" or 3 -> "family"
+    const s = str(v).toLowerCase();
+    if (LEVELS[s]) return s;
+    const m = /^l?([0-4])$/.exec(s);
+    return m ? LEVEL_IDS[Number(m[1])] : "";
+  }
+  function levelBadge(v) {
+    const id = levelId(v);
+    if (!id) return null;
+    const w = levelWords[id] || {};
+    return el("span", { class: "lvl " + LEVELS[id][0], title: w.text || LEVELS[id][1] }, LEVELS[id][0] + " · " + (w.name || LEVELS[id][1]));
+  }
+  const merchantOf = p => { const m = p && p.merchant; return m && typeof m === "object" ? (str(m.name) || str(m.domain)) : str(m) || "A shop"; };
+  function actorWord(a) {
+    if (!a || typeof a !== "object") return "";
+    const k = str(a.kind);
+    if (k === "agent") return "by the assistant " + (str(a.name) || "");
+    if (k === "card") return "on the card " + (str(a.name) || "");
+    return "";
+  }
+  function decisionChip(p) {
+    const d = str(p.decision || p.status).toLowerCase();
+    if (d === "approved") return el("span", { class: "chip ok" }, "Approved");
+    if (d === "pending") return el("span", { class: "chip warn" }, "Waiting");
+    if (d === "declined") return el("span", { class: "chip bad" }, "Turned down");
+    if (d === "expired") return el("span", { class: "chip" }, "Ran out of time");
+    return d ? el("span", { class: "chip" }, d.replace(/_/g, " ")) : null;
+  }
+  const reasonsOf = p => (Array.isArray(p.reasons) ? p.reasons : []).map(str).filter(Boolean).slice(0, 4);
+
+  async function loadMoneyTab() {
+    await ensureCircle();
+    const cg = isCaregiver();
+    for (const id of ["card-add-form", "agent-add-form"]) $(id).classList.toggle("hidden", cg);
+    await loadLevels();
+    loadPending(); loadBudget(); loadCards(); loadAgents(); loadPolicy(); loadHistory();
+  }
+
+  // ---- the five levels, in the server's own plain words when it has them
+  let levelsLoaded = false;
+  async function loadLevels() {
+    if (!levelsLoaded) {
+      try {
+        const r = await api("/api/f/purchases/levels");
+        const rows = listOf(r, "levels").length ? listOf(r, "levels")
+          : (r && typeof r === "object" ? Object.entries(r).filter(([k, v]) => levelId(k) && v && typeof v === "object").map(([k, v]) => Object.assign({ id: k }, v)) : []);
+        for (const x of rows.filter(x => x && typeof x === "object")) {
+          const id = levelId(pick(x.id, x.level, x.code));
+          const what = str(pick(x.what, x.text, x.description, x.plain)), ex = str(x.example);
+          if (id) levelWords[id] = { name: str(pick(x.name, x.title, x.label)), text: what + (what && ex ? " For example: " + ex.charAt(0).toLowerCase() + ex.slice(1) : "") };
+        }
+        levelsLoaded = true;
+      } catch (e) { /* the built-in words below are used */ }
+    }
+    const FALLBACK = { auto: "Inside your budget and rules at a shop you know: it goes through, and is counted in your budget.",
+      notify: "Ordinary, but worth knowing about: it goes through and Guardian tells you, with what's left in that budget.",
+      confirm: "Bigger than usual, over a budget, or a new shop for an assistant: it waits until you tap Approve on your phone.",
+      family: "Big, or the kind scammers ask for (gift cards, crypto, wires): it waits for someone in your trusted circle to say yes.",
+      block: "Clear signs of a scam, a cart that changed after it was approved, or something your rules never allow: it is turned down, with the reason." };
+    $("levels-list").replaceChildren(...LEVEL_IDS.map(id => el("li", {}, el("div", {}, levelBadge(id)),
+      el("div", { class: "small", style: "margin-top:4px" }, (levelWords[id] && levelWords[id].text) || FALLBACK[id]))));
+  }
+
+  // ---- waiting for a decision
+  function setMoneyBadge(n) {
+    $("nav-money-badge").textContent = n;
+    $("nav-money-badge").classList.toggle("hidden", !n);
+  }
+  async function refreshMoneyBadge() {
+    try { const r = await api("/api/f/purchases/pending"); setMoneyBadge(pendingRows(r).length); } catch (e) {}
+  }
+  const pendingRows = r => (listOf(r, "pending").length ? listOf(r, "pending") : listOf(r, "requests")).filter(p => p && typeof p === "object");
+  async function loadPending() {
+    let r;
+    try { r = await api("/api/f/purchases/pending"); }
+    catch (e) { setMoneyBadge(0); return oops("pending-list", e.status === 404 ? { message: "Purchase approvals aren't switched on yet on the home PC." } : e); }
+    const rows = pendingRows(r);
+    setMoneyBadge(rows.length);
+    $("pending-list").replaceChildren(...(rows.length ? rows.slice(0, 30).map(pendingItem)
+      : [el("li", { class: "muted" }, "Nothing is waiting. When a purchase needs a yes or no, it shows up here and on your phone.")]));
+  }
+  function pendingItem(p) {
+    const id = pick(p.request_id, p.id);
+    const rs = reasonsOf(p);
+    const who = [str(pick(p.member_label, p.member_name, p.member)), actorWord(p.actor), p.category ? catWord(p.category) : ""].filter(Boolean).join(" · ");
+    const ends = p.expires_at ? clockOf(p.expires_at) : "";
+    const isFamily = levelId(p.level) === "family";
+    // purchases.py says what this phone may do: ["approve", "decline"], or just ["decline"] (the member's own family
+    // check can be cancelled, never approved by them). The list only holds requests this phone may act on.
+    const can = isCaregiver() ? [] : Array.isArray(p.can) ? p.can.map(str) : (p.can_decide === false ? [] : ["approve", "decline"]);
+    const mine = can.length === 1 && can[0] === "decline";
+    return el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, merchantOf(p)), el("span", { class: "amt" }, dollars(p.amount))),
+      el("div", { style: "margin-top:4px" }, levelBadge(p.level)),
+      who ? el("div", { class: "muted small", style: "margin-top:4px" }, who) : null,
+      rs.length ? el("ul", { class: "small", style: "margin:6px 0 0; padding-left:20px" }, rs.map(x => el("li", {}, x))) : null,
+      str(p.advice) ? el("div", { class: "small", style: "margin-top:6px" }, el("b", {}, "Guardian suggests: "), str(p.advice)) : null,
+      el("div", { class: "muted small", style: "margin-top:4px" }, (isFamily ? "Waiting for your family" : "Waiting for an OK") + (ends ? " · turned down by itself at " + ends + " if nobody answers" : "")),
+      can.length ? el("div", { class: "row", style: "margin-top:8px" },
+        can.includes("decline") ? el("button", { class: "bad", onclick: () => decidePurchase(p, id, "decline") }, mine ? "Cancel this purchase" : "No, turn it down") : null,
+        can.includes("approve") ? el("button", { onclick: () => decidePurchase(p, id, "approve") }, "Yes, approve") : null)
+        : null,
+      mine ? el("div", { class: "muted small", style: "margin-top:6px" }, "Your family decides this one. You can still cancel it.") : null,
+      !can.length ? el("div", { class: "muted small", style: "margin-top:8px" }, isCaregiver() ? "A verifier decides this." : "Someone else in your circle decides this.") : null);
+  }
+  async function decidePurchase(p, id, decision) {
+    if (id == null) { toast("This one can't be answered from here."); return; }
+    if (decision === "approve" && !confirm("Approve " + (dollars(p.amount) || "this purchase") + " at " + merchantOf(p) + "?")) return;
+    try {
+      await api("/api/f/purchases/" + encodeURIComponent(id) + "/decide", { method: "POST", body: { decision } });
+      toast(decision === "approve" ? "Approved." : "Turned down. Nothing was paid.");
+    } catch (e) { toast(e.status === 403 ? "Someone else in your circle has to answer this one." : e.message); }
+    loadPending(); loadHistory();
+  }
+
+  // ---- budget envelopes
+  const BUDGET_CATS = Object.keys(CATEGORIES).filter(c => !RISKY.has(c));
+  $("budget-cat").replaceChildren(...BUDGET_CATS.map(c => el("option", { value: c }, catWord(c))));
+  function envelopeBar(spent, limit) {
+    const pct = limit > 0 ? Math.round(100 * spent / limit) : (spent > 0 ? 101 : 0);
+    const cls = pct > 100 ? "bad" : pct >= 80 ? "warn" : "";
+    return el("div", { class: "bar " + cls, role: "img", "aria-label": pct + " percent used" }, el("i", { style: "width:" + Math.min(100, Math.max(0, pct)) + "%" }));
+  }
+  async function loadBudget() {
+    loadBudgetInsight();
+    let b;
+    try { b = await api("/api/f/budget"); }
+    catch (e) { $("budget-total").textContent = ""; return oops("budget-list", e.status === 404 ? { message: "Budgets aren't switched on yet on the home PC." } : e); }
+    const envs = listOf(b, "envelopes").filter(x => x && typeof x === "object");
+    const loose = listOf(b, "unbudgeted").filter(x => x && typeof x === "object" && num(x.spent) > 0);
+    $("budget-list").replaceChildren(...(envs.length ? envs.map(envelopeItem)
+      : [el("li", { class: "muted" }, "No budgets yet. Set one below, or tap “Suggest my budget” and Guardian proposes some from the last three months.")]),
+      ...(loose.length ? [el("li", { class: "muted small" }, "Also spent this month without a budget: " + loose.slice(0, 6).map(x => (str(x.label) || catWord(x.category)) + " " + dollars(x.spent)).join(", ") + ".")] : []));
+    const t = b && b.total;
+    const tl = t && typeof t === "object" ? t : null;
+    $("budget-total").textContent = tl && tl.limit != null ? "Altogether: " + dollars(tl.spent || 0) + " of " + dollars(tl.limit) + (str(b.month) ? " in " + str(b.month) : "") + "."
+      : (typeof t === "number" ? "Altogether: " + dollars(t) + " spent" + (str(b.month) ? " in " + str(b.month) : "") + "." : "");
+  }
+  function envelopeItem(e) {
+    const spent = num(e.spent), limit = num(e.limit), name = str(e.label) || catWord(e.category);
+    const left = e.remaining != null ? num(e.remaining) : limit - spent;
+    const edit = el("div", { class: "inline hidden" },
+      el("input", { type: "number", inputmode: "decimal", min: "0", step: "1", value: String(num(e.base_limit) || limit || ""), "aria-label": "New monthly budget for " + name }),
+      el("button", { onclick: ev => saveEnvelope(e.category, ev.target.previousSibling.value, !!e.rollover) }, "Save"));
+    return el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, name),
+        el("span", { class: "small" }, dollars(spent) + " of " + dollars(limit)),
+        isCaregiver() ? null : el("button", { class: "ghost", style: "flex:0 0 auto; padding:6px 10px; font-size:14px", onclick: () => edit.classList.toggle("hidden") }, "Change")),
+      envelopeBar(spent, limit),
+      el("div", { class: "muted small", style: "margin-top:4px" }, [left >= 0 ? dollars(left) + " left" : dollars(-left) + " over",
+        e.projected != null && num(e.projected) > limit && limit > 0 ? "at this pace about " + dollars(e.projected) + " by the end of the month" : "",
+        e.rollover ? "what's left carries over" : "", str(e.scope) === "household" ? "shared household budget" : "",
+        e.estimated ? "includes estimates from money alerts" : ""].filter(Boolean).join(" · ")),
+      edit);
+  }
+  async function saveEnvelope(category, limitText, rollover) {
+    const limit = numOrNull(limitText);
+    if (limit == null) { toast("Enter the dollars a month, like 300 (0 removes the budget)."); return false; }
+    try {
+      await api("/api/f/budget", { method: "POST", body: { category, limit, rollover: !!rollover } });
+      toast(limit > 0 ? catWord(category) + ": " + dollars(limit) + " a month saved." : catWord(category) + ": budget removed.");
+    }
+    catch (e) { toast(e.message); return false; }
+    loadBudget();
+    return true;
+  }
+  async function loadBudgetInsight() {
+    const box = $("budget-insight");
+    try {
+      const r = await api("/api/f/budget/insights");
+      const lines = (typeof r === "string" ? [r] : [r && r.text, r && r.summary, r && r.insight, ...listOf(r, "insights"), ...listOf(r, "lines")])
+        .map(x => x && typeof x === "object" ? str(pick(x.text, x.title, x.message)) : str(x)).filter(Boolean).slice(0, 3);
+      box.replaceChildren(...lines.map(l => el("p", { class: "small", style: "margin:0 0 6px" }, l)));
+    } catch (e) { box.replaceChildren(); }
+  }
+  $("budget-save").addEventListener("click", async () => {
+    if (await saveEnvelope($("budget-cat").value, $("budget-limit").value, $("budget-rollover").checked)) $("budget-limit").value = "";
+  });
+  $("budget-suggest").addEventListener("click", async () => {
+    const out = $("budget-suggest-out");
+    $("budget-suggest").disabled = true;
+    out.replaceChildren(el("p", { class: "muted small" }, "Looking at the last three months…"));
+    try {
+      const r = await api("/api/f/budget/suggest", { method: "POST", body: {} });
+      const rows = (listOf(r, "envelopes").length ? listOf(r, "envelopes") : listOf(r, "suggestions")).filter(x => x && typeof x === "object" && x.category);
+      if (!rows.length) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "No suggestion yet"), el("div", { class: "small" }, str(r && r.message) || "Guardian needs a few weeks of purchases before it can suggest a budget."))); return; }
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Suggested budgets"),
+        el("div", { class: "small" }, "Pick the ones you want. Nothing changes until you tap “Use this”."),
+        el("ul", { class: "list", style: "margin-top:6px" }, ...rows.map(x => {
+          const li = el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, catWord(x.category)), el("span", {}, dollars(pick(x.limit, x.suggested, x.amount)) + " a month")),
+            str(pick(x.why, x.reason, x.note)) ? el("div", { class: "muted small" }, str(pick(x.why, x.reason, x.note))) : null);
+          const use = el("button", { class: "ghost", style: "margin-top:6px", onclick: async () => {
+            use.disabled = true;
+            if (await saveEnvelope(x.category, pick(x.limit, x.suggested, x.amount), !!x.rollover)) use.textContent = "Saved"; else use.disabled = false;
+          } }, "Use this");
+          li.append(use);
+          return li;
+        }))));
+    } catch (e) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Couldn't suggest a budget"), el("div", { class: "small" }, e.message))); }
+    finally { $("budget-suggest").disabled = false; }
+  });
+
+  // ---- cards (the sandbox issuer until the card partner is connected)
+  const TAP_SHOPS = [["5411", "A grocery store"], ["5812", "A restaurant"], ["5541", "A gas station"], ["5912", "A pharmacy"], ["5732", "An electronics shop"],
+    ["5947", "A gift card or gift shop"], ["6051", "Crypto or money orders"], ["4829", "A wire transfer"], ["5999", "Another shop"]];
+  async function loadCards() {
+    let r;
+    try { r = await api("/api/f/cards"); }
+    catch (e) { return oops("cards-list", e.status === 404 ? { message: "Cards aren't switched on yet on the home PC." } : e, "p"); }
+    const cards = listOf(r, "cards").filter(c => c && typeof c === "object");
+    $("cards-list").replaceChildren(...(cards.length ? cards.map(cardBox) : [el("p", { class: "muted small" }, "No cards yet. Make a practice card below to see how it works.")]));
+  }
+  function cardBox(c) {
+    const ctl = c.controls && typeof c.controls === "object" ? c.controls : {};
+    const locked = c.locked === true || ctl.locked === true || str(c.status) === "locked";
+    const id = c.id;
+    const sandbox = !str(c.network) || str(c.network) === "sandbox";
+    const lock = el("input", { type: "checkbox", "aria-label": "Lock this card" });
+    lock.checked = locked;
+    lock.addEventListener("change", () => setControls(id, { locked: lock.checked }, lock.checked ? "Locked. Nothing can be charged to it." : "Unlocked."));
+    const per = el("input", { type: "number", inputmode: "decimal", min: "0", step: "1", placeholder: "Most per purchase ($)", "aria-label": "Most per purchase, in dollars", value: ctl.per_txn_max != null ? String(ctl.per_txn_max) : "" });
+    const month = el("input", { type: "number", inputmode: "decimal", min: "0", step: "1", placeholder: "Most per month ($)", "aria-label": "Most per month, in dollars", value: ctl.monthly_max != null ? String(ctl.monthly_max) : "" });
+    const shop = el("input", { autocomplete: "off", maxlength: "60", placeholder: "Shop name, e.g. Corner Market", "aria-label": "Shop name for the practice tap" });
+    const kind = el("select", { "aria-label": "What kind of shop" }, ...TAP_SHOPS.map(([mcc, w]) => el("option", { value: mcc }, w)));
+    const amount = el("input", { type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "Amount ($)", "aria-label": "Amount for the practice tap, in dollars" });
+    const out = el("div", { "aria-live": "polite" });
+    const tap = el("button", { onclick: async () => {
+      const amt = numOrNull(amount.value);
+      if (!amt) { toast("Enter an amount, like 42.50."); return; }
+      tap.disabled = true;
+      out.replaceChildren(el("p", { class: "muted small" }, "Tapping…"));
+      try {
+        const d = await api("/api/f/cards/" + encodeURIComponent(id) + "/simulate", { method: "POST",
+          body: { merchant: { name: str(shop.value) || kind.options[kind.selectedIndex].text, mcc: kind.value }, amount: amt } });
+        out.replaceChildren(tapResult(d));
+      } catch (e) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "The practice tap didn't go through"), el("div", { class: "small" }, e.message))); }
+      finally { tap.disabled = false; }
+    } }, "Try a tap");
+    const cg = isCaregiver();
+    return el("div", { class: "cardbox" },
+      el("div", { class: "cardart" + (locked ? " locked" : "") },
+        el("div", { class: "top" }, el("span", {}, str(c.label) || "Card"), el("span", {}, sandbox ? "Practice card" : str(c.network))),
+        el("div", { class: "pan" }, "•••• " + (str(c.last4) || "····")),
+        el("div", { class: "small" }, locked ? "Locked" : (str(c.status) && str(c.status) !== "active" ? str(c.status) : "Ready"))),
+      cg ? null : el("label", { class: "switch" }, lock, el("span", {}, "Locked: nothing can be charged to this card")),
+      cg ? null : el("div", { class: "row tight" }, per, month),
+      cg ? null : el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setControls(id,
+        { per_txn_max: numOrNull(per.value), monthly_max: numOrNull(month.value) }, "Card limits saved.") }, "Save limits")),
+      el("h2", { style: "font-size:16px; margin-top:14px" }, "Try a tap"),
+      el("p", { class: "muted small", style: "margin:0" }, "Pretend to pay with this card and see what Guardian decides, live. Practice only: no money moves."),
+      el("div", { class: "row tight" }, shop),
+      el("div", { class: "row tight" }, kind, amount),
+      el("div", { class: "row tight" }, tap),
+      out);
+  }
+  function tapResult(d) {
+    const approved = d.approved === true || str(d.decision) === "approved";
+    const pending = !approved && (d.pending === true || /pending|confirm|family/.test(str(d.decision) + " " + str(d.level)));
+    const cls = approved ? "ok" : pending ? "warn" : "bad";
+    const head = approved ? "The card would be approved" : pending ? "Declined for now: it needs a yes first" : "The card would be turned down";
+    const reason = str(d.reason) || reasonsOf(d)[0] || "";
+    return el("div", { class: "verdict " + cls }, el("b", {}, head),
+      el("div", { style: "margin-top:4px" }, levelBadge(d.level)),
+      reason ? el("div", { class: "small", style: "margin-top:6px" }, reason) : null,
+      pending ? el("div", { class: "small", style: "margin-top:6px" }, "Approve it under “Waiting for a decision” above, then tap again: the second tap goes through.") : null,
+      el("div", { class: "muted small", style: "margin-top:6px" }, "Practice only: no money moved."));
+  }
+  async function setControls(id, controls, okText) {
+    const body = {};
+    for (const [k, v] of Object.entries(controls)) if (v !== undefined) body[k] = v;
+    try { await api("/api/f/cards/" + encodeURIComponent(id) + "/controls", { method: "POST", body }); toast(okText); }
+    catch (e) { toast(e.message); }
+    loadCards();
+  }
+  $("card-add").addEventListener("click", async () => {
+    const label = $("card-label").value.trim() || "Practice card";
+    $("card-add").disabled = true;
+    try { await api("/api/f/cards", { method: "POST", body: { label } }); $("card-label").value = ""; toast("Practice card made."); loadCards(); }
+    catch (e) { toast(e.message); } finally { $("card-add").disabled = false; }
+  });
+
+  // ---- assistants (AI agents): their own key, their own limits, switch off any time
+  const AGENT_DEFAULT = new Set(["groceries", "shopping", "dining", "subscriptions", "transport"]);
+  function catBoxes(box, attr, checked) {
+    (typeof box === "string" ? $(box) : box).replaceChildren(...Object.keys(CATEGORIES).map(c => {
+      const cb = el("input", { type: "checkbox", [attr]: c });
+      cb.checked = checked.has(c);
+      return el("label", {}, cb, el("span", {}, catWord(c)));
+    }));
+  }
+  catBoxes("agent-cats", "data-agent-cat", AGENT_DEFAULT);
+  const checkedIn = (box, attr) => [...(typeof box === "string" ? $(box) : box).querySelectorAll("input[" + attr + "]")].filter(c => c.checked).map(c => c.getAttribute(attr));
+  const shopList = t => str(t).split(/[\s,;]+/).map(x => x.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(x => /\./.test(x)).slice(0, 30);
+  function limitsWords(l) {
+    if (!l || typeof l !== "object") return "No limits set.";
+    const cats = Array.isArray(l.allowed_categories) ? l.allowed_categories : [];
+    const shops = Array.isArray(l.allowed_merchants) ? l.allowed_merchants : [];
+    return [l.per_purchase_max != null ? "up to " + dollars(l.per_purchase_max) + " a purchase" : "", l.daily_max != null ? dollars(l.daily_max) + " a day" : "",
+      cats.length ? cats.map(catWord).join(", ") : "", shops.length ? "only at " + shops.slice(0, 4).join(", ") + (shops.length > 4 ? "…" : "") : "",
+      l.require_confirm_new_merchant !== false ? "asks you first at a new shop" : ""].filter(Boolean).join(" · ") || "No limits set.";
+  }
+  async function loadAgents() {
+    let r;
+    try { r = await api("/api/f/agents"); }
+    catch (e) { return oops("agents-list", e.status === 404 ? { message: "Assistants aren't switched on yet on the home PC." } : e); }
+    const agents = listOf(r, "agents").filter(a => a && typeof a === "object" && !a.revoked);
+    $("agents-list").replaceChildren(...(agents.length ? agents.map(agentItem) : [el("li", { class: "muted" }, "No assistants connected. If an AI assistant shops for you, connect it below so it has to ask Guardian first.")]));
+  }
+  function agentItem(a) {
+    const l = a.limits && typeof a.limits === "object" ? a.limits : {};
+    const per = el("input", { type: "number", inputmode: "decimal", min: "0", step: "1", placeholder: "Most per purchase ($)", "aria-label": "Most per purchase, in dollars", value: l.per_purchase_max != null ? String(l.per_purchase_max) : "" });
+    const daily = el("input", { type: "number", inputmode: "decimal", min: "0", step: "1", placeholder: "Most per day ($)", "aria-label": "Most per day, in dollars", value: l.daily_max != null ? String(l.daily_max) : "" });
+    const shops = el("input", { autocomplete: "off", placeholder: "Shops it may use (optional)", "aria-label": "Shops it may use", value: (Array.isArray(l.allowed_merchants) ? l.allowed_merchants : []).join(", ") });
+    const newShop = el("input", { type: "checkbox" });
+    newShop.checked = l.require_confirm_new_merchant !== false;
+    const cats = el("div", { class: "cats" });
+    catBoxes(cats, "data-agent-cat", new Set(Array.isArray(l.allowed_categories) ? l.allowed_categories.map(String) : []));
+    const editor = el("div", { class: "extra hidden" }, el("div", { class: "row tight" }, per, daily),
+      el("fieldset", {}, el("legend", {}, "What it may buy"), cats), el("div", { class: "row tight" }, shops),
+      el("label", { class: "switch" }, newShop, el("span", {}, "Ask me first at a shop it hasn't used before")),
+      el("div", { class: "row tight" }, el("button", { onclick: async () => {
+        const limits = dropEmpty({ per_purchase_max: numOrNull(per.value), daily_max: numOrNull(daily.value), allowed_categories: checkedIn(cats, "data-agent-cat"),
+          allowed_merchants: shopList(shops.value), require_confirm_new_merchant: newShop.checked });
+        try { await api("/api/f/agents/" + encodeURIComponent(a.id) + "/limits", { method: "POST", body: limits }); toast("Limits saved for " + (str(a.name) || "the assistant") + "."); loadAgents(); }
+        catch (e) { toast(e.message); }
+      } }, "Save limits")));
+    const cg = isCaregiver();
+    return el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, str(a.name) || "Assistant"),
+        cg ? null : el("button", { class: "ghost", style: "flex:0 0 auto; padding:6px 10px; font-size:14px", onclick: () => editor.classList.toggle("hidden") }, "Change limits"),
+        cg ? null : el("button", { class: "bad", style: "flex:0 0 auto; padding:6px 10px; font-size:14px", onclick: () => revokeAgent(a) }, "Switch off")),
+      el("div", { class: "muted small" }, limitsWords(l) + (a.remaining_today != null && l.daily_max != null ? " · " + dollars(a.remaining_today) + " left today" : "")
+        + (a.last_used ? " · last asked " + stamp(a.last_used) : "")),
+      editor);
+  }
+  async function revokeAgent(a) {
+    if (!confirm("Switch off " + (str(a.name) || "this assistant") + "? Its key stops working straight away, and it can't buy anything through Guardian again.")) return;
+    try { await api("/api/f/agents/" + encodeURIComponent(a.id), { method: "DELETE" }); toast((str(a.name) || "The assistant") + " is switched off."); }
+    catch (e) { toast(e.message); }
+    loadAgents();
+  }
+  function copyButton(text, what) {
+    return el("button", { class: "ghost", style: "margin-top:8px", onclick: async () => {
+      try { await navigator.clipboard.writeText(text); toast(what + " copied."); } catch (e) { toast("Press and hold the text to copy it."); }
+    } }, "Copy " + what.toLowerCase());
+  }
+  // The server sends the snippets with the token (agents.mcp_config: its public address); this page builds the same
+  // shape from the node it is talking to when an older server does not.
+  function mcpSnippets(token, fromServer) {
+    const m = fromServer && typeof fromServer === "object" ? fromServer : {};
+    if (m.http && m.stdio) return { http: JSON.stringify(m.http, null, 2), stdio: JSON.stringify(m.stdio, null, 2) };
+    const base = (servers[activeIdx] || location.origin).replace(/\/$/, "");
+    const http = JSON.stringify({ mcpServers: { guardian: { type: "http", url: base + "/mcp", headers: { Authorization: "Bearer " + token } } } }, null, 2);
+    const stdio = JSON.stringify({ mcpServers: { guardian: { command: "python", args: ["tools/guardian_mcp_stdio.py"],
+      env: { GUARDIAN_URL: base, GUARDIAN_AGENT_TOKEN: token } } } }, null, 2);
+    return { http, stdio };
+  }
+  $("agent-add").addEventListener("click", async () => {
+    const name = $("agent-name").value.trim();
+    if (!name) { toast("Give the assistant a name you'll recognise."); return; }
+    const limits = dropEmpty({ per_purchase_max: numOrNull($("agent-per").value), daily_max: numOrNull($("agent-daily").value),
+      allowed_categories: checkedIn("agent-cats", "data-agent-cat"), allowed_merchants: shopList($("agent-shops").value),
+      require_confirm_new_merchant: $("agent-newshop").checked });
+    $("agent-add").disabled = true;
+    try {
+      const r = await api("/api/f/agents", { method: "POST", body: { name, limits } });
+      const key = str(r.token);
+      const out = $("agent-out");
+      if (!key) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, name + " is connected"), el("div", { class: "small" }, str(r.message) || "The key could not be shown."))); loadAgents(); return; }
+      const sn = mcpSnippets(key, r.mcp);
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, name + " is connected"),
+        el("div", { class: "small" }, "This is its key. It is shown only this once: copy it into the assistant's settings now. Anyone with the key can ask Guardian to buy within these limits, so don't share it."),
+        el("div", { class: "snippet" }, key), copyButton(key, "Key"),
+        el("div", { class: "small", style: "margin-top:12px" }, el("b", {}, "For an assistant that connects over the internet (MCP):")),
+        el("div", { class: "snippet" }, sn.http), copyButton(sn.http, "Settings"),
+        el("div", { class: "small", style: "margin-top:12px" }, el("b", {}, "For a desktop assistant (runs Guardian's small helper):")),
+        el("div", { class: "snippet" }, sn.stdio), copyButton(sn.stdio, "Desktop settings"),
+        el("button", { class: "ghost", style: "margin-top:12px;width:100%", onclick: () => $("agent-out").replaceChildren() }, "I've saved it: hide the key")));
+      $("agent-name").value = ""; $("agent-per").value = ""; $("agent-daily").value = ""; $("agent-shops").value = "";
+      loadAgents();
+    } catch (e) { toast(e.message); } finally { $("agent-add").disabled = false; }
+  });
+
+  // ---- my purchase rules (the three lines + never-allow categories)
+  catBoxes("pol-blocked", "data-pol-block", new Set());
+  function ladder() {
+    const a = numOrNull($("pol-auto").value), c = numOrNull($("pol-confirm").value), f = numOrNull($("pol-family").value);
+    const rows = [];
+    if (a != null) rows.push(["auto", "Under " + dollars(a) + ": goes through by itself"]);
+    if (a != null && c != null) rows.push(["notify", dollars(a) + " to " + dollars(c) + ": goes through, and you're told"]);
+    if (c != null) rows.push(["confirm", "Over " + dollars(c) + ": waits for your OK on your phone"]);
+    if (f != null) rows.push(["family", "Over " + dollars(f) + ": waits for your family"]);
+    $("pol-ladder").replaceChildren(...rows.map(([id, t]) => el("li", {}, levelBadge(id), el("span", {}, t))));
+    const ok = !(a != null && c != null && a > c) && !(c != null && f != null && c > f);
+    $("pol-note").textContent = ok ? "" : "Each line should be at or above the one before it: by itself, then your OK, then your family.";
+    return ok;
+  }
+  for (const id of ["pol-auto", "pol-confirm", "pol-family"]) $(id).addEventListener("input", ladder);
+  async function loadPolicy() {
+    const cg = isCaregiver();
+    for (const id of ["pol-auto", "pol-confirm", "pol-family", "pol-save"]) $(id).disabled = cg;
+    try {
+      const r = await api("/api/f/purchases/policy");
+      const p = (r && r.policy && typeof r.policy === "object") ? r.policy : (r || {});
+      for (const [id, k] of [["pol-auto", "auto_under"], ["pol-confirm", "confirm_over"], ["pol-family", "family_over"]]) $(id).value = p[k] != null ? String(p[k]) : "";
+      catBoxes("pol-blocked", "data-pol-block", new Set(Array.isArray(p.blocked_categories) ? p.blocked_categories.map(String) : []));
+      ladder();
+      if (cg) $("pol-note").textContent = "A caregiver can see these rules but can't change them.";
+      else if (str(pick(p.member_type, r && r.member_type))) $("pol-note").textContent = "Starting point for " + (MEMBER_TYPES[str(pick(p.member_type, r.member_type))] || str(pick(p.member_type, r.member_type))).toLowerCase() + " phones. Change any line to suit.";
+    } catch (e) { $("pol-note").textContent = e.status === 404 ? "Purchase rules aren't switched on yet on the home PC." : e.message; }
+    for (const cb of $("pol-blocked").querySelectorAll("input")) cb.disabled = cg;
+  }
+  $("pol-save").addEventListener("click", async () => {
+    if (!ladder()) { toast("Check the order of the three amounts."); return; }
+    const body = { auto_under: numOrNull($("pol-auto").value), confirm_over: numOrNull($("pol-confirm").value), family_over: numOrNull($("pol-family").value),
+      blocked_categories: checkedIn("pol-blocked", "data-pol-block") };
+    for (const k of ["auto_under", "confirm_over", "family_over"]) if (body[k] == null) delete body[k];
+    try { await api("/api/f/purchases/policy", { method: "POST", body }); toast("Your purchase rules are saved."); loadPolicy(); }
+    catch (e) { toast(e.message); }
+  });
+
+  // ---- purchase history
+  async function loadHistory() {
+    let r;
+    try { r = await api("/api/f/purchases?days=30&limit=100"); }
+    catch (e) { return oops("history-list", e.status === 404 ? { message: "No purchase history yet." } : e); }
+    const rows = (listOf(r, "purchases").length ? listOf(r, "purchases") : listOf(r, "requests")).filter(p => p && typeof p === "object");
+    $("history-list").replaceChildren(...(rows.length ? rows.slice(0, 100).map(p => el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, merchantOf(p)), el("span", { class: "amt", style: "font-size:17px" }, dollars(p.amount)), decisionChip(p)),
+      el("div", { class: "row", style: "margin-top:4px" }, el("span", { style: "flex:0 0 auto" }, levelBadge(p.level)),
+        el("span", { class: "muted small", style: "flex:1 1 auto" }, [p.category ? catWord(p.category) : "", actorWord(p.actor), str(pick(p.member_label, p.member_name)), stamp(pick(p.ts, p.created, p.created_at))].filter(Boolean).join(" · "))),
+      reasonsOf(p)[0] ? el("div", { class: "muted small" }, reasonsOf(p)[0]) : null))
+      : [el("li", { class: "muted" }, "No purchases in the last 30 days.")]));
+  }
+
+  // ---------------------------------------------------------------- Ask Guardian (Home): the advisor answers about your own money and protections
+  const VIEW_ALIASES = { today: "home", family: "circle", people: "circle", settings: "more", explore: "more", manage: "more", approvals: "money", budget: "money" };
+  const MONEY_SECTIONS = { approvals: "money-pending-card", approval: "money-pending-card", pending: "money-pending-card", waiting: "money-pending-card",
+    levels: "levels-card", budget: "budget-card", budgets: "budget-card", envelopes: "budget-card", cards: "cards-card", card: "cards-card",
+    agents: "agents-card", agent: "agents-card", assistants: "agents-card", policy: "policy-card", rules: "policy-card", history: "history-card", purchases: "history-card" };
+  function openRoute(action) {
+    const a = str(action).toLowerCase();
+    const parts = a.split(/[^a-z0-9_]+/).filter(Boolean);
+    const views = ["home", "money", "check", "protect", "circle", "more"];
+    const sect = parts.map(p => MONEY_SECTIONS[p]).find(Boolean);
+    let v = parts.map(p => views.includes(p) ? p : VIEW_ALIASES[p]).find(Boolean);
+    if (!v) v = sect ? "money" : (/money|budget|purchase|card|agent|assistant|approv|spend|polic/.test(a) ? "money" : gapTarget(a) || "home");
+    show(v);
+    if (v === "money" && sect) setTimeout(() => { const t = $(sect); if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); try { t.focus({ preventScroll: true }); } catch (e) {} } }, 250);
+  }
+  async function askGuardian() {
+    const question = $("ag-q").value.trim();
+    const out = $("ag-out");
+    if (!question) { toast("Type a question first."); return; }
+    $("ag-go").disabled = true;
+    out.replaceChildren(el("p", { class: "muted small" }, "Thinking…"));
+    try {
+      const r = await api("/api/f/advisor/ask", { method: "POST", body: { question } });
+      const sug = listOf(r, "suggestions").filter(s => s && typeof s === "object" && str(s.label));
+      out.replaceChildren(el("div", { class: "answer" }, str(r && r.answer) || "Guardian doesn't have an answer for that yet."),
+        sug.length ? el("div", { class: "row tight" }, ...sug.slice(0, 4).map(s => el("button", { class: "ghost", onclick: () => openRoute(s.action) }, str(s.label)))) : null);
+    } catch (e) {
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, e.status === 503 ? "Guardian's helper is resting" : "Couldn't get an answer"),
+        el("div", { class: "small" }, e.status === 503 ? "The helper on the home PC is asleep. Try again in a minute; your protections keep working meanwhile." : e.message)));
+    } finally { $("ag-go").disabled = false; }
+  }
+  $("ag-go").addEventListener("click", askGuardian);
+  $("ag-q").addEventListener("keydown", ev => { if (ev.key === "Enter") askGuardian(); });
+
   // ---------------------------------------------------------------- share target (#28): /app/share?text=…&url=… (or ?share=1)
   // The phone's share sheet opens the app here; a posted share is forwarded by the server as query parameters.
   // Whatever was shared lands in the Check box, and the address is tidied back to /app so a refresh won't repeat it.
@@ -1924,8 +2521,11 @@
   }
 
   // ---------------------------------------------------------------- start
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); } });
-  setInterval(() => { if (!document.hidden && token && (view === "home" || view === "circle")) (view === "home" ? loadHome : loadCircle)(); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); if (view === "money") loadPending(); } });
+  setInterval(() => {
+    if (document.hidden || !token) return;
+    if (view === "home") loadHome(); else if (view === "circle") loadCircle(); else if (view === "money") loadPending();
+  }, 30000);
   if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => {});
   shareLanding();
   loadNodes().then(() => show(token ? (pendingShare ? "check" : "home") : "link"));

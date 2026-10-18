@@ -118,9 +118,75 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     settings().then((s) => reply({ linked: !!(s.server && s.token), enabled: s.enabled, server: s.server }));
     return true;
   }
+  if (typeof msg.type === "string" && msg.type.startsWith("purchase-") && sender.tab) {
+    purchaseMessage(msg, sender).then(reply, () => reply({ ok: false }));
+    return true;
+  }
   if (msg.type === "field-focus" && sender.tab) agent({ kind: "field_focus", field: String(msg.field || "").slice(0, 20) });
   if (msg.type === "alert-page" && sender.tab) agent({ kind: "alert_page", title: String(msg.title || "").slice(0, 160) });
 });
+
+// ---------------------------------------------------------------- checkout guard (checkout.js)
+// "Check purchases before I pay" (options, default on). The content script reads the cart; the request goes from
+// here with the device token, so the page never sees it. The merchant domain is always taken from the tab's own
+// address, not from what the page says. Nothing is sent from a page that is not a checkout (checkout.js decides).
+async function purchaseGuardOn() {
+  const s = await chrome.storage.local.get({ server: "", token: "", enabled: true, checkPurchases: true });
+  return !!(s.server && s.token && s.enabled && s.checkPurchases);
+}
+const money2 = (v) => Math.round(Number(v) * 100) / 100;
+function cleanPurchase(req, tabUrl) {
+  let domain = "";
+  try { const u = new URL(tabUrl); if (!/^https?:$/.test(u.protocol)) return null; domain = registeredDomain(u.hostname); } catch (_) { return null; }
+  const r = req && typeof req === "object" ? req : {};
+  const m = r.merchant && typeof r.merchant === "object" ? r.merchant : {};
+  if (String(m.domain || "").toLowerCase() !== domain) return null;     // the hash was made with this domain
+  const amount = money2(r.amount);
+  if (!(amount > 0) || amount > 1e7) return null;
+  const out = { actor: { kind: "human", id: "browser", name: "This browser" }, channel: "web",
+    merchant: { name: String(m.name || domain).slice(0, 80), domain }, amount,
+    currency: /^[A-Z]{3}$/.test(String(r.currency || "")) ? r.currency : "USD", cart_hash: String(r.cart_hash || "").slice(0, 64) };
+  if (Array.isArray(r.items) && r.items.length) {
+    out.items = r.items.slice(0, 50).map((i) => ({ name: String((i && i.name) || "").slice(0, 120), qty: Math.max(1, Math.round(Number(i && i.qty) || 1)), price: money2(i && i.price) || 0 }));
+  }
+  return out;
+}
+const asList = (d, ...keys) => Array.isArray(d) ? d : (keys.map((k) => d && d[k]).find(Array.isArray) || []);
+async function purchaseMessage(msg, sender) {
+  if (msg.type === "purchase-guard") return { on: await purchaseGuardOn() };
+  if (!(await purchaseGuardOn())) return { ok: false, error: "off" };
+  try {
+    if (msg.type === "purchase-request") {
+      const req = cleanPurchase(msg.req, sender.tab.url);
+      if (!req) return { ok: false, error: "bad-request" };
+      return { ok: true, decision: await call("/api/f/purchases/request", req) };
+    }
+    if (msg.type === "purchase-status") {
+      // GET /api/f/purchases/{id} (the member's own request); an older server only has the history list.
+      const id = String(msg.request_id || "");
+      if (!id) return { ok: false };
+      try { return { ok: true, item: await call("/api/f/purchases/" + encodeURIComponent(id)) }; }
+      catch (e) { if (e && e.message === "not-linked") throw e; }
+      const d = await call("/api/f/purchases?days=2&limit=100");
+      const item = asList(d, "purchases", "requests", "items").find((x) => x && String(x.request_id ?? x.id) === id);
+      return { ok: true, item: item || null };
+    }
+    if (msg.type === "purchase-ask-family") {
+      const req = cleanPurchase(msg.req, sender.tab.url);
+      if (!req) return { ok: false, error: "bad-request" };
+      // The member asks the circle to look at a purchase Guardian stopped. purchases.py has no "ask the family about
+      // a stopped purchase" request yet (re-posting the same cart would only log a second L4 and notify everyone
+      // again), so it goes to the circle in words: no card numbers, no address. The page stays covered meanwhile.
+      const reason = String(msg.reason || "").slice(0, 160);
+      await call("/api/circle/ask", { kind: "other", score: 70,
+        summary: `Guardian stopped a purchase of $${req.amount.toFixed(2)} at ${req.merchant.domain}${reason ? " (" + reason + ")" : ""}. Can you take a look before I pay?` });
+      return { ok: true, asked_circle: true };
+    }
+  } catch (e) {
+    return { ok: false, error: e && e.message === "not-linked" ? "not-linked" : "unreachable" };
+  }
+  return { ok: false };
+}
 
 // ---------------------------------------------------------------- screen share
 // An extension cannot see getDisplayMedia from the outside, and tabCapture is not ours. What it can see

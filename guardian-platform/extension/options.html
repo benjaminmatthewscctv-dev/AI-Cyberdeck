@@ -12,6 +12,9 @@
   <div style="margin-top:1.5rem; display:flex; gap:.75rem; align-items:center">
     <button id="save">Save and test</button><span id="result" class="status"></span>
   </div>
+  <h2>Purchases</h2>
+  <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="checkPurchases" checked> Check purchases before I pay</label>
+  <p>On a checkout page, Security Center looks at the shop, the total and the items, and tells you in a small box whether it's OK to pay, whether it's waiting for your OK on your phone or for your family, or why it stopped it. If it stops a purchase, it covers the "Place order" button; you can ask your family to look. Only checkout pages are read. Card numbers and addresses are never read or sent.</p>
   <h2>Local agent</h2>
   <p>If the Guardian desktop sentinel is installed on this PC, the extension can tell it which sites, searches and downloads it sees so the sentinel can spot a scam in progress. Nothing leaves this computer through this setting; the sentinel has its own link to Security Center.</p>
   <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="agentEnabled"> Send browser events to the local agent</label>
@@ -20,7 +23,7 @@
   <label for="agentSecret">Agent secret (from <code>python -m sentinel hook</code>)</label>
   <input type="password" id="agentSecret" autocomplete="off" placeholder="paste the secret the sentinel prints">
   <h2>What this extension does</h2>
-  <p>Before a page loads, it asks Security Center whether the site is a known scam. On the page, it looks for fake sign-in forms and fake virus warnings. It stops downloads of remote-control programs. Allowed sites are never logged.</p>
+  <p>Before a page loads, it asks Security Center whether the site is a known scam. On the page, it looks for fake sign-in forms and fake virus warnings. It stops downloads of remote-control programs. On checkout pages it checks the purchase first (you can turn that off above). Allowed sites are never logged.</p>
 </main>
 <script type="module" src="options.js"></script>
 </body></html>

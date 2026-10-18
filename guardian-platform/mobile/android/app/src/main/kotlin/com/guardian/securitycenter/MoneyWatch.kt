@@ -36,7 +36,7 @@ object MoneyWatch {
 
     /** Bundled defaults: the apps the contract names. */
     val DEFAULTS: List<Template> = listOf(
-        bank("com.fifththird.mobilebanking", "Fifth Third"), bank("com.chase.sig.android", "Chase"), bank("com.infonow.bofa", "Bank of America"),
+        bank("com.chase.sig.android", "Chase"), bank("com.infonow.bofa", "Bank of America"),
         bank("com.regions.mobbanking", "Regions"), bank("com.redstone.mobile", "Redstone FCU"), bank("com.wf.wellsfargomobile", "Wells Fargo"),
         bank("com.konylabs.capitalone", "Capital One"),
         p2p("com.paypal.android.p2pmobile", "PayPal"), p2p("com.venmo", "Venmo"), p2p("com.squareup.cash", "Cash App"), p2p("com.zellepay.zelle", "Zelle"),

@@ -180,6 +180,7 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
           <form id="lan-form" class="stack" style="margin-top:8px">
             <div><label for="lan-name">Name</label><input id="lan-name" maxlength="60" required></div>
             <div><label for="lan-ip">IP address</label><input id="lan-ip" placeholder="192.168.1.40" required></div>
+            <div><label for="lan-mode">Protection level</label><select id="lan-mode"><option value="standard">Standard</option><option value="strict">Strict (also stops borderline sites)</option></select></div>
             <button type="submit">Add device</button>
             <p class="error" id="lan-error" role="alert"></p>
           </form>
@@ -384,7 +385,7 @@ $("lan-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("lan-error").textContent = "";
   try {
-    await api("/api/devices/lan", { method: "POST", body: JSON.stringify({ name: $("lan-name").value, ip: $("lan-ip").value }) });
+    await api("/api/devices/lan", { method: "POST", body: JSON.stringify({ name: $("lan-name").value, ip: $("lan-ip").value, mode: $("lan-mode").value }) });
     e.target.reset(); refresh();
   } catch (err) { $("lan-error").textContent = err.message; }
 });

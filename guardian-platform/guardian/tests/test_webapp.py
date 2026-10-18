@@ -68,6 +68,16 @@ AREA_ROUTES = [
     ("POST", "/api/f/devices/{ip}/consent"), ("POST", "/api/f/devices/{ip}/firmware"), ("POST", "/api/f/devices/{ip}/offboard"),
     ("POST", "/api/f/ios/profile"),
     ("GET", "/api/f/downloads"), ("POST", "/api/f/downloads/{id}/decision"), ("POST", "/api/f/downloads/{id}/final"),
+    # Part 4 (Guardian 2): purchase approvals, budget, cards, agents, advisor. The fixed paths come before the {id} ones
+    # so a stub never shadows a sibling (FastAPI matches in order).
+    ("GET", "/api/f/purchases/pending"), ("GET", "/api/f/purchases/levels"),
+    ("GET", "/api/f/purchases/policy"), ("POST", "/api/f/purchases/policy"),
+    ("POST", "/api/f/purchases/request"), ("POST", "/api/f/purchases/verify"),
+    ("POST", "/api/f/purchases/{id}/decide"), ("GET", "/api/f/purchases"),
+    ("GET", "/api/f/budget"), ("POST", "/api/f/budget"), ("POST", "/api/f/budget/suggest"), ("GET", "/api/f/budget/insights"),
+    ("GET", "/api/f/cards"), ("POST", "/api/f/cards"), ("POST", "/api/f/cards/{id}/controls"), ("POST", "/api/f/cards/{id}/simulate"),
+    ("GET", "/api/f/agents"), ("POST", "/api/f/agents"), ("POST", "/api/f/agents/{id}/limits"), ("DELETE", "/api/f/agents/{id}"),
+    ("POST", "/api/f/advisor/ask"),
 ]
 
 
@@ -203,6 +213,20 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/ios/profile": ("POST", "/api/f/ios/profile"),                      # one-time link to /app/guardian-dns.mobileconfig
     "/api/f/downloads": ("GET", "/api/f/downloads"),                           # downloads and new apps with verdicts
     "/api/f/downloads/": ("POST", "/api/f/downloads/1/decision"),               # keep|delete; also .../final (keep|uninstall)
+    # Part 4 (Guardian 2): the Money tab and Ask Guardian
+    "/api/f/purchases/pending": ("GET", "/api/f/purchases/pending"),           # requests this phone may decide
+    "/api/f/purchases/levels": ("GET", "/api/f/purchases/levels"),             # the five levels in plain words
+    "/api/f/purchases/policy": ("GET", "/api/f/purchases/policy"),             # also POST (the three lines + never-allow)
+    "/api/f/purchases/": ("POST", "/api/f/purchases/1/decide"),                # {decision: approve|decline}
+    "/api/f/purchases": ("GET", "/api/f/purchases?days=30&limit=100"),         # history
+    "/api/f/budget": ("GET", "/api/f/budget"),                                 # envelopes; also POST (set a limit)
+    "/api/f/budget/suggest": ("POST", "/api/f/budget/suggest"),                # advisor-proposed envelopes, accepted per row
+    "/api/f/budget/insights": ("GET", "/api/f/budget/insights"),
+    "/api/f/cards": ("GET", "/api/f/cards"),                                   # sandbox cards; also POST (make one)
+    "/api/f/cards/": ("POST", "/api/f/cards/1/simulate"),                      # Try a tap; also .../controls
+    "/api/f/agents": ("GET", "/api/f/agents"),                                 # assistants; also POST (token shown once)
+    "/api/f/agents/": ("POST", "/api/f/agents/1/limits"),                      # also DELETE (switch off)
+    "/api/f/advisor/ask": ("POST", "/api/f/advisor/ask"),                      # Ask Guardian on Home
 }
 
 
@@ -258,6 +282,30 @@ def test_part3_surfaces_in_the_page():
         assert f'id="{el_id}"' in html, el_id
     assert "/app/guardian-dns.mobileconfig" in html                    # the iPhone profile link the page builds from the token
     assert "shareLanding" in html and "/share" in html                 # the share-target landing (/app/share?text=&url=)
+
+
+def test_guardian2_surfaces_in_the_page():
+    """Part 4: the Money tab sits between Home and Check, and every element its script fills exists."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    nav = re.search(r'<nav id="nav".*?</nav>', html, re.S).group(0)
+    order = re.findall(r'data-v="([a-z]+)"', nav)
+    assert order[:3] == ["home", "money", "check"], order
+    for el_id in ("v-money", "nav-money-badge", "pending-list", "levels-list", "budget-list", "budget-cat", "budget-limit", "budget-save",
+                  "budget-suggest", "budget-suggest-out", "cards-list", "card-label", "card-add", "agents-list", "agent-name", "agent-cats",
+                  "agent-add", "agent-out", "pol-auto", "pol-confirm", "pol-family", "pol-blocked", "pol-save", "history-list",
+                  "ask-guardian-card", "ag-q", "ag-go", "ag-out"):
+        assert f'id="{el_id}"' in html, el_id
+    assert "Try a tap" in html and "Suggest my budget" in html and "/mcp" in html     # the simulator, the advisor, the MCP snippet
+    assert "onclick=" not in html.split("<script>")[0]                              # CSP: no inline handlers in the markup
+
+
+def test_family_page_guardian2():
+    """family.html shows approvals waiting for family, budget per member, and agents / cards counts."""
+    page = (Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html").read_text(encoding="utf-8")
+    for el_id in ("purchases-family", "budget-members", "cards-agents"):
+        assert f'id="{el_id}"' in page, el_id
+    for key in ("f.purchases", "f.budget", "f.cards", "f.agents", "f.advisor"):
+        assert key in page, key
 
 
 def test_family_page_script_parses(tmp_path):

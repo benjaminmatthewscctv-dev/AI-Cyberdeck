@@ -264,6 +264,150 @@ Both nodes must share `CALLER_SALT` and `GUARDIAN_HOUSEHOLD_KEY`, and each needs
 `GUARDIAN_NODE_NAME`. In the app, Settings takes a primary and a backup address; any request the active
 node cannot answer is retried on the other, and the phone stays with whichever answered.
 
+## Guardian 2: approvals, budget, cards and agents
+
+Guardian 2 turns the warning system into one that **approves purchases before they happen** — including purchases
+an AI assistant makes on someone's behalf — with the family able to sign off on the risky ones. Every channel asks
+the same question through the same function: the browser's checkout guard, an agent over MCP, a card
+authorization, and the app's "I'm about to buy".
+
+```
+guardian/guardian/guardian_features/
+  purchases.py   the approval engine: evaluate() -> Decision, approval tokens, policies, merchant allow/deny lists
+  budget.py      categories (ISO 18245 MCC ranges, bundled), monthly envelopes per member and household, spend
+  cards.py       IssuerAdapter boundary, SandboxIssuer (virtual cards), signed real-time authorization webhook
+  agents.py      agent registry (limits, "gag_" tokens hashed at rest) + the MCP server at POST /mcp
+  advisor.py     the member profile, cached risk posture, member-tuned advice, Ask Guardian
+tools/guardian_mcp_stdio.py   stdio shim so desktop agent hosts can add Guardian as an MCP server
+```
+
+### The five approval levels
+
+| Level | What happens | Typical trigger |
+|---|---|---|
+| **L0 auto** | approved silently, counted in the budget | known merchant, inside budget and policy, low risk |
+| **L1 notify** | approved, and the person is told ("You spent $42 at the grocery store — groceries $310 left") | a new merchant under the auto limit, 80 % of an envelope |
+| **L2 confirm** | waits for the person's own tap on their phone (biometric) | over their confirm limit, over an envelope, an agent at a new merchant |
+| **L3 family** | waits for a verifier in the circle; the person cannot approve their own L3 and a caregiver cannot approve at all | over the family limit; gift cards, crypto or wires; payment pause armed; scam signs that are not conclusive; a child or teen over allowance |
+| **L4 block** | declined, with the reason and one next step | hard evidence: a known-bad merchant, the cart changed after approval, a crypto ATM during a call, an agent outside its categories |
+
+The level is the **maximum** of the rule level, the budget level, the risk level, the agent level and the AI level,
+and every reason that contributed is kept and shown. Default limits per member type (USD, auto under / confirm over /
+family over): elder 25 / 100 / 500, adult 100 / 500 / 2500, teen 20 / 50 / 150, child 0 / 10 / 25, caregiver
+25 / 75 / 250 — each editable under Money → Policy. A waiting L2/L3 request expires (30 minutes in a store or on a
+card, 24 hours on the web or for an agent) and is then declined and logged. `GET /api/f/purchases/levels` returns the
+same table in plain words for the apps' explainer screens.
+
+### The checkout guard and cart binding
+
+The extension recognises a checkout page (a checkout / cart / payment / order-review path, or a card-number field or a
+"place order" button), reads the merchant domain, the total and the items where the page exposes them (JSON-LD
+`Order`/`Offer`, common cart markup), and asks `POST /api/f/purchases/request`. The answer appears as a banner on the
+page: approved, waiting for your OK on the phone, waiting for family, or blocked with the reason. An L4 puts an overlay
+over the "place order" button with **Ask my family**, which turns it into an L3 request. Settings → "Check purchases
+before I pay" (on by default) switches it off.
+
+An approval is bound to **that cart**. The cart hash is sha256 over canonical JSON of the currency, the items sorted by
+name (name, qty, price), the merchant and the total, amounts as two-decimal strings; the extension computes it the same
+way and the server recomputes it whenever items are sent, refusing a mismatch. The approval token
+(`ga_<HMAC>.<request id>`) is signed over the request id, cart hash, amount, merchant and expiry, lives 15 minutes and
+is **single use**. `POST /api/f/purchases/verify` checks a token against what is actually being paid for; a token
+replayed against a changed cart, a different merchant or a higher amount is refused. Amount tolerance is 0 for web and
+agents and 20 % in a store or at a restaurant (tips). If the total changes after approval, the extension asks again.
+
+### Cards: the adapter boundary and the sandbox
+
+`cards.py` defines `IssuerAdapter` (`authorize`, `set_controls`, `list_cards`) — the only seam the card side has. Two
+implementations, chosen by `CARD_ADAPTER`:
+
+* **`sandbox` (default)** — `SandboxIssuer` keeps virtual cards on the home PC (a label, a random last 4, network
+  "sandbox", lock state and controls). No real card number exists anywhere; no money moves. `POST /api/f/cards/{id}/simulate`
+  runs the full authorization path as if the processor had called (every reply says `simulated: true`); this is what
+  the app's **Try a tap** uses.
+* **`processor`** — a documented stub for the card partner's issuing processor. It raises `NotImplementedError` and
+  lists, as TODOs, the questions that need the partner's API documentation (sponsor bank, real-time authorization
+  decisions, the controls API, the card display widget, disputes). Nothing in it claims processor certification.
+
+The real-time webhook `POST /api/f/cards/authorize` is signed exactly like the bank hook (key id, timestamp within
+5 minutes, single-use nonce, HMAC-SHA256 with a key from `CARD_PARTNER_KEYS`). It first looks for a live approval token
+for the card's member that matches the merchant and amount; otherwise it runs `purchases.evaluate(channel="card")` **on
+rules alone** and answers in under half a second — the AI is never awaited on this path. An L2/L3 on a card is a decline
+with "approve it on your phone and try again"; the pending request is created, the person approves, and the retry
+matches. Controls per card: lock, per-purchase and monthly maximums, allowed / blocked MCCs, allowed merchants.
+
+### Agents and MCP
+
+An AI assistant that buys things gets its own identity and limits: Money → Agents (or `POST /api/f/agents`) creates one
+with `per_purchase_max`, `daily_max`, allowed categories and merchants, and "confirm new merchants" (on by default). The
+`gag_…` token is shown once and stored only as a hash; revoking it (`DELETE /api/f/agents/{id}`) stops it at once.
+Agent purchases are never silent: at least L1; a new merchant L2; over the per-purchase maximum L3; over the daily
+maximum L4; gift cards, crypto and money transfers L4 unless the agent is explicitly allowed them, and then still L3.
+
+The MCP server is `POST /mcp` (Streamable HTTP, JSON-RPC 2.0, protocol version 2025-06-18, bearer agent token on every
+call). Tools: `guardian_request_purchase`, `guardian_purchase_status`, `guardian_verify_merchant`,
+`guardian_budget_remaining`, `guardian_explain_decision`, `guardian_policy`. An approved request returns the approval
+token and cart hash; a waiting one returns a request id to poll. Hosts that speak HTTP connect directly:
+
+```json
+{ "mcpServers": { "guardian": { "type": "http", "url": "https://<your-guardian>/mcp",
+                                "headers": { "Authorization": "Bearer gag_..." } } } }
+```
+
+Desktop hosts that only run local (stdio) servers use the shim:
+
+```json
+{
+  "mcpServers": {
+    "guardian": {
+      "command": "python",
+      "args": ["<path-to>/guardian-platform/tools/guardian_mcp_stdio.py"],
+      "env": { "GUARDIAN_URL": "https://<your-guardian>", "GUARDIAN_AGENT_TOKEN": "gag_..." }
+    }
+  }
+}
+```
+
+The shim is standard-library Python (newline-delimited JSON-RPC on stdin/stdout, diagnostics on stderr); optional
+`GUARDIAN_CA_FILE` (a private CA bundle) and `GUARDIAN_TIMEOUT` (seconds, default 30). The server is stateless, refuses
+JSON-RPC batches (removed in 2025-06-18), answers `GET /mcp` with 405, and refuses a browser `Origin` that is not its
+own host unless it is listed in `MCP_ALLOWED_ORIGINS`.
+
+### Ask Guardian and the advisor
+
+`advisor.py` builds a profile of each member from their own history (spend by category, hour and weekday, usual
+merchants, typical ticket) plus the five onboarding answers (who the phone is for, comfort with technology, money
+goals, who signs off on big purchases, any assistants that buy for them). After the rules decide, the guardian model
+on the home PC writes the explanation in the member's own register and the **best option** ("Wait until Friday when
+groceries resets", "Use your card instead of a gift card — your card can be disputed"). It may raise a level with a
+reason; it **never lowers one** (enforced in code and tested). **Ask Guardian** on Home answers questions about the
+member's own budget, approvals and protections; another member's data is only in reach for a verifier or the admin,
+and the question is fenced as untrusted text like everything else the model reads.
+
+### What changed for privacy
+
+Budgeting needs amounts and merchant names, so Guardian 2 keeps, per purchase: merchant name, domain, category,
+amount, currency, the member and who acted (the person, an agent or a card). Item lines keep only name, quantity and
+price. **Never** a card number, an account number or other personal data. Purchase records are kept 13 months (a year
+of budgets plus the month to compare against); approval tokens 1 day; agent tokens until revoked; card controls until
+the card is removed. The transparency report's table says the same, and it counts approvals by level for the last 30
+days.
+
+### Assurance knows about it
+
+The certificate's **money** layer now also needs an approval policy set and at least one budget envelope (for elder,
+adult, teen and child members). The daily drill plants two more canaries through the real functions — an approval
+token replayed against a changed cart must be refused by `purchases.verify`, and an agent buying a gift card must get
+L4 (L3 when the agent is explicitly allowed gift cards) — with synthetic rows tagged and purged and notifications going
+to a sink. C5 WORKERS fails when a family (L3) approval has been waiting more than 24 hours.
+
+### Environment variables (Guardian 2)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CARD_ADAPTER` | `sandbox` | `sandbox` = virtual cards on the home PC, nothing real; `processor` = the card partner's issuing processor (a stub until its API documentation exists) |
+| `CARD_PARTNER_KEYS` | unset | `id:secret,id:secret` — HMAC keys the card partner signs `/api/f/cards/authorize` with (same scheme as `BANK_PARTNER_KEYS`); unset = the partner webhook stays off and only the sandbox simulator works |
+| `MCP_ALLOWED_ORIGINS` | unset | comma-separated browser origins (e.g. `https://app.example`) allowed to call `POST /mcp` besides Guardian's own host; agents and desktop hosts send no `Origin` and need nothing here |
+
 ## Testing-phase allowances (remove before packaging)
 
 The deck and the home PC run over Tailscale from remote networks during testing, so the tree currently

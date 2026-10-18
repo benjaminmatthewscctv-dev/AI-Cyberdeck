@@ -20,8 +20,10 @@ Guardian keeps (items #7, #23, #27, #32 of the 360 review).
                                  from their own phone; the outcome is recorded; a quarterly reminder is offered
                                  for the weekly brief (drill_reminder).
   * Transparency report (#32)    The last 30 days in numbers (blocked by category, holds decided, alerts pushed
-                                 vs refuted, checks by kind, drills) and a plain table of what Guardian stores
-                                 and for how long.
+                                 vs refuted, checks by kind, drills, purchase approvals by level once Guardian 2
+                                 is installed) and a plain table of what Guardian stores and for how long —
+                                 including the Guardian 2 purchase records (13 months), approval tokens (1 day),
+                                 agent tokens (until revoked) and card controls (until the card is removed).
 
 Routes (bearer device token unless noted; "either" = a linked phone or the admin session):
     POST   /api/f/people/watch          {display_name, town, consent: true}        own name only
@@ -78,6 +80,9 @@ HITS_KEEP_DAYS = 30
 ACTIONS_KEEP_DAYS = 90
 LEDGER_KEEP_DAYS = 30
 CHECKS_KEEP_DAYS = 90
+PURCHASE_KEEP_MONTHS = 13                  # Guardian 2: a year of budgets plus the month to compare against
+PURCHASE_KEEP_DAYS = 395
+TOKEN_KEEP_DAYS = 1
 QUARTER_S = 91 * DAY
 CAREGIVER_NEW_RECIPIENTS = 3
 CAREGIVER = "caregiver"
@@ -512,7 +517,39 @@ RETENTION = [
     {"store": "Profile-cloning watch", "what": "The name and town you chose to watch (your own). For a hit: the headline and link only.", "kept_for": f"hits {HITS_KEEP_DAYS} days; the watch until you remove it"},
     {"store": "Safe word", "what": "A salted hash. The word itself is never stored.", "kept_for": "until changed"},
     {"store": "Caller numbers", "what": "Arrive already hashed; a reputation score per hash.", "kept_for": "with the reputation"},
+    # Guardian 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here
+    {"store": "Purchase records", "what": "For each purchase Guardian was asked about: the shop's name and web address, the category, the amount and currency, which family member, and who asked (the person, an assistant or a card). Items keep only name, quantity and price. Never a card or account number.", "kept_for": f"{PURCHASE_KEEP_MONTHS} months"},
+    {"store": "Approval tokens", "what": "A hash of each one-time approval, tied to one cart, one shop and one amount.", "kept_for": "1 day (each works once, for 15 minutes)"},
+    {"store": "Budgets and approval limits", "what": "Monthly limits per category, the three approval limits, blocked categories and the shops you allowed or blocked.", "kept_for": "until you change or delete them"},
+    {"store": "Assistant (agent) tokens", "what": "A hash of each assistant's token, its name, who it buys for and its spending limits.", "kept_for": "until the assistant is revoked"},
+    {"store": "Card controls", "what": "For each Guardian card: a label, the last 4 digits (random on a sandbox card), lock state and limits. Never the card number.", "kept_for": "until the card is removed"},
 ]
+APPROVAL_LEVELS = ("auto", "notify", "confirm", "family", "block")
+
+
+def approvals_by_level(store, household: str, since: int) -> dict | None:
+    """Purchase requests by approval level since `since` (Guardian 2). None when purchases.py is not installed here.
+    Read by column name; the assurance drill's canary rows never count."""
+    cols = {r["name"] for r in _q(store, "PRAGMA table_info(purchase_requests)")}
+    ts = next((c for c in ("ts", "created", "created_ts", "requested_ts") if c in cols), None)
+    if "level" not in cols or not ts:
+        return None
+    where, args = [f"{ts}>=?"], [since]
+    who = next((c for c in ("member", "device") if c in cols), None)
+    if who:
+        where.append(f"COALESCE({who},'') NOT LIKE 'canary:%'")
+    where += [f"{c}=0" for c in ("canary", "synthetic") if c in cols]   # drills and "Try a tap" are not purchases
+    if "household" in cols:
+        where.append("household=?")
+        args.append(household)
+    rows = _q(store, f"SELECT level, COUNT(*) n FROM purchase_requests WHERE {' AND '.join(where)} GROUP BY level", tuple(args))
+    by = {lv: 0 for lv in APPROVAL_LEVELS}
+    for r in rows:
+        key = str(r["level"] or "").lower()
+        key = {"l0": "auto", "l1": "notify", "l2": "confirm", "l3": "family", "l4": "block"}.get(key, key)
+        if key in by:
+            by[key] += int(r["n"])
+    return {"by_level": by, "total": sum(by.values())}
 
 
 def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
@@ -548,6 +585,7 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
     drill = {"run": sum(r["n"] for r in drills), "outcomes": {(r["outcome"] or "in_progress"): r["n"] for r in drills}}
     actions = store.q("SELECT COUNT(*) n, SUM(refused) r FROM caregiver_actions WHERE household=? AND ts>=?", (household, since))[0]
     hits = store.q("SELECT COUNT(*) n FROM people_watch_hits WHERE household=? AND ts>=?", (household, since))[0]["n"]
+    approvals = approvals_by_level(store, household, since)
     plain = [
         f"In the last {days} days Guardian ran {sum(checks.values())} checks for the family and sent {alerts['pushed']} serious alerts.",
         (f"{alerts['refuted']} alert{'s were' if alerts['refuted'] != 1 else ' was'} refuted by the double-check and not sent."
@@ -557,13 +595,20 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
         (f"Held sites decided by the family: {holds.get('decided', 0)}." if isinstance(holds, dict) else
          "Hold decisions are shown on the Circle screen."),
         f"Family drills run: {drill['run']}.",
-        "Guardian keeps counts, scores and categories. It does not keep your messages, the sites you visit or the numbers you call.",
     ]
+    if approvals is not None:
+        b = approvals["by_level"]
+        plain.append(f"Purchases checked before paying: {approvals['total']} — {b['auto']} approved quietly, {b['notify']} approved "
+                     f"with a note, {b['confirm']} confirmed by the person, {b['family']} sent to the family, {b['block']} stopped.")
+    plain.append("Guardian keeps counts, scores and categories. It does not keep your messages, the sites you visit or the numbers you call."
+                 + (" For the budget it keeps which shop, what kind of purchase and how much — never a card number."
+                    if approvals is not None else ""))
     return {"days": days, "since": since, "generated": now, "blocked_by_category": blocked, "blocked": blocked, "holds": holds,
             "alerts": alerts, "checks_by_kind": checks, "checks": checks, "drills": drill,
             "stores": [dict(r) for r in RETENTION],
             "caregiver": {"actions": int(actions["n"] or 0), "refused": int(actions["r"] or 0), "phones": len(caregivers(deps, household))},
             "people_watch": {"watching": store.q("SELECT COUNT(*) n FROM people_watch WHERE household=?", (household,))[0]["n"], "hits": hits},
+            "approvals": approvals,
             "retention": [dict(r) for r in RETENTION], "plain": plain}
 
 
@@ -578,6 +623,20 @@ def purge(store) -> None:
             store.x(sql, args)
         except Exception:  # noqa: BLE001 - the table belongs to a module that is not mounted here
             pass
+    _purge_purchases(store, now)
+
+
+def _purge_purchases(store, now: int) -> None:
+    """Guardian 2 backstop for the retention table (purchases.py purges too): purchase records 13 months, approval
+    tokens 1 day. Column names are read, not assumed; a table that is not there is simply skipped."""
+    for table, keep_s in (("purchase_requests", PURCHASE_KEEP_DAYS * DAY), ("purchase_tokens", TOKEN_KEEP_DAYS * DAY)):
+        cols = {r["name"] for r in _q(store, f"PRAGMA table_info({table})")}
+        ts = next((c for c in ("created", "ts", "used_ts") if c in cols), None)
+        if ts:
+            try:
+                store.x(f"DELETE FROM {table} WHERE {ts} IS NOT NULL AND {ts}<?", (now - keep_s,))
+            except Exception:  # noqa: BLE001
+                log.exception("purchase retention purge failed for %s", table)
 
 
 # ====================================================================== summary + worker

@@ -38,7 +38,11 @@ function Running([string]$what) {
         Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" }) { return $true }
     # a server started by the SYSTEM boot task hides its command line from the signed-in user: the API port
     # listening is proof enough (a second copy would only fail to bind and die)
-    if ($what -eq "server") { return [bool](Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) }
+    if ($what -eq "server") {
+        # a real connect: Get-NetTCPConnection sometimes misses a SYSTEM-owned listener from a user session and the
+        # sign-in shortcut then started a duplicate that died on the bind (seen 2026-10-18)
+        try { $t = New-Object Net.Sockets.TcpClient; $t.Connect("127.0.0.1", 8080); $t.Close(); return $true } catch { return $false }
+    }
     return $false
 }
 function Start-Part([string]$what, [string]$arg) {

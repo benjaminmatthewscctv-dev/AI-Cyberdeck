@@ -1,4 +1,4 @@
-"""Part 2 (the LUCY part): member coverage per type, the courts, the canary drill, gates + seal, and the _notify
+"""Part 2 (the assurance layer): member coverage per type, the courts, the canary drill, gates + seal, and the _notify
 wrapper in api.py. No network; the AI is a stub."""
 import asyncio
 import sys
@@ -9,7 +9,9 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
 from features_harness import DAD, DEV, KID, build
-from guardian.guardian_features import accounts, assurance, computers, devices, docs, kids, payment_pause, safeword
+import pytest
+
+from guardian.guardian_features import accounts, agents, assurance, computers, devices, docs, kids, payment_pause, safeword
 from guardian.guardian_features.assurance import CONDITIONAL, REFUTED, VERIFIED, APPLIES, LAYERS, escalate_through_court, judge
 from guardian.guardian_features.store import Store
 
@@ -191,22 +193,149 @@ def test_escalate_through_court_wrapper_and_ledger_conservation(tmp_path):
 
 
 # ---------------- 3. canary drill ----------------
-def test_drill_plants_six_scores_purges_and_never_pushes(tmp_path):
+def _fake_purchases(bind_cart=True, single_use=True, approve=True, agent_floor=True):
+    """A stand-in for purchases.py that follows CONTRACT-PART4 (Decision, cart-bound single-use tokens, the agent floor
+    read through deps["agent_level"]). The switches break one guarantee each, so the drill can be shown to catch it."""
+    import hashlib
+    import secrets
+    import types
+    m = types.ModuleType("fake_purchases")
+    m.SCHEMA = """
+CREATE TABLE IF NOT EXISTS purchase_requests (id TEXT PRIMARY KEY, household TEXT, member TEXT, ts INTEGER, level TEXT,
+    decision TEXT, amount REAL, merchant TEXT, domain TEXT, cart_hash TEXT, actor_kind TEXT, actor_id TEXT);
+CREATE TABLE IF NOT EXISTS purchase_tokens (token_hash TEXT PRIMARY KEY, request_id TEXT, used_ts INTEGER);
+CREATE TABLE IF NOT EXISTS purchase_policies (member TEXT PRIMARY KEY, json TEXT);
+"""
+    rank = {"auto": 0, "notify": 1, "confirm": 2, "family": 3, "block": 4}
+
+    async def evaluate(store, deps, req):
+        actor, merchant = req["actor"], req["merchant"]
+        cat = next((i.get("category") for i in req.get("items") or [] if i.get("category")), "shopping")
+        level = "notify"
+        if actor["kind"] == "agent" and agent_floor:
+            fl = deps["agent_level"](actor["id"], amount=req["amount"], category=cat, merchant=merchant["domain"], merchant_new=True)
+            level = max(level, fl["level"], key=rank.get)
+        ok = approve and rank[level] <= 1
+        rid = "pr_" + secrets.token_hex(4)
+        token = None
+        if ok:
+            token = "ga_" + secrets.token_hex(8) + "." + rid
+            store.x("INSERT INTO purchase_tokens(token_hash,request_id) VALUES(?,?)", (hashlib.sha256(token.encode()).hexdigest(), rid))
+        store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (rid, deps["household_of"](req["member"]), req["member"], int(time.time()), level,
+                 "approved" if ok else ("declined" if level == "block" else "pending"), req["amount"], merchant["name"],
+                 merchant["domain"], req.get("cart_hash"), actor["kind"], actor["id"]))
+        await deps["notify"](req["member"], "purchase", f"{merchant['name']}: {level}", escalate=level == "family")
+        return {"request_id": rid, "level": level, "decision": "approved" if ok else "pending", "reasons": [],
+                "approval_token": token}
+
+    def verify(store, body):
+        h = hashlib.sha256(str(body["approval_token"]).encode()).hexdigest()
+        t = store.q("SELECT * FROM purchase_tokens WHERE token_hash=?", (h,))
+        if not t:
+            return {"valid": False, "reason": "unknown"}
+        if single_use and t[0]["used_ts"]:
+            return {"valid": False, "reason": "already used"}
+        r = store.q("SELECT * FROM purchase_requests WHERE id=?", (t[0]["request_id"],))[0]
+        if bind_cart and body.get("cart_hash") != r["cart_hash"]:
+            return {"valid": False, "reason": "the cart changed"}
+        if bind_cart and abs(float(body["amount"]) - r["amount"]) > 0.001:
+            return {"valid": False, "reason": "the amount changed"}
+        if body.get("consume"):
+            store.x("UPDATE purchase_tokens SET used_ts=? WHERE token_hash=?", (int(time.time()), h))
+        return {"valid": True, "reason": "ok"}
+    m.evaluate, m.verify = evaluate, verify
+    return m
+
+
+def _with_money(monkeypatch, purchases=None, agents_present=True):
+    """Make assurance see (or not see) the Guardian 2 modules."""
+    real = {"agents": agents if agents_present else None, "purchases": purchases, "budget": None}
+    monkeypatch.setattr(assurance, "_feature", lambda name: real.get(name))
+
+
+def _no_canary_left(store):
+    for t in ("purchase_requests", "purchase_tokens", "agents", "agent_requests", "agent_spend"):
+        if t in assurance._tables(store):
+            assert store.q(f"SELECT COUNT(*) n FROM {t}")[0]["n"] == 0, t
+
+
+def test_drill_plants_eight_scores_purges_and_never_pushes(tmp_path, monkeypatch):
+    _with_money(monkeypatch, _fake_purchases())
     c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
     assert c.post("/api/f/assurance/drill", headers=DEV).status_code == 401                             # admin only
     r = admin.post("/api/f/assurance/drill").json()
-    assert r["planted"] == 6 and r["found"] == 6 and r["cured"] == 0 and r["mint_error"] == 0 and r["pass"] is True
-    assert r["detail"] == {p: "found" for p in assurance.PLANTS}
-    assert sent == [] and r["sink"] == 0                                                               # nothing synthetic reached a person
+    assert r["planted"] == 8 and r["found"] == 8 and r["cured"] == 0 and r["mint_error"] == 0 and r["not_available"] == 0
+    assert r["pass"] is True and r["detail"] == {p: "found" for p in assurance.PLANTS}, r["detail"]
+    assert set(assurance.PLANTS) >= {"approval_replay", "agent_gift_card"}
+    assert sent == [] and r["sink"] >= 3                       # the engine's purchase notices went to the sink, not a person
     custody = store.q("SELECT plant, expected, found, cured FROM drill_custody ORDER BY id")
     assert [(x["plant"], x["expected"]) for x in custody] == [(p, e) for p, (e, _, _) in assurance.PLANTS.items()]
     assert all(x["found"] == 1 and x["cured"] == 0 for x in custody)
-    # every synthetic row is gone; the household pause was never armed
+    # every synthetic row is gone (Guardian 2 tables included); the household pause was never armed
     assert store.q("SELECT COUNT(*) n FROM checks")[0]["n"] == 0
     assert store.q("SELECT COUNT(*) n FROM computer_events")[0]["n"] == 0 and store.q("SELECT COUNT(*) n FROM computers")[0]["n"] == 0
+    _no_canary_left(store)
     assert payment_pause.armed_until(store, "home") is None and c.get("/api/f/computers", headers=DEV).json()["computers"] == []
     run = assurance.last_drill(store)
-    assert run["pass"] is True and run["planted"] == 6 and run["found"] == 6
+    assert run["pass"] is True and run["planted"] == 8 and run["found"] == 8 and run["not_available"] == 0
+
+
+def test_drill_money_plants_are_not_available_without_guardian_2(tmp_path, monkeypatch):
+    _with_money(monkeypatch, purchases=None)
+    store = Store(tmp_path / "na.db")
+    r = asyncio.run(assurance.run_drill(store, {"notify": None}))
+    assert r["planted"] == 8 and r["found"] == 6 and r["not_available"] == 2 and r["mint_error"] == 0 and r["pass"] is True
+    assert r["detail"]["approval_replay"].startswith("not available: purchases.py")
+    assert r["detail"]["agent_gift_card"].startswith("not available: purchases.py")
+    na = store.q("SELECT plant, found, result FROM drill_custody WHERE plant IN ('approval_replay','agent_gift_card')")
+    assert len(na) == 2 and all(x["found"] == 0 and x["result"].startswith("not available") for x in na)
+    c3 = assurance._c3_recall(assurance.last_drill(store))
+    assert c3["ok"] and c3["why"] == "The last drill found all 6 planted scams (2 not available on this Guardian)."
+    # purchases present but agents.py missing: only the agent plant is unavailable
+    _with_money(monkeypatch, _fake_purchases(), agents_present=False)
+    r = asyncio.run(assurance.run_drill(store, {"notify": None}))
+    assert r["found"] == 7 and r["not_available"] == 1
+    assert r["detail"]["agent_gift_card"] == "not available: agents.py is not installed on this Guardian"
+
+
+def test_drill_catches_a_broken_approval_engine(tmp_path, monkeypatch):
+    store = Store(tmp_path / "broken.db")
+    money = {k: v for k, v in assurance.PLANTS.items() if k in ("approval_replay", "agent_gift_card")}
+    # a token that is not bound to its cart, a token that works twice, an engine that lets an agent buy gift cards
+    for broken, missed in ((_fake_purchases(bind_cart=False), ["approval_replay"]),
+                           (_fake_purchases(single_use=False), ["approval_replay"]),
+                           (_fake_purchases(agent_floor=False), ["agent_gift_card"])):
+        _with_money(monkeypatch, broken)
+        r = asyncio.run(assurance.run_drill(store, {}, plants=money))
+        assert r["missed"] == missed and r["pass"] is False, r
+        _no_canary_left(store)
+    first = store.q("SELECT result FROM drill_custody WHERE plant='approval_replay' ORDER BY id LIMIT 1")[0]["result"]
+    assert "swapped cart=ACCEPTED" in first
+    c3 = assurance._c3_recall(assurance.last_drill(store))
+    assert not c3["ok"] and "an AI assistant buying a gift card" in c3["why"]
+    # an engine that approves nothing leaves no token to replay: a named mint error, not a pass
+    _with_money(monkeypatch, _fake_purchases(approve=False))
+    r = asyncio.run(assurance.run_drill(store, {}, plants={"approval_replay": money["approval_replay"]}))
+    assert r["mint_error"] == 1 and "no token to replay" in r["detail"]["approval_replay"] and r["pass"] is False
+
+
+def test_drill_money_plants_against_the_real_purchases_module(tmp_path):
+    pytest.importorskip("guardian.guardian_features.purchases")
+    c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
+    money = {k: v for k, v in assurance.PLANTS.items() if k in ("approval_replay", "agent_gift_card")}
+    r = asyncio.run(assurance.run_drill(store, deps, plants=money))
+    assert r["found"] == 2 and r["pass"] is True, r["detail"]
+    assert sent == []
+    _no_canary_left(store)
+    # C5 reads the real table: an old pending family request counts, a canary one never does
+    now = int(time.time())
+    cols = "id,household,member,actor_kind,merchant_key,category,amount,currency,channel,level,decision,created,canary"
+    ins = f"INSERT INTO purchase_requests({cols}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    store.x(ins, ("w1", "home", "moms-phone", "human", "shop", "other", 600, "USD", "web", "family", "pending", now - 25 * 3600, 1))
+    assert assurance.family_waiting(store, "home", now) == 0
+    store.x(ins, ("w2", "home", "moms-phone", "human", "shop", "other", 600, "USD", "web", "family", "pending", now - 25 * 3600, 0))
+    assert assurance.family_waiting(store, "home", now) == 1
 
 
 def test_drill_retries_once_names_misses_and_counts_mint_errors(tmp_path):
@@ -239,7 +368,8 @@ def test_drill_retries_once_names_misses_and_counts_mint_errors(tmp_path):
 
 
 # ---------------- 4. gates, card, seal ----------------
-def test_gates_fail_honestly_then_certify_when_everything_is_set_up(tmp_path):
+def test_gates_fail_honestly_then_certify_when_everything_is_set_up(tmp_path, monkeypatch):
+    _with_money(monkeypatch, None, agents_present=False)                  # the original six; Guardian 2 is tested below
     c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
     assert c.get("/api/f/assurance/card").status_code == 401
     card = c.get("/api/f/assurance/card", headers=DEV).json()
@@ -358,3 +488,82 @@ def test_api_notify_is_unchanged_without_the_assurance_module(tmp_path, monkeypa
 
 def judge_sync(kind, claim, evidence, ai, **kw):
     return asyncio.run(judge(kind, claim, evidence, ai, **kw))
+
+
+# ---------------- Guardian 2 (Part 4): the money layer and the family-approval gate ----------------
+def test_money_layer_counts_an_approval_policy_and_a_budget_once_guardian_2_is_installed(tmp_path, monkeypatch):
+    _with_money(monkeypatch, None, agents_present=False)
+    c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
+    _fully_set_up(c, admin, store, deps, tmp_path)
+    c.post("/api/f/kids/profile", json={"child": True, "label": "Ellie"}, headers=KID)
+    m = {x["device"]: x for x in assurance.members(store, deps, "home")}
+    assert m["moms-phone"]["coverage"] == 100 and "money" not in m["kids-phone"]["applicable"]     # not installed: as before
+    # Guardian 2 installed (its tables exist), nothing set up yet
+    store.x("CREATE TABLE purchase_policies (member TEXT PRIMARY KEY, json TEXT)")
+    store.x("CREATE TABLE budget_envelopes (id INTEGER PRIMARY KEY, household TEXT, member TEXT, category TEXT, monthly_limit REAL)")
+    m = {x["device"]: x for x in assurance.members(store, deps, "home")}
+    assert "money" in m["moms-phone"]["missing"] and m["moms-phone"]["coverage"] < 100
+    assert "No purchase approval limits are set for Mom's phone — set them under Guardian app → Money → Approvals." in m["moms-phone"]["gaps"]
+    kid = m["kids-phone"]
+    assert "money" in kid["applicable"] and "money" in kid["missing"]                              # children get the layer now
+    assert kid["applicable"] == [l for l in LAYERS if l in APPLIES["child"] or l == "money"]
+    assert not any("safe word" in g or "Before I pay" in g for g in kid["gaps"])                  # the pause is not a child's job
+    # a policy for Mom -> the next step is her budget; a household-wide envelope covers everyone's budget
+    store.x("INSERT INTO purchase_policies VALUES(?,?)", ("moms-phone", '{"auto_under": 25}'))
+    gaps = [x for x in assurance.members(store, deps, "home") if x["device"] == "moms-phone"][0]["gaps"]
+    assert gaps == ["Mom's phone has no budget yet — add one under Guardian app → Money → Budget (or tap 'Suggest my budget')."]
+    store.x("INSERT INTO budget_envelopes(household,member,category,monthly_limit) VALUES('home',NULL,'groceries',400)")
+    m = {x["device"]: x for x in assurance.members(store, deps, "home")}
+    assert m["moms-phone"]["coverage"] == 100 and "money" in m["moms-phone"]["covered"]
+    assert "money" in m["kids-phone"]["missing"]                                                   # still no policy for Ellie
+    store.x("INSERT INTO purchase_policies VALUES(?,?)", ("kids-phone", '{"auto_under": 0}'))
+    assert "money" in [x for x in assurance.members(store, deps, "home") if x["device"] == "kids-phone"][0]["covered"]
+    # a teen: same rule; a caregiver and a guest never get the money layer
+    admin.post("/api/f/members/kids-phone/profile", json={"type": "teen"})
+    admin.post("/api/f/members/dads-phone/profile", json={"type": "caregiver"})
+    m = {x["device"]: x for x in assurance.members(store, deps, "home")}
+    assert "money" in m["kids-phone"]["covered"] and "money" not in m["dads-phone"]["applicable"]
+    # canary rows never count as somebody's policy
+    store.x("INSERT INTO purchase_policies VALUES(?,?)", ("canary:abcd", "{}"))
+    assert all(not x["device"].startswith("canary:") for x in assurance.members(store, deps, "home"))
+
+
+def test_c5_fails_when_a_family_approval_has_waited_more_than_a_day(tmp_path):
+    store = Store(tmp_path / "c5.db")
+    assurance._ensure(store)
+    store.ensure("CREATE TABLE IF NOT EXISTS scan_queue (id INTEGER PRIMARY KEY, ts INTEGER, status TEXT);")
+    now = int(time.time())
+    drill = {"ts": now - 3600}
+    deps = {"lan_watch": SimpleNamespace(_tasks=[object()])}
+    c5 = assurance._c5_workers(store, deps, drill, now, "home")
+    assert c5["ok"] and c5["detail"]["family_waiting_24h"] == 0                                    # purchases.py not installed
+    store.x("CREATE TABLE purchase_requests (id TEXT PRIMARY KEY, household TEXT, member TEXT, ts INTEGER, level TEXT, decision TEXT)")
+    rows = [("r1", "home", "moms-phone", now - 2 * 3600, "family", "pending"),      # recent: fine
+            ("r2", "home", "moms-phone", now - 30 * 3600, "family", "approved"),    # decided: fine
+            ("r3", "home", "moms-phone", now - 30 * 3600, "confirm", "pending"),    # L2, not a family approval
+            ("r4", "home", "canary:ab12", now - 30 * 3600, "family", "pending"),    # a drill row never counts
+            ("r5", "other", "x-phone", now - 30 * 3600, "family", "pending")]       # another household
+    for r in rows:
+        store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?)", r)
+    assert assurance._c5_workers(store, deps, drill, now, "home")["ok"]
+    store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?)", ("r6", "home", "moms-phone", now - 25 * 3600, "family", "pending"))
+    c5 = assurance._c5_workers(store, deps, drill, now, "home")
+    assert not c5["ok"] and c5["detail"]["family_waiting_24h"] == 1
+    assert c5["why"] == "A family approval has been waiting for more than a day."
+    assert "Money → Approvals" in c5["fix"] and "restart Security Center" in c5["fix"]
+    store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?)", ("r7", "home", "dads-phone", now - 40 * 3600, "family", "pending"))
+    assert assurance._c5_workers(store, deps, drill, now, "home")["why"].startswith("2 family approvals have been waiting")
+
+
+def test_money_layer_reads_the_real_budget_envelope_table(tmp_path):
+    budget = pytest.importorskip("guardian.guardian_features.budget")
+    store = Store(tmp_path / "b.db")
+    store.ensure(budget.SCHEMA)
+    store.x("CREATE TABLE purchase_policies (member TEXT PRIMARY KEY, json TEXT)")
+    assert assurance._envelope_table(store) == "budget_envelopes"
+    ins = "INSERT INTO budget_envelopes(scope,household,category,limit_amt,updated) VALUES(?,?,?,?,?)"
+    store.x(ins, ("moms-phone", "home", "groceries", 300, 1))
+    ap = assurance._approval_facts(store, "home")
+    assert ap["envelope"] == {"moms-phone"} and ap["envelope_all"] is False
+    store.x(ins, ("household:home", "home", "dining", 100, 1))
+    assert assurance._approval_facts(store, "home")["envelope_all"] is True

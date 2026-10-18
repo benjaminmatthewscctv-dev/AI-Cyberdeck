@@ -1,9 +1,11 @@
 // Manifest V3 forbids inline scripts, so the options logic lives here.
 import { call } from "./api.js";
 const $ = (id) => document.getElementById(id);
-const s = await chrome.storage.local.get({ server: "", token: "", agentEnabled: false, agentPort: 8377, agentSecret: "" });
+const s = await chrome.storage.local.get({ server: "", token: "", agentEnabled: false, agentPort: 8377, agentSecret: "", checkPurchases: true });
 $("server").value = s.server; $("token").value = s.token;
 $("agentEnabled").checked = s.agentEnabled; $("agentPort").value = s.agentPort; $("agentSecret").value = s.agentSecret;
+$("checkPurchases").checked = s.checkPurchases !== false;
+$("checkPurchases").onchange = () => chrome.storage.local.set({ checkPurchases: $("checkPurchases").checked });
 $("agentEnabled").onchange = () => chrome.storage.local.set({ agentEnabled: $("agentEnabled").checked });
 $("agentPort").onchange = () => chrome.storage.local.set({ agentPort: Number($("agentPort").value) || 8377 });
 $("agentSecret").onchange = () => chrome.storage.local.set({ agentSecret: $("agentSecret").value.trim() });

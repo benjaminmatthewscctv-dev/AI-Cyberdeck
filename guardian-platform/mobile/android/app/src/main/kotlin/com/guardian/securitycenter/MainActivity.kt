@@ -5,11 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import java.io.File
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+/** A FragmentActivity so local_auth can show the fingerprint / face prompt (Guardian 2 approvals). */
+class MainActivity : FlutterFragmentActivity() {
     private var calls: MethodChannel? = null
     private var launchedFor: String? = null
     private var watch: MethodChannel? = null
@@ -21,6 +22,8 @@ class MainActivity : FlutterActivity() {
     private var launchKidCardKind: String = "purchase"
     private var launchKidCardJson: String? = null
     private var launchInstallCard: String? = null
+    private var purchases: MethodChannel? = null
+    private var launchApprove: String? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -68,6 +71,21 @@ class MainActivity : FlutterActivity() {
         launchKidCardKind = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"
         launchKidCardJson = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)
         launchInstallCard = intent?.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)
+        // Guardian 2: L2/L3 purchase notifications (PurchaseAlerts.kt). Approve opens the app for the fingerprint check;
+        // decline is handled by PurchaseActionReceiver straight from the notification.
+        val pc = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/purchases")
+        purchases = pc
+        launchApprove = intent?.getStringExtra(PurchaseAlerts.EXTRA_APPROVE)
+        pc.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "notify" -> result.success(PurchaseAlerts.notifyOnce(this, call.argument<String>("id") ?: "", (call.argument<Number>("level") ?: 0).toInt(),
+                    call.argument<String>("title") ?: "A purchase is waiting", call.argument<String>("text") ?: ""))
+                "cancel" -> { PurchaseAlerts.cancel(this, call.argument<String>("id") ?: ""); result.success(null) }
+                "startWatch" -> { try { PurchaseWatch.schedule(this) } catch (_: Throwable) { }; result.success(null) }
+                "launch" -> { result.success(launchApprove); launchApprove = null }
+                else -> result.notImplemented()
+            }
+        }
         SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
         CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
         InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
@@ -156,6 +174,7 @@ class MainActivity : FlutterActivity() {
         if (intent.getBooleanExtra(PhoneAlerts.EXTRA_KID_CARD, false)) watch?.invokeMethod("kidCard",
             mapOf("kind" to (intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"), "card" to intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)))
         intent.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)?.let { watch?.invokeMethod("installCard", it) }
+        intent.getStringExtra(PurchaseAlerts.EXTRA_APPROVE)?.let { purchases?.invokeMethod("approve", it) }
     }
 
     private fun hasRole(): Boolean {

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'admin_api.dart';
 import 'api.dart';
 import 'assurance.dart';
+import 'g2/manage_money.dart';
 import 'router_screen.dart';
 import 'theme.dart';
 
@@ -104,6 +105,11 @@ class _AdminTabState extends State<AdminTab> {
       Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RouterChecklistScreen(admin: admin))),
           child: const ListTile(leading: Icon(Icons.router_outlined), title: Text('Router checks', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('Guest isolation, UPnP, remote admin, firmware, open ports'), trailing: Icon(Icons.chevron_right))),
+      const SizedBox(height: 12),
+      // Guardian 2: every waiting purchase in the household and each member's approval limits
+      Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HouseholdMoneyScreen(admin: admin))),
+          child: const ListTile(leading: Icon(Icons.fact_check_outlined), title: Text('Approvals and limits', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text("Purchases waiting across the household, and each member's thresholds"), trailing: Icon(Icons.chevron_right))),
       const SizedBox(height: 12),
       SegmentedButton<int>(
         segments: const [

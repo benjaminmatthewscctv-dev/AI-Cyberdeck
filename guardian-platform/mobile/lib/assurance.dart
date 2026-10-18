@@ -1,4 +1,4 @@
-// Part 2 (the LUCY part): "Protected" is a measurement the node makes, not a claim the phone assumes.
+// Part 2 (the assurance layer): "Protected" is a measurement the node makes, not a claim the phone assumes.
 //   • CertificateCard   — Home: green only when the node says CERTIFIED; otherwise amber with the first fix
 //   • CertificateScreen — the six checks, coverage per member with gaps as next actions, the last drill, courts
 //   • MemberTypeChip    — Circle: elder / adult / teen / child / caregiver / guest, with a picker

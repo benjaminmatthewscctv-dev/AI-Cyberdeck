@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'account_health.dart';
 import 'admin_tab.dart';
 import 'api.dart';
 import 'assurance.dart';
@@ -9,18 +10,39 @@ import 'caller_id.dart';
 import 'calls.dart';
 import 'check.dart';
 import 'circle.dart';
+import 'computers_screen.dart';
 import 'corrections.dart';
 import 'cues.dart';
+import 'devices_screen.dart';
+import 'drills.dart';
+import 'g2/agents.dart';
+import 'g2/ask.dart';
+import 'g2/cards.dart';
+import 'g2/decision.dart';
+import 'g2/explore.dart';
+import 'g2/family.dart';
+import 'g2/how_approvals.dart';
+import 'g2/money_hub.dart';
+import 'g2/money_model.dart';
+import 'g2/onboarding.dart';
+import 'g2/protect_grid.dart';
+import 'g2/shell.dart';
+import 'g2/today.dart';
+import 'g2/ui.dart' show say;
+import 'g2/unlock.dart';
 import 'home_tab.dart';
 import 'install_card.dart';
 import 'kids.dart';
 import 'learned_cues.dart';
 import 'listen_along.dart';
 import 'messages.dart';
+import 'money_screen.dart';
 import 'phone_guard.dart';
 import 'photo_check.dart';
+import 'protect_screen.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
+import 'transparency.dart';
 import 'updater.dart';
 import 'voicemail.dart';
 
@@ -45,11 +67,13 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  static const _calls = 1, _circle = 2, _settings = 3;
+  // Guardian 2: Today · Money · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens now.
+  static const _today = 0, _money = 1, _family = 3, _explore = 4;
   final api = Api();
   late final CallerId callerId = CallerId(api);
   late final Updater updater = Updater(api);
   late final CircleModel circle = CircleModel(api);
+  late final MoneyModel money = MoneyModel(api);
   final calls = CallStore();
   final messages = MessageStore();
   final _settingsKey = GlobalKey<SettingsTabState>();
@@ -62,7 +86,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     api.load().then((_) {
-      setState(() => ready = true); _checkUpdate(); circle.refresh();
+      setState(() => ready = true); _checkUpdate(); circle.refresh(); money.refresh();
+      _maybeOnboard();
+      PurchaseAlerts.bind(_approveFromNotification).then((id) { if (id != null) _approveFromNotification(id); });
+      if (api.linked) PurchaseAlerts.startWatch();
       final s = _pendingShared; _pendingShared = null;
       if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
       final i = _pendingImage; _pendingImage = null;
@@ -93,7 +120,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
     // the circle is how a verifier hears about a risky call: keep it fresh while the app is in front
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) { if (_foreground) circle.refresh(); });
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) { if (_foreground) { circle.refresh(); money.refresh(); } });
   }
 
   @override
@@ -102,7 +129,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); }
+    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); }
   }
 
   /// Tell the node what is switched on here (call screening, message checking, SIM alerts, the accessibility
@@ -117,7 +144,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await calls.sync();
     final c = calls.byId(id);
     if (!mounted || c == null) return;
-    setState(() => _tab = _calls);
+    _open('protect.calls');
     await _transcribe(c);
   }
 
@@ -150,7 +177,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// "Is this safe?" from anywhere in the app.
   Future<void> _ask({String kind = 'call', String text = ''}) async {
-    if (!api.linked) { setState(() => _tab = _settings); return; }
+    if (!api.linked) { _open('settings'); return; }
     final q = await showAskSheet(context, kind: kind, text: text.length > 280 ? '${text.substring(0, 280)}…' : text);
     if (q == null || !mounted) return;
     try {
@@ -158,7 +185,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       _say(circle.verifiers == 0 && !circle.isVerifier ? 'Sent. Nobody is in your circle yet: add a trusted person in Circle.' : 'Sent to your circle');
     } catch (e) { _say(e.toString()); }
     await circle.refresh();
-    if (mounted) setState(() => _tab = _circle);
+    if (mounted) _open('family.circle');
   }
 
   void _openCheck([String initial = '']) => Navigator.of(context).push(MaterialPageRoute(builder: (c) => CheckScreen(api: api, initial: initial,
@@ -215,7 +242,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void _joinFromCircle() {
-    setState(() => _tab = _settings);
+    _open('settings');
     WidgetsBinding.instance.addPostFrameCallback((_) => _settingsKey.currentState?.join());
   }
 
@@ -230,38 +257,135 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } catch (_) { return {'action': 'allow', 'label': '', 'category': 'unknown'}; }
   }
 
+  /// First launch after the update: the advisor's five questions.
+  Future<void> _maybeOnboard() async {
+    if (!await OnboardingScreen.due(api) || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => OnboardingScreen(api: api), fullscreenDialog: true));
+      if (done == true) money.refresh();
+    });
+  }
+
+  /// "Approve" on an L2/L3 notification opened the app: show that request; approving asks for the fingerprint first.
+  Future<void> _approveFromNotification(String id) async {
+    if (!mounted || !ready) return;
+    await money.refresh();
+    if (!mounted) return;
+    final p = money.byId(id);
+    if (p == null || !p.pending) { say(context, 'That purchase is no longer waiting.'); PurchaseAlerts.cancel(id); return; }
+    showPurchaseSheet(context, p, model: money);
+  }
+
+  Widget _settingsScreen() => Scaffold(appBar: AppBar(), body: SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
+      onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
+      onSaved: () {
+        circle.clear(); circle.refresh(); money.clear(); money.refresh(); setState(() {}); _checkUpdate(); _postFlags(); _refreshMoneyTemplates();
+        if (api.linked) PurchaseAlerts.startWatch();
+      },
+      onFlagsChanged: _postFlags, caregiver: circle.isCaregiver));
+
+  Widget _overview() => Scaffold(appBar: AppBar(title: const Text('This week')), body: ListenableBuilder(listenable: Listenable.merge([circle, calls, messages]),
+      builder: (context, _) => HomeTab(api: api, circle: circle, calls: calls, messages: messages, onOpenMessages: _openMessages, update: update,
+          onUpdate: () => _showUpdate(update!), onOpenCircle: () => _open('family.circle'), onOpenCalls: () => _open('protect.calls'),
+          onOpenSettings: () => _open('settings'), onCheck: _openCheck, onAsk: _ask, onListen: () => _transcribe(calls.manual('')))));
+
+  /// The one router: tabs, screens and sheets by route id ("money.cards", "money.envelope:groceries", "ask"…). Ask
+  /// Guardian's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on Explore.
+  Future<void> _open(String route) async {
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    final i = route.indexOf(':');
+    final id = (i < 0 ? route : route.substring(0, i)).trim().toLowerCase();
+    final arg = i < 0 ? '' : route.substring(i + 1);
+    void tab(int n) {
+      nav.popUntil((r) => r.isFirst);
+      setState(() => _tab = n);
+      if (n == _today || n == _family) circle.refresh();
+    }
+    Future<T?> go<T>(Widget w) => nav.push<T>(MaterialPageRoute(builder: (_) => w));
+    Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
+    switch (id) {
+      case 'today' || 'home': tab(_today);
+      case 'money': tab(_money);
+      case 'protect': tab(2);
+      case 'family' || 'family.approvals': tab(_family);
+      case 'explore': tab(_explore);
+      case 'money.approvals' || 'approvals' || 'money.pending': go(ApprovalsScreen(money: money));
+      case 'money.history' || 'purchases': go(ApprovalsScreen(money: money, initialTab: 1));
+      case 'money.envelopes' || 'money.budget' || 'budget' || 'envelopes': go(EnvelopesScreen(money: money, open: _open));
+      case 'money.envelope' || 'envelope': go(EnvelopeDetailScreen(money: money, category: arg.isEmpty ? 'other' : arg));
+      case 'money.cards' || 'cards' || 'money.tap' || 'try_a_tap': go(CardsScreen(money: money));
+      case 'money.agents' || 'agents' || 'assistants': go(AgentsScreen(money: money));
+      case 'money.connect' || 'agents.connect': go(ConnectAssistantScreen(money: money));
+      case 'money.buy' || 'buy' || 'about_to_buy': showAboutToBuy(context, money);
+      case 'explore.levels' || 'levels' || 'money.policy' || 'policy' || 'approvals.how': go(HowApprovalsScreen(api: api, policy: money.policy));
+      case 'ask' || 'explore.ask' || 'advisor': go(AskGuardianScreen(api: api, open: _open));
+      case 'protect.calls' || 'calls':
+        go(titled('Calls', CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text))));
+      case 'protect.check' || 'check': _openCheck();
+      case 'protect.photo' || 'photo':
+        final bytes = await pickPhoto(context, title: 'Photograph a text, email or letter');
+        if (bytes != null && mounted) {
+          go(ImageCheckScreen(api: api, bytes: bytes, kind: 'auto', onAsk: (text) { Navigator.of(context).pop(); _ask(kind: 'message', text: 'Is this safe? $text'); }));
+        }
+      case 'protect.messages' || 'messages' || 'connected': _openMessages();
+      case 'protect.letters' || 'letters' || 'documents': showLettersSheet(context, api);
+      case 'protect.computers' || 'computers': go(ProtectedComputersScreen(api: api));
+      case 'protect.devices' || 'devices' || 'network': go(HomeDevicesScreen(api: api));
+      case 'protect.accounts' || 'accounts': go(AccountChecklistScreen(api: api));
+      case 'protect.tools' || 'protect.pay' || 'protect.safeword' || 'protect.recovery' || 'safety': go(ProtectScreen(api: api, caregiver: circle.isCaregiver));
+      case 'protect.money' || 'bank_alerts': go(MoneyScreen(api: api, canAdd: !circle.isCaregiver));
+      case 'protect.voicemail' || 'voicemail': go(VoicemailCheckScreen(api: api));
+      case 'protect.listen' || 'listen': _transcribe(calls.manual(''));
+      case 'family.circle' || 'circle' || 'people':
+        go(Scaffold(appBar: AppBar(), body: ListenableBuilder(listenable: circle, builder: (_, __) => CircleTab(api: api, model: circle, onJoin: _joinFromCircle))));
+      case 'family.join' || 'join': _joinFromCircle();
+      case 'family.drills' || 'drills':
+        if (circle.isVerifier && circle.drillable.isNotEmpty) {
+          go(RunDrillScreen(api: api, members: circle.drillable));
+        } else {
+          go(titled('Family drills', ListView(padding: const EdgeInsets.all(20), children: [Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: DrillConsentTile(api: api))])));
+        }
+      case 'family.kids' || 'kids' || 'child':
+        go(titled("Child's phone", ListView(padding: const EdgeInsets.all(20), children: [ChildPhonePanel(api: api, onChanged: _postFlags)])));
+      case 'settings' || 'explore.settings' || 'sim' || 'phone' || 'link': go(_settingsScreen());
+      case 'manage' || 'admin': go(titled('Manage', AdminTab(api: api)));
+      case 'certificate' || 'assurance': go(CertificateScreen(api: api, onOpenTab: _open));
+      case 'transparency' || 'privacy': go(TransparencyScreen(api: api));
+      case 'corrections' || 'report': go(CorrectionsScreen(api: api));
+      case 'overview' || 'week': go(_overview());
+      case 'onboarding':
+        final done = await go<bool>(OnboardingScreen(api: api));
+        if (done == true) money.refresh();
+      default:
+        final gap = screenForGap(id, api);
+        if (gap != null) { go(gap); return; }
+        final t = tabForGap(id);
+        if (t != null && t != id) { _open(t); return; }
+        tab(id.contains('money') || id.contains('budget') ? _money : id.contains('family') ? _family : _explore);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return ListenableBuilder(listenable: Listenable.merge([circle, calls, messages]), builder: (context, _) {
+    return ListenableBuilder(listenable: Listenable.merge([circle, calls, messages, money]), builder: (context, _) {
       final pages = [
-        HomeTab(api: api, circle: circle, calls: calls, messages: messages, onOpenMessages: _openMessages, update: update, onUpdate: () => _showUpdate(update!),
-            onOpenCircle: () => setState(() => _tab = _circle), onOpenCalls: () => setState(() => _tab = _calls),
-            onOpenSettings: () => setState(() => _tab = _settings), onCheck: _openCheck, onAsk: _ask,
-            onListen: () => _transcribe(calls.manual(''))),
-        CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text)),
-        CircleTab(api: api, model: circle, onJoin: _joinFromCircle),
-        SettingsTab(key: _settingsKey, api: api, callerId: callerId, messages: messages, onOpenMessages: _openMessages,
-            onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
-            onSaved: () { circle.clear(); circle.refresh(); setState(() {}); _checkUpdate(); _postFlags(); _refreshMoneyTemplates(); },
-            onFlagsChanged: _postFlags, caregiver: circle.isCaregiver),
-        AdminTab(api: api),
+        TodayTab(api: api, circle: circle, money: money, calls: calls, messages: messages, update: update, onUpdate: update == null ? null : () => _showUpdate(update!),
+            open: _open, onListen: () => _transcribe(calls.manual('')), onCheck: _openCheck, onAsk: _ask),
+        MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver),
+        ProtectGrid(api: api, messages: messages, callerId: callerId, open: _open),
+        FamilyTab(api: api, circle: circle, money: money, open: _open),
+        ExploreTab(open: _open),
       ];
-      return Scaffold(
-        body: pages[_tab],
-        bottomNavigationBar: NavigationBar(selectedIndex: _tab,
-          onDestinationSelected: (i) { setState(() => _tab = i); if (i == 0 || i == _circle) circle.refresh(); },
-          destinations: [
-            const NavigationDestination(icon: Icon(Icons.space_dashboard_outlined), selectedIcon: Icon(Icons.space_dashboard), label: 'Home'),
-            const NavigationDestination(icon: Icon(Icons.phone_in_talk_outlined), selectedIcon: Icon(Icons.phone_in_talk), label: 'Calls'),
-            NavigationDestination(
-                icon: Badge(isLabelVisible: circle.attention > 0, label: Text('${circle.attention}'), child: const Icon(Icons.diversity_3_outlined)),
-                selectedIcon: Badge(isLabelVisible: circle.attention > 0, label: Text('${circle.attention}'), child: const Icon(Icons.diversity_3)),
-                label: 'Circle'),
-            const NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Settings'),
-            const NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: 'Admin'),
-          ]),
-      );
+      return GuardianShell(index: _tab, pages: pages,
+          tabs: guardianTabs(money: money.mine.length, family: circle.attention + money.forFamily.length),
+          onSelect: (i) {
+            setState(() => _tab = i);
+            if (i == _today || i == _family) circle.refresh();
+            if (i == _today || i == _money) money.refresh();
+          });
     });
   }
 }

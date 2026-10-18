@@ -39,3 +39,25 @@ guard can list it among the file's expected servers; and once a week (plus on ev
 list of installed extensions (`chrome.management.getAll()`: id, name, permissions, install type, enabled
 — the `management` permission) so the sentinel can report the risky ones. The sentinel scores them;
 names of ordinary extensions never leave the PC.
+
+## Checkout guard: "Check purchases before I pay" (Guardian 2)
+On by default; the switch is in the options page. `checkout.js` (loaded after `carthash.js`) runs on every page but
+does nothing unless the page looks like a checkout: the address contains checkout / cart / basket / payment /
+order review, or the page has a card-number field or a "Place order" button. On a checkout page it reads:
+- the merchant: the shop's registered domain (the background worker always re-derives it from the tab's address),
+- the total: the largest currency figure next to the word "total" (savings and discounts are skipped), or a
+  JSON-LD `Order`'s `totalPaymentDue`,
+- the items, when the page shows them: a JSON-LD `Order` (`orderedItem` / `acceptedOffer`) or common cart rows
+  (`cart-item`, `line-item`, `basket-item`… with a price in them): name, quantity, price. Nothing else: never card
+  numbers, addresses or form values.
+
+It computes the cart hash exactly like `purchases.cart_hash()` (see the comment at the top of `carthash.js`), and the
+background worker posts `{actor: human, channel: "web", merchant, amount, currency, items, cart_hash}` to
+`/api/f/purchases/request` with the device token. A small box on the page shows the answer: OK to pay (with the budget
+left), waiting for your OK on your phone, waiting for your family, or stopped with the reason. Pending answers are
+re-read every 6 s from `GET /api/f/purchases/{id}` for up to 30 minutes. If the total or the items change, it asks
+again (at most 12 times per page). A stopped purchase (L4) also covers the "Place order" button and holds its clicks
+and form submit; "Ask my family" sends the circle a question about it (`/api/circle/ask`) and keeps the button covered.
+
+Tests: `node extension/test/carthash.test.js` (expected hashes produced by the Python function), and
+`guardian/tests/test_ext_carthash.py`, which compares carts against `purchases.cart_hash()` live.

@@ -1,4 +1,4 @@
-"""Bank hook (Part 3: #2, Fifth Third-style B2B2C).
+"""Bank / card partner hook (Part 3: #2, B2B2C).
 
 A bank or credit union can ask Guardian, from inside its own app, "should this transfer go ahead?"
 before the money moves. The bank never learns who the family is: it holds only an opaque
@@ -11,7 +11,7 @@ household's armed state (a remote-control session, a crypto ATM...) forcing "sto
 watch's last-24-hours warnings turning "money to someone new" into a stop as well.
 
 Partner authentication (no bearer token — the bank is a server, not a phone):
-    env BANK_PARTNER_KEYS = "fifththird:<secret>,other:<secret>"   (id:secret, comma separated)
+    env BANK_PARTNER_KEYS = "partner1:<secret>,partner2:<secret>"   (id:secret, comma separated)
     headers  X-Guardian-Key-Id, X-Guardian-Timestamp (unix seconds), X-Guardian-Nonce (16+ chars, never reused),
              X-Guardian-Signature = hex( HMAC-SHA256( secret, timestamp + "\\n" + nonce + "\\n" + raw body ) )
     The timestamp must be within 5 minutes of the server clock; a nonce seen before (within 10 minutes) is refused.
@@ -28,7 +28,6 @@ Routes:
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -38,7 +37,7 @@ import time
 from fastapi import Body, Depends, HTTPException, Request
 
 from . import payment_pause
-from .common import call, device_or_admin, household_for
+from .common import call, device_or_admin, hmac_sign, household_for, parse_partner_keys, verify_signed
 
 log = logging.getLogger("guardian.features.bankhook")
 
@@ -66,51 +65,18 @@ UNCONFIGURED = ("The bank connection is not switched on for this Guardian yet. T
 
 # ---------------- partner keys + signatures ----------------
 def partner_keys(env: dict | None = None) -> dict[str, str]:
-    raw = (env if env is not None else os.environ).get("BANK_PARTNER_KEYS", "") or ""
-    out: dict[str, str] = {}
-    for part in raw.split(","):
-        part = part.strip()
-        if not part or ":" not in part:
-            continue
-        kid, secret = part.split(":", 1)
-        if kid.strip() and secret.strip():
-            out[kid.strip()] = secret.strip()
-    return out
+    return parse_partner_keys((env if env is not None else os.environ).get("BANK_PARTNER_KEYS", ""))
 
 
 def sign(secret: str, timestamp: int | str, nonce: str, body: bytes) -> str:
     """What a partner computes and puts in X-Guardian-Signature."""
-    msg = f"{timestamp}\n{nonce}\n".encode() + body
-    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+    return hmac_sign(secret, timestamp, nonce, body)
 
 
 def verify_request(store, keys: dict[str, str], headers, body: bytes, now: int | None = None) -> str:
-    """Check key id, timestamp window, nonce freshness and signature. Returns the key id or raises 401/503."""
-    if not keys:
-        raise HTTPException(503, UNCONFIGURED)
-    now = now or int(time.time())
-    kid = (headers.get("x-guardian-key-id") or "").strip()
-    ts_raw = (headers.get("x-guardian-timestamp") or "").strip()
-    nonce = (headers.get("x-guardian-nonce") or "").strip()
-    sig = (headers.get("x-guardian-signature") or "").strip().lower()
-    if not kid or kid not in keys:
-        raise HTTPException(401, "Unknown partner key")
-    try:
-        ts = int(float(ts_raw))
-    except ValueError:
-        raise HTTPException(401, "Missing or bad X-Guardian-Timestamp") from None
-    if abs(now - ts) > WINDOW_S:
-        raise HTTPException(401, "Request is too old or too far ahead (5-minute window)")
-    if len(nonce) < MIN_NONCE_LEN or len(nonce) > 128:
-        raise HTTPException(401, "X-Guardian-Nonce must be 16 to 128 characters")
-    expected = sign(keys[kid], ts, nonce, body)
-    if not sig or not hmac.compare_digest(expected, sig):
-        raise HTTPException(401, "Signature does not match")
-    store.x("DELETE FROM bank_nonces WHERE ts<?", (now - NONCE_KEEP_S,))
-    if store.q("SELECT 1 FROM bank_nonces WHERE key_id=? AND nonce=?", (kid, nonce)):
-        raise HTTPException(401, "This request was already seen (replay)")
-    store.x("INSERT INTO bank_nonces(key_id,nonce,ts) VALUES(?,?,?)", (kid, nonce, now))
-    return kid
+    """Check key id, timestamp window, nonce freshness and signature. Returns the key id or raises 401/503.
+    The scheme lives in common.verify_signed (shared with the card authorization webhook)."""
+    return verify_signed(store, keys, headers, body, nonce_table="bank_nonces", unconfigured=UNCONFIGURED, now=now)
 
 
 # ---------------- household tokens ----------------

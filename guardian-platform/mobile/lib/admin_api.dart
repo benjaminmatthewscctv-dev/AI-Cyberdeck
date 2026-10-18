@@ -103,9 +103,15 @@ class AdminApi {
     return r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body);
   }
 
-  Future<Map<String, dynamic>> _get(String p) async => (await _send('GET', p)) as Map<String, dynamic>;
-  Future<Map<String, dynamic>> _post(String p, [Map<String, dynamic>? b]) async =>
-      (await _send('POST', p, b)) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> _get(String p) async => _map(await _send('GET', p));
+  /// A bare list reply is wrapped as {items: [...]} so the Guardian 2 readers never hit a cast error.
+  static Map<String, dynamic> _map(dynamic v) => v is List ? <String, dynamic>{'items': v} : v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
+  static String _q(Map<String, Object?> q) {
+    final parts = [for (final e in q.entries) if (e.value != null && e.value.toString().isNotEmpty) '${e.key}=${Uri.encodeQueryComponent(e.value.toString())}'];
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+  static String _id(Object id) => Uri.encodeComponent(id.toString());
+  Future<Map<String, dynamic>> _post(String p, [Map<String, dynamic>? b]) async => _map(await _send('POST', p, b));
   Future<void> _delete(String p) => _send('DELETE', p);
 
   // ---- node + detection log
@@ -151,4 +157,26 @@ class AdminApi {
   // ---- assurance (Part 2): the court ledger (every serious alert's verdict, including the refuted ones) and a drill now
   Future<Map<String, dynamic>> courtLedger() => _get('/api/f/assurance/court');
   Future<Map<String, dynamic>> runDrill() => _post('/api/f/assurance/drill');
+
+  // ---- Part 4 / Guardian 2 (CONTRACT-PART4.md), Explore -> Manage: the household's approvals, limits, budgets, cards
+  // and assistants. The node enforces who may decide (L3 needs a verifier; a caregiver never decides).
+  Future<Map<String, dynamic>> purchasesPending() => _get('/api/f/purchases/pending');
+  Future<Map<String, dynamic>> purchaseDecide(String id, String decision, {String? note}) =>
+      _post('/api/f/purchases/${_id(id)}/decide', {'decision': decision, if (note != null && note.isNotEmpty) 'note': note});
+  Future<Map<String, dynamic>> purchases({String? member, int days = 30, int limit = 100}) => _get('/api/f/purchases${_q({'member': member, 'days': days, 'limit': limit})}');
+  Future<Map<String, dynamic>> purchasePolicy(String member) => _get('/api/f/purchases/policy${_q({'member': member})}');
+  Future<Map<String, dynamic>> setPurchasePolicy(String member, Map<String, dynamic> policy) => _post('/api/f/purchases/policy${_q({'member': member})}', policy);
+  Future<Map<String, dynamic>> purchaseLevels() => _get('/api/f/purchases/levels');
+  Future<Map<String, dynamic>> budget({String? member}) => _get('/api/f/budget${_q({'member': member})}');
+  Future<Map<String, dynamic>> setBudget(String category, num limit, {String? member, bool? rollover}) =>
+      _post('/api/f/budget', {'category': category, 'limit': limit, if (member != null) 'member': member, if (rollover != null) 'rollover': rollover});
+  Future<Map<String, dynamic>> budgetSuggest({String? member}) => _post('/api/f/budget/suggest', {if (member != null) 'member': member});
+  Future<Map<String, dynamic>> cards() => _get('/api/f/cards');
+  Future<Map<String, dynamic>> cardControls(String id, Map<String, dynamic> controls) => _post('/api/f/cards/${_id(id)}/controls', controls);
+  Future<Map<String, dynamic>> agents() => _get('/api/f/agents');
+  Future<Map<String, dynamic>> agentLimits(String id, Map<String, dynamic> limits) => _post('/api/f/agents/${_id(id)}/limits', limits);
+  Future<void> revokeAgent(String id) => _delete('/api/f/agents/${_id(id)}');
+  Future<Map<String, dynamic>> advisorProfile(String member) => _get('/api/f/advisor/profile${_q({'member': member})}');
+  Future<Map<String, dynamic>> advisorInsights({String? member}) => _get('/api/f/advisor/insights${_q({'member': member})}');
+  Future<Map<String, dynamic>> advisorAdvice(String requestId) => _get('/api/f/advisor/advice/${_id(requestId)}');
 }

@@ -69,6 +69,13 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 .nums{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.3rem} .nums span{display:block} .nums b{font-size:1.5rem;display:block;line-height:1.1}
 .kvs{display:grid;grid-template-columns:1fr auto;gap:.25rem .8rem;margin:.4rem 0 0;font-size:.95rem} .kvs b{text-align:right}
 .panel h3{font-size:1.05rem;margin:1rem 0 .2rem}
+/* Guardian 2: approvals, budgets, cards, assistants */
+.lvl{display:inline-block;font-size:.85rem;font-weight:700;padding:.05rem .55rem;border-radius:99px;color:#fff;background:var(--quiet)}
+.lvl.L0{background:var(--safe)} .lvl.L1{background:#2b6cb0} .lvl.L2{background:var(--warn)} .lvl.L3{background:#c05621} .lvl.L4{background:var(--alert)}
+.bar{height:.6rem;border-radius:.3rem;background:var(--paper);overflow:hidden;margin-top:.25rem}
+.bar i{display:block;height:100%;background:var(--safe)} .bar.warn i{background:var(--warn)} .bar.bad i{background:var(--alert)}
+.env{margin:.5rem 0 0} .env .small{display:flex;justify-content:space-between;gap:.5rem}
+.decide{display:flex;gap:.6rem;flex-wrap:wrap} .decide button.no{background:var(--alert)}
 @media (max-width:520px){h1{font-size:1.85rem}.state{font-size:1.6rem}}
 </style>
 </head>
@@ -115,6 +122,15 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 
   <h2>Money</h2>
   <div class="panel" id="moneywatch"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Purchases waiting for family</h2>
+  <div class="panel" id="purchases-family" aria-live="polite"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Budgets</h2>
+  <div class="panel" id="budget-members"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Cards and assistants</h2>
+  <div class="panel" id="cards-agents"><p class="empty" style="margin:0">Loading…</p></div>
 
   <h2>Mailbox watch</h2>
   <div class="panel" id="mailbox"><p class="empty" style="margin:0">Loading…</p></div>
@@ -399,6 +415,111 @@ async function renderTransparency() {
   box.innerHTML = h;
 }
 
+// ---- Guardian 2 (Part 4): purchases approved before they happen, budgets, cards and AI assistants. The keys
+// purchases, budget, cards, agents and advisor in /api/f/family are each optional; the pending list comes from its own
+// endpoint. A family approval (level L3) is answered by a verifier (or the admin): this page offers the buttons only
+// when the server says this sign-in may approve (purchases.py `can` holds "approve").
+const LVL = {auto:["L0","Approved by itself"], notify:["L1","Approved, and they're told"], confirm:["L2","Waits for their own OK"],
+  family:["L3","Waits for the family"], block:["L4","Stopped"]};
+const LVL_IDS = Object.keys(LVL);
+const lvlId = v => { const s = str(v).toLowerCase(); if (LVL[s]) return s; const m = /^l?([0-4])$/.exec(s); return m ? LVL_IDS[Number(m[1])] : ""; };
+const lvlBadge = v => { const id = lvlId(v); return id ? `<span class="lvl ${LVL[id][0]}">${LVL[id][0]} · ${esc(LVL[id][1])}</span>` : ""; };
+const usd = v => { const n = Number(v); return v == null || v === "" || !isFinite(n) ? "" : "$" + n.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); };
+const CATS = {groceries:"Groceries", dining:"Eating out", shopping:"Shopping", subscriptions:"Subscriptions", gifts:"Gifts", travel:"Travel",
+  utilities:"Bills and utilities", health:"Health", entertainment:"Entertainment", kids:"Kids", transport:"Getting around",
+  gift_cards:"Gift cards", crypto:"Crypto", money_transfer:"Sending money", other:"Other"};
+const cat = c => CATS[str(c)] || humanKey(str(c) || "other");
+const shopOf = p => { const m = p && p.merchant; return m && typeof m === "object" ? (str(m.name) || str(m.domain)) : (str(m) || "A shop"); };
+function barHtml(spent, limit) {
+  const pct = limit > 0 ? Math.round(100 * spent / limit) : (spent > 0 ? 101 : 0);
+  return `<div class="bar ${pct > 100 ? "bad" : pct >= 80 ? "warn" : ""}" role="img" aria-label="${pct} percent used"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
+}
+async function renderPurchases(f) {
+  const box = document.getElementById("purchases-family");
+  const sum = f.purchases && typeof f.purchases === "object" && !Array.isArray(f.purchases) ? f.purchases : {};
+  let rows = [], reached = true;
+  try { const r = await api("/api/f/purchases/pending"); rows = listOf(r, "pending").length ? listOf(r, "pending") : listOf(r, "requests"); }
+  catch { reached = false; rows = listOf(sum, "pending_family"); }
+  const fam = maps(rows).filter(p => lvlId(p.level) === "family");
+  const nums = [["pending", "waiting for a yes or no"], ["approved_week", "approved this week"], ["declined_week", "turned down this week"]]
+    .filter(([k]) => typeof sum[k] === "number").map(([k, w]) => `<span><b>${sum[k]}</b>${esc(w)}</span>`);
+  if (typeof sum.spent_week === "number") nums.push(`<span><b>${esc(usd(sum.spent_week))}</b>spent this week</span>`);
+  const byLevel = sum.by_level && typeof sum.by_level === "object" ? Object.entries(sum.by_level).filter(([k, v]) => lvlId(k) && typeof v === "number" && v > 0) : [];
+  let h = `<p class="small" style="margin-top:0">Guardian checks each purchase before it happens. Big ones, and the kinds scammers ask for (gift cards, crypto, wires), wait for someone in the family to say yes.</p>`;
+  h += fam.length ? fam.slice(0, 20).map(p => {
+    const id = str(p.request_id ?? p.id), rs = (Array.isArray(p.reasons) ? p.reasons : []).map(str).filter(Boolean).slice(0, 3);
+    const who = [str(p.member_label ?? p.member_name ?? p.member), p.actor && p.actor.kind === "agent" ? "by the assistant " + str(p.actor.name) : "", p.category ? cat(p.category) : ""].filter(Boolean).join(" · ");
+    return `<div class="event"><b>${esc(shopOf(p))} · ${esc(usd(p.amount))}</b>${lvlBadge(p.level)}
+      <span class="small">${esc(who)}${p.ts || p.created ? " · " + esc(stamp(p.ts ?? p.created)) : ""}${p.expires_at ? " · turned down by itself " + esc(stamp(p.expires_at)) + " if nobody answers" : ""}</span>
+      ${rs.length ? `<ul class="plain small">${rs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${p.advice ? `<p class="small" style="margin:.3rem 0 0">Guardian suggests: ${esc(p.advice)}</p>` : ""}
+      ${(p.can_decide === true || (Array.isArray(p.can) && p.can.includes("approve"))) && id ? `<div class="decide"><button data-decide="approve" data-id="${esc(id)}">Approve</button><button class="no" data-decide="decline" data-id="${esc(id)}">Turn down</button></div>`
+        : `<p class="small" style="margin:.3rem 0 0">A verifier answers this from their phone: Security Center app → Money.</p>`}</div>`;
+  }).join("") : `<p class="empty" style="margin:0">${reached || nums.length ? "Nothing is waiting for the family." : "Purchase approvals aren't switched on yet."}</p>`;
+  if (nums.length) h += `<div class="nums" style="margin-top:.8rem">${nums.join("")}</div>`;
+  if (byLevel.length) h += `<p class="small" style="margin:.6rem 0 0">This week by level: ${byLevel.map(([k, v]) => `${lvlBadge(k)} ${v}`).join(" ")}</p>`;
+  box.innerHTML = h;
+}
+document.getElementById("purchases-family").addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("button[data-decide]");
+  if (!b) return;
+  const decision = b.dataset.decide;
+  if (decision === "approve" && !confirm("Approve this purchase?")) return;
+  b.disabled = true;
+  try { await api("/api/f/purchases/" + encodeURIComponent(b.dataset.id) + "/decide", {method:"POST", body:JSON.stringify({decision})}); }
+  catch (e) { alert("That didn't go through. A verifier can answer it from their phone: Security Center app → Money."); }
+  renderPurchases(lastFamily || {});
+});
+async function renderBudgets(f) {
+  const box = document.getElementById("budget-members"), b = f.budget;
+  let members = listOf(b, "members");
+  if (!members.length && b && typeof b === "object" && !Array.isArray(b) && !("spent_month" in b)) {
+    members = Array.isArray(b.envelopes) ? [{label: "The household", ...b}]
+      : Object.entries(b).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v) && ("envelopes" in v || "spent" in v || "limit" in v)).map(([k, v]) => ({label: k, ...v}));
+  }
+  members = maps(members);
+  if (!members.length && b && typeof b === "object") {
+    // budget.summary() is household-wide ({envelopes, month, spent_month}); ask the budget route per member.
+    const people = maps(f.members).slice(0, 10);
+    const who = [{device: "household", label: "The household (shared)"}, ...people.map(m => ({device: str(m.device), label: str(m.label) || str(m.device)}))].filter(m => m.device);
+    const got = await Promise.all(who.map(async m => { try { return {label: m.label, ...(await api("/api/f/budget?member=" + encodeURIComponent(m.device)))}; } catch { return null; } }));
+    members = got.filter(m => m && maps(m.envelopes).length);
+    if (!members.length && typeof b.spent_month === "number") {
+      box.innerHTML = `<p class="small" style="margin:0">${esc(usd(b.spent_month))} spent so far this month${b.month ? " (" + esc(b.month) + ")" : ""}. No budgets are set yet: each person can set theirs in the app under Money.</p>`;
+      return;
+    }
+  }
+  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No budgets yet. Each person can set theirs in the Security Center app under Money.</p>`; return; }
+  box.innerHTML = `<p class="small" style="margin-top:0">This month, per person. The fullest budgets first.</p>` + members.map(m => {
+    const envs = maps(m.envelopes).map(e => ({...e, s: num(e.spent), l: num(e.limit)})).sort((x, y) => (y.l ? y.s / y.l : 0) - (x.l ? x.s / x.l : 0));
+    const spent = m.spent != null ? num(m.spent) : envs.reduce((a, e) => a + e.s, 0), limit = m.limit != null ? num(m.limit) : envs.reduce((a, e) => a + e.l, 0);
+    const over = envs.filter(e => e.l > 0 && e.s > e.l).length;
+    return `<div class="event"><b>${esc(str(m.label ?? m.member_label ?? m.member ?? m.device) || "Someone")}</b>
+      ${limit > 0 ? `<span class="small">${esc(usd(spent))} of ${esc(usd(limit))}${over ? ` · <b style="color:var(--alert)">${over} over budget</b>` : ""}</span>${barHtml(spent, limit)}` : `<span class="small">No budget set.</span>`}
+      ${envs.slice(0, 4).map(e => `<div class="env"><div class="small"><span>${esc(str(e.label) || cat(e.category))}</span><span>${esc(usd(e.s))} of ${esc(usd(e.l))}</span></div>${barHtml(e.s, e.l)}</div>`).join("")}</div>`;
+  }).join("");
+}
+const CARD_LABELS = {cards:"cards", locked:"locked", authorizations_week:"card payments this week", declined_week:"turned down this week"};
+const AGENT_LABELS = {agents:"assistants connected", active:"switched on", revoked:"switched off", requests_week:"purchases they asked about this week",
+  approved_week:"approved this week", blocked_week:"stopped this week", declined_week:"turned down this week"};
+const ADVISOR_LABELS = {elevated:"members to keep an eye on", insights:"tips this week"};
+function renderCardsAgents(f) {
+  const box = document.getElementById("cards-agents");
+  const c = summaryHtml(f.cards, CARD_LABELS), a = summaryHtml(f.agents, AGENT_LABELS);
+  const adv = f.advisor && typeof f.advisor === "object" && !Array.isArray(f.advisor) ? f.advisor : null;
+  const advLines = adv ? ["insight", "briefing", "summary", "headline", "note"].map(k => str(adv[k])).filter(Boolean).slice(0, 2) : [];
+  let h = "";
+  h += `<h3 style="margin-top:0">Cards</h3>` + (c || `<p class="empty" style="margin:0">No cards yet. Practice cards can be made in the app under Money; real ones arrive when the card partner is connected.</p>`);
+  h += `<h3>Assistants that buy</h3>` + (a || `<p class="empty" style="margin:0">No AI assistants are connected. Any that shop for the family must ask Guardian first, within their own limits.</p>`);
+  if (adv) h += `<h3>Guardian's helper</h3>` + advLines.map(l => `<p class="small" style="margin:.2rem 0 0">${esc(l)}</p>`).join("") + summaryHtml(adv, ADVISOR_LABELS);
+  box.innerHTML = h;
+}
+let lastFamily = null;
+function renderGuardian2(f) {
+  lastFamily = f || {};
+  renderPurchases(lastFamily); renderBudgets(lastFamily); renderCardsAgents(lastFamily);
+}
+
 async function load() {
   try {
     const f = await api("/api/f/family");
@@ -432,6 +553,7 @@ async function load() {
     renderComputers(f); renderDevices(f); renderSeason(f);
     renderAssurance(f);
     renderPart3(f);
+    renderGuardian2(f);
     renderTransparency();
 
     const a = await api("/api/f/anomalies");
@@ -444,6 +566,7 @@ async function load() {
     document.getElementById("people").innerHTML = `<p>${esc(e.message)}</p>`;
     renderAssurance(null);                                             // the certificate has its own endpoint
     renderPart3({});
+    renderGuardian2({});
     renderTransparency();
   }
   try {

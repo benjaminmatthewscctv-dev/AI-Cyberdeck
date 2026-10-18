@@ -94,12 +94,12 @@ def test_templates_and_events_list(tmp_path):
     c, admin, store, sent, deps, _ = build(tmp_path, moneywatch)
     t = c.get("/api/f/money/templates", headers=DEV).json()
     apps = t["apps"]
-    for pkg in ("com.fifththird.mobilebanking", "com.chase.sig.android", "com.infonow.bofa", "com.regions.mobbanking",
+    for pkg in ("com.chase.sig.android", "com.infonow.bofa", "com.regions.mobbanking",
                 "com.wf.wellsfargomobile", "com.konylabs.capitalone", "com.paypal.android.p2pmobile", "com.venmo",
                 "com.squareup.cash", "com.zellepay.zelle", "com.walmart.android", "com.target.ui", "com.cvs.launchers.cvs",
                 "com.usablenet.mobile.walgreen", "com.kroger.mobile"):
         assert pkg in apps and apps[pkg]["amount"] and apps[pkg]["source"] in moneywatch.SOURCES
-    assert apps["com.fifththird.mobilebanking"]["recipient_new"] and apps["com.walmart.android"]["gift_card"]
+    assert apps["com.chase.sig.android"]["recipient_new"] and apps["com.walmart.android"]["gift_card"]
     assert {"Bitcoin Depot", "Coinhub", "CoinFlip", "Bitstop"} <= set(t["atm_operators"]) and any("Athena" in x for x in t["atm_operators"])
     assert t["buckets"] == ["under_100", "100_999", "1000_4999", "5000_plus"] and t["version"]
     # admin can read templates too; a stranger cannot

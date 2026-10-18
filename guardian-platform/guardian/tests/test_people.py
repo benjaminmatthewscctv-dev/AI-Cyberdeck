@@ -310,3 +310,58 @@ def test_summary_and_mount_handle(tmp_path):
     s = people.summary(store, "home")
     assert s["watching"] == 1 and s["caregivers"] == 1 and s["caregiver_actions_7d"] == 0 and "drills" in s
     assert worker.households() == ["home"]
+
+
+# ---------------- Guardian 2 (Part 4): retention + approvals by level ----------------
+def test_transparency_lists_guardian_2_retention_and_counts_approvals_by_level(tmp_path):
+    c, admin, store, sent, deps, _ = _build(tmp_path, assurance, people)
+    t = c.get("/api/f/transparency", headers=DEV).json()
+    keep = {r["store"]: r["kept_for"] for r in t["retention"]}
+    assert keep["Purchase records"] == "13 months" and keep["Approval tokens"].startswith("1 day")
+    assert keep["Assistant (agent) tokens"] == "until the assistant is revoked" and keep["Card controls"] == "until the card is removed"
+    purchase = [r for r in t["retention"] if r["store"] == "Purchase records"][0]["what"]
+    assert "amount" in purchase and "Never a card or account number" in purchase
+    assert t["approvals"] is None and not any("Purchases checked" in p for p in t["plain"])        # purchases.py not installed
+    now = int(time.time())
+    store.x("CREATE TABLE purchase_requests (id TEXT PRIMARY KEY, household TEXT, member TEXT, ts INTEGER, level TEXT, decision TEXT)")
+    for i, (lvl, age, member, hh) in enumerate([("auto", 1, "moms-phone", "home"), ("notify", 2, "moms-phone", "home"),
+                                                ("notify", 3, "dads-phone", "home"), ("family", 4, "moms-phone", "home"),
+                                                ("block", 5, "moms-phone", "home"), ("confirm", 40, "moms-phone", "home"),   # too old
+                                                ("block", 1, "canary:ab12", "home"),                                          # a drill row
+                                                ("auto", 1, "x-phone", "other")]):                                            # other home
+        store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?)", (f"r{i}", hh, member, now - age * DAY, lvl, "approved"))
+    t = c.get("/api/f/transparency", headers=DEV).json()
+    assert t["approvals"] == {"by_level": {"auto": 1, "notify": 2, "confirm": 0, "family": 1, "block": 1}, "total": 5}
+    line = [p for p in t["plain"] if p.startswith("Purchases checked before paying")][0]
+    assert line == ("Purchases checked before paying: 5 — 1 approved quietly, 2 approved with a note, 0 confirmed by the person, "
+                    "1 sent to the family, 1 stopped.")
+    assert "does not keep your messages" in t["plain"][-1] and "never a card number" in t["plain"][-1]
+    # the retention table is kept: 13 months of purchase records, used approval tokens for a day
+    store.x("CREATE TABLE purchase_tokens (token_hash TEXT PRIMARY KEY, request_id TEXT, used_ts INTEGER)")
+    store.x("INSERT INTO purchase_tokens VALUES('a','r0',?)", (now - 2 * DAY,))
+    store.x("INSERT INTO purchase_tokens VALUES('b','r1',?)", (now - 3600,))
+    store.x("INSERT INTO purchase_tokens VALUES('c','r2',NULL)")
+    store.x("INSERT INTO purchase_requests VALUES('old','home','moms-phone',?,'auto','approved')", (now - 400 * DAY,))
+    people.purge(store)
+    assert {r["token_hash"] for r in store.q("SELECT token_hash FROM purchase_tokens")} == {"b", "c"}
+    assert not store.q("SELECT 1 FROM purchase_requests WHERE id='old'") and store.q("SELECT 1 FROM purchase_requests WHERE id='r5'")
+
+
+def test_approvals_by_level_and_retention_on_the_real_purchases_table(tmp_path):
+    purchases = pytest.importorskip("guardian.guardian_features.purchases")
+    c, admin, store, sent, deps, _ = _build(tmp_path, assurance, people)
+    store.ensure(purchases.SCHEMA)
+    now = int(time.time())
+    cols = ("id,household,member,actor_kind,merchant_key,category,amount,currency,channel,level,decision,created,"
+            "synthetic,canary")
+    rows = [("a", "home", "moms-phone", "human", "shop.example", "groceries", 5, "USD", "web", "notify", "approved", now - DAY, 0, 0),
+            ("b", "home", "moms-phone", "agent", "shop.example", "gift_cards", 50, "USD", "agent", "block", "declined", now - DAY, 0, 0),
+            ("c", "home", "canary:ab", "human", "x.guardian.invalid", "other", 4, "USD", "web", "notify", "approved", now, 1, 1),
+            ("d", "home", "moms-phone", "card", "cafe", "dining", 9, "USD", "card", "auto", "approved", now, 1, 0),   # Try a tap
+            ("e", "home", "moms-phone", "human", "old.example", "other", 9, "USD", "web", "auto", "approved", now - 400 * DAY, 0, 0)]
+    for r in rows:
+        store.x(f"INSERT INTO purchase_requests({cols}) VALUES({','.join('?' * 14)})", r)
+    t = c.get("/api/f/transparency", headers=DEV).json()
+    assert t["approvals"]["by_level"] == {"auto": 0, "notify": 1, "confirm": 0, "family": 0, "block": 1}
+    people.purge(store)
+    assert not store.q("SELECT 1 FROM purchase_requests WHERE id='e'") and store.q("SELECT 1 FROM purchase_requests WHERE id='a'")

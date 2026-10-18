@@ -78,7 +78,7 @@ async def openai_chat(client: httpx.AsyncClient, base_url: str, headers: dict, b
     if empty and base_url.endswith("/v1"):
         # Ollama's OpenAI endpoint ignores reasoning_effort for qwen3.5/gemma4: the answer came back as hidden
         # reasoning and an empty message. Its native endpoint can switch thinking off, so ask there instead.
-        native = {"model": body["model"], "stream": False, "think": False, "messages": body["messages"],
+        native = {"model": body["model"], "stream": False, "think": False, "messages": body["messages"], "keep_alive": "6h",
                   "options": {"temperature": body.get("temperature", 0), "num_predict": body.get("max_tokens", 300)}}
         if (body.get("response_format") or {}).get("type") == "json_object":
             native["format"] = "json"

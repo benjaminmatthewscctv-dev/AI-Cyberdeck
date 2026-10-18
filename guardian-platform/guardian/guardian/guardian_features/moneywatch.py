@@ -93,7 +93,6 @@ _RETAIL_COMMON = {
 }
 
 TEMPLATES = {
-    "com.fifththird.mobilebanking": {"name": "Fifth Third", "source": "bank", **_BANK_COMMON},
     "com.chase.sig.android": {"name": "Chase", "source": "bank", **_BANK_COMMON},
     "com.infonow.bofa": {"name": "Bank of America", "source": "bank", **_BANK_COMMON},
     "com.regions.mobbanking": {"name": "Regions", "source": "bank", **_BANK_COMMON},

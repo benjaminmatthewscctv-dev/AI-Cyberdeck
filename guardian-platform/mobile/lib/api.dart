@@ -81,7 +81,9 @@ class Api {
       try { detail = (jsonDecode(r.body) as Map)['detail']?.toString(); } catch (_) {}
       throw ApiError(detail ?? 'Server error ${r.statusCode}');
     }
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    if (r.body.trim().isEmpty) return <String, dynamic>{};
+    final v = jsonDecode(r.body);
+    return v is List ? <String, dynamic>{'items': v} : v as Map<String, dynamic>;   // a bare list is wrapped, never a cast error
   }
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async =>
@@ -282,6 +284,63 @@ class Api {
   // #19/#18 devices: a device that left the house; the firmware version typed by the person.
   Future<Map<String, dynamic>> offboardDevice(String ip) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/offboard', {});
   Future<Map<String, dynamic>> deviceFirmware(String ip, String version) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/firmware', {'version': version});
+
+  // ---- Part 4 / Guardian 2 (CONTRACT-PART4.md): approvals, budget, cards, agents and the advisor. One method per
+  // endpoint; the screens read every reply defensively because the server modules are built in parallel.
+  static String _q(Map<String, Object?> q) {
+    final parts = [for (final e in q.entries) if (e.value != null && e.value.toString().isNotEmpty) '${e.key}=${Uri.encodeQueryComponent(e.value.toString())}'];
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+  static String _id(Object id) => Uri.encodeComponent(id.toString());
+  // purchases.py: the approval engine
+  /// The ONE decision path: {actor, member?, merchant, amount, currency, items?, channel, cart_hash?, note?} -> Decision.
+  Future<Map<String, dynamic>> purchaseRequest(Map<String, dynamic> request) => _post('/api/f/purchases/request', request);
+  Future<Map<String, dynamic>> purchaseVerify(String approvalToken, {required num amount, required Object merchant, String? cartHash, bool consume = false}) =>
+      _post('/api/f/purchases/verify', {'approval_token': approvalToken, 'amount': amount, 'merchant': merchant, if (cartHash != null) 'cart_hash': cartHash, if (consume) 'consume': true});
+  /// Requests this phone may decide: its own L2s, and L3s when it is a verifier.
+  Future<Map<String, dynamic>> purchasesPending() => _get('/api/f/purchases/pending');
+  /// [decision] is "approve" or "decline". The app asks for the fingerprint / face before an approve.
+  Future<Map<String, dynamic>> purchaseDecide(String id, String decision, {String? note}) =>
+      _post('/api/f/purchases/${_id(id)}/decide', {'decision': decision, if (note != null && note.isNotEmpty) 'note': note});
+  Future<Map<String, dynamic>> purchases({String? member, int days = 30, int limit = 100}) => _get('/api/f/purchases${_q({'member': member, 'days': days, 'limit': limit})}');
+  Future<Map<String, dynamic>> purchasePolicy({String? member}) => _get('/api/f/purchases/policy${_q({'member': member})}');
+  Future<Map<String, dynamic>> setPurchasePolicy(Map<String, dynamic> policy, {String? member}) => _post('/api/f/purchases/policy${_q({'member': member})}', policy);
+  Future<Map<String, dynamic>> purchaseLevels() => _get('/api/f/purchases/levels');
+  // budget.py: envelopes
+  Future<Map<String, dynamic>> budget({String? member}) => _get('/api/f/budget${_q({'member': member})}');
+  Future<Map<String, dynamic>> setBudget(String category, num limit, {String? member, bool? rollover}) =>
+      _post('/api/f/budget', {'category': category, 'limit': limit, if (member != null) 'member': member, if (rollover != null) 'rollover': rollover});
+  Future<Map<String, dynamic>> budgetInsights({String? member}) => _get('/api/f/budget/insights${_q({'member': member})}');
+  /// Advisor-proposed envelopes from the last 90 days; the member accepts each row with [setBudget].
+  Future<Map<String, dynamic>> budgetSuggest({String? member}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b/api/f/budget/suggest'), headers: _h, body: jsonEncode({if (member != null) 'member': member})), timeout: const Duration(seconds: 30)));
+  // cards.py: the sandbox issuer (virtual cards only; no real card numbers ever reach the phone)
+  Future<Map<String, dynamic>> cards() => _get('/api/f/cards');
+  Future<Map<String, dynamic>> createCard(String label, {String? member}) => _post('/api/f/cards', {'label': label, if (member != null) 'member': member});
+  /// {locked?, per_txn_max?, monthly_max?, allow_mcc?, block_mcc?, allow_merchants?}
+  Future<Map<String, dynamic>> cardControls(String id, Map<String, dynamic> controls) => _post('/api/f/cards/${_id(id)}/controls', controls);
+  /// "Try a tap": the full authorization path as if the processor called ({merchant: {name, mcc?}, amount}).
+  Future<Map<String, dynamic>> cardSimulate(String id, Map<String, dynamic> merchant, num amount) =>
+      _post('/api/f/cards/${_id(id)}/simulate', {'merchant': merchant, 'amount': amount});
+  // agents.py: assistants that buy on the member's behalf
+  Future<Map<String, dynamic>> agents() => _get('/api/f/agents');
+  /// Returns {id, token: "gag_…" (shown once), limits}. The token is never stored on the phone.
+  Future<Map<String, dynamic>> createAgent(String name, Map<String, dynamic> limits, {String? member}) =>
+      _post('/api/f/agents', {'name': name, 'limits': limits, if (member != null) 'member': member});
+  Future<Map<String, dynamic>> agentLimits(String id, Map<String, dynamic> limits) => _post('/api/f/agents/${_id(id)}/limits', limits);
+  Future<void> revokeAgent(String id) => _delete('/api/f/agents/${_id(id)}');
+  // advisor.py: the AI that understands the member
+  Future<Map<String, dynamic>> advisorProfile({String? member}) => _get('/api/f/advisor/profile${_q({'member': member})}');
+  Future<Map<String, dynamic>> setAdvisorProfile(Map<String, dynamic> profile, {String? member}) => _post('/api/f/advisor/profile${_q({'member': member})}', profile);
+  /// "Ask Guardian": {answer, suggestions: [{label, action}]}. The model runs on the home PC's GPU and can take ~13 s when
+  /// it reloads, so it gets a 25 s wait. `action` is one of the advisor's route ids (today, money.approvals, money.budget…).
+  Future<Map<String, dynamic>> advisorAsk(String question, {String? member}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b/api/f/advisor/ask'), headers: _h, body: jsonEncode({'question': question, if (member != null) 'member': member})), timeout: const Duration(seconds: 25)));
+  Future<Map<String, dynamic>> advisorInsights({String? member}) => _get('/api/f/advisor/insights${_q({'member': member})}');
+  /// The five first-launch questions.
+  Future<Map<String, dynamic>> advisorOnboarding() => _get('/api/f/advisor/onboarding');
+  /// The advisor's member-tuned words for one request: {explanation, best_option, why, level?} (the level may only be higher).
+  Future<Map<String, dynamic>> advisorAdvice(String requestId) => _get('/api/f/advisor/advice/${_id(requestId)}');
 
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');

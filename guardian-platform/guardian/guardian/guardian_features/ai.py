@@ -46,7 +46,7 @@ def _native_body(body: dict) -> dict:
             msgs.append({"role": m["role"], "content": text, **({"images": images} if images else {})})
         else:
             msgs.append({"role": m["role"], "content": c})
-    out = {"model": body["model"], "stream": False, "think": False, "messages": msgs,
+    out = {"model": body["model"], "stream": False, "think": False, "messages": msgs, "keep_alive": "6h",
            "options": {"temperature": body.get("temperature", 0.1), "num_predict": body.get("max_tokens", 300)}}
     if (body.get("response_format") or {}).get("type") == "json_object":
         out["format"] = "json"
@@ -161,6 +161,30 @@ class AINode:
         try:
             async with httpx.AsyncClient(timeout=self.timeout * 3) as c:
                 return await _complete(c, self.url, body, self._headers())
+        except (httpx.HTTPError, KeyError, IndexError, ValueError):
+            self._mark_down()
+            return None
+
+    async def chat_json(self, system: str | None, user: str, max_tokens: int = 400, temperature: float = 0.2,
+                        timeout: float | None = None) -> str | None:
+        """One JSON-mode turn on Ollama's native /api/chat (thinking off, keep_alive 6h — see _native_body).
+
+        `system=None` sends no system message, so the Modelfile's own SYSTEM prompt applies (the advisor relies on
+        that for the "guardian" model). Returns the reply TEXT for the caller to parse as data (advisor.parse_json
+        repairs a rambling reply), or None when the node is off. A node without the native endpoint (llama-server,
+        a cloud API) answers 404 and is asked again on the OpenAI-style endpoint."""
+        if not self.available():
+            return None
+        msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
+        body = {"model": self.model, "temperature": temperature, "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"}, "messages": msgs}
+        try:
+            async with httpx.AsyncClient(timeout=timeout or self.timeout) as c:
+                r = await c.post(f"{self.url}/api/chat", json=_native_body(body), headers=self._headers())
+                if r.status_code == 404 and "model" not in r.text.lower():
+                    return await _complete(c, self.url, body, self._headers())
+                r.raise_for_status()
+                return ((r.json().get("message") or {}).get("content") or "").strip()
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             self._mark_down()
             return None

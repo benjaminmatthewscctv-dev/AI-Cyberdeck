@@ -1,4 +1,4 @@
-﻿# build.ps1 - build (and publish) the Security Center Android APK on the home PC (re-runnable).
+# build.ps1 - build (and publish) the Security Center Android APK on the home PC (re-runnable).
 #   powershell -File build.ps1                       release APKs -> Downloads\SecurityCenter-<version>[-arm64].apk
 #   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node
 #                                                    (phones update themselves; the Pi gets it on the next peer sync)
@@ -17,13 +17,17 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 Set-Location $PSScriptRoot
 
 # ---- version: pubspec "version: X.Y.Z+N"; -Publish bumps N (or sets X.Y.Z and resets N to 1)
-$pub = Get-Content pubspec.yaml -Raw
+# read and write as UTF-8 without a BOM: Windows PowerShell 5.1 otherwise reads it as ANSI (mangling any non-ASCII
+# character) and writes a BOM, and pub refuses the result (seen when 0.2.0 was published)
+$pubPath = Join-Path $PSScriptRoot "pubspec.yaml"
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$pub = [IO.File]::ReadAllText($pubPath, $utf8)
 $m = [regex]::Match($pub, '(?m)^version:\s*(\S+?)\+(\d+)\s*$')
 $ver = $m.Groups[1].Value; $build = [int]$m.Groups[2].Value
 if ($Publish) {
     if ($Version) { $ver = $Version; $build = 1 } else { $build += 1 }
-    $pub = [regex]::Replace($pub, '(?m)^version:\s*\S+\s*$', "version: $ver+$build")
-    Set-Content pubspec.yaml $pub -Encoding utf8 -NoNewline
+    $pub = [regex]::Replace($pub, '(?m)^version:[ 	]*\S+?(?)$', "version: $ver+$build`$1")
+    [IO.File]::WriteAllText($pubPath, $pub, $utf8)
     Write-Output "version $ver build $build"
 }
 Copy-Item "$env:USERPROFILE\.android\debug.keystore" "$env:LOCALAPPDATA\guardian-sentinel\android-debug.keystore" -Force -ErrorAction SilentlyContinue

@@ -312,9 +312,16 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
           <h2>Network</h2>
           <p class="sub">Devices this node has seen on the home network, read from its own neighbour table every five minutes (nothing is scanned). The first reading is the baseline; a hardware address that appears later is marked new and raises one alert. Name the ones you know. A "private" address is the randomised kind phones use per Wi-Fi network. This list stays on this node.</p>
           <p class="small muted" id="netNote"></p>
-          <div class="wrap"><table id="netTable"><thead><tr><th>Device</th><th>Address</th><th>Hardware address</th><th>First seen</th><th>Last seen</th><th></th></tr></thead><tbody></tbody></table></div>
+          <div class="wrap"><table id="netTable"><thead><tr><th>Device</th><th>Address</th><th>Hardware address</th><th>First seen</th><th>Last seen</th><th>Protection</th><th></th></tr></thead><tbody></tbody></table></div>
           <p class="empty" id="netEmpty" hidden>No devices seen yet. They appear once devices on the network talk to this node, for example after the router hands it out as the DNS server.</p>
           <p style="margin-top:8px"><button class="small" id="netScan">Read now</button></p>
+          <p class="small muted">Protection is keyed by IP address: a protected device's lookups are filtered and named in alerts instead of "Unknown device". Give each protected device a <b>DHCP reservation</b> in the router so its address does not change. "Save as known" only marks the hardware as expected for new-device alerts; it does not protect it.</p>
+          <form id="lanAddForm" class="row" style="margin-top:8px">
+            <label style="flex:2 1 180px"><span>Add by IP address: name</span><input id="lanAddName" maxlength="60" placeholder="Ospree TV" required></label>
+            <label style="flex:1 1 140px"><span>IP address</span><input id="lanAddIp" placeholder="192.168.1.85" required></label>
+            <label style="flex:0 1 120px"><span>Mode</span><select id="lanAddMode"><option value="standard">standard</option><option value="strict">strict</option></select></label>
+            <button class="small primary" type="submit">Protect</button>
+          </form>
         </section>
 
         <section id="circle">
@@ -773,8 +780,35 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   }));
 
   // ------------------------------------------------------------- network
+  const MODES = ["standard", "strict"];
+  function modeSelect(value, onchange) {
+    const s = el("select", { "aria-label": "Protection mode", onchange: guard(async ev => onchange(ev.target.value)) },
+      ...MODES.map(m => el("option", { value: m }, m)));
+    s.value = value; return s;
+  }
+  function protectionCell(row, protectedByIp) {
+    const p = protectedByIp.get(row.ip);
+    if (p) {
+      return el("td", { class: "small" }, el("span", { class: "pill ok" }, "Protected"), " ", el("b", {}, p.name), " ",
+        modeSelect(p.mode, async mode => { await api(`/api/devices/${p.id}`, { method: "PATCH", body: { mode } }); toast(`${p.name}: ${mode}`); await loadNetwork(); }), " ",
+        el("button", { class: "small danger", onclick: guard(async () => { if (!confirm(`Stop protecting ${p.name}? Its lookups go back to the household default.`)) return; await api(`/api/devices/${p.id}`, { method: "DELETE" }); await loadNetwork(); }) }, "Remove"));
+    }
+    const td = el("td", { class: "small" });
+    const open = el("button", { class: "small", onclick: () => {
+      const name = el("input", { value: row.name || "", placeholder: "name it", maxlength: "60", style: "width:150px" });
+      const mode = modeSelect("standard", async () => {});
+      td.replaceChildren(name, " ", mode, " ", el("button", { class: "small primary", onclick: guard(async () => {
+        await api("/api/devices/lan", { method: "POST", body: { name: name.value.trim(), ip: row.ip, mode: mode.value } });
+        toast(`${name.value.trim()} is protected (${mode.value})`); await loadNetwork();
+      }) }, "Add"));
+      name.focus();
+    } }, "Protect");
+    td.replaceChildren(open);
+    return td;
+  }
   async function loadNetwork() {
-    const d = await api("/api/admin/network");
+    const [d, ov] = await Promise.all([api("/api/admin/network"), api("/api/overview").catch(() => ({}))]);
+    const protectedByIp = new Map((ov.devices || []).filter(x => x.ip).map(x => [x.ip, x]));
     $("#netNote").textContent = d.error ? `Could not read the neighbour table: ${d.error}` : `${d.summary.devices} seen this week, ${d.summary.new} new. Last read ${ago(d.last_scan)}.`;
     $("#netEmpty").hidden = d.devices.length > 0;
     $("#netTable tbody").replaceChildren(...d.devices.map(v => {
@@ -783,11 +817,18 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         el("td", {}, name, " ", v.state === "new" ? el("span", { class: "pill warn" }, "new") : v.state === "trusted" ? el("span", { class: "pill ok" }, "known") : null),
         el("td", { class: "mono" }, v.ip), el("td", { class: "mono small" }, v.mac, v.private ? el("span", { class: "pill", style: "margin-left:6px" }, "private") : null),
         el("td", { class: "nowrap small muted" }, when(v.first_seen)), el("td", { class: "nowrap small muted" }, ago(v.last_seen)),
+        protectionCell(v, protectedByIp),
         el("td", { class: "acts" },
           el("button", { class: "small primary", onclick: guard(async () => { await api(`/api/admin/network/${v.mac}`, { method: "POST", body: { name: name.value, trusted: true } }); await loadNetwork(); }) }, "Save as known"),
           el("button", { class: "small danger", onclick: guard(async () => { await api(`/api/admin/network/${v.mac}`, { method: "DELETE" }); await loadNetwork(); }) }, "Forget")));
     }));
   }
+  $("#lanAddForm").addEventListener("submit", guard(async ev => {
+    ev.preventDefault();
+    const name = $("#lanAddName").value.trim(), ip = $("#lanAddIp").value.trim(), mode = $("#lanAddMode").value;
+    await api("/api/devices/lan", { method: "POST", body: { name, ip, mode } });
+    toast(`${name} is protected (${mode})`); ev.target.reset(); await loadNetwork();
+  }));
   $("#netScan").addEventListener("click", guard(async () => { const r = await api("/api/admin/network/scan", { method: "POST" }); toast(r.ok ? `${r.seen} devices, ${r.new} new` : r.error); await loadNetwork(); }));
 
   // ------------------------------------------------------------- trusted circle

@@ -54,4 +54,5 @@ flutter {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")   // CallerBridge / ScreeningService
     implementation("androidx.core:core-ktx:1.13.1")                              // FileProvider for self-update
+    implementation("androidx.work:work-runtime-ktx:2.10.0")                      // Guardian 2: PurchaseWatch, the 15-minute pending-purchase check
 }
