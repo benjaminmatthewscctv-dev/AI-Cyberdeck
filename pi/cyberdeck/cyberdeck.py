@@ -422,6 +422,13 @@ class Deck:
             if g and time.time() - float(g.get("rx") or g.get("t") or 0) > 15: self.state.set("links.phone", False)
             time.sleep(5)
 
+    def mind_alive(self):
+        """a quick up-check of BIMO's mind (the PC's LLM, GET /v1/models): True reachable, False down, None not configured"""
+        base = str(self.cfg.get("pc", {}).get("mind") or "").rstrip("/")
+        if not base: return None
+        try: http_json(base + "/v1/models", timeout=4); return True
+        except Exception: return False
+
     def housekeeping(self):
         n = 0
         while True:
@@ -430,6 +437,10 @@ class Deck:
                 if self.state.get("gev.ok"):
                     try: self.state.set("gev.tools", len(self.gev.tools()))
                     except Exception as e: self.state.set("gev.tools", 0); self.state.set("gev.error", str(e)[:60])
+                st = self.state.get("ai.status")                             # the mind: up-check so the display reads "mind ok" when reachable, not a stale "starting" (but never stomp an ask in flight)
+                if st not in ("thinking",) and not str(st or "").startswith("using"):
+                    alive = self.mind_alive()
+                    if alive is not None: self.state.set("ai.status", "ready" if alive else "offline")
             n += 1
             if self.state.get("links.giga") and not self.giga.labels_sent:
                 self.giga.labels_sent = True; self.giga.labels(self.cfg.get("buttons", [])); self.giga.stats_sent = False
