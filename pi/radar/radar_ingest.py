@@ -249,15 +249,15 @@ def bridge_status():
         frames, alerts, ev, port = bridge["frames"], bridge["alerts"], bridge["event"], bridge["port"]
     band_raw = str(o.get("band") or ""); src = str(o.get("src") or ""); cls = str(o.get("class") or "")
     alerting = bool(o.get("alert")) and age is not None and age < 10
-    band = "Laser" if (alerting and src == "laser") else band_raw if band_raw in BAND_GHZ else "?" if band_raw else ""
+    band = "Laser" if (alerting and src == "laser") else "Lidar" if (alerting and src == "lidar") else band_raw if band_raw in BAND_GHZ else "?" if band_raw else ""
     try: rmax = float(o.get("rssi_max_v", 0))
     except Exception: rmax = 0.0
-    if alerting and src == "laser": strength = 100
+    if alerting and src in ("laser", "lidar"): strength = 100
     elif floor is None: strength = 0
     else: strength = int(max(0.0, min(100.0, (rmax - floor) / SPAN_V * 100)))
     if not alerting: strength = min(strength, 34)                      # quiet frames never reach the amber / red segments
     if not alerting and strength < 3: strength = 0                       # noise jitter around the floor is not signal
-    label = "laser" if band == "Laser" else ("%s band" % band) if band in BAND_GHZ else "untuned RF"
+    label = "laser" if band == "Laser" else "lidar" if band == "Lidar" else ("%s band" % band) if band in BAND_GHZ else "untuned RF"
     alert = ("%s%s%s" % ("SIM " if o.get("sim") else "", label, "" if (not cls or cls in label) else " " + cls)).strip() if alerting else ""
     try: muted = open(MUTEFILE).read().strip() == "1"
     except Exception: muted = False
@@ -275,7 +275,7 @@ def bridge_status():
 
 # ---------------------------------------------------------------- alert audio on the Codec Zero speaker (aplay, software gain)
 VOLFILE = os.path.join(DATA, ".volume")
-TONES = {"X": (660, 150, 150), "K": (880, 120, 120), "Ka": (1320, 80, 80), "Ku": (760, 150, 150), "Laser": (1760, 600, 60), "?": (740, 200, 300)}
+TONES = {"X": (660, 150, 150), "K": (880, 120, 120), "Ka": (1320, 80, 80), "Ku": (760, 150, 150), "Laser": (1760, 600, 60), "Lidar": (1180, 200, 150), "?": (740, 200, 300)}
 audio = {"thread": None, "stop": threading.Event(), "band": "?"}
 
 def volume_get():
@@ -313,7 +313,7 @@ def is_muted():
     except Exception: return False
 
 def disp_band(band_raw, src=""):
-    return "Laser" if src == "laser" else band_raw if band_raw in BAND_GHZ else "?"
+    return "Laser" if src == "laser" else "Lidar" if src == "lidar" else band_raw if band_raw in BAND_GHZ else "?"
 
 def tone_file(band, vol):
     """a 1.5 s WAV of the band's beep pattern at this volume (software gain, so other audio is untouched); cached on disk"""

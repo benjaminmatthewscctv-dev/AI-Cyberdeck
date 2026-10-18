@@ -15,7 +15,7 @@ import json, re, threading, time, urllib.request
 
 HISTORY = 4
 KEYS = ("band", "freq", "str", "dir", "alert", "age", "count", "mute", "mode", "src", "vol", "link") + tuple("h%d" % i for i in range(HISTORY))
-BANDS = {"X": "X", "K": "K", "KA": "Ka", "LASER": "Laser", "L": "Laser", "KU": "Ku", "POP": "POP"}
+BANDS = {"X": "X", "K": "K", "KA": "Ka", "LASER": "Laser", "L": "Laser", "LIDAR": "Lidar", "KU": "Ku", "POP": "POP"}
 
 
 def _num(v):

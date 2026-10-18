@@ -106,6 +106,7 @@ def encounters():
             e["over_floor_v"] = round(e["rssi_max_v"] - fl, 3) if fl is not None else None
             moving = (g[3] or 0) > 3 if g else None
             if e["sim"]: e["likely"] = "simulated"
+            elif e["src"] == "lidar": e["likely"] = "lidar"
             elif e["src"] == "laser": e["likely"] = "watch"
             elif e["dur_s"] < 1.5 and (e["over_floor_v"] is None or e["over_floor_v"] < 0.35) and not moving: e["likely"] = "false"
             elif e["dur_s"] >= 3 or (e["over_floor_v"] or 0) >= 0.8 or moving: e["likely"] = "watch"

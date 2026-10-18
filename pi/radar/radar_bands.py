@@ -16,7 +16,8 @@ Guesses (band, kind) and the public facts behind them (BANDS.md):
   K/Ka police  continuous, 3 s or longer or strong (>= 0.6 V over floor) while moving, not at a known fixed site: the profile
                of a police gun. K and Ka cannot be told apart without a tuned slot; Ka is the likelier for a modern gun.
   weak/noise   under 1.5 s, under 0.3 V over floor, no pulses: threshold chatter. False.
-  laser        the laser path (its own detector).
+  laser        the laser (gun) path - a short low-duty 905 nm pulse train (a police lidar gun).
+  lidar        the lidar-source path - a sustained strong 905 nm flood (a scanner or another vehicle's lidar, not a gun).
   unknown      nothing above fits.
 A human label (labels.jsonl, the FALSE button) always overrides the guess, and the output keeps both for training.
 """
@@ -54,6 +55,8 @@ def guess(e, site_n, site_days, site_parked_share):
     dur = float(e.get("dur_s") or 0); over = e.get("over_floor_v"); over = float(over) if over is not None else None
     pulsed = (e.get("pulses_max") or 0) > 5
     if e.get("sim"): return "simulated", "sim", "a simulated alert (sim command)"
+    if e.get("src") == "lidar":
+        return "905nm", "lidar scanner", "the lidar-source path alerted: a sustained strong 905 nm flood (a scanner, or another vehicle's lidar), not a police gun"
     if e.get("src") == "laser":
         if e.get("start_iso", "") < LASER2_FIX: return "laser", "laser (old light rule, false)", "before the 2026-10-16 laser rule fix the diode fired on room light and sunlight; not a lidar gun"
         return "laser", "laser", "the laser path alerted (pulse rule)"
