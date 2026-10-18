@@ -83,6 +83,7 @@
   .row { display:flex; gap:6px; align-items:center; }
   .row input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--key); border-radius:8px; padding:5px 10px; font-size:clamp(10px,1.8vw,14px); }
   .row .btn { flex:0 0 auto; padding:0 clamp(10px,2vw,16px); height:clamp(26px,8vh,36px); }
+  #screenset input[type=range] { flex:1; min-width:0; background:transparent; border:0; padding:0; height:26px; accent-color:var(--acc); cursor:pointer; }
   .toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:var(--key); padding:8px 16px; border-radius:8px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
   .toast.show { opacity:1; }
 </style>
@@ -134,6 +135,10 @@
   <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:clamp(6px,1.5vw,12px);overflow:hidden"><img id="camimg" alt="" style="max-width:100%;max-height:100%;object-fit:contain;display:none"><span id="camnote" style="color:var(--dim)">the ultrawide is in reserve</span></div>
 </div>
 <div class="page" id="mapset">
+  <div class="sect" id="screenset"><div class="lab">Screen <span id="scrnote" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></div>
+    <div class="chips"><span class="chip" data-preset="day">day</span><span class="chip" data-preset="night">night</span><span class="chip" data-preset="auto">auto (sun)</span></div>
+    <div class="row" style="margin-top:6px"><input id="scrbright" type="range" min="3" max="100" step="1"><span id="scrpct" style="flex:0 0 auto;width:52px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums">--%</span></div>
+  </div>
   <div class="sect"><div class="lab">Drive <span id="navnote" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></div>
     <div class="row"><input id="dest" placeholder="destination: address, place, or lat,lon"><div class="btn" id="go">GO</div><div class="btn" id="navstop2">STOP</div></div>
     <div class="chips" style="margin-top:6px" id="camchips"><span class="chip" data-k="camera" data-v="chase">chase camera</span><span class="chip" data-k="camera" data-v="top">straight down</span><span class="chip" data-k="camera" data-v="free">free camera</span><span class="chip" data-k="units" data-v="us">miles</span><span class="chip" data-k="units" data-v="metric">km</span><span class="chip" id="chip-readers">deck readers (roadwatch)</span></div>
@@ -248,6 +253,7 @@ function drawTurn(v) {
 async function pollMap() {
   const mapOn = $('map').classList.contains('on'), setOn = $('mapset').classList.contains('on');
   if (!mapOn && !setOn) return;
+  if (setOn && Date.now() - lastScreen > 3000) { lastScreen = Date.now(); loadScreen(); }
   let v; try { v = await (await fetch('/gev/view', {cache: 'no-store'})).json(); } catch (e) { return; }
   drawTurn(v); if (v.settings && JSON.stringify(v.settings) !== JSON.stringify(settings)) { settings = v.settings; drawSettings(); }
   if (!mapOn) return;
@@ -270,6 +276,28 @@ async function pollMap() {
   if (changed || (due && (moved || (v.annotations || []).length !== (window._lastAnn || 0)))) { postView(view); lastCam = view.camera; lastSeq = v.seq; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = changed ? 'settings applied' : (free ? 'camera free' : (smooth ? 'following (smooth)' : 'on the map')); }
   else if (smooth && $('gevst').textContent === 'globe ready') $('gevst').textContent = 'following (smooth)';
 }
+// ---- Screen brightness: GET/POST /screen drives the Pi 7" backlight (day/night presets + a manual slider); screendim holds it
+let screenState = {}, lastScreen = 0;
+function drawScreen() {
+  const s = screenState || {}; if (!$('scrbright')) return;
+  if (s.ok === false || s.has_screen === false) { $('scrnote').textContent = s.ok === false ? 'deck app not answering' : 'no backlight on this deck'; $('scrpct').textContent = '--%'; return; }
+  const auto = s.mode === 'auto'; const pct = s.level != null ? Math.round(s.level * 100) : null;
+  $('scrnote').textContent = auto ? 'auto - day & night by the sun' : 'manual';
+  if (document.activeElement !== $('scrbright')) $('scrbright').value = Math.round((s.mode === 'manual' ? (s.manual ?? s.level ?? 0.5) : (s.level ?? 0.5)) * 100);
+  $('scrpct').textContent = pct != null ? pct + '%' : '--%';
+  const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.02;
+  document.querySelectorAll('#screenset .chip[data-preset]').forEach(c => {
+    const on = c.dataset.preset === 'auto' ? auto : (!auto && near(s.manual, s[c.dataset.preset])); c.classList.toggle('on', on);
+  });
+}
+async function loadScreen() { try { screenState = await (await fetch('/screen', {cache: 'no-store'})).json(); } catch (e) { screenState = {ok: false}; } drawScreen(); }
+async function postScreen(body) { try { screenState = await (await fetch('/screen', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json(); drawScreen(); } catch (e) { toast('deck app?'); } }
+document.querySelectorAll('#screenset .chip[data-preset]').forEach(c => c.onclick = () => postScreen({preset: c.dataset.preset}));
+if ($('scrbright')) {
+  $('scrbright').addEventListener('input', () => { $('scrpct').textContent = $('scrbright').value + '%'; });
+  $('scrbright').addEventListener('change', () => postScreen({level: (+$('scrbright').value) / 100}));
+}
+document.querySelector('.tab[data-tab="mapset"]').addEventListener('click', loadScreen);
 // ---- MAP SET: chips write settings to the deck (POST /gev/settings); the next poll re-posts the view with them
 async function saveSettings(part) { try { const r = await (await fetch('/gev/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(part)})).json(); settings = r.settings || settings; drawSettings(); toast('saved'); } catch (e) { toast('deck app?'); } }
 function chip(label, on, cls, onclick) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; return c; }

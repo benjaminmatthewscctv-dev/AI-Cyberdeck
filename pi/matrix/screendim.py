@@ -2,9 +2,10 @@
 """screendim - day/night backlight for the Pi's 7" touchscreen, on the same schedule as the LED matrix.
 
 The schedule (sunrise/sunset at home, set times, or manual) comes from the matrix settings in ~/ledmatrix/config.json;
-the screen's own levels live in ~/ledmatrix/screen.json: {"day": 1.0, "night": 0.05}. The level is written only when
-the period changes (or the levels are edited), so turning the brightness up by hand on the desktop sticks until the
-next sunrise or sunset. screen-keeper restores whatever level is set here after a power dip.
+the screen's own levels live in ~/ledmatrix/screen.json: {"day": 1.0, "night": 0.05, "mode": "auto", "manual": 0.5}.
+"mode": "manual" (set by the deck window's brightness control, cyberdeck screen.py) holds the "manual" level until it is
+changed by hand; "auto" runs the day/night schedule. The level is written only when it changes, so a hand change sticks.
+screen-keeper restores whatever level is set here after a power dip.
 """
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ import dimming
 
 HOME = Path.home() / "ledmatrix"
 SCREEN = HOME / "screen.json"
-DEFAULTS = {"day": 1.0, "night": 0.05}
+# day/night are the two auto levels; mode "manual" + manual is the deck window's override (cyberdeck screen.py writes this file)
+DEFAULTS = {"day": 1.0, "night": 0.05, "mode": "auto", "manual": 0.5}
 log = logging.getLogger("screendim")
 
 
@@ -54,6 +56,8 @@ def apply(level: float) -> int:
 
 def target() -> tuple[str, float]:
     cfg, lv = matrix_cfg(), levels()
+    if lv.get("mode") == "manual":                             # the deck window set a brightness by hand: hold it
+        return "manual", max(0.0, min(1.0, float(lv.get("manual", lv["day"]))))
     s = dimming.settings(cfg)
     if s["mode"] == "manual":
         return "day", float(lv["day"])
@@ -75,7 +79,7 @@ def main():
                 last = (period, level)
         except Exception as exc:
             log.warning("screendim: %s", exc)
-        time.sleep(30)
+        time.sleep(3)                                          # short, so a hand change from the deck window lands quickly
 
 
 if __name__ == "__main__":

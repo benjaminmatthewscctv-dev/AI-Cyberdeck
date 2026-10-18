@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from core import State
 from stats import StatsFeed
 from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYLES, GEV_MAPS
+import screen
 try: import serial
 except ImportError: serial = None
 
@@ -483,6 +484,7 @@ class Deck:
                     try: body = open("/dev/shm/pi-camera/latest.jpg", "rb").read()
                     except OSError: return self._json(503, {"error": "camera in reserve", "hint": "POST /programs/camera/start"})
                     self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+                if self.path.startswith("/screen"): return self._json(200, screen.state())   # the 7" backlight (MAP SET > Screen)
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
                     keys = {}
@@ -522,6 +524,7 @@ class Deck:
                     else: return self._json(400, {"error": "to, or lat and lon, required"})
                     deck.say_nav(msg); return self._json(200, {"ok": deck.state.get("nav.active", False), "message": msg})
                 if self.path.startswith("/nav/stop"): m = deck.nav.stop(); deck.toast(m); return self._json(200, {"ok": True, "message": m})
+                if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop
                     parts = self.path.split("?")[0].strip("/").split("/")
