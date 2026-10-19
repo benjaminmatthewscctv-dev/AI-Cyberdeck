@@ -4,7 +4,9 @@
 <style> main { max-width: 36rem; margin: 3rem auto; padding: 0 1.5rem; } </style></head>
 <body><main>
   <h1>Link this browser</h1>
-  <p>In Security Center, open <strong>Devices</strong>, choose <strong>Link a browser</strong>, and copy the code it shows. Paste it here.</p>
+  <p id="linkedFromAdmin" hidden style="font-weight:600;color:var(--safe)"></p>
+  <p>The easy way: on this PC, open the Guardian admin panel, go to <strong>Quick setup</strong> and press <strong>Link this browser</strong>. Nothing to copy.</p>
+  <p>Or by hand: in Security Center, open <strong>Devices</strong>, choose <strong>Link a browser</strong>, and copy the code it shows. Paste it here.</p>
   <label for="server">Security Center address</label>
   <input type="url" id="server" placeholder="https://guard.example.com">
   <label for="token">Link code</label>

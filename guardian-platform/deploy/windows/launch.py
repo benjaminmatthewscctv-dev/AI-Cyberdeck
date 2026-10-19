@@ -41,6 +41,8 @@ def main(argv: list[str]) -> int:
     what = argv[0] if argv else ""
     if what == "server":
         env = Path(argv[1])
+        # the admin panel's Settings and keys (guardian_addons/quicksetup.py) writes back to this exact file
+        os.environ.setdefault("GUARDIAN_ENV_FILE", str(env.resolve()))
         load_env(env)
         install = env.parent
         log_to(install / "logs" / "server.log")

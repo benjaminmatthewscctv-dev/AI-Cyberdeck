@@ -34,6 +34,8 @@ log = logging.getLogger("sentinel")
 LAST_COMPUTER_EVENT = HOME / "last_computer_event.json"
 _REPORT_AGAIN_S = 10 * 60          # the same remote tool / share is reported once per ten minutes
 _TITLE_POLL_S = 5.0
+_HOOK_EVERY_S = 6 * 3600           # tell the server our loopback hook (for "Link this browser") at start and every 6 h
+_HOOK_RETRY_S = 30 * 60            # sooner after a failure (the server may still be starting)
 
 
 class Agent:
@@ -64,6 +66,8 @@ class Agent:
         self.downloads = downloads.DownloadGuard(self.submitter, self.machine, home=HOME, dry_run=dry_run)
         self.extensions = extensions.ExtensionAudit(HOME / "extensions_reported.json", self.report)
         self.swaps = collector.SwapDetector()
+        self._hook_next = time.time() + _HOOK_EVERY_S   # run() registers at start; tick() repeats it from then on
+        self._hook_failing = False
 
     # ---------------------------------------------------------------- core
     def handle(self, ev: dict) -> None:
@@ -206,8 +210,39 @@ class Agent:
                 self.handle({"t": now, "kind": "window", "title": title, "process": w.get("process", ""), "pid": w.get("pid")})
         self._seen_titles = current
 
+    def register_hook(self, now: float | None = None) -> bool:
+        """POST /api/agent/hook {machine, port, secret} so the admin panel's "Link this browser" can hand the
+        extension this PC's loopback port and secret (nothing to paste). Only when linked; never raises; a failure
+        is logged once, quietly, with the status only (never the secret) and retried in 30 minutes."""
+        now = now or time.time()
+        cfg = self.cfg
+        if self.dry_run or not cfg.server or not cfg.token or not cfg.hook_secret:
+            self._hook_next = now + _HOOK_EVERY_S
+            return False
+        body = {"machine": self.machine, "port": int(cfg.listen_port), "secret": cfg.hook_secret}
+        why = ""
+        try:
+            with self.submitter.client() as c:
+                r = c.post("/api/agent/hook", json=body, timeout=5.0)
+            if r.status_code < 300:
+                self._hook_next = now + _HOOK_EVERY_S
+                if self._hook_failing:
+                    log.info("browser hook registered with the server again")
+                self._hook_failing = False
+                return True
+            why = f"status {r.status_code}"
+        except Exception as exc:                       # httpx errors and anything else: never into the loop
+            why = type(exc).__name__
+        self._hook_next = now + _HOOK_RETRY_S
+        if not self._hook_failing:
+            log.info("browser hook not registered with the server (%s); will try again later", why)
+        self._hook_failing = True
+        return False
+
     def tick(self) -> None:
         now = time.time()
+        if now >= self._hook_next:
+            self.register_hook(now)
         for ev in self.procs.poll():
             self.handle(ev)
         self.poll_titles(now)
@@ -249,6 +284,7 @@ class Agent:
         if self.cfg.enforce and not self.cfg.analysis_public_key:
             self.submitter.refresh_key()
         log.info("sentinel running in %s mode; baseline %s", self.cfg.mode, self.baseline.summary())
+        self.register_hook()
         if self.cfg.testing_phase:   # [TESTING-PHASE]
             log.warning("TESTING PHASE: linked over plain http (%s); not for production", self.cfg.server)
         try:

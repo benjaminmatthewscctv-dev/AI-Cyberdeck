@@ -107,6 +107,16 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
 .ledger { display: grid; gap: 6px; }
 .ledger .r { display: grid; grid-template-columns: minmax(180px, 40%) 1fr 48px; gap: 10px; align-items: center; font-size: .9375rem; }
 .ledger .n { text-align: right; font-weight: 600; }
+.qs-list { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.qs-item { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.qs-item .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 6px; background: var(--line); }
+.qs-item .dot.ok { background: var(--clear); } .qs-item .dot.warn { background: var(--hold); }
+.qs-item .t { font-weight: 600; } .qs-item .d { color: var(--muted); font-size: .9375rem; }
+.qs-banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; background: var(--hold-tint); border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; }
+.qs-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.qs-set .row { flex-wrap: nowrap; } .qs-set .row input, .qs-set .row select { flex: 1 1 auto; }
+.qs-steps { margin: 6px 0 0; padding-left: 20px; } .qs-steps li { margin: 2px 0; }
+@media (max-width: 700px) { .qs-set { grid-template-columns: 1fr; } .qs-item { grid-template-columns: 14px minmax(0, 1fr); } .qs-item .acts { grid-column: 2; } }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; gap: 24px; } aside { position: static; }
   .list-editor { grid-template-columns: 1fr; } .ledger .r { grid-template-columns: 1fr 44px; } .ledger .bar { grid-column: 1 / -1; grid-row: 2; height: 8px; } }
 </style>
@@ -117,7 +127,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     <h1>Guardian Admin</h1>
     <nav id="nav">
       <a href="/">Household</a><a href="/family">Family</a><a href="/center">Operations</a>
-      <a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
+      <a href="#quick" data-sec>Quick setup</a><a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
       <a href="#callers" data-sec>Callers</a><a href="#corpus" data-sec>Corpus</a><a href="#ai" data-sec>AI nodes</a>
       <a href="#blocklists" data-sec>Block lists</a><a href="#corrections" data-sec>Corrections</a><a href="#network" data-sec>Network</a><a href="#circle" data-sec>Circle</a><a href="#peers" data-sec>Peers</a><a href="#watch" data-sec>Early warnings</a><a href="#intel" data-sec>Threat intel</a><a href="#tactics" data-sec>Tactics</a><a href="#app" data-sec>Phone app</a><a href="#sentinel" data-sec>Sentinel</a>
       <button class="small" id="logout" hidden>Sign out</button>
@@ -148,6 +158,57 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       </aside>
 
       <div>
+        <!-- ======================================================= QUICK SETUP -->
+        <section id="quick">
+          <h2>Quick setup</h2>
+          <p class="sub">Everything Guardian needs, with its live state. Green is working, amber needs a look, grey is optional or not set up. Each item has one next step.</p>
+          <div class="qs-banner" id="qsRestartBanner" hidden>
+            <span><b>Restart Guardian to apply.</b> <span class="muted small">Saved settings take effect after a restart.</span></span>
+            <button class="primary small" id="qsBannerRestart">Restart Guardian</button>
+          </div>
+          <div class="qs-list" id="qsList"><p class="empty">Loading…</p></div>
+
+          <div class="cards" style="margin-top:16px">
+            <div class="card" id="qsLinkCard">
+              <h3 style="margin-top:0">Link this browser</h3>
+              <div id="qsLinkReady" hidden>
+                <p class="small muted">Connects the Guardian extension in this browser to this server in one step. Nothing needs to be copied.</p>
+                <div class="row" style="margin-top:8px"><button class="primary" id="qsLinkBtn">Link this browser</button></div>
+                <p class="small" id="qsLinkOut" style="margin-top:6px"></p>
+              </div>
+              <div id="qsLinkMissing">
+                <p class="small">Install the extension first. It is in this folder on the PC:</p>
+                <p class="mono" style="margin-top:4px">E:\salavage\AI-Cyberdeck\guardian-platform\extension</p>
+                <ol class="qs-steps small">
+                  <li>In Chrome, open <span class="mono">chrome://extensions</span> and turn on <b>Developer mode</b> (top right).</li>
+                  <li>Choose <b>Load unpacked</b> and pick the folder above.</li>
+                  <li>Come back to this page and reload it. A <b>Link this browser</b> button appears here.</li>
+                </ol>
+              </div>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Send a test alert</h3>
+              <p class="small muted">Sends one push to the phones that follow Guardian's alerts.</p>
+              <div class="row" style="margin-top:8px"><button class="primary" id="qsTestBtn">Send a test alert</button></div>
+              <p class="small" id="qsTestOut" style="margin-top:6px"></p>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0">Restart Guardian</h3>
+              <p class="small muted">Guardian stops for about fifteen seconds and starts again with the saved settings. Protection pauses during that time.</p>
+              <div class="row" style="margin-top:8px" id="qsRestartAsk"><button id="qsRestartBtn">Restart Guardian</button></div>
+              <div class="row" style="margin-top:8px" id="qsRestartConfirm" hidden>
+                <span class="small"><b>Restart now?</b></span>
+                <button class="primary" id="qsRestartYes">Yes, restart</button><button id="qsRestartNo">Cancel</button>
+              </div>
+              <p class="small" id="qsRestartOut" style="margin-top:6px"></p>
+            </div>
+          </div>
+
+          <h3>Settings and keys</h3>
+          <p class="sub small">Values are saved to the server's settings file and are never shown again, not even here. "Set" means a value is saved. Type a new value and press Save to replace it; press Clear to remove it.</p>
+          <div id="qsSettings"><p class="empty">Loading…</p></div>
+        </section>
+
         <!-- ======================================================= TRAIN -->
         <section id="train">
           <h2>Train</h2>
@@ -980,12 +1041,161 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     $("#devices").replaceChildren(devs.length ? el("div", { class: "chips" }, ...devs.map(d => el("span", { class: "chip", style: "font-family:var(--font)" }, el("span", { class: "pill" }, d.kind), ` ${d.name}`, el("span", { class: "muted" }, ` · ${ago(d.last_seen)}`)))) : el("span", { class: "muted" }, "No linked devices."));
   }
 
+  // ------------------------------------------------------------- quick setup (Part 5)
+  // Status dots: green = working, amber = needs a look, grey = optional or not set up. Settings are write-only: the
+  // server answers "set" / "not set" and never a value. The link payload (a fresh extension token and the sentinel's
+  // hook secret) goes straight from the reply to the extension's content script on this origin and is not kept or logged.
+  const qsDot = ok => ok === true ? "ok" : ok === false ? "warn" : "";
+  const qsExtension = () => document.documentElement.dataset.guardianExtension;
+  function qsShowLink() { const v = qsExtension(); $("#qsLinkReady").hidden = !v; $("#qsLinkMissing").hidden = !!v; }
+  qsShowLink(); setTimeout(qsShowLink, 1200);
+  new MutationObserver(qsShowLink).observe(document.documentElement, { attributes: true, attributeFilter: ["data-guardian-extension"] });
+
+  async function loadQuick() {
+    const items = await api("/api/admin/quick/status");
+    $("#qsList").replaceChildren(...items.map(it => el("div", { class: "qs-item" },
+      el("span", { class: `dot ${qsDot(it.ok)}`, title: it.ok === true ? "working" : it.ok === false ? "needs a look" : "optional or not set up" }),
+      el("div", {}, el("div", { class: "t" }, it.title), el("div", { class: "d" }, it.detail)),
+      el("div", { class: "acts" }, it.action ? qsActionButton(it.action) : null))));
+    if (items.some(i => i.id === "restart")) $("#qsRestartBanner").hidden = false;
+  }
+  function qsActionButton(a) {
+    return el("button", { class: "small", onclick: guard(async () => {
+      if (a.kind === "test_alert") return qsTestAlert();
+      if (a.kind === "restart") return qsAskRestart();
+      if (a.kind === "link_browser") { $("#qsLinkCard").scrollIntoView({ behavior: "smooth", block: "center" }); if (qsExtension()) await qsLink(); return; }
+      if (a.kind === "settings") { const inp = document.getElementById(`qsIn_${a.key}`); if (inp) { inp.scrollIntoView({ behavior: "smooth", block: "center" }); inp.focus(); } return; }
+      if (a.kind === "open" && typeof a.href === "string" && a.href.startsWith("/")) location.href = a.href;
+    }) }, a.label || "Open");
+  }
+
+  function qsWaitForExtension(ms) {
+    return new Promise(resolve => {
+      const done = d => { clearTimeout(timer); window.removeEventListener("message", on); resolve(d); };
+      const on = ev => {
+        if (ev.source !== window || ev.origin !== location.origin) return;
+        const d = ev.data;
+        if (!d || typeof d !== "object" || d.source !== "guardian-extension" || d.type !== "linked") return;
+        done({ ok: !!d.ok, detail: typeof d.detail === "string" ? d.detail : "" });
+      };
+      const timer = setTimeout(() => done(null), ms);
+      window.addEventListener("message", on);
+    });
+  }
+  async function qsLink() {
+    const btn = $("#qsLinkBtn"), out = $("#qsLinkOut");
+    btn.disabled = true; out.textContent = "Linking…";
+    try {
+      let payload = await api("/api/admin/quick/link-browser", { method: "POST", body: {} });
+      const answer = qsWaitForExtension(10000);
+      window.postMessage({ source: "guardian-admin", type: "link", payload }, location.origin);
+      payload = null;
+      const a = await answer;
+      const msg = !a ? "The extension did not answer. Reload this page and try again."
+        : a.ok ? "This browser is linked to Guardian." : `The extension could not finish linking. ${a.detail || ""}`.trim();
+      out.textContent = msg; toast(msg);
+      if (a && a.ok) await loadQuick();
+    } catch (e) { out.textContent = e.message || String(e); throw e; }
+    finally { btn.disabled = false; }
+  }
+
+  async function qsTestAlert() {
+    const btn = $("#qsTestBtn"), out = $("#qsTestOut");
+    btn.disabled = true; out.textContent = "Sending…";
+    try {
+      const r = await api("/api/admin/quick/test-alert", { method: "POST" });
+      const msg = r.sent ? "Sent. Check the phone for the test alert." : (r.error || "The alert was not sent.");
+      out.textContent = msg; toast(msg);
+      await loadQuick();
+    } catch (e) { out.textContent = e.message || String(e); throw e; }
+    finally { btn.disabled = false; }
+  }
+
+  function qsAskRestart() {
+    $("#qsRestartAsk").hidden = true; $("#qsRestartConfirm").hidden = false; $("#qsRestartOut").textContent = "";
+    $("#qsRestartConfirm").scrollIntoView({ behavior: "smooth", block: "center" }); $("#qsRestartYes").focus();
+  }
+  function qsCancelRestart() { $("#qsRestartAsk").hidden = false; $("#qsRestartConfirm").hidden = true; }
+  function qsRestartButtons(on) { $("#qsRestartBtn").disabled = !on; $("#qsBannerRestart").disabled = !on; }
+  async function qsRestart() {
+    $("#qsRestartYes").disabled = true;
+    const out = $("#qsRestartOut");
+    try {
+      const r = await api("/api/admin/quick/restart", { method: "POST", body: { confirm: "restart" } });
+      qsCancelRestart(); qsRestartButtons(false);
+      const backIn = r.back_in_s || 15, t0 = Date.now();
+      let sawDown = false;
+      out.textContent = `Restarting. Back in ${backIn} s.`;
+      const tick = async () => {
+        const elapsed = (Date.now() - t0) / 1000, left = Math.max(0, Math.ceil(backIn - elapsed));
+        let up = false;
+        try { up = (await fetch("/api/health", { cache: "no-store", credentials: "same-origin" })).ok; } catch { up = false; }
+        if (!up) sawDown = true;
+        if (up && sawDown) {
+          out.textContent = "Guardian is back."; toast("Guardian is back"); qsRestartButtons(true); $("#qsRestartBanner").hidden = true;
+          await Promise.allSettled([loadStatus(), loadQuick(), loadQuickSettings()]);
+          return;
+        }
+        if (up && elapsed > 30) { out.textContent = "Guardian did not restart. It is still running as before."; qsRestartButtons(true); return; }
+        if (elapsed > 120) { out.textContent = "Guardian has not come back yet. Check the PC, or reload this page in a minute."; qsRestartButtons(true); return; }
+        out.textContent = left > 0 ? `Restarting. Back in ${left} s.` : "Restarting. Almost back…";
+        setTimeout(tick, 1000);
+      };
+      setTimeout(tick, 1500);
+    } catch (e) { out.textContent = e.message || String(e); throw e; }
+    finally { $("#qsRestartYes").disabled = false; }
+  }
+
+  async function loadQuickSettings() {
+    const list = await api("/api/admin/quick/settings");
+    const groups = [...new Set(list.map(s => s.group))];
+    $("#qsSettings").replaceChildren(...groups.map(g => el("div", { class: "card", style: "margin-bottom:12px" },
+      el("h3", { style: "margin-top:0" }, g), ...list.filter(s => s.group === g).map(qsSettingRow))));
+    if (list.some(s => s.pending)) $("#qsRestartBanner").hidden = false;
+  }
+  function qsSettingRow(s) {
+    const id = `qsIn_${s.key}`;
+    const input = s.kind === "choice"
+      ? el("select", { id, "aria-label": s.label }, el("option", { value: "" }, "Choose…"), ...(s.choices || []).map(c => el("option", { value: c }, c)))
+      : el("input", { id, type: "password", autocomplete: "new-password", spellcheck: "false", "aria-label": s.label,
+                      placeholder: s.set ? "Saved. Type a new value to replace it." : "Not set" });
+    const save = el("button", { class: "small primary", onclick: guard(async () => {
+      const value = input.value.trim();
+      if (!value) { toast("Type a value first, or press Clear to remove it."); return; }
+      await qsSave(s.key, value);
+    }) }, "Save");
+    const clear = el("button", { class: "small", onclick: guard(async () => { await qsSave(s.key, ""); }) }, "Clear");
+    clear.disabled = !s.set;
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save.click(); } });
+    return el("div", { class: "qs-set" },
+      el("div", {},
+        el("div", {}, el("b", {}, s.label), " ", el("span", { class: `pill ${s.set ? "ok" : ""}` }, s.set ? "set" : "not set"),
+          s.pending ? el("span", { class: "pill warn", style: "margin-left:4px" }, "restart to apply") : null),
+        el("div", { class: "small muted" }, s.help),
+        s.hint ? el("div", { class: "small" }, "Points at ", el("span", { class: "mono" }, s.hint)) : null,
+        el("div", { class: "small muted mono" }, s.key)),
+      el("div", { class: "row" }, input, save, clear));
+  }
+  async function qsSave(key, value) {
+    const r = await api("/api/admin/quick/settings", { method: "POST", body: { key, value } });
+    toast(r.set ? "Saved. Restart Guardian to apply." : "Cleared. Restart Guardian to apply.");
+    $("#qsRestartBanner").hidden = false;
+    await Promise.allSettled([loadQuickSettings(), loadQuick()]);
+  }
+
+  $("#qsLinkBtn").addEventListener("click", guard(qsLink));
+  $("#qsTestBtn").addEventListener("click", guard(qsTestAlert));
+  $("#qsRestartBtn").addEventListener("click", qsAskRestart);
+  $("#qsBannerRestart").addEventListener("click", qsAskRestart);
+  $("#qsRestartNo").addEventListener("click", qsCancelRestart);
+  $("#qsRestartYes").addEventListener("click", guard(qsRestart));
+
   // ------------------------------------------------------------- nav + boot
   for (const a of $("#nav").querySelectorAll("a[data-sec]")) a.addEventListener("click", () => { for (const o of $("#nav").querySelectorAll("a[data-sec]")) o.classList.toggle("on", o === a); });
   async function boot() {
     $("#login").hidden = true; $("#panel").hidden = false; $("#logout").hidden = false;
     await loadStatus();
-    await Promise.allSettled([loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle(), loadCorrections(), loadNetwork(), loadCategories()]);
+    await Promise.allSettled([loadQuick(), loadQuickSettings(), loadShadow(), loadPending(), loadList(), loadVerdicts(), loadCallers(), loadJobs(), loadRuns(), loadAI(), loadPeers(), loadApp(), loadIntel(), loadTactics(), loadEval(), loadWatch(), loadCircle(), loadCorrections(), loadNetwork(), loadCategories()]);
   }
   (async () => { try { await api("/api/admin/status"); await boot(); } catch { showLogin(); } })();
 })();

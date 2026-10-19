@@ -110,6 +110,8 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     mount_netwatch(app, conn=ctx.db.conn_shared, settings=s, require_auth=require_auth, notify=notify)
     from .admin import mount_admin
     mount_admin(app, ctx, require_auth)
+    from .quicksetup import mount_quicksetup
+    mount_quicksetup(app, ctx, require_auth)           # Part 5: setup checklist, browser link, write-only settings, restart
     from .webapp import mount_webapp
     mount_webapp(app)                                  # the iPhone/browser app at /app
 

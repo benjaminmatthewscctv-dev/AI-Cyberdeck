@@ -15,6 +15,13 @@
     "matches": ["http://*/*", "https://*/*"],
     "js": ["carthash.js", "checkout.js"],
     "run_at": "document_idle"
+  }, {
+    "matches": ["http://127.0.0.1:8080/admin*", "http://127.0.0.1:8080/app*",
+                "http://localhost:8080/admin*", "http://localhost:8080/app*",
+                "http://192.168.1.32:8080/admin*", "http://192.168.1.32:8080/app*",
+                "https://laptop-r4uvue36.tail06adb8.ts.net/admin*", "https://laptop-r4uvue36.tail06adb8.ts.net/app*"],
+    "js": ["link.js"],
+    "run_at": "document_start"
   }],
   "action": { "default_popup": "popup.html", "default_title": "Security Center",
               "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },

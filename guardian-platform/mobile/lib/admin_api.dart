@@ -179,4 +179,39 @@ class AdminApi {
   Future<Map<String, dynamic>> advisorProfile(String member) => _get('/api/f/advisor/profile${_q({'member': member})}');
   Future<Map<String, dynamic>> advisorInsights({String? member}) => _get('/api/f/advisor/insights${_q({'member': member})}');
   Future<Map<String, dynamic>> advisorAdvice(String requestId) => _get('/api/f/advisor/advice/${_id(requestId)}');
+
+  // ---- Part 5 (CONTRACT-PART5.md), Explore -> Manage -> Quick actions: setup from anywhere. Keys and secrets are
+  // write-only: the node reports set / not set (a URL's host at most), never a value, and this client never keeps one.
+  // (link-browser is not here: it hands a browser its link code and only the admin page on that browser can use it.)
+  static List<Map<String, dynamic>> _rows(dynamic v, List<String> keys) {
+    if (v is List) return v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    if (v is Map) {
+      for (final k in keys) {
+        if (v[k] is List) return _rows(v[k], const []);
+      }
+    }
+    return <Map<String, dynamic>>[];
+  }
+
+  /// The setup checklist: [{id, title, ok: true|false|null, detail, action?}].
+  Future<List<Map<String, dynamic>>> quickStatus() async => _rows(await _send('GET', '/api/admin/quick/status'), const ['items', 'checks', 'status']);
+  /// The allow-listed settings: [{key, label, help, set, hint, group}] (never a value).
+  Future<List<Map<String, dynamic>>> quickSettings() async => _rows(await _send('GET', '/api/admin/quick/settings'), const ['items', 'settings']);
+  /// Write one setting ("" clears it) -> {ok, key, set, restart_needed}.
+  Future<Map<String, dynamic>> setQuickSetting(String key, String value) => _post('/api/admin/quick/settings', {'key': key, 'value': value});
+  /// Push "Test from Guardian" through the notifier -> {sent, error?}.
+  Future<Map<String, dynamic>> quickTestAlert() => _post('/api/admin/quick/test-alert');
+  /// Restart the server on the PC -> {restarting, back_in_s}. The node exits about a second after answering.
+  Future<Map<String, dynamic>> quickRestart() => _post('/api/admin/quick/restart', {'confirm': 'restart'});
+
+  /// Is the node answering? (GET /api/health, no session needed; never throws.)
+  Future<bool> health() async {
+    if (server.isEmpty) return false;
+    try {
+      final r = await http.get(Uri.parse('$server/api/health')).timeout(const Duration(seconds: 3));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 }

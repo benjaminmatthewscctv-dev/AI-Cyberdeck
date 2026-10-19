@@ -84,7 +84,10 @@ python -m sentinel test-download x.exe   # analyse a copy of a file + the Keep/D
 python -m sentinel run                   # shadow mode
 ```
 Autostart on Windows: shortcut to `pythonw -m sentinel run` in `shell:startup`, or a logon scheduled task.
-The extension needs "Local agent" enabled in its options page (default port 8377).
+The extension needs "Local agent" enabled in its options page (default port 8377). The easy way: when linked, the
+sentinel tells the server its loopback port and hook secret (`POST /api/agent/hook {machine, port, secret}` with its agent
+token, at `run` start and every 6 hours; a failure is logged once at info level and retried in 30 minutes), and the admin
+panel's **Quick setup → Link this browser** hands both to the extension, so nothing is pasted.
 
 ## Rollout
 1. **Shadow for two weeks** on your own PC (that is also the baseline window). Read `sessions.log`.

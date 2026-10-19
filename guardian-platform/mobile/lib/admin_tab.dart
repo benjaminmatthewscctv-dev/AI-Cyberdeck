@@ -7,6 +7,7 @@ import 'admin_api.dart';
 import 'api.dart';
 import 'assurance.dart';
 import 'g2/manage_money.dart';
+import 'g2/quick_actions.dart';
 import 'router_screen.dart';
 import 'theme.dart';
 
@@ -100,6 +101,11 @@ class _AdminTabState extends State<AdminTab> {
             label: const Text('Sign out')),
       ]),
       Text('Node: ${admin.server}', style: t.bodySmall),
+      const SizedBox(height: 12),
+      // Part 5: setup from anywhere (status checklist, test alert, restart, settings and keys)
+      Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuickActionsScreen(admin: admin))),
+          child: const ListTile(leading: Icon(Icons.bolt_outlined), title: Text('Quick actions', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('Setup checklist, test alert, restart, settings and keys'), trailing: Icon(Icons.chevron_right))),
       const SizedBox(height: 12),
       // Part 3 #16/#17: the weekly router audit (admin only)
       Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RouterChecklistScreen(admin: admin))),

@@ -22,6 +22,18 @@ Install (developer mode)
 Then open the extension's Settings, paste the server address and the link code
 from the dashboard (Devices → Link a browser), and Save and test.
 
+Link from the admin panel (no pasting): with the extension loaded, open the Guardian admin panel in the same
+browser (`http://127.0.0.1:8080/admin`, or the tailnet address), go to **Quick setup** and press **Link this browser**.
+`link.js` runs only on the Guardian origins (`http://127.0.0.1:8080`, `http://localhost:8080`, `http://192.168.1.32:8080`,
+`https://laptop-r4uvue36.tail06adb8.ts.net`, paths `/admin*` and `/app*`), marks the page
+(`document.documentElement.dataset.guardianExtension = <version>`) and carries one same-origin message each way:
+page → `{source: "guardian-admin", type: "link", payload: {server, token, agent}}`, answer →
+`{source: "guardian-extension", type: "linked", ok, detail}`. The background worker accepts it only from its own
+content script on one of those origins, checks the payload (`linkcheck.js`: server on the list, token `gd_…`, helper
+port 1024–65535), stores it in the same keys the options page uses (plus the desktop helper's port and secret when the
+sentinel has registered), runs the "Save and test" check and puts the old settings back if it fails. The options page
+then shows "Linked from the admin panel on <date>". Nothing is logged. Test: `node extension/test/linkcheck.test.mjs`.
+
 Publishing: zip this folder for the Chrome Web Store / AMO. Managed deployment
 (credit-union laptops): push `server` and `token` via `chrome.storage.managed`
 policy; `api.js` reads `chrome.storage.local` — swap to `managed` first for fleets.

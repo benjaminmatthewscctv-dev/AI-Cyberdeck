@@ -1,5 +1,6 @@
 import { call, settings, registeredDomain } from "./api.js";
 import "./check-menu.js";                 // right-click "Check with Guardian"
+import { trustedLinkSender, validateLinkPayload } from "./linkcheck.js";
 
 // ---------------------------------------------------------------- cache
 // Verdicts are cached per *host*, not per registered domain: on shared apexes (github.io, pages.dev,
@@ -100,6 +101,12 @@ function setBadge(tabId, v) {
 // ---------------------------------------------------------------- messages from content.js and our own pages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== "object") return;
+  if (msg.type === "guardian-link") {
+    const origin = trustedLinkSender(sender, chrome.runtime.id);
+    if (!origin) { reply({ ok: false, detail: "This page is not allowed to link the extension." }); return; }
+    linkFromAdmin(msg.payload, origin).then(reply, () => reply({ ok: false, detail: "Linking did not finish. Try again." }));
+    return true;
+  }
   if (msg.type === "dom-signals" && sender.tab) {
     call("/api/ext/report", { url: sender.tab.url, signals: msg.signals, title: msg.title })
       .then((r) => {
@@ -125,6 +132,43 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "field-focus" && sender.tab) agent({ kind: "field_focus", field: String(msg.field || "").slice(0, 20) });
   if (msg.type === "alert-page" && sender.tab) agent({ kind: "alert_page", title: String(msg.title || "").slice(0, 160) });
 });
+
+// ---------------------------------------------------------------- "Link this browser" (link.js, admin panel)
+// The admin panel hands over the server address, a fresh link code and (when the desktop sentinel has registered)
+// its loopback port and secret. link.js only runs on the Guardian origins; trustedLinkSender() checks the sender
+// again here. The values go into the same storage keys options.js uses, then the usual "Save and test" check runs;
+// if it fails, the earlier settings are put back. Nothing here is logged.
+const LINK_KEYS = ["server", "token", "agentEnabled", "agentPort", "agentSecret", "linkedAt", "linkedFrom"];
+let linking = false;
+async function linkFromAdmin(payload, origin) {
+  const v = validateLinkPayload(payload, origin);
+  if (!v.ok) return { ok: false, detail: v.detail };
+  if (linking) return { ok: false, detail: "Already linking. Wait a moment and try again." };
+  linking = true;
+  try {
+    const before = await chrome.storage.local.get(LINK_KEYS);
+    const next = { server: v.server, token: v.token, linkedAt: Date.now(), linkedFrom: origin };
+    if (v.agent) Object.assign(next, { agentEnabled: true, agentPort: v.agent.port, agentSecret: v.agent.secret });
+    await chrome.storage.local.set(next);
+    try {
+      await call("/api/ext/policy");
+    } catch (e) {
+      const gone = LINK_KEYS.filter((k) => !(k in before));
+      if (gone.length) await chrome.storage.local.remove(gone);
+      await chrome.storage.local.set(before);
+      return { ok: false, detail: e && e.message === "not-linked"
+        ? "Guardian did not accept the new link code. Press Link this browser again."
+        : "The extension could not reach Guardian at that address. Check the PC is on and try again." };
+    }
+    cache.clear();
+    policy.exp = 0;
+    refreshPolicy();
+    const helper = v.agent ? ` It also tells the desktop helper${v.agent.machine ? " on " + v.agent.machine : ""} what it sees.` : "";
+    return { ok: true, detail: "This browser is linked to Guardian." + helper };
+  } finally {
+    linking = false;
+  }
+}
 
 // ---------------------------------------------------------------- checkout guard (checkout.js)
 // "Check purchases before I pay" (options, default on). The content script reads the cart; the request goes from
