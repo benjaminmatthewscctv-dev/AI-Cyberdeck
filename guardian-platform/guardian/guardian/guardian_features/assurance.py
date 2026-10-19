@@ -313,8 +313,19 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
     meta = store.q("SELECT last_seen FROM device_meta WHERE device=?", (device,))
     last = meta[0]["last_seen"] if meta else None
     net = bool(store.q("SELECT 1 FROM habit_counts WHERE device=? AND hour_ts>=? LIMIT 1", (device, now - NETWORK_SEEN_S)))
-    out["network"] = (net, None if net else f"{who} has not reported any filtered traffic this week. Open Guardian "
-                                            "on it and check Settings → Protection is switched on.")
+    if not net:
+        # Guardian answered DNS this week from an address this phone used: its home Wi-Fi address (seen when it
+        # talked to Guardian) or its tunnel address when away. That is the filtering itself, measured.
+        ips = [r["ip"] for r in _q(store, "SELECT ip FROM device_ips WHERE device=? AND ts>=?", (device, now - NETWORK_SEEN_S))]
+        ips += [r["ip"] for r in _q(store, "SELECT ip FROM tunnel_peers WHERE device=?", (device,))]
+        for ip in set(ips):
+            row = _q(store, "SELECT last_seen FROM lan_devices WHERE ip=?", (ip,))
+            if row and row[0]["last_seen"] and now - row[0]["last_seen"] <= NETWORK_SEEN_S:
+                net = True
+                break
+    out["network"] = (net, None if net else f"Guardian has not filtered any lookups from {who} this week. Open "
+                                            "Guardian on it while it is on the home Wi-Fi (or with Away from home on), "
+                                            "and check the phone has no Private DNS set.")
     seen = last is not None and now - last <= PHONE_SEEN_S
     days = (now - last) // DAY if last else None
     out["phone"] = (seen, None if seen else

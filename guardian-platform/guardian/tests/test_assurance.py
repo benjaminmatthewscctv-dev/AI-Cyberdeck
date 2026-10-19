@@ -567,3 +567,24 @@ def test_money_layer_reads_the_real_budget_envelope_table(tmp_path):
     assert ap["envelope"] == {"moms-phone"} and ap["envelope_all"] is False
     store.x(ins, ("household:home", "home", "dining", 100, 1))
     assert assurance._approval_facts(store, "home")["envelope_all"] is True
+
+
+def test_network_layer_counts_dns_seen_from_the_phones_own_address(tmp_path):
+    """The phone never sends habit reports; its network layer is measured from DNS Guardian answered from the address it
+    used (home Wi-Fi) or its tunnel address (away)."""
+    from guardian.guardian_addons.integrate import DEVICE_IPS_SCHEMA
+    c, admin, store, sent, deps, _ = build(tmp_path, *MODS, extra_deps={"roles_of": lambda h: {"moms-phone": "owner"}})
+    store.touch_device("moms-phone", label="Mom")
+    def network_covered():
+        m = {x["device"]: x for x in c.get("/api/f/members", headers=DEV).json()["members"]}
+        return "network" in m["moms-phone"]["covered"]
+    assert not network_covered()
+    now = int(time.time())
+    store.ensure(DEVICE_IPS_SCHEMA)
+    store.x("INSERT INTO device_ips(device, ip, ts) VALUES('moms-phone', '192.168.1.33', ?)", (now,))
+    assert not network_covered()                                   # an address alone is not filtering
+    store.ensure(devices.SCHEMA)
+    store.x("INSERT INTO lan_devices(ip, first_seen, last_seen, baseline_until) VALUES('192.168.1.33', ?, ?, ?)", (now, now, now + 86400))
+    assert network_covered()                                       # Guardian answered lookups from that address this week
+    store.x("UPDATE lan_devices SET last_seen=? WHERE ip='192.168.1.33'", (now - 30 * 86400,))
+    assert not network_covered()                                   # but not a month ago
