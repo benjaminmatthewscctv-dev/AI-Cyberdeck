@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
     <!-- Guardian 2: approving a purchase asks for the fingerprint / face first (local_auth) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Part 6: Home protection when away (HomeTunnel.kt). The quiet "watching for when you leave home" notification is a
+         foreground service so the tunnel can come up after the app is closed; it restarts after a reboot or an update. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="Security Center"
         android:name="${applicationName}"
@@ -87,6 +92,29 @@
         </service>
         <!-- Guardian 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
         <receiver android:name=".PurchaseActionReceiver" android:exported="false"/>
+        <!-- Part 6: Home protection when away. The WireGuard library's VPN service (also merged from its own manifest);
+             only Android can bind it (BIND_VPN_SERVICE). The android.net.VpnService action lets Always-on VPN find it. -->
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService"
+                 android:exported="false"
+                 android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService"/>
+            </intent-filter>
+        </service>
+        <!-- holds the network callback that decides "at home" (tunnel rests) vs "away" (tunnel on) -->
+        <service android:name=".HomeTunnelWatch"
+                 android:exported="false"
+                 android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                      android:value="Keeps the family's home VPN tunnel on when this phone leaves the home network and rests it at home"/>
+        </service>
+        <!-- carry on after a restart or an app update when the switch was on (both broadcasts can only come from Android) -->
+        <receiver android:name=".HomeTunnelBoot" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

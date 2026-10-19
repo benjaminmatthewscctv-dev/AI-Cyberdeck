@@ -7,12 +7,15 @@ import '../docs_screens.dart';
 import '../messages.dart';
 import '../phone_guard.dart';
 import '../photo_check.dart';
+import 'home_tunnel.dart';
 import 'levels.dart';
 import 'models.dart';
 import 'ui.dart';
 
 class ProtectStatus {
   String? accounts; bool? armed, safeword, callsOn, installGuard; int computersAlert = 0, devicesRed = 0, devicesAmber = 0;
+  /// Part 6: home protection when away, as the phone sees it (null = not known).
+  TunnelState? tunnel;
 }
 
 class ProtectGrid extends StatefulWidget {
@@ -36,6 +39,7 @@ class _ProtectGridState extends State<ProtectGrid> {
     await Future.wait([
       tryIt(() async { if (widget.callerId != null) n.callsOn = await widget.callerId!.enabled; }),
       tryIt(() async => n.installGuard = await PhoneGuard.installGuardOn()),
+      tryIt(() async => n.tunnel = await HomeTunnel.status()),
       if (api.linked) ...[
         tryIt(() async => n.accounts = str((await api.accountHealth())['status'])),
         tryIt(() async { final r = await api.payStatus(); n.armed = r['armed_until'] != null; }),
@@ -67,6 +71,10 @@ class _ProtectGridState extends State<ProtectGrid> {
           s.computersAlert > 0 ? act : widget.api.linked ? ok : null, () => widget.open('protect.computers')),
       _Tile(Icons.devices_other_outlined, 'Home devices', s.devicesRed > 0 ? '${s.devicesRed} need attention' : s.devicesAmber > 0 ? '${s.devicesAmber} to tidy up' : 'TVs, cameras, speakers',
           s.devicesRed > 0 ? act : s.devicesAmber > 0 ? look : widget.api.linked ? ok : null, () => widget.open('protect.devices')),
+      _Tile(Icons.vpn_lock_outlined, 'Away from home', switch (s.tunnel) {
+            final v? when v.enabled => v.line, final v? when v.enrolled => 'Off', _ => 'Home protection when away' },
+          switch (s.tunnel) { final v? when v.enabled => v.paused != null ? look : ok, final v? when v.enrolled => look, _ => null },
+          () => widget.open('protect.tunnel')),
       _Tile(Icons.manage_accounts_outlined, 'Accounts', switch (s.accounts) { 'red' => 'Act now', 'amber' => 'A few steps left', 'green' => 'All set', _ => 'SIM swap and breaches' },
           switch (s.accounts) { 'red' => act, 'amber' => look, 'green' => ok, _ => null }, () => widget.open('protect.accounts')),
       _Tile(Icons.install_mobile_outlined, 'New apps', s.installGuard == false ? 'Not checked' : 'Checked when installed',

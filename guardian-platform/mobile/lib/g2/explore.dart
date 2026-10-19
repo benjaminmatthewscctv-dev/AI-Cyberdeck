@@ -91,6 +91,11 @@ const kFeatureMap = [
       ('Name them', 'Give each a name you recognise.'),
       ('Cut one off', 'An admin can quarantine a device that misbehaves.'),
     ]),
+    Feature('tunnel', 'Away from home', "Guardian's protection on any Wi-Fi or mobile data", Icons.vpn_lock_outlined, 'protect.tunnel', [
+      ('Through home', "Away from home, the phone's internet goes through your home first, so Guardian checks it like on the home Wi-Fi."),
+      ('Rests at home', 'On the home Wi-Fi it switches itself off: the home network already protects the phone.'),
+      ('Fingerprint to turn off', 'Turning it off asks for your fingerprint or face, so nobody else can switch it off quietly.'),
+    ]),
     Feature('accounts', 'Accounts and SIM', 'SIM swaps, breaches and passkeys', Icons.manage_accounts_outlined, 'protect.accounts', [
       ('SIM swap alerts', 'If your number moves to another phone, you and your circle hear at once.'),
       ('Breach watch', 'Find out when an email address shows up in a breach.'),

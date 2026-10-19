@@ -342,6 +342,12 @@ class Api {
   /// The advisor's member-tuned words for one request: {explanation, best_option, why, level?} (the level may only be higher).
   Future<Map<String, dynamic>> advisorAdvice(String requestId) => _get('/api/f/advisor/advice/${_id(requestId)}');
 
+  // Part 6: Home protection when away (tunnel.py). Enrolment itself happens on the Android side (HomeTunnel.kt), which
+  // keeps the keys; the phone only reads the home PC's view here and removes itself.
+  /// {ready, reason?, endpoint, endpoint_is_dns, port, me: {address, last_handshake, rx, tx} | null, service_installed, listening}
+  Future<Map<String, dynamic>> tunnelStatus() => _get('/api/f/tunnel/status');
+  Future<void> tunnelRemove() => _delete('/api/f/tunnel/me');
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).

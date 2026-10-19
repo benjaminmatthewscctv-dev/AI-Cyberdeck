@@ -21,6 +21,7 @@ import 'g2/cards.dart';
 import 'g2/decision.dart';
 import 'g2/explore.dart';
 import 'g2/family.dart';
+import 'g2/home_tunnel.dart';
 import 'g2/how_approvals.dart';
 import 'g2/money_hub.dart';
 import 'g2/money_model.dart';
@@ -334,6 +335,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       case 'protect.computers' || 'computers': go(ProtectedComputersScreen(api: api));
       case 'protect.devices' || 'devices' || 'network': go(HomeDevicesScreen(api: api));
       case 'protect.accounts' || 'accounts': go(AccountChecklistScreen(api: api));
+      case 'protect.tunnel' || 'tunnel' || 'away': go(HomeTunnelScreen(api: api));
       case 'protect.tools' || 'protect.pay' || 'protect.safeword' || 'protect.recovery' || 'safety': go(ProtectScreen(api: api, caregiver: circle.isCaregiver));
       case 'protect.money' || 'bank_alerts': go(MoneyScreen(api: api, canAdd: !circle.isCaregiver));
       case 'protect.voicemail' || 'voicemail': go(VoicemailCheckScreen(api: api));

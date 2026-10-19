@@ -3,6 +3,7 @@ package com.guardian.securitycenter
 import android.app.role.RoleManager
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import java.io.File
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -24,6 +25,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var launchInstallCard: String? = null
     private var purchases: MethodChannel? = null
     private var launchApprove: String? = null
+    private var pendingVpn: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -86,6 +88,27 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Part 6: Home protection when away (HomeTunnel.kt). Keys and the tunnel live on this side; Flutter only sees status.
+        MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/tunnel").setMethodCallHandler { call, result ->
+            val reply: (Any?) -> Unit = { result.success(it) }
+            when (call.method) {
+                "status" -> HomeTunnel.async({ HomeTunnel.status(this) }, reply)
+                "enroll" -> HomeTunnel.async({ HomeTunnel.enroll(this, call.argument<String>("name")) }, reply)
+                "enable" -> {
+                    // Android's own "Connection request" for a VPN, once; the answer arrives in onActivityResult
+                    val consent = try { VpnService.prepare(this) } catch (_: Exception) { null }
+                    if (consent == null) enableTunnel(result)
+                    else if (pendingVpn != null) result.success(mapOf("ok" to false, "error" to "busy"))
+                    else { pendingVpn = result; try { startActivityForResult(consent, HomeTunnel.VPN_REQUEST) } catch (_: Exception) { pendingVpn = null; result.success(mapOf("ok" to false, "error" to "consent")) } }
+                }
+                "disable" -> HomeTunnel.async({ HomeTunnel.setEnabled(this, false); HomeTunnel.status(this) }, reply)
+                "setAuto" -> HomeTunnel.async({ HomeTunnel.setAuto(this, call.argument<Boolean>("on") ?: true); HomeTunnel.status(this) }, reply)
+                "forget" -> HomeTunnel.async({ HomeTunnel.forget(this); mapOf("ok" to true) }, reply)
+                "openVpnSettings" -> { try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { }; result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
         SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
         CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
         InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
@@ -135,6 +158,21 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
+    }
+
+    private fun enableTunnel(result: MethodChannel.Result) =
+        HomeTunnel.async({ HomeTunnel.setEnabled(this, true); HomeTunnel.evaluate(this); HomeTunnel.status(this) + mapOf("ok" to true) }, { result.success(it) })
+
+    @Deprecated("FlutterFragmentActivity still delivers results here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == HomeTunnel.VPN_REQUEST) {
+            val r = pendingVpn; pendingVpn = null
+            if (r == null) return
+            if (resultCode == RESULT_OK) enableTunnel(r) else r.success(mapOf("ok" to false, "error" to "consent"))
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onDestroy() { try { InstallGuard.unregister(this); VoicemailPlayer.stop() } catch (_: Throwable) { }; super.onDestroy() }

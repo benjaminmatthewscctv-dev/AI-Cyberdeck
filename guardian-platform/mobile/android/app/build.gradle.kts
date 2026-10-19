@@ -37,6 +37,8 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // R8 keep rules: WorkManager's database class is created by reflection, the WireGuard library binds JNI by name (see proguard-rules.pro)
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
@@ -55,4 +57,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")   // CallerBridge / ScreeningService
     implementation("androidx.core:core-ktx:1.13.1")                              // FileProvider for self-update
     implementation("androidx.work:work-runtime-ktx:2.10.0")                      // Guardian 2: PurchaseWatch, the 15-minute pending-purchase check
+    // Part 6: Home protection when away — the official WireGuard tunnel library (GoBackend / wireguard-go, Apache-2.0).
+    // R8 keep rules for it are in proguard-rules.pro (its native code binds to GoBackend by name).
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
 }

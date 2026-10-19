@@ -77,7 +77,14 @@ object PhoneAlerts {
     /** GET [path] from the person's node(s). Null when the phone is not linked or nothing answered. */
     fun get(ctx: Context, path: String): JSONObject? = send(ctx, "GET", path, null)
 
-    private fun send(ctx: Context, method: String, path: String, body: JSONObject?): JSONObject? {
+    private fun send(ctx: Context, method: String, path: String, body: JSONObject?): JSONObject? =
+        request(ctx, method, path, body)?.takeIf { it.code == 200 }?.json
+
+    /** A node's answer: the HTTP status and its JSON body (an error body too, so its `detail` can be shown). */
+    class Reply(val code: Int, val json: JSONObject)
+
+    /** Like [post]/[get] but keeps the status and the error body. Null when the phone is not linked or nothing answered. */
+    fun request(ctx: Context, method: String, path: String, body: JSONObject?): Reply? {
         val (token, servers) = link(ctx) ?: return null
         for (base in servers) {
             val c = try { URL("$base$path").openConnection() as HttpURLConnection } catch (_: Exception) { continue }
@@ -87,9 +94,10 @@ object PhoneAlerts {
                 if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
                 val code = c.responseCode
                 if (code in 502..504) continue                      // the proxy is up but the node is not: try the other one
-                if (code != 200) return null
-                val text = c.inputStream.bufferedReader().readText()
-                return if (text.trim().startsWith("{")) JSONObject(text) else JSONObject().put("value", text)
+                val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
+                if (code == 200 && text.isNotBlank() && !text.trim().startsWith("{")) return Reply(code, JSONObject().put("value", text))
+                val json = try { if (text.trim().startsWith("{")) JSONObject(text) else JSONObject() } catch (_: Exception) { if (code == 200) continue else JSONObject() }
+                return Reply(code, json)
             } catch (_: Exception) { continue } finally { c.disconnect() }
         }
         return null

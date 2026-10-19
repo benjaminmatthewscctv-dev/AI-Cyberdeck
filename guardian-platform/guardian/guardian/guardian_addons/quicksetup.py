@@ -17,7 +17,7 @@ Routes
 
 Security rules
   * Settings are write-only. Neither route ever returns a value: `set` is a yes/no and `hint` is the host name for URL
-    keys only ("" for everything else). Only ALLOWED keys can be written; their values are validated first.
+    keys and the home tunnel address (TUNNEL_ENDPOINT, itself a host name) only ("" for everything else). Only ALLOWED keys can be written; their values are validated first.
   * server.env is rewritten atomically (a temp file in the same folder, then os.replace) with comments, blank lines,
     order, line endings and a UTF-8 byte-order mark kept as they were, after a timestamped copy server.env.bak-<ts>
     (the newest five are kept). launch.py loads the file with os.environ.setdefault, so the FIRST active line for a
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS agent_hooks (
 );
 """
 
-# key -> (group, label, help, kind). kind: url | urls | secret | text | partner | choice
+# key -> (group, label, help, kind). kind: url | urls | secret | text | partner | choice | host (a host name or public IP)
 SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "NTFY_URL": ("Alerts", "Alert address (ntfy)",
                  "The ntfy topic address your phone subscribes to, for example https://ntfy.sh/your-topic.", "url"),
@@ -100,6 +100,10 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
                   "The address of your UniFi console, for example https://192.168.1.1.", "url"),
     "UNIFI_API_KEY": ("Home network", "UniFi API key", "Made in the UniFi console under Control Plane, then API.", "secret"),
     "UNIFI_SITE": ("Home network", "UniFi site name", "Usually \"default\".", "text"),
+    "TUNNEL_ENDPOINT": ("Home network", "Home address for phones away from home",
+                        "Your home's internet name from the router's dynamic DNS (UniFi: Settings, Internet, WAN, "
+                        "Dynamic DNS), for example home.example.ui.com, or your home's public internet address. "
+                        "Phones use it to reach home through the tunnel.", "host"),
     "GMAIL_CLIENT_ID": ("Mail", "Gmail client ID", "From the Google Cloud console, OAuth client for a web application.", "secret"),
     "GMAIL_CLIENT_SECRET": ("Mail", "Gmail client secret", "Shown next to the Gmail client ID.", "secret"),
     "MS_CLIENT_ID": ("Mail", "Outlook client ID", "From the Microsoft Entra admin center, App registrations.", "secret"),
@@ -284,6 +288,9 @@ def validate(key: str, value: str) -> str:
         value = value.lower()
         if value not in CHOICES[key]:
             raise ValueError("Choose " + " or ".join(CHOICES[key]) + ".")
+    elif kind == "host":
+        from ..guardian_features.tunnel import validate_endpoint
+        value = validate_endpoint(value)            # ValueError carries the plain reason
     elif key == "UNIFI_SITE":
         if not _SITE.match(value):
             raise ValueError("A site name uses only letters, numbers, dashes and underscores.")
@@ -298,6 +305,8 @@ def hint_of(key: str, value: str) -> str:
     if not value:
         return ""
     kind = SETTINGS[key][3]
+    if kind == "host":                              # a home address is a host name already, never a secret
+        return value
     if kind == "url":
         try:
             return urlsplit(value).hostname or ""
@@ -747,6 +756,14 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             parts.append(f"Newest build a phone has reported: {reported}.")
         items.append({"id": "phones", "title": "Phones", "ok": bool(fresh) if phones else False, "detail": " ".join(parts),
                       "action": {"kind": "open", "href": "/admin#circle", "label": "Open Circle"}})
+
+        # ---- home protection when away (Part 6: Guardian's own WireGuard tunnel)
+        tunnel = getattr(app.state, "tunnel", None)
+        if tunnel is not None:
+            items.append(await tunnel.quick_item())
+        else:
+            items.append({"id": "tunnel", "title": "Home protection when away", "ok": None,
+                          "detail": "The home tunnel is not part of this server."})
 
         # ---- AI node
         features = getattr(app.state, "features", None)

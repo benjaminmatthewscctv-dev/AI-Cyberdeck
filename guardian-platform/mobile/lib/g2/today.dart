@@ -10,6 +10,7 @@ import '../messages.dart';
 import '../theme.dart';
 import '../updater.dart';
 import 'decision.dart';
+import 'home_tunnel.dart';
 import 'levels.dart';
 import 'models.dart';
 import 'money_model.dart';
@@ -51,6 +52,7 @@ class TodayTab extends StatelessWidget {
     final left = <Widget>[
       _Briefing(api: api, money: money, onAsk: () => open('ask'), onSetup: () => open('settings')),
       if (api.linked) CertificateChip(api: api, stamp: circle.updated, onOpenTab: (tab) => open(tab)),
+      HomeTunnelChip(stamp: circle.updated, onOpen: () => open('protect.tunnel')),
       if (update != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: cs.primaryContainer, onTap: onUpdate, child: Row(children: [
         Icon(Icons.system_update, color: cs.onPrimaryContainer), const SizedBox(width: Gap.m),
         Expanded(child: Text('Update available: ${update!.label}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer))),

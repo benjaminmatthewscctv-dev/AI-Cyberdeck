@@ -63,7 +63,9 @@ WEB = Path(__file__).parent / "web"
 AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "devices", "downloads", "reach",
                 "moneywatch", "bankhook", "mailbox", "people",
                 # Guardian 2: approvals before purchases happen (agents first so their limits exist when purchases mounts)
-                "agents", "advisor", "budget", "purchases", "cards", "assurance")
+                "agents", "advisor", "budget", "purchases", "cards",
+                # Part 6: Guardian's own home WireGuard tunnel for phones away from home
+                "tunnel", "assurance")
 
 
 async def _call(fn, *a, **k):

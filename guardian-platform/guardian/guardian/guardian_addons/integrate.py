@@ -177,7 +177,9 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
                   "watch": getattr(app.state, "watch", None),
                   "circle_ask": (lambda h, kind, summary, score: _circle.ask_by_hash(h, kind, summary, score)) if _circle else None,
                   "caregiver_log": (lambda h, action, target=None: _circle.log_caregiver(h, action, target)) if _circle else None,
-                  "categories": getattr(app.state, "categories", None), "settings": s}
+                  "categories": getattr(app.state, "categories", None), "settings": s,
+                  # Part 6 home tunnel: each phone becomes a named device in the core devices table (DNS attribution)
+                  "guardian_db": ctx.db, "registry": ctx.registry}
     features = mount_features(
         app, require_auth=require_auth, device_auth=device_auth,
         check_site=check_site, lookup_caller=_callers.lookup, notify=features_notify,
