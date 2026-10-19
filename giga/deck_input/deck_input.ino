@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.34"
+#define FW_VERSION   "0.35"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -943,7 +943,11 @@ void loop() {
   gpsPoll();
   hmmdPoll();
   if (voice != V_IDLE) audioPump(false);
-  if (hmNew && voice == V_IDLE && millis() - lastHmTx >= 250) {      // HMMD presence/distance/energy to the Pi as it refreshes (~4 Hz)
+  static uint32_t lastHmDraw = 0, hmDrawnFrames = 0;                  // 0.35: the HMMD tab redraws itself on new frames (~5 Hz), not only on a tab switch
+  if (page == PG_HMMD && !tDown && hmFrames != hmDrawnFrames && millis() - lastHmDraw >= 200) {
+    lastHmDraw = millis(); hmDrawnFrames = hmFrames; tft.startBuffering(); drawHmmd(); tft.endBuffering();
+  }
+  if (hmNew && voice == V_IDLE && millis() - lastHmTx >= 100) {      // HMMD presence/distance/energy to the Pi on every frame (~10 Hz; the Pi keeps the history)
     hmNew = false; lastHmTx = millis();
     char b[160]; int o = snprintf(b, sizeof b, "D,hmmd,%d,%u", (int)hmPresent, hmDist);
     for (int i = 0; i < 16; i++) o += snprintf(b + o, sizeof b - o, ",%u", hmGate[i]);

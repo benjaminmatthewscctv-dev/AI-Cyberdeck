@@ -97,6 +97,7 @@
   <div class="tab" data-tab="mapset">MAP SET</div>
   <div class="tab" data-tab="cam">CAM</div>
   <div class="tab" data-tab="sniff">SNIFF</div>
+  <div class="tab" data-tab="hmmd">HMMD</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -158,6 +159,25 @@
     <div class="btn" data-sn="pinid">PIN ID</div><div class="btn" data-sn="pins">QUICK LOOK</div><div class="btn" id="snstream">STREAM</div>
     <div class="btn" id="snbaud">BAUD</div><div class="btn" data-sn="clear">CLEAR</div>
   </div>
+</div>
+<div class="page" id="hmmd">
+  <div class="head"><h1>HMMD</h1><span id="hmst" style="margin-left:14px;font-size:clamp(11px,2.2vw,16px);font-weight:700"></span><span id="hmrate" style="margin-left:auto;font-size:clamp(9px,1.6vw,12px);color:var(--dim)"></span></div>
+  <div style="flex:1;display:grid;grid-template-columns:28% 1fr;grid-template-rows:1fr 34%;gap:clamp(3px,1vw,8px);min-height:0">
+    <div class="card" style="grid-row:1 / span 2;display:flex;flex-direction:column;align-items:center;justify-content:center">
+      <div class="lab" style="align-self:flex-start">Presence</div>
+      <div id="hmbig" style="font-size:clamp(20px,6vw,52px);font-weight:800;margin:auto 0 0">--</div>
+      <div id="hmdist" style="font-size:clamp(14px,3.6vw,30px);font-weight:600;font-variant-numeric:tabular-nums">-- cm</div>
+      <div id="hmgate" style="font-size:clamp(9px,1.6vw,12px);color:var(--dim);margin-bottom:auto">gate --</div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;min-height:0"><div class="lab">Range-gate energy (log)  -  gate 0 near  ->  gate 15 far, 70 cm each</div><canvas id="hmbars" style="flex:1;width:100%;min-height:0"></canvas></div>
+    <div class="card" style="display:flex;flex-direction:column;min-height:0"><div class="lab">Last 90 s  -  distance (line), presence (shade)</div><canvas id="hmhist" style="flex:1;width:100%;min-height:0"></canvas></div>
+  </div>
+  <div class="btns" style="height:clamp(28px,10vh,50px)">
+    <div class="btn" data-hm="report">REPORT</div><div class="btn" data-hm="normal">NORMAL</div><div class="btn" data-hm="debug">DEBUG</div>
+    <div class="btn" data-hm="read_fw">READ FW</div><div class="btn" data-hm="read_params">PARAMS</div>
+  </div>
+  <div style="display:flex;gap:6px;padding-top:6px;align-items:center"><input id="hmhex" placeholder="raw command: FDFCFBFA ... 04030201" style="flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="hmsend" style="flex:0 0 80px;height:clamp(26px,8vh,36px)">SEND</div></div>
+  <div id="hmack" style="font:clamp(9px,1.5vw,12px) ui-monospace,Consolas,monospace;color:var(--dim);padding-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">ack: --</div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -415,6 +435,50 @@ $('snstream').onclick = () => snCmd(sn.stream ? 'off' : 'on');
 $('snbaud').onclick = () => { const i = SN_BAUDS.indexOf(sn.baud || 115200); snCmd('baud=' + SN_BAUDS[(i + 1) % SN_BAUDS.length]); };
 document.querySelector('.tab[data-tab="sniff"]').addEventListener('click', () => { setTimeout(async () => { await pollSniff(); if (!sn.stream && Date.now() > snBusyUntil) snCmd('on', true); }, 50); });
 setInterval(pollSniff, 1000);
+// ---- HMMD: the mmWave sensor on cyberbuff's Serial2, streamed to this Pi (/hmmd; the Pi keeps the 90 s history)
+let hm = {}, hmHist = [], hmHistAt = 0;
+function fitCanvas(c) { const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1; if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); } return [c.getContext('2d'), c.width, c.height, d]; }
+function cssv(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function drawHmBars(e) {
+  const [g, w, h] = fitCanvas($('hmbars')); g.clearRect(0, 0, w, h); if (!e || !e.length) return;
+  const bw = w / e.length, top = Math.log10(65536);
+  e.forEach((v, i) => { const f = Math.log10(1 + v) / top, bh = Math.max(1, f * (h - 4));
+    g.fillStyle = cssv('--key'); g.fillRect(i * bw + 1, 0, bw - 2, h);
+    g.fillStyle = f > 0.8 ? cssv('--bad') : f > 0.6 ? cssv('--warn') : cssv('--acc'); g.fillRect(i * bw + 1, h - bh, bw - 2, bh); });
+}
+function drawHmHist() {
+  const [g, w, h] = fitCanvas($('hmhist')); g.clearRect(0, 0, w, h); if (!hmHist.length) return;
+  const now = Date.now() / 1000, span = 90, maxd = Math.max(200, ...hmHist.map(x => x[2]));
+  g.fillStyle = 'rgba(70,210,110,.18)';
+  hmHist.forEach((x, i) => { if (x[1]) { const nx = i + 1 < hmHist.length ? hmHist[i + 1][0] : now; g.fillRect(w * (1 - (now - x[0]) / span), 0, Math.max(1, w * (nx - x[0]) / span), h); } });
+  g.strokeStyle = cssv('--acc'); g.lineWidth = 2 * (window.devicePixelRatio || 1); g.beginPath();
+  hmHist.forEach((x, i) => { const px = w * (1 - (now - x[0]) / span), py = h - 4 - (x[2] / maxd) * (h - 8); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
+  g.fillStyle = cssv('--dim'); g.font = (11 * (window.devicePixelRatio || 1)) + 'px system-ui'; g.fillText(Math.round(maxd) + ' cm', 4, 12 * (window.devicePixelRatio || 1));
+}
+async function pollHmmd() {
+  if (!$('hmmd').classList.contains('on')) return;
+  const wantHist = Date.now() - hmHistAt > 1000;
+  try { hm = await (await fetch('/hmmd' + (wantHist ? '?history' : ''), {cache: 'no-store'})).json(); } catch (e) { $('hmst').textContent = 'deck app?'; return; }
+  if (wantHist && hm.history) { hmHist = hm.history; hmHistAt = Date.now(); drawHmHist(); }
+  const age = hm.t ? Date.now() / 1000 - hm.t : null, fresh = age != null && age < 3;
+  $('hmst').textContent = !hm.t ? 'no data yet' : !fresh ? 'stale ' + Math.round(age) + ' s' : hm.present ? 'PRESENT' : 'clear';
+  $('hmst').style.color = !fresh ? 'var(--bad)' : hm.present ? 'var(--ok)' : 'var(--dim)';
+  $('hmbig').textContent = !fresh ? '--' : hm.present ? 'PRESENT' : 'CLEAR'; $('hmbig').style.color = !fresh ? 'var(--dim)' : hm.present ? 'var(--ok)' : 'var(--text)';
+  $('hmdist').textContent = hm.dist_cm != null ? hm.dist_cm + ' cm' : '-- cm';
+  $('hmgate').textContent = hm.dist_cm != null ? 'gate ' + Math.min(15, Math.floor(hm.dist_cm / 70)) + '  (' + (hm.dist_cm / 30.48).toFixed(1) + ' ft)' : 'gate --';
+  $('hmrate').textContent = fresh ? (hm.fps || 0).toFixed(1) + ' frames/s from cyberbuff' : '';
+  drawHmBars(hm.energy);
+  if (hm.ack) $('hmack').textContent = 'ack ' + Math.round(Date.now() / 1000 - hm.ack_t) + ' s ago: ' + hm.ack; else if (hm.raw) $('hmack').textContent = 'raw from sensor: ' + hm.raw;
+}
+async function hmCmd(body) {
+  try { const r = await (await fetch('/hmmd', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json(); toast(r.ok ? 'sent to the sensor' : (r.error || 'failed')); }
+  catch (e) { toast('deck app?'); }
+}
+document.querySelectorAll('#hmmd .btn[data-hm]').forEach(b => b.onclick = () => hmCmd({cmd: b.dataset.hm}));
+$('hmsend').onclick = () => { const x = $('hmhex').value.replace(/[^0-9a-fA-F]/g, ''); if (x.length >= 24) { hmCmd({hex: x}); $('hmhex').value = ''; } else toast('a full frame: FDFCFBFA ... 04030201'); };
+$('hmhex').addEventListener('keydown', e => { if (e.key === 'Enter') $('hmsend').onclick(); });
+document.querySelector('.tab[data-tab="hmmd"]').addEventListener('click', () => { hmHistAt = 0; setTimeout(pollHmmd, 30); });
+setInterval(pollHmmd, 200);
 </script>
 </body>
 </html>

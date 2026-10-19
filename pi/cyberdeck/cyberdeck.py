@@ -18,7 +18,7 @@ The window (chromium, :8130) and the GIGA render the same state: `stats.pages` a
 stats.py / radar.py that deckd uses. Actions are the same verbs everywhere (RADAR buttons, VOL, macro buttons).
 Run:  python3 cyberdeck.py        config: cyberdeck.yaml beside it (local overrides in ~/.config/cyberdeck/config.yaml)
 """
-import base64, glob, json, os, queue, re, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error, wave
+import base64, collections, glob, json, os, queue, re, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error, wave
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import yaml
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -101,8 +101,28 @@ class Giga(threading.Thread):
         pat = str(self.cfg.get("giga", {}).get("port") or "/dev/serial/by-id/usb-Arduino_Giga_*-if01")
         hits = sorted(glob.glob(pat)); return os.path.realpath(hits[0]) if hits else ""
 
+    def _gps_log(self, g):
+        """the Road Scout GPS log the radar analysis reads (~/gps_log/roadscout_YYYYMMDD.csv, one row every 15 s) - written here
+        now that this app is the only reader of the GIGA port (the old roadscout_logger.py read the same port and stole its bytes)"""
+        now = time.time()
+        if now - getattr(self, "_gps_log_t", 0) < 15: return
+        self._gps_log_t = now
+        try:
+            d = os.path.expanduser("~/gps_log"); os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, time.strftime("roadscout_%Y%m%d.csv", time.gmtime(now))); new = not os.path.exists(path)
+            with open(path, "a") as fh:
+                if new: fh.write("utc,fix_quality,sats_used,hdop,lat,lon,alt_m,speed_kn,course,date\n")
+                ok = g.get("fix", 0) > 0
+                fh.write("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), g.get("fix", 0), g.get("sats", 0), g.get("hdop", ""),
+                         "%.6f" % g["lat"] if ok else "", "%.6f" % g["lon"] if ok else "", g.get("alt", "") if ok else "", g.get("knots", "") if ok else "",
+                         g.get("course", "") if ok else "", g.get("date", "")))
+        except OSError: pass
+
     def handle(self, line):
         kind, _, rest = line.partition(",")
+        rx = self.__dict__.setdefault("_rx", {"t0": time.time()})            # what arrives from the GIGA, by line type (D lines by subtype)
+        k = kind + ("," + rest.split(",", 1)[0] if kind == "D" else "")
+        rx[k] = rx.get(k, 0) + 1
         try:
             if kind == "A":
                 if self._rec_mode: self._rec += base64.b64decode(rest)
@@ -121,6 +141,7 @@ class Giga(threading.Thread):
                         g["t"] = now; g["rx"] = now; g["fixes_per_s"] = round(len(self._glines) / 2.0, 1)
                         self.state.update("gps_giga", g)
                     if self.state.get("gps.source") != "uno-q": self.state.update("gps", g)
+                    self._gps_log(g)
             elif kind == "V":
                 f = rest.split(",")
                 if f[0] == "START": self._rec_mode = f[1] if len(f) > 1 else "ASK"; self._rate = int(f[2]) if len(f) > 2 else 16000; self._rec = bytearray(); self.state.set("voice.status", "listening")
@@ -144,14 +165,22 @@ class Giga(threading.Thread):
                     return
                 if rest.startswith("hmmd,"):                                   # D,hmmd,<present>,<dist_cm>,<e0..e15>  (HMMD mmWave on GIGA Serial2)
                     f = rest.split(",")
-                    if len(f) >= 19: self.state.update("hmmd", {"present": f[1] == "1", "dist_cm": int(f[2]), "energy": [int(x) for x in f[3:19]], "t": time.time()})
+                    if len(f) >= 19:
+                        now = time.time(); present, dist, energy = f[1] == "1", int(f[2]), [int(x) for x in f[3:19]]
+                        hist = self.__dict__.setdefault("hm_hist", collections.deque(maxlen=900))   # the last ~90 s of frames: the Pi keeps the history, not the GIGA
+                        hist.append((round(now, 2), present, dist, energy))
+                        fps = sum(1 for x in hist if now - x[0] <= 2.0) / 2.0
+                        self.state.update("hmmd", {"present": present, "dist_cm": dist, "energy": energy, "t": now, "fps": fps})
                     return
                 if rest.startswith("hmmdack,"): self.state.update("hmmd", {"ack": rest.split(",", 1)[1], "ack_t": time.time()}); return   # the sensor's reply to a config write
                 if rest.startswith("hmraw,"): self.state.update("hmmd", {"raw": rest.split(",", 1)[1], "raw_t": time.time()}); return      # raw bytes until a report frame parses
                 f = rest.split(",", 5)
                 if len(f) >= 6 and f[0] == "gps": self.state.update("giga_gps", {"locked": f[1] == "1", "port": f[2], "baud": int(f[3]), "sentences": int(f[4]), "raw_bytes": int(f[5])})
             elif kind == "H": self.state.set("links.giga_version", rest); self.labels_sent = False; self.stats_sent = False
-        except (ValueError, IndexError) as e: self.state.set("links.giga_note", "bad line: %s" % str(e)[:60])
+        except (ValueError, IndexError) as e:
+            self.state.set("links.giga_note", "bad line: %s" % str(e)[:60]); rx["bad"] = rx.get("bad", 0) + 1
+            self.state.set("giga_rx_bad_line", {"line": line[:140], "t": time.time()})
+        self.state.set("giga_rx", dict(rx))
 
     def run(self):
         buf = b""; last_ping = 0.0
@@ -513,7 +542,8 @@ class Deck:
                 "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {},
                 "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")},
                 "receivers": {"hub": {k: (s.get("gps") or {}).get(k) for k in ("fix", "sats", "fixes_per_s", "baud", "rate_set")}, "giga": {k: (s.get("gps_giga") or {}).get(k) for k in ("fix", "sats", "visible", "fixes_per_s")},
-                              "giga_port": s.get("giga_gps"), "phone": {k: (s.get("gps_phone") or {}).get(k) for k in ("fix", "acc_m")}}, "t": time.time()}
+                              "giga_port": s.get("giga_gps"), "phone": {k: (s.get("gps_phone") or {}).get(k) for k in ("fix", "acc_m")}},
+                "hmmd": {k: (s.get("hmmd") or {}).get(k) for k in ("present", "dist_cm", "t", "fps")}, "giga_rx": s.get("giga_rx"), "t": time.time()}
 
     @staticmethod
     def deck_net():
@@ -547,7 +577,10 @@ class Deck:
                     try: body = open("/dev/shm/pi-camera/latest.jpg", "rb").read()
                     except OSError: return self._json(503, {"error": "camera in reserve", "hint": "POST /programs/camera/start"})
                     self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
-                if self.path.startswith("/hmmd"): return self._json(200, {"ok": True, **(deck.state.get("hmmd") or {})})   # HMMD mmWave sensor (GIGA Serial2)
+                if self.path.startswith("/hmmd"):                              # HMMD mmWave sensor (GIGA Serial2); ?history -> the last ~90 s of frames
+                    h = dict(deck.state.get("hmmd") or {})
+                    if "history" in self.path: h["history"] = list(getattr(deck.giga, "hm_hist", []))
+                    return self._json(200, {"ok": True, **h})
                 if self.path.startswith("/screen"): return self._json(200, screen.state())   # the 7" backlight (MAP SET > Screen)
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
