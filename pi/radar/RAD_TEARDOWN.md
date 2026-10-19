@@ -8,6 +8,48 @@ Second goal: if the stock Cobra controller still works, record the exact synthes
 
 Cobra withheld the schematics, block diagram and "ST55 RF / ST55 LNA" schematics from the FCC filing (FCC ID BBORDCAM). The internal photos are public: <https://fccid.io/BBORDCAM/Internal-Photos/Internal-Photos-4249333> (21 pages).
 
+## What the FCC internal photos already show (2026-10-19)
+
+The 21 photos come from the FCC filing for FCC ID BBORDCAM. A copy is kept on the PC in the session scratchpad, not in the repo.
+
+- **Boards:**
+  - **iRAD-CAM_RD (REV.C) 2019.01.08** is the radar board Rad uses.
+  - **iRAD-CAM (REV.C) 2019.01.03** is the main board: an Ambarella A12 dash-cam SoC, WiFi/BLE module, microSD.
+  - **iRAD-CAM_FRONT (REV.B)** holds a QFP-48 MCU, the display and the buttons. That MCU is probably the stock radar controller.
+  - **iRAD-CAM-GPS (REV.B)** is the GPS board already on the GIGA.
+- **The radar board's connector** is a 22-pin FPC, pin 1 at the top. Its labelled pads: +5V, BIAS, 55V_DC, RF, EN, SHIFT, PWM_BIAS, GND, LE, LD, CLK, MOSI.
+- **Pads on the back:** VTUNE, AF_OUT, SDATA, RSSI, LASER.
+- **The Nano drives only:** EN, RF, CLK, MOSI and LE. It reads LD, RSSI, AF, VTUNE and LASER. **SHIFT and PWM_BIAS are not driven, and BIAS is not read.**
+- **ST55-1 cast module (the horn and waveguide block)** has two boards inside:
+  - **ST55 LNA REV.A** is a white PTFE microwave board. On it:
+    - the horn feed and a low-noise transistor stage,
+    - microstrip filters and the mixer,
+    - a **dielectric-resonator oscillator**: the brown puck, with a microwave transistor next to it. The screw with blue locking paint on the casting tunes it.
+    - its own bias circuit: an SO-8 IC plus feed-throughs.
+  - **ST55_RF REV.B** is the IF side: a 2×4 header to the radar board, a regulator, IF parts and feed-throughs.
+- **What that means:**
+  - The first local oscillator is the fixed dielectric-resonator oscillator, probably near 11.5 GHz, the classic detector plan. It is NOT the MAX2870.
+  - The MAX2870 most likely sweeps a second conversion stage across the first IF of about 1 GHz. That fits the October sweep, which found activity only with the MAX2870 set to 1000-1250 MHz.
+  - If PWM_BIAS sets the transistor or oscillator bias, an undriven PWM_BIAS leaves the front end unbiased. The receiver would then hear only very close sources, whatever the tuning. That is exactly what was measured.
+
+## Bench test for PWM_BIAS and SHIFT (Rad firmware `+bias`, already flashed)
+
+The firmware leaves both pins high-impedance, exactly as before, until told otherwise.
+
+**Wiring, power off:**
+- PWM_BIAS pad → Nano D6, through a 1 kΩ resistor.
+- SHIFT pad → Nano D7, through a 1 kΩ resistor.
+- BIAS pad → a meter first. Once you know it is positive, BIAS → Nano A6 through the same 10k/18k divider the other inputs use.
+
+**Steps:**
+1. **Power.** Check that BOTH +5V and 55V_DC read about 5 V while running. If 55V_DC is a separate, switched supply and it is dead, the RF section is unpowered. That would be the whole answer.
+2. **BIAS pad with PWM_BIAS undriven.** Record the voltage.
+3. **Sweep the bias.** Send `bias 0`, `bias 25`, `bias 50`, `bias 75` and `bias 100`, with `bias read` (or the meter) after each. Watch the module's supply current at every step, with a USB meter or bench supply. If the current jumps sharply, go back to `bias off`.
+4. **Ambient check.** At a setting where BIAS changes, compare the RSSI floor on the RAD tab with the earlier floor. A front end coming alive usually raises the noise floor slightly.
+5. **Source test.** Put the HMMD 6 ft away. Run `park 1100`, then `sweep 900 1400 2`, with the HMMD on and then unplugged, at the best bias. In October nothing stood out beyond 3 ft, so any line that appears only with the HMMD on is the K path working.
+6. **SHIFT.** Repeat step 5 with `shift 0` and `shift 1`.
+7. Send `bias off` and `shift off` when done. The settings are never saved, and every boot starts undriven.
+
 ## Before you start
 
 - **ESD:** ground yourself before touching the RF board. The LNA transistors near the horn die from static.
