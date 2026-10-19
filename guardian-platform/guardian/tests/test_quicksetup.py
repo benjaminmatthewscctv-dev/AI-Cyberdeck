@@ -130,7 +130,7 @@ def test_settings_allow_list_refuses_everything_else(env):
     assert env.path.read_bytes() == before
     assert not list(env.path.parent.glob("server.env.bak-*"))
     keys = [s["key"] for s in env.c.get("/api/admin/quick/settings").json()]
-    assert keys == list(qmod.ALLOWED) and len(keys) == 19
+    assert keys == list(qmod.ALLOWED) and len(keys) == 21
 
 
 @pytest.mark.parametrize("key,value", [

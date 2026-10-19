@@ -302,7 +302,7 @@ def test_quick_item_steps(tun):
 
     wg, _ = _fakes(tun.t, ip=None)
     item = _run(tun.t.quick_item())
-    assert item["ok"] is False and item["action"] == {"kind": "settings", "key": "TUNNEL_ENDPOINT", "label": "Add the home address"}
+    assert item["ok"] is False and item["action"] == {"kind": "settings", "key": "DUCKDNS_DOMAIN", "label": "Add a free home name"}
 
     wg, _ = _fakes(tun.t)
     item = _run(tun.t.quick_item())
@@ -382,7 +382,7 @@ def test_real_app_enroll_attribution_quick_setup_and_setting(app_client):
 
     by = {i["id"]: i for i in c.get("/api/admin/quick/status").json()}
     assert by["tunnel"]["title"] == "Home protection when away" and by["tunnel"]["ok"] is False
-    assert by["tunnel"]["action"]["key"] == "TUNNEL_ENDPOINT"
+    assert by["tunnel"]["action"]["key"] == "DUCKDNS_DOMAIN"         # the free home name is the suggested fix
 
     os.environ["TUNNEL_ENDPOINT"] = "home.example.ui.com"       # what the restart would load
     try:

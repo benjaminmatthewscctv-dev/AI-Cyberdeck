@@ -68,6 +68,10 @@ PORT = 51820
 KEEPALIVE = 25
 ALLOWED_IPS = ["0.0.0.0/0", "::/0"]
 IPIFY = "https://api.ipify.org"
+# Free dynamic DNS that Guardian keeps current itself (no router setup): DUCKDNS_DOMAIN (the part before
+# .duckdns.org) and DUCKDNS_TOKEN from duckdns.org. Updated every 5 minutes; the home address becomes <domain>.duckdns.org.
+DUCKDNS_UPDATE = "https://www.duckdns.org/update"
+DUCKDNS_EVERY_S = 300
 IP_CACHE_S = 600
 IP_FAIL_CACHE_S = 60
 NAME_MAX = 60
@@ -189,6 +193,28 @@ async def default_ip_lookup() -> str | None:
     except Exception:  # noqa: BLE001 - no internet is a result
         return None
 
+async def default_ddns_fetch(url: str, params: dict) -> str:
+    """One DuckDNS update call; returns the body ("OK" or "KO")."""
+    import httpx
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(url, params=params)
+        return r.text.strip()
+
+
+def clean_duckdns_domain(value: str) -> str:
+    """The name before .duckdns.org, lower-cased; ValueError with a plain reason when it can't be one."""
+    v = (value or "").strip().lower()
+    for suffix in (".duckdns.org", "duckdns.org"):
+        if v.endswith(suffix):
+            v = v[: -len(suffix)].rstrip(".")
+    if v.startswith(("http://", "https://")):
+        raise ValueError("Enter just the name you picked at duckdns.org, for example smith-home.")
+    import re as _re
+    if not _re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", v):
+        raise ValueError("A DuckDNS name uses only letters, numbers and dashes, for example smith-home.")
+    return v
+
+
 
 # ---------------------------------------------------------------- the tunnel
 class Tunnel:
@@ -208,6 +234,52 @@ class Tunnel:
         self._file_lock = threading.Lock()
         self._lock = asyncio.Lock()
         self.last_apply_error: str | None = None
+        self.ddns_fetch: Callable[[str, dict], Any] = default_ddns_fetch
+        self.ddns_last: dict = {}                 # {"ts", "ok", "error"} of the last DuckDNS update
+        self._ddns_task: asyncio.Task | None = None
+
+
+    # ---- free home name (DuckDNS), kept current by Guardian itself
+    def duckdns_domain(self) -> str | None:
+        raw = (self.env("DUCKDNS_DOMAIN") or "").strip().strip('"')
+        if not raw or not (self.env("DUCKDNS_TOKEN") or "").strip():
+            return None
+        try:
+            return clean_duckdns_domain(raw)
+        except ValueError:
+            return None
+
+    async def ddns_update(self) -> dict:
+        """Tell DuckDNS this home's current internet address (DuckDNS takes it from the request itself)."""
+        domain, token = self.duckdns_domain(), (self.env("DUCKDNS_TOKEN") or "").strip().strip('"')
+        if not domain:
+            return {}
+        try:
+            body = await asyncio.wait_for(self.ddns_fetch(DUCKDNS_UPDATE, {"domains": domain, "token": token, "ip": ""}), 15)
+            ok = body == "OK"
+            self.ddns_last = {"ts": int(self.now()), "ok": ok,
+                              "error": None if ok else "DuckDNS refused the update: check the name and the token."}
+        except Exception as exc:  # noqa: BLE001 - an update failure only delays the next try
+            self.ddns_last = {"ts": int(self.now()), "ok": False, "error": f"DuckDNS could not be reached ({type(exc).__name__})."}
+        if not self.ddns_last.get("ok"):
+            log.warning("DuckDNS update failed: %s", self.ddns_last.get("error"))
+        return self.ddns_last
+
+    def start(self) -> None:
+        async def loop():
+            while True:
+                if self.duckdns_domain():
+                    await self.ddns_update()
+                await asyncio.sleep(DUCKDNS_EVERY_S)
+        try:
+            self._ddns_task = asyncio.get_running_loop().create_task(loop())
+        except RuntimeError:
+            self._ddns_task = None
+
+    async def stop(self) -> None:
+        if self._ddns_task:
+            self._ddns_task.cancel()
+            self._ddns_task = None
 
     # ---- files
     @property
@@ -372,6 +444,9 @@ class Tunnel:
                 return validate_endpoint(raw), "setting"
             except ValueError:
                 log.warning("TUNNEL_ENDPOINT is not a usable home address; falling back to the detected address")
+        duck = self.duckdns_domain()
+        if duck:
+            return f"{duck}.duckdns.org", "duckdns"
         if getattr(self.settings, "offline", False):
             return None, "none"
         now = self.now()
@@ -436,9 +511,8 @@ class Tunnel:
         out["endpoint"], out["source"] = await self.endpoint()
         if not out["endpoint"]:
             out["step"] = "endpoint"
-            out["reason"] = ("Guardian doesn't know your home's internet address yet. Add the home address "
-                             "(your router's dynamic-DNS name) in Quick setup, under Settings and keys.")
-            out["action"] = {"kind": "settings", "key": "TUNNEL_ENDPOINT", "label": "Add the home address"}
+            out["reason"] = ("Guardian doesn't know your home address on the internet yet. The easiest fix: make a free name at duckdns.org and enter it and its token in Quick setup, under Settings and keys (DuckDNS); Guardian keeps it up to date.")
+            out["action"] = {"kind": "settings", "key": "DUCKDNS_DOMAIN", "label": "Add a free home name"}
             return out
         return out
 

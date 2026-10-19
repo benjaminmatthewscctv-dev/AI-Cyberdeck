@@ -104,6 +104,10 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
                         "Your home's internet name from the router's dynamic DNS (UniFi: Settings, Internet, WAN, "
                         "Dynamic DNS), for example home.example.ui.com, or your home's public internet address. "
                         "Phones use it to reach home through the tunnel.", "host"),
+    "DUCKDNS_DOMAIN": ("Home network", "Free home name (DuckDNS)",
+                       "The name you picked at duckdns.org, for example smith-home (Guardian adds .duckdns.org). Guardian keeps it pointed at your home, so phones can find home through the tunnel. Needs the DuckDNS token too.",
+                       "duckdns"),
+    "DUCKDNS_TOKEN": ("Home network", "DuckDNS token", "Shown at the top of duckdns.org after you sign in.", "secret"),
     "GMAIL_CLIENT_ID": ("Mail", "Gmail client ID", "From the Google Cloud console, OAuth client for a web application.", "secret"),
     "GMAIL_CLIENT_SECRET": ("Mail", "Gmail client secret", "Shown next to the Gmail client ID.", "secret"),
     "MS_CLIENT_ID": ("Mail", "Outlook client ID", "From the Microsoft Entra admin center, App registrations.", "secret"),
@@ -291,6 +295,9 @@ def validate(key: str, value: str) -> str:
     elif kind == "host":
         from ..guardian_features.tunnel import validate_endpoint
         value = validate_endpoint(value)            # ValueError carries the plain reason
+    elif kind == "duckdns":
+        from ..guardian_features.tunnel import clean_duckdns_domain
+        value = clean_duckdns_domain(value)
     elif key == "UNIFI_SITE":
         if not _SITE.match(value):
             raise ValueError("A site name uses only letters, numbers, dashes and underscores.")
@@ -307,6 +314,8 @@ def hint_of(key: str, value: str) -> str:
     kind = SETTINGS[key][3]
     if kind == "host":                              # a home address is a host name already, never a secret
         return value
+    if kind == "duckdns":
+        return value + ".duckdns.org"
     if kind == "url":
         try:
             return urlsplit(value).hostname or ""
