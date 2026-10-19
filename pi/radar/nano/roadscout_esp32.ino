@@ -229,19 +229,22 @@ static void laserFast(int ms, bool raw, const char* why){
   uint32_t t1=micros(); if(n<64){ emitLine("{\"event\":\"laser_fast\",\"err\":\"too few samples\"}"); return; }
   float dt=(float)(t1-t0)/n;
   uint32_t maxGap=0; int nBlk=(n+31)>>5; for(int b=1;b<nBlk;b++){ uint32_t g=fastBlk[b]-fastBlk[b-1]; if(g>maxGap) maxGap=g; }
-  // robust baseline (median) and noise (MAD) from a subsample; a flash is a dip below the baseline
+  // robust baseline (median) and noise (MAD) from a subsample; a flash is a swing away from it (see polarity below)
   static uint16_t tmp[2000]; int step=max(1,n/2000), m=0; for(int i=0;i<n && m<2000;i+=step) tmp[m++]=fastBuf[i];
   qsort(tmp,m,sizeof(uint16_t),cmpU16); int med=tmp[m/2];
   for(int i=0;i<m;i++) tmp[i]=(uint16_t)abs((int)tmp[i]-med); qsort(tmp,m,sizeof(uint16_t),cmpU16); float mad=tmp[m/2]*1.4826f;
   int thr=max((int)(6*mad),24);                                       // at least ~30 mV below the baseline
   auto tAt=[&](int i)->uint32_t{ int b=i>>5; uint32_t tb=fastBlk[b], tn=(b+1<nBlk)?fastBlk[b+1]:t1; return tb+(uint32_t)((uint64_t)(tn-tb)*(i&31)/32)-t0; };
   // a flash = lit samples; lit samples less than ~60 us apart are ONE flash (noise on a wide dip used to split it in two)
-  static uint32_t pt[400]; static uint32_t pw[400]; int np=0, npAll=0, start=-1, lastOn=-1, minRaw=4095, lit=0;
+  // polarity: the line rests low and jumps UP when lit in some light (0.1 V daylight rest, 3 V flashes), and rests high and DIPS
+  // in others (3.5 V indoors) - follow whichever side of the baseline swings further
+  int minRaw=4095, maxRaw=0; for(int i=0;i<n;i++){ if(fastBuf[i]<minRaw) minRaw=fastBuf[i]; if(fastBuf[i]>maxRaw) maxRaw=fastBuf[i]; }
+  bool up = (maxRaw-med) > (med-minRaw);
+  static uint32_t pt[400]; static uint32_t pw[400]; int np=0, npAll=0, start=-1, lastOn=-1, lit=0;
   int gapS=max(2,(int)(60.0f/dt));
   auto closeRun=[&](){ npAll++; if(np<400){ pt[np]=tAt(start); pw[np]=(uint32_t)((lastOn-start+1)*dt); np++; } };
   for(int i=0;i<n;i++){
-    if(fastBuf[i]<minRaw) minRaw=fastBuf[i];
-    if((int)fastBuf[i] < med-thr){ lit++;
+    if(up ? (int)fastBuf[i] > med+thr : (int)fastBuf[i] < med-thr){ lit++;
       if(start>=0 && i-lastOn<=gapS){ lastOn=i; continue; }
       if(start>=0) closeRun(); start=i; lastOn=i; }
   }
@@ -268,7 +271,7 @@ static void laserFast(int ms, bool raw, const char* why){
       (cv<0.15f && prf>=40 && prf<=5000) ? "steady pulse train (gun-like)" : "irregular pulses (unclear)";
   String js="{\"event\":\"laser_fast\",\"why\":\""+String(why)+"\",\"n\":"+String(n)+",\"ms\":"+String((t1-t0)/1000.0f,1)+",\"rate_khz\":"+String(1000.0f/dt,1)+
     ",\"us_per_sample\":"+String(dt,2)+",\"max_gap_us\":"+String(maxGap)+",\"adc\":\""+String(fastCh>=0?"adc1_get_raw":"analogRead")+"\""+
-    ",\"base_v\":"+String(rawV(med,DIV),3)+",\"noise_mv\":"+String(rawV((int)(mad+0.5f),DIV)*1000,1)+",\"thr_mv\":"+String(rawV(thr,DIV)*1000,1)+",\"min_v\":"+String(rawV(minRaw,DIV),3)+
+    ",\"base_v\":"+String(rawV(med,DIV),3)+",\"noise_mv\":"+String(rawV((int)(mad+0.5f),DIV)*1000,1)+",\"thr_mv\":"+String(rawV(thr,DIV)*1000,1)+",\"min_v\":"+String(rawV(minRaw,DIV),3)+",\"max_v\":"+String(rawV(maxRaw,DIV),3)+",\"pol\":\""+String(up?"up":"down")+"\""+
     ",\"lit_samples\":"+String(lit)+",\"pulses\":"+String(npAll)+",\"prf_hz\":"+String(prf,1)+",\"iv_med_us\":"+String(ivMed,0)+",\"iv_min_us\":"+String(ivMin)+",\"iv_max_us\":"+String(ivMax)+
     ",\"iv_cv\":"+String(cv,3)+",\"bursts\":"+String(bursts)+",\"burst_hz\":"+String(burstHz,2)+",\"per_burst\":"+String(perBurst,1)+",\"width_med_us\":"+String(np?wsrt[np/2]:0)+",\"duty\":"+String(duty,3)+
     ",\"frame_ac\":"+String(laserAc,3)+",\"verdict\":\""+String(verdict)+"\",\"pulse_t_us\":[";
@@ -288,7 +291,7 @@ static void laserFast(int ms, bool raw, const char* why){
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+

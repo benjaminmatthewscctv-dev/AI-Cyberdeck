@@ -59,7 +59,7 @@ def main():
     pats = [p for p in PATTERNS if only in p[0].lower()]
     new_file = not os.path.exists(OUT); os.makedirs(os.path.dirname(OUT), exist_ok=True)
     rows, passed = [], 0
-    print("%-38s %-4s %6s %5s %7s %5s %5s %6s  %s" % ("pattern", "ok", "base", "puls", "prf_hz", "cv", "duty", "w_us", "verdict"))
+    print("%-38s %-4s %6s %6s %-4s %5s %7s %5s %5s %6s  %s" % ("pattern", "ok", "base", "peak", "pol", "puls", "prf_hz", "cv", "duty", "w_us", "verdict"))
     try:
         for name, hz, w, bhz, bon, want in pats:
             for r in range(reps):
@@ -67,7 +67,8 @@ def main():
                 time.sleep(1.0)
                 e = capture() or {}
                 v = e.get("verdict", "no answer from Rad"); ok = want.lower() in v.lower(); passed += ok
-                print("%-38s %-4s %6s %5s %7s %5s %5s %6s  %s" % (name[:38], "PASS" if ok else "FAIL", e.get("base_v", "-"), e.get("pulses", "-"),
+                print("%-38s %-4s %6s %6s %-4s %5s %7s %5s %5s %6s  %s" % (name[:38], "PASS" if ok else "FAIL", e.get("base_v", "-"),
+                      e.get("max_v" if e.get("pol") == "up" else "min_v", "-"), e.get("pol", "-"), e.get("pulses", "-"),
                       e.get("prf_hz", "-"), e.get("iv_cv", "-"), e.get("duty", "-"), e.get("width_med_us", "-"), v), flush=True)
                 rows.append([time.strftime("%Y-%m-%dT%H:%M:%S"), name, hz, w, bhz, bon, want, ok, e.get("base_v"), e.get("noise_mv"),
                              e.get("pulses"), e.get("prf_hz"), e.get("iv_cv"), e.get("duty"), e.get("width_med_us"), e.get("bursts"), e.get("burst_hz"), v])
