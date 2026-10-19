@@ -242,6 +242,19 @@ static void netTask() {
   for (;;) {
     if (millis() - lastGauge > 1000) { lastGauge = millis(); netInfo.gauge = gaugeHost.connect(); }
     if (!netJoin()) { napMs(3000); continue; }
+    // 0.34: slot 0 (TechUP Huntsville) is preferred. netJoin keeps whatever it joined, so on a fallback (DeckNet) look for slot 0
+    // every 2 min and move back when it is in range - DeckNet is only for when there is no other WiFi.
+    static uint32_t lastPrefer = 0;
+    if (WIFI_COUNT > 1 && wifiList[0][0][0] && strcmp(netInfo.ssid, wifiList[0][0]) != 0 && millis() - lastPrefer > 120000) {
+      lastPrefer = millis(); bool seen = false;
+      int n = WiFi.scanNetworks();
+      for (int i = 0; i < n && !seen; i++) { const char *s = WiFi.SSID(i); if (s && !strcmp(s, wifiList[0][0])) seen = true; }
+      if (seen) {
+        snprintf(netInfo.note, sizeof netInfo.note, "%s in range: moving back", wifiList[0][0]);
+        ctrlClient.stop(); dispClient.stop(); netCtrlUp = false; deckKnown = false;
+        WiFi.disconnect(); netInfo.wifi = false; napMs(500); continue;   // the next netJoin tries slot 0 first
+      }
+    }
     if (!deckKnown) netFindDeck();
     bool usbHost = serialHostUp();                                      // the Pi's app on USB-C owns the control link; WiFi keeps only the service link
     if (usbHost && netCtrlUp) { ctrlClient.stop(); netCtrlUp = false; strcpy(netInfo.note, "USB host: control over USB, WiFi for frames/OTA"); }

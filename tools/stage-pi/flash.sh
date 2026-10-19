@@ -36,7 +36,9 @@ case "${1:-all}" in
   mcu)    python3 tools/deckflash.py mcu ;;                                  # the deck hub's MCU sketch, built and uploaded on the UNO Q by deckd
   worker) adb push unoq/worker/worker.py /home/arduino/deckworker/worker.py && adb push unoq/worker/bridge.py /home/arduino/deckworker/bridge.py           && adb shell "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart deckworker" && sleep 4 && adb forward tcp:18090 tcp:8090 >/dev/null && curl -s -m 5 http://127.0.0.1:18090/sensors | head -c 300; echo ;;
   godseye) bash godseye/setup.sh ;;                                        # God's Eye View on this Pi (Node 24 via nvm, upstream pinned, :4173) - the MAP tab
-  *) echo "targets: all deckd giga gauge status mcu | cyberdeck bridge rad analyze godseye worker"; exit 1 ;;
+  wifi)   adb shell "mkdir -p /home/arduino/deck-wifi" && for f in unoq/wifi/*; do adb push "$f" /home/arduino/deck-wifi/ >/dev/null; done           && adb shell "bash /home/arduino/deck-wifi/install.sh"                     # the deck hub's WiFi policy: TechUP Huntsville first, DeckNet last
+          echo "Pi side (root): sudo bash ~/deck-stage/deck-net/install.sh   - TechUP Huntsville priority + roaming, DeckNet only with no WiFi" ;;
+  *) echo "targets: all deckd giga gauge status mcu | cyberdeck bridge rad analyze godseye worker wifi"; exit 1 ;;
 esac
 [ -n "${DECK_HOST:-}" ] || exit 0
 echo; echo "verify: curl -s -H \"X-Deck-Token: \$DECK_TOKEN\" http://$DECK_HOST/state | python3 -c 'import sys,json; s=json.load(sys.stdin); print(s.get(\"links\",{}).get(\"giga_version\"), s.get(\"stats\",{}).get(\"pages\"))'"

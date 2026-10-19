@@ -372,6 +372,12 @@ void loop(){
   while(Serial.available()){ char ch=Serial.read(); if(ch=='\n'||ch=='\r'){ handle(cmd); cmd=""; } else cmd+=ch; }
   if(blePending){ blePending=false; String c=blePendingCmd; blePendingCmd=""; handle(c); }   // commands from the phone app
   if(wifiWant && WiFi.status()!=WL_CONNECTED){ wifiUp=false; if(millis()>wifiRetryAt) wifiConnect(); }   // dropped: try again every 30 s
+  // 2026-10-19: the first network (TechUP Huntsville) is preferred. On the fallback (DeckNet), look for it every 2 min and move back
+  // when it is in range - DeckNet is only for when there is no other WiFi. (The scan pauses the radar loop for ~2 s, only on the fallback.)
+  static uint32_t lastPrefer=0;
+  if(wifiWant && wifiUp && ssid[0] && ssid2[0] && WiFi.SSID()!=String(ssid) && millis()-lastPrefer>120000){ lastPrefer=millis();
+    int n=WiFi.scanNetworks(); bool seen=false; for(int i=0;i<n && !seen;i++) if(WiFi.SSID(i)==String(ssid)) seen=true; WiFi.scanDelete();
+    if(seen){ Serial.printf("{\"event\":\"wifi\",\"prefer\":\"%s\"}\n",ssid); WiFi.disconnect(); wifiUp=false; wifiConnect(); } }
   udpCommands(); heartbeat();
   doFrame(); frameCount++;
 }

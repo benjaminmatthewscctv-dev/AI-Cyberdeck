@@ -9,7 +9,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; AP=DeckNet; IFACE=wlan0
 [ -f "$HERE/psk.local" ] || { echo "psk.local missing beside install.sh (the DeckNet passphrase, 8-63 characters)"; exit 1; }
 PSK="$(tr -d '[:space:]' < "$HERE/psk.local")"
 mkdir -p /etc/deck-net; install -m 600 "$HERE/psk.local" /etc/deck-net/psk
-[ -f /etc/deck-net/config.json ] || echo '{"offline_after": 90, "recheck_every": 600, "scan_seconds": 25}' > /etc/deck-net/config.json
+# the network policy (deck-managed, rewritten on every install): TechUP Huntsville first and preferred, DeckNet only with no WiFi
+cat > /etc/deck-net/config.json <<'EOF'
+{"offline_after": 90, "recheck_every": 120, "recheck_with_clients": 300, "scan_seconds": 25,
+ "prefer": "TechUP Huntsville", "prefer_check_every": 60, "priorities": {"TechUP Huntsville": 100, "myGMC1422": 50}}
+EOF
 if nmcli -t -f NAME con show | grep -qx "$AP"; then nmcli con modify "$AP" wifi-sec.psk "$PSK"; echo "profile $AP updated"
 else
   nmcli con add type wifi ifname "$IFACE" con-name "$AP" autoconnect no ssid "$AP" \

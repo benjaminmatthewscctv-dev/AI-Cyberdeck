@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.31"
+#define FW_VERSION   "0.34"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -71,7 +71,10 @@ DeckHID usbhid;
 // USB first (2026-10-15, the build where everything hangs off the Pi 5 "cyberdeck"): when a host on the USB-C serial port is
 // talking the protocol (its keep-alives arrive), every line goes there and the WiFi control link to deckd is left down; WiFi is
 // the fallback when no USB host has spoken for 10 s. The service link (frames, OTA) stays on WiFi either way.
-static void linkLine(const char *line) { if (serialHostUp() && Serial) Serial.println(line); else if (netCtrlUp) netSend(line); else if (Serial) Serial.println(line); }
+// USB first: the cyberdeck app reads the GIGA over USB serial, so stream there whenever the port is open; fall back to the WiFi
+// link only when USB is unplugged. (Was: once the USB "host active" window lapsed it routed data to WiFi, which the cyberdeck app
+// does not read - so GPS/HMMD stopped reaching the Pi.)
+static void linkLine(const char *line) { if (Serial) Serial.println(line); else if (netCtrlUp) netSend(line); }
 class Input {
   uint8_t held = 0;
   void ev(const char *fmt, int a = 0, int b = 0, int c = 0) { char l[40]; snprintf(l, sizeof l, fmt, a, b, c); netSend(l); }

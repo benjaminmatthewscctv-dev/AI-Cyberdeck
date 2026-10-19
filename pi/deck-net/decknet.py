@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """deck-net - the deck's own WiFi when nothing else is in range (offline mode), on the Pi 5.
 
-Runs as root (NetworkManager needs that to bring a hotspot up). Every 20 s:
-  * ONLINE   wlan0 is on an uplink (home WiFi, the phone hotspot): nothing to do.
+Runs as root (NetworkManager needs that to bring a hotspot up). On start it sets the WiFi priorities (`priorities`: TechUP Huntsville
+100, the rest lower; DeckNet never autoconnects). Every 20 s:
+  * ONLINE   wlan0 is on an uplink. On anything but `prefer` (TechUP Huntsville), every `prefer_check_every` s it scans (without
+    dropping the link) and moves to TechUP Huntsville when it is in range - NetworkManager never roams up by itself.
   * no uplink for `offline_after` seconds -> bring up the "DeckNet" access point (install.sh creates it: 10.42.0.1/24, DHCP, WPA2).
     The GIGA, the UNO Q and the radar Nano all know DeckNet and join it; the Pi relays the deck to the UNO Q over USB.
-  * OFFLINE  every `recheck_every` seconds with nobody connected to DeckNet (or on `deck-net online`), drop the AP for a short
-    scan; if a known uplink is in range, reconnect to it, else bring DeckNet back.
+  * OFFLINE  every `recheck_every` s with nobody on DeckNet (`recheck_with_clients` with someone on it - the scan drops the AP),
+    or on `deck-net online`, drop the AP for a short scan; join the best known uplink in range (TechUP first), else DeckNet back.
 State for the other services: /run/deck-net/mode (online | offline | scanning) and /run/deck-net/status.json.
 Requests from the deck (the phone's Bluetooth hand-off, pi/cyberdeck/btlink.py): a word in /run/deck-net/req/want -
-  "decknet"  bring DeckNet up now and hold it, whatever the uplink state (the phone will join it)
+  "decknet"  bring DeckNet up and hold it - ONLY while there is no WiFi uplink (DeckNet is the last resort; with an uplink the
+             request waits, status.json says decknet_refused, and it is honoured if the uplink is lost)
   "auto"     back to the policy above (drop DeckNet and look for a known uplink right away)
 The req directory is world-writable so the deck's user services can ask without root.
 
@@ -20,7 +23,10 @@ import json, os, subprocess, sys, time
 AP = os.environ.get("DECKNET_AP", "DeckNet")
 IFACE = os.environ.get("DECKNET_IFACE", "wlan0")
 RUN = "/run/deck-net"; CFG = "/etc/deck-net/config.json"
-cfg = {"offline_after": 90, "recheck_every": 600, "scan_seconds": 25, "uplinks": []}
+# 2026-10-19: TechUP Huntsville is THE network - first priority, and the Pi moves back to it whenever it is in range (NetworkManager
+# never roams up by itself). DeckNet is the last resort: only when no WiFi is in range, never in place of a working uplink.
+cfg = {"offline_after": 90, "recheck_every": 120, "recheck_with_clients": 300, "scan_seconds": 25, "uplinks": [],
+       "prefer": "TechUP Huntsville", "prefer_check_every": 60, "priorities": {"TechUP Huntsville": 100, "myGMC1422": 50}}
 try: cfg.update(json.load(open(CFG)))
 except Exception: pass
 
@@ -76,39 +82,69 @@ def ap_up():
     sh("nmcli", "con", "up", AP, timeout=40); write_state("offline", clients=ap_clients())
 
 
+def ssid_of(name):
+    return sh("nmcli", "-t", "-f", "802-11-wireless.ssid", "con", "show", name).split(":", 1)[-1]
+
+
+def enforce_priorities():
+    """the preferred network first, the other known ones after it; DeckNet (the AP) never connects by itself - this service raises it"""
+    have = set(sh("nmcli", "-t", "-f", "NAME", "con", "show").splitlines())
+    for name, pri in (cfg.get("priorities") or {}).items():
+        if name in have and name != AP:
+            sh("nmcli", "con", "modify", name, "connection.autoconnect", "yes", "connection.autoconnect-priority", str(int(pri)))
+    if AP in have: sh("nmcli", "con", "modify", AP, "connection.autoconnect", "no")
+
+
+def prefer_switch():
+    """on another uplink while the preferred network is in range -> move to it (scans without dropping the current link)"""
+    pref = cfg.get("prefer") or ""
+    if not pref: return False
+    seen = set(l.strip() for l in sh("nmcli", "-t", "-f", "SSID", "dev", "wifi", "list", "--rescan", "yes", timeout=30).splitlines() if l.strip())
+    if ssid_of(pref) in seen and "successfully" in sh("nmcli", "con", "up", pref, timeout=45):
+        write_state("online", uplink=pref, switched=True); return True
+    return False
+
+
 def try_uplink(seconds):
-    """drop the AP, scan, join a known uplink if any -> True"""
+    """drop the AP, scan, join a known uplink if any (highest priority first) -> True"""
     write_state("scanning")
     sh("nmcli", "con", "down", AP, timeout=20)
     sh("nmcli", "dev", "wifi", "rescan", timeout=20); time.sleep(min(seconds, 12))
     seen = set(l.strip() for l in sh("nmcli", "-t", "-f", "SSID", "dev", "wifi", "list").splitlines() if l.strip())
     for name in uplinks():
-        ssid = sh("nmcli", "-t", "-f", "802-11-wireless.ssid", "con", "show", name).split(":")[-1]
-        if ssid in seen and "successfully" in sh("nmcli", "con", "up", name, timeout=45):
+        if ssid_of(name) in seen and "successfully" in sh("nmcli", "con", "up", name, timeout=45):
             write_state("online", uplink=name); return True
     return False
 
 
 def main_loop():
     os.makedirs(REQ_DIR, exist_ok=True); os.chmod(REQ_DIR, 0o1777)
-    offline_since = None; last_recheck = time.time(); held = False; last_policy = 0
+    enforce_priorities()
+    offline_since = None; last_recheck = time.time(); held = False; last_policy = 0; last_prefer = 0; refused = False
     while True:
         want = request()
-        if want == "decknet" and not held:                                  # the phone asked: DeckNet up now, and hold it
-            held = True; ap_up(); last_recheck = time.time()
+        if want == "decknet" and not held:                                  # the phone asked for DeckNet:
+            cur = active()[0]
+            if cur and cur != AP:                                           # ...but there is WiFi: DeckNet only when there is none
+                if not refused: refused = True; write_state("online", uplink=cur, decknet_refused=True)
+            else: held = True; refused = False; ap_up(); last_recheck = time.time()   # no WiFi: DeckNet up now, and hold it
         elif want == "auto" and held:                                       # the phone left: look for a known uplink right away
             held = False; clear_request()
             if not try_uplink(float(cfg["scan_seconds"])): ap_up()
             last_recheck = time.time()
         elif held and active()[0] != AP: ap_up()                             # something dropped the AP while held: bring it back
+        if want != "decknet": refused = False
         if time.time() - last_policy >= 20 and not held:                     # the standing policy, every 20 s
             last_policy = time.time()
             name, typ = active()
             if name and name != AP:
-                offline_since = None; write_state("online", uplink=name)
+                offline_since = None; write_state("online", uplink=name, **({"decknet_refused": True} if refused else {}))
+                if name != cfg.get("prefer") and time.time() - last_prefer >= float(cfg["prefer_check_every"]):
+                    last_prefer = time.time(); prefer_switch()               # on a lesser network: back to TechUP Huntsville if in range
             elif name == AP:
                 n = ap_clients(); write_state("offline", clients=n)
-                if n == 0 and time.time() - last_recheck > float(cfg["recheck_every"]):
+                every = float(cfg["recheck_every"] if n == 0 else cfg["recheck_with_clients"])   # clients on DeckNet: look less often (the scan drops the AP)
+                if time.time() - last_recheck > every:
                     last_recheck = time.time()
                     if not try_uplink(float(cfg["scan_seconds"])): ap_up()
             else:

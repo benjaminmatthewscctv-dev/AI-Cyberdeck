@@ -9,6 +9,7 @@ mkdir -p "$S/tools"; cp "$ROOT/tools/deckflash.py" "$S/tools/"; cp "$ROOT/tools/
 cp "$ROOT/giga/build/deck_input.ino.bin" "$S/deck_input.ino.bin"
 mkdir -p "$S/unoq"; cp -r "$ROOT/unoq/deckd" "$S/unoq/deckd"; rm -rf "$S/unoq/deckd/__pycache__" "$S/unoq/deckd/.bak" "$S/unoq/deckd/.pytest_cache"
 cp -r "$ROOT/unoq/mcu_sensors" "$S/unoq/mcu_sensors"; mkdir -p "$S/unoq/worker"; cp "$ROOT"/unoq/worker/*.py "$S/unoq/worker/"   # the deck hub's MCU sketch (deckflash mcu) and worker (adb push)
+mkdir -p "$S/unoq/wifi"; cp "$ROOT"/unoq/wifi/* "$S/unoq/wifi/"                                     # the deck hub's WiFi policy (flash.sh wifi, over adb)
 GAUGE="$ROOT/../DiaGauge-FX/fw/.pio/build/diagauge/firmware.bin"; [ -f "$GAUGE" ] && cp "$GAUGE" "$S/gauge-firmware.bin" || true
 # the Pi 5 side ("cyberdeck"): the hub app + window, the radar bridge + its tools, Rad's sketch, deck-net
 mkdir -p "$S/cyberdeck" "$S/radar" "$S/deck-net"

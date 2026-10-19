@@ -1,0 +1,6 @@
+[Unit]
+Description=deck hub: move to TechUP Huntsville when it is in range
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/deck-wifi/deck-wifi-prefer.sh
