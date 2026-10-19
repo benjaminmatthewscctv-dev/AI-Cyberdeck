@@ -172,6 +172,11 @@ class Giga(threading.Thread):
                         fps = sum(1 for x in hist if now - x[0] <= 2.0) / 2.0
                         self.state.update("hmmd", {"present": present, "dist_cm": dist, "energy": energy, "t": now, "fps": fps})
                     return
+                if rest.startswith("irpwm,"):                                  # GIGA 0.36 IR pulse generator on D10: on,hz,width_us,burst_hz,burst_on_ms,seconds_left
+                    f = (rest.split(",") + ["0"] * 7)[1:7]
+                    try: self.state.update("irpwm", {"on": f[0] == "1", "hz": int(f[1]), "width_us": int(f[2]), "burst_hz": int(f[3]), "burst_on_ms": int(f[4]), "left_s": int(f[5]), "t": time.time()})
+                    except ValueError: pass
+                    return
                 if rest.startswith("hmmdack,"): self.state.update("hmmd", {"ack": rest.split(",", 1)[1], "ack_t": time.time()}); return   # the sensor's reply to a config write
                 if rest.startswith("hmraw,"): self.state.update("hmmd", {"raw": rest.split(",", 1)[1], "raw_t": time.time()}); return      # raw bytes until a report frame parses
                 f = rest.split(",", 5)
@@ -543,7 +548,7 @@ class Deck:
                 "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")},
                 "receivers": {"hub": {k: (s.get("gps") or {}).get(k) for k in ("fix", "sats", "fixes_per_s", "baud", "rate_set")}, "giga": {k: (s.get("gps_giga") or {}).get(k) for k in ("fix", "sats", "visible", "fixes_per_s")},
                               "giga_port": s.get("giga_gps"), "phone": {k: (s.get("gps_phone") or {}).get(k) for k in ("fix", "acc_m")}},
-                "hmmd": {k: (s.get("hmmd") or {}).get(k) for k in ("present", "dist_cm", "t", "fps")}, "giga_rx": s.get("giga_rx"), "t": time.time()}
+                "hmmd": {k: (s.get("hmmd") or {}).get(k) for k in ("present", "dist_cm", "t", "fps")}, "giga_rx": s.get("giga_rx"), "irpwm": s.get("irpwm"), "t": time.time()}
 
     @staticmethod
     def deck_net():
@@ -629,6 +634,10 @@ class Deck:
                     hx = str(body.get("hex") or "").replace(" ", "").upper() or hmmd_cmd(str(body.get("cmd") or ""))
                     if not hx: return self._json(400, {"error": "{cmd: report|normal|debug|read_fw|read_params} or {hex: FDFC...040302 01}"})
                     deck.giga.send("W," + hx); return self._json(200, {"ok": True, "sent": hx})
+                if self.path.startswith("/irpulse"):                           # GIGA D10 IR LED array: {hz, width_us, seconds, burst_hz, burst_on_ms}; hz 0 = off
+                    try: v = [int(float(body.get(k) or d)) for k, d in (("hz", 0), ("width_us", 20), ("seconds", 20), ("burst_hz", 0), ("burst_on_ms", 0))]
+                    except (TypeError, ValueError): return self._json(400, {"error": "numbers: hz, width_us, seconds, burst_hz, burst_on_ms"})
+                    line = "I," + ",".join(str(max(0, x)) for x in v); deck.giga.send(line); return self._json(200, {"ok": True, "sent": line})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop

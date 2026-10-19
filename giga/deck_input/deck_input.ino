@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.35"
+#define FW_VERSION   "0.36"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -736,6 +736,34 @@ static void voiceStop() {
 
 // ---------------------------------------------------------------- serial protocol (from the UNO Q)
 static void unescape(char *s) { char *o = s; for (; *s; s++) { if (*s == '\\' && s[1]) { s++; *o++ = *s == 'n' ? '\n' : *s == 't' ? '\t' : *s; } else *o++ = *s; } *o = 0; }
+
+// ---- 0.36 IR PULSE GENERATOR on D10 (owner 2026-10-19): an IR LED array driven by hardware PWM, the test source for Rad's laser
+// pulse-timing classifier. Line from the Pi:  I,<hz>,<width_us>,<seconds>[,<burst_hz>,<burst_on_ms>]   I,0 = off.
+//   steady:  I,300,20,20          300 pulses/s, 20 us wide, for 20 s     (police-lidar-like)
+//   bursts:  I,5000,10,20,10,3    5 kHz pulses gated on 3 ms every 100 ms  (spinning-scanner-like)
+// The PWM edge timing comes from the timer, so the main loop's jitter only touches the burst gate (ms scale). Max 600 s; answers D,irpwm.
+static mbed::PwmOut *irPwm = nullptr;
+static uint32_t irHz = 0, irW = 0, irUntil = 0, irBurstMs = 0, irBurstOn = 0, irBurstAt = 0; static bool irGateOn = false; static float irDuty = 0;
+static void irReport() { char b[80]; snprintf(b, sizeof b, "D,irpwm,%d,%lu,%lu,%lu,%lu,%ld", irHz ? 1 : 0, (unsigned long)irHz, (unsigned long)irW,
+  (unsigned long)(irBurstMs ? 1000 / irBurstMs : 0), (unsigned long)irBurstOn, irHz ? (long)((irUntil - millis()) / 1000) : 0L); linkLine(b); }
+static void irOff() { if (irPwm) irPwm->write(0.0f); irHz = 0; irGateOn = false; }
+static void irSet(char *a) {
+  unsigned long hz = 0, w = 20, sec = 20, bhz = 0, bon = 0; sscanf(a, "%lu,%lu,%lu,%lu,%lu", &hz, &w, &sec, &bhz, &bon);
+  if (!hz) { irOff(); irReport(); return; }
+  hz = constrain(hz, 1UL, 50000UL); uint32_t period = 1000000UL / hz; w = constrain(w, 1UL, period / 2);   // never more than 50 % duty
+  if (!irPwm) irPwm = new mbed::PwmOut(digitalPinToPinName(10));
+  irPwm->period_us(period); irPwm->pulsewidth_us(w); irDuty = (float)w / period;
+  irHz = hz; irW = w; irUntil = millis() + constrain(sec, 1UL, 600UL) * 1000UL;
+  irBurstMs = bhz ? 1000UL / constrain(bhz, 1UL, 200UL) : 0; irBurstOn = bhz ? constrain(bon, 1UL, irBurstMs) : 0; irBurstAt = millis(); irGateOn = true;
+  irReport();
+}
+static void irPoll() {
+  if (!irHz) return;
+  if ((int32_t)(millis() - irUntil) >= 0) { irOff(); irReport(); return; }
+  if (!irBurstMs) return;
+  uint32_t ph = (millis() - irBurstAt) % irBurstMs; bool want = ph < irBurstOn;
+  if (want != irGateOn) { irGateOn = want; if (want) { irPwm->period_us(1000000UL / irHz); irPwm->pulsewidth_us(irW); } else irPwm->write(0.0f); }
+}
 static void handleLine(char *l) {
   lastRxMs = millis();
   if (l[0] == '?') { linkLine("H,deck_input," FW_VERSION); return; }
@@ -764,7 +792,8 @@ static void handleLine(char *l) {
     case 'Y': { char *c = strchr(a, ','); if (!c) break; *c++ = 0; radarField(a, c);
                 if (page == PG_VOICE && !tDown && (!strcmp(a, "vol") || !strcmp(a, "mute"))) { tft.startBuffering(); drawVoiceVolume(); tft.endBuffering(); } } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
-    case 'W': hmmdWriteHex(a); break;                                // HMMD config: a raw FD FC FB FA ... 04 03 02 01 frame (hex) -> Serial2
+    case 'W': hmmdWriteHex(a); break;
+    case 'I': irSet(a); break;                                      // 0.36: IR pulse generator on D10                                // HMMD config: a raw FD FC FB FA ... 04 03 02 01 frame (hex) -> Serial2
   }
 }
 static void serialPoll() {
@@ -942,6 +971,7 @@ void loop() {
   radarRefresh();
   gpsPoll();
   hmmdPoll();
+  irPoll();
   if (voice != V_IDLE) audioPump(false);
   static uint32_t lastHmDraw = 0, hmDrawnFrames = 0;                  // 0.35: the HMMD tab redraws itself on new frames (~5 Hz), not only on a tab switch
   if (page == PG_HMMD && !tDown && hmFrames != hmDrawnFrames && millis() - lastHmDraw >= 200) {
