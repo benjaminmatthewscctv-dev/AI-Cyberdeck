@@ -49,7 +49,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.27"
+#define FW_VERSION   "0.31"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -138,7 +138,7 @@ static void textAt(const char *s, int x, int y, const GFXfont *f, uint16_t col) 
 }
 
 // ---------------------------------------------------------------- pages
-static const char *pageName[PG_COUNT] = { "STATS", "RADAR", "KEYS", "PAD", "VOICE", "DECK", "APPS", "INFO" };
+static const char *pageName[PG_COUNT] = { "STATS", "RADAR", "KEYS", "PAD", "VOICE", "DECK", "APPS", "HMMD", "INFO" };
 static Page page = PG_STATS;
 static char statusLine[64] = "waiting for UNO Q";
 static char replyText[600] = "";
@@ -545,8 +545,9 @@ static void ubxByte(uint8_t c) {
   }
 }
 // The GPS may sit on any hardware UART at any common baud rate: until valid NMEA arrives, step through the candidates every 3 s.
-static arduino::UART *const gpsPorts[] = { &Serial2, &Serial1, &Serial3, &Serial4 };
-static const char *const gpsPortName[] = { "Serial2 RX1=pin19", "Serial1 RX0=pin0", "Serial3 RX2=pin17", "Serial4 RX3=pin15" };
+// Serial2 (D18/D19) is dedicated to the HMMD mmWave sensor, so the GPS scan skips it (Serial1 is the Road Scout GPS on pin0).
+static arduino::UART *const gpsPorts[] = { &Serial1, &Serial3, &Serial4, &Serial1 };
+static const char *const gpsPortName[] = { "Serial1 RX0=pin0", "Serial3 RX2=pin17", "Serial4 RX3=pin15", "Serial1 RX0=pin0" };
 static const uint32_t gpsBauds[] = { 9600, 38400, 115200, 4800 };
 static uint8_t gpsDump[40]; static int gpsDumpN = 0;
 static int gpsCand = 0; static uint32_t gpsCandMs = 0, gpsRaw = 0; static bool gpsLocked = false;
@@ -556,7 +557,7 @@ static void gpsOpen() { gpsPort()->begin(gpsBauds[gpsCand % 4]); gpsCandMs = mil
 // "pin:edges:level" - a live GPS TX line shows hundreds of edges and idles high; a floating pin shows 0 edges and reads low (pull-down).
 static char gpsPins[120] = "";
 static void gpsProbePins() {
-  static const uint8_t pins[] = { 0, 1, 19, 18, 17, 16, 15, 14 }; int o = 0; gpsPins[0] = 0;
+  static const uint8_t pins[] = { 0, 1, 17, 16, 15, 14 }; int o = 0; gpsPins[0] = 0;   // 18/19 belong to the HMMD on Serial2 - never probe them as GPIO
   for (unsigned i = 0; i < sizeof pins; i++) {
     pinMode(pins[i], INPUT_PULLDOWN); delay(2);
     int last = digitalRead(pins[i]), edges = 0, highs = 0, n = 0; uint32_t t0 = micros();
@@ -604,6 +605,68 @@ static void gpsPoll() {
     else if (len < (int)sizeof line - 1) line[len++] = c;
   }
 }
+// ---------------------------------------------------------------- HMMD 24GHz mmWave sensor (Serial2, D18 TX / D19 RX, 115200 8N1)
+// Waveshare HMMD. Report-mode frame: F4 F3 F2 F1 | len(2 LE) | present(1) | distance(2 LE, cm) | 16 gate energies(2 LE each) | F8 F7 F6 F5
+// Config comes from the Pi as "W,<hex>" (a full FD FC FB FA ... 04 03 02 01 frame); we write it to Serial2 and relay the sensor's
+// reply as "D,hmmdack,<hex>". Until a report frame parses, the first bytes seen are dumped as "D,hmraw,<hex>" (like the GPS raw dump).
+static bool hmPresent = false; static uint16_t hmDist = 0; static uint16_t hmGate[16] = {0};
+static uint32_t hmLastMs = 0; static bool hmNew = false; static uint32_t hmFrames = 0;
+static uint8_t hmRawDump[40]; static int hmRawN = 0;
+
+static void hmmdSetReport() {                                        // command 0x0012, mode byte 0x04 -> structured report output
+  const uint8_t rm[] = { 0xFD,0xFC,0xFB,0xFA, 0x08,0x00, 0x12,0x00, 0x00,0x00,0x04,0x00,0x00,0x00, 0x04,0x03,0x02,0x01 };
+  Serial2.write(rm, sizeof rm);
+}
+static void hmmdWriteHex(const char *hex) {                          // write a raw config frame (hex string) to the sensor
+  uint8_t b[64]; int n = 0;
+  for (const char *p = hex; p[0] && p[1] && n < 64; p += 2) { char c[3] = { p[0], p[1], 0 }; b[n++] = (uint8_t)strtoul(c, 0, 16); }
+  if (n > 0) Serial2.write(b, n);
+}
+static void hmmdPoll() {
+  static uint8_t fb[72]; static int fn = 0; static uint8_t h[4] = {0,0,0,0}; static int mode = 0;   // 0 hunting, 1 report, 2 ack
+  while (Serial2.available()) {
+    uint8_t c = Serial2.read();
+    if (hmLastMs == 0 && hmRawN < (int)sizeof hmRawDump) hmRawDump[hmRawN++] = c;    // capture first bytes for the protocol check
+    if (mode == 0) {
+      h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = c;
+      if (h[0]==0xF4 && h[1]==0xF3 && h[2]==0xF2 && h[3]==0xF1) { mode = 1; fn = 0; }
+      else if (h[0]==0xFD && h[1]==0xFC && h[2]==0xFB && h[3]==0xFA) { mode = 2; fn = 0; }
+    } else {
+      if (fn < (int)sizeof fb) fb[fn++] = c;
+      if (mode==1 && fn>=4 && fb[fn-4]==0xF8 && fb[fn-3]==0xF7 && fb[fn-2]==0xF6 && fb[fn-1]==0xF5) {
+        int dataN = fn - 4 - 2;                                     // minus the 4-byte tail and the 2-byte length field
+        if (dataN >= 35) {
+          hmPresent = fb[2] != 0; hmDist = fb[3] | (fb[4] << 8);
+          for (int i = 0; i < 16; i++) hmGate[i] = fb[5 + i*2] | (fb[5 + i*2 + 1] << 8);
+          hmLastMs = millis(); hmNew = true; hmFrames++;
+        }
+        mode = 0; h[0]=h[1]=h[2]=h[3]=0;
+      } else if (mode==2 && fn>=4 && fb[fn-4]==0x04 && fb[fn-3]==0x03 && fb[fn-2]==0x02 && fb[fn-1]==0x01) {
+        char line[170]; int o = snprintf(line, sizeof line, "D,hmmdack,FDFCFBFA");
+        for (int i = 0; i < fn && o < (int)sizeof line - 3; i++) o += snprintf(line + o, sizeof line - o, "%02X", fb[i]);
+        linkLine(line);
+        mode = 0; h[0]=h[1]=h[2]=h[3]=0;
+      }
+      if (fn >= (int)sizeof fb) { mode = 0; fn = 0; h[0]=h[1]=h[2]=h[3]=0; }         // overrun guard
+    }
+  }
+}
+static void drawHmmd() {
+  char b[80];
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  bool fresh = hmLastMs && millis() - hmLastMs < 2000;
+  textAt("HMMD mmWave  (Serial2 D18/D19)", 16, BAR_H + 28, &FreeSans9pt7b, C_DIM);
+  textAt(!fresh ? "NO DATA" : hmPresent ? "PRESENT" : "clear", 16, BAR_H + 70, &FreeSansBold12pt7b, !fresh ? C_BAD : hmPresent ? C_OK : C_DIM);
+  snprintf(b, sizeof b, "distance %u cm   frames %lu", hmDist, (unsigned long)hmFrames); textAt(b, 250, BAR_H + 66, &FreeSans9pt7b, fresh ? C_TEXT : C_DIM);
+  int x0 = 16, y0 = BAR_H + 94, bw = (W - 32) / 16, bh = H - y0 - 22;    // 16 range-gate energy bars (one gate = 70 cm)
+  uint16_t mx = 1; for (int i = 0; i < 16; i++) if (hmGate[i] > mx) mx = hmGate[i];
+  for (int i = 0; i < 16; i++) {
+    int hgt = (int)((long)hmGate[i] * bh / mx); if (hgt < 0) hgt = 0; if (hgt > bh) hgt = bh;
+    tft.fillRect(x0 + i*bw, y0, bw - 2, bh, C_PANEL);
+    tft.fillRect(x0 + i*bw, y0 + bh - hgt, bw - 2, hgt, fresh ? C_ACC : C_DIM);
+  }
+  textAt("gate 0 (near)  ->  gate 15 (far)      one gate = 70 cm", 16, H - 6, &FreeSans9pt7b, C_DIM);
+}
 static void drawInfo() {
   char b[120];
   tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
@@ -623,7 +686,7 @@ static void drawInfo() {
 static void drawPage() {
   tft.startBuffering();
   drawBar();
-  if (page == PG_STATS) drawStats(); else if (page == PG_RADAR) drawRadar(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else drawInfo();
+  if (page == PG_STATS) drawStats(); else if (page == PG_RADAR) drawRadar(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else if (page == PG_HMMD) drawHmmd(); else drawInfo();
   tft.endBuffering();
 }
 
@@ -698,6 +761,7 @@ static void handleLine(char *l) {
     case 'Y': { char *c = strchr(a, ','); if (!c) break; *c++ = 0; radarField(a, c);
                 if (page == PG_VOICE && !tDown && (!strcmp(a, "vol") || !strcmp(a, "mute"))) { tft.startBuffering(); drawVoiceVolume(); tft.endBuffering(); } } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
+    case 'W': hmmdWriteHex(a); break;                                // HMMD config: a raw FD FC FB FA ... 04 03 02 01 frame (hex) -> Serial2
   }
 }
 static void serialPoll() {
@@ -854,6 +918,7 @@ static void touchPoll() {
 void setup() {
   Serial.begin(115200);
   gpsOpen();
+  Serial2.begin(115200); hmmdSetReport();                           // HMMD mmWave sensor on D18/D19; ask for structured report frames
   C_BG = rgb(10, 14, 20); C_KEY = rgb(38, 48, 62); C_KEY_HI = rgb(90, 140, 210); C_KEY_MOD = rgb(70, 60, 110); C_TEXT = rgb(235, 240, 245);
   C_DIM = rgb(120, 135, 150); C_ACC = rgb(60, 200, 190); C_OK = rgb(70, 210, 110); C_WARN = rgb(240, 180, 50); C_BAD = rgb(225, 70, 70); C_PANEL = rgb(22, 28, 38);
   tft.begin(); tft.setRotation(3); tft.setTextWrap(false);                  // 3 = the shield mounted upside down on the deck (was 1)
@@ -868,12 +933,19 @@ void setup() {
 void loop() {
   hid.flush(); netFlush();                                          // one packet per pass keeps the pointer responsive
   if (!tDown && voice == V_IDLE) delay(2);                          // leave CPU time for the network and USB-host threads
-  static uint32_t lastGpsTx = 0, lastBar = 0; static bool wasLinked = false;
+  static uint32_t lastGpsTx = 0, lastBar = 0, lastHmTx = 0; static bool wasLinked = false;
   touchPoll();
   serialPoll();
   radarRefresh();
   gpsPoll();
+  hmmdPoll();
   if (voice != V_IDLE) audioPump(false);
+  if (hmNew && voice == V_IDLE && millis() - lastHmTx >= 250) {      // HMMD presence/distance/energy to the Pi as it refreshes (~4 Hz)
+    hmNew = false; lastHmTx = millis();
+    char b[160]; int o = snprintf(b, sizeof b, "D,hmmd,%d,%u", (int)hmPresent, hmDist);
+    for (int i = 0; i < 16; i++) o += snprintf(b + o, sizeof b - o, ",%u", hmGate[i]);
+    linkLine(b);
+  }
   if (gpsNewFix && voice == V_IDLE && millis() - lastGpsFixTx >= 150) {   // 0.27: every fix goes to the Pi as it arrives
     gpsNewFix = false; lastGpsFixTx = millis();
     char b[180]; snprintf(b, sizeof b, "G,%d,%.6f,%.6f,%.1f,%d,%.2f,%.1f,%s,%s,%d,%.1f", gps.lastMs && millis() - gps.lastMs < 3000 ? gps.fix : -1, gps.lat, gps.lon, gps.alt, gps.sats, gps.knots, gps.course, gps.hms, gps.dmy, gps.vis, gps.hdop);
@@ -884,6 +956,7 @@ void loop() {
     if (voice == V_IDLE) { char u[96]; snprintf(u, sizeof u, "D,gps,%d,%s,%lu,%lu,%lu", (int)gpsLocked, gpsPortName[(gpsCand / 4) % 4], (unsigned long)gpsBauds[gpsCand % 4], (unsigned long)gps.sentences, (unsigned long)gpsRaw); linkLine(u);
       if (!gpsLocked && gpsDumpN) { char h[100] = "D,gpsraw,"; int o = 9; for (int i = 0; i < gpsDumpN; i++) o += snprintf(h + o, sizeof h - o, "%02X", gpsDump[i]); linkLine(h); }
       gpsDumpN = 0;
+      if (hmLastMs == 0 && hmRawN) { char h2[100] = "D,hmraw,"; int o = 8; for (int i = 0; i < hmRawN; i++) o += snprintf(h2 + o, sizeof h2 - o, "%02X", hmRawDump[i]); linkLine(h2); hmRawN = 0; }   // what the HMMD actually sends, until a report frame parses
       if (!gpsLocked && gpsPins[0]) { char h[140]; snprintf(h, sizeof h, "D,gpspins,%s", gpsPins); linkLine(h); } }
     if (voice == V_IDLE) { char u[140]; snprintf(u, sizeof u, "D,usb,%d,%lu,%lu,%lu,%s", (int)netInfo.gauge, (unsigned long)netInfo.frames, (unsigned long)netInfo.lastFrameMs, (unsigned long)netInfo.lastFrameBytes, gaugeHost.seen); linkLine(u); }
     if (voice == V_IDLE) {

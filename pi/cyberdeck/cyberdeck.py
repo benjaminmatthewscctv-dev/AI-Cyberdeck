@@ -43,6 +43,18 @@ def load_config():
     return cfg
 
 
+def hmmd_cmd(name):
+    """compose a named HMMD command frame (FD FC FB FA | len | cmd | value | 04 03 02 01) -> hex string, or None.
+    Read/mode commands are the documented ones; config writes are added in a later pass once confirmed against the sensor's ACK."""
+    MODE = {"report": 0x04, "normal": 0x64, "debug": 0x00}
+    if name in MODE: cmd, val = b"\x12\x00", b"\x00\x00" + bytes([MODE[name]]) + b"\x00\x00\x00"
+    elif name == "read_fw": cmd, val = b"\x00\x00", b""
+    elif name == "read_params": cmd, val = b"\x08\x00", b"\x01\x00"        # parameter 0x0100 = maximum distance gate
+    else: return None
+    body = cmd + val
+    return (bytes([0xFD, 0xFC, 0xFB, 0xFA]) + len(body).to_bytes(2, "little") + body + bytes([0x04, 0x03, 0x02, 0x01])).hex().upper()
+
+
 def http_json(url, body=None, headers=None, timeout=6, raw=False):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     h = {"Content-Type": "application/octet-stream" if isinstance(body, bytes) else "application/json"}; h.update(headers or {})
@@ -130,6 +142,12 @@ class Giga(threading.Thread):
                         if len(g) >= 10: self.state.update("sniff", {"pinid_" + g[1]: {"pin": "D" + g[2], "verdict": g[3], "edges": int(g[4]), "idle_pct": int(g[5]), "pulldown_pct": int(g[6]),
                                                                                           "bit_cycles": int(g[7]), "baud": int(g[8]), "std_baud": int(g[9]) or None}})
                     return
+                if rest.startswith("hmmd,"):                                   # D,hmmd,<present>,<dist_cm>,<e0..e15>  (HMMD mmWave on GIGA Serial2)
+                    f = rest.split(",")
+                    if len(f) >= 19: self.state.update("hmmd", {"present": f[1] == "1", "dist_cm": int(f[2]), "energy": [int(x) for x in f[3:19]], "t": time.time()})
+                    return
+                if rest.startswith("hmmdack,"): self.state.update("hmmd", {"ack": rest.split(",", 1)[1], "ack_t": time.time()}); return   # the sensor's reply to a config write
+                if rest.startswith("hmraw,"): self.state.update("hmmd", {"raw": rest.split(",", 1)[1], "raw_t": time.time()}); return      # raw bytes until a report frame parses
                 f = rest.split(",", 5)
                 if len(f) >= 6 and f[0] == "gps": self.state.update("giga_gps", {"locked": f[1] == "1", "port": f[2], "baud": int(f[3]), "sentences": int(f[4]), "raw_bytes": int(f[5])})
             elif kind == "H": self.state.set("links.giga_version", rest); self.labels_sent = False; self.stats_sent = False
@@ -529,6 +547,7 @@ class Deck:
                     try: body = open("/dev/shm/pi-camera/latest.jpg", "rb").read()
                     except OSError: return self._json(503, {"error": "camera in reserve", "hint": "POST /programs/camera/start"})
                     self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+                if self.path.startswith("/hmmd"): return self._json(200, {"ok": True, **(deck.state.get("hmmd") or {})})   # HMMD mmWave sensor (GIGA Serial2)
                 if self.path.startswith("/screen"): return self._json(200, screen.state())   # the 7" backlight (MAP SET > Screen)
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
@@ -573,6 +592,10 @@ class Deck:
                     else: return self._json(400, {"error": "to, or lat and lon, required"})
                     deck.say_nav(msg); return self._json(200, {"ok": deck.state.get("nav.active", False), "message": msg})
                 if self.path.startswith("/nav/stop"): m = deck.nav.stop(); deck.toast(m); return self._json(200, {"ok": True, "message": m})
+                if self.path.startswith("/hmmd"):                              # HMMD config: {cmd: report|normal|debug|read_fw|read_params} or {hex: "FDFC..."}
+                    hx = str(body.get("hex") or "").replace(" ", "").upper() or hmmd_cmd(str(body.get("cmd") or ""))
+                    if not hx: return self._json(400, {"error": "{cmd: report|normal|debug|read_fw|read_params} or {hex: FDFC...040302 01}"})
+                    deck.giga.send("W," + hx); return self._json(200, {"ok": True, "sent": hx})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop

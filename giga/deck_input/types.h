@@ -3,5 +3,5 @@
 #include <stdint.h>
 struct Pt { int x, y; };
 struct Key { const char *label; const char *shifted; uint16_t code; uint8_t w; };
-enum Page { PG_STATS, PG_RADAR, PG_KEYS, PG_PAD, PG_VOICE, PG_DECK, PG_APPS, PG_INFO, PG_COUNT };
+enum Page { PG_STATS, PG_RADAR, PG_KEYS, PG_PAD, PG_VOICE, PG_DECK, PG_APPS, PG_HMMD, PG_INFO, PG_COUNT };
 enum VoiceMode { V_IDLE, V_DICTATE, V_ASK };
