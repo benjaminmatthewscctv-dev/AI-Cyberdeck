@@ -203,6 +203,24 @@ static void laserRawDump(const char* why){
 static const int FAST_MAX=12000;                                      // 24 KB of samples; long captures are paced down to fit
 static uint16_t fastBuf[FAST_MAX]; static uint32_t fastBlk[FAST_MAX/32+2];   // a micros() stamp every 32 samples: WiFi/BLE gaps show
 bool fastAuto=false; float fastTrig=0.08f; uint32_t fastAt=0; int fastCh=-2;
+// FRONT-END CONTROL (owner 2026-10-19, from the FCC internal photos of the iRAD-CAM_RD REV.C board): the RF board's connector also
+// has SHIFT and PWM_BIAS, which the stock controller drives and this sketch never did. PWM_BIAS most likely sets the ST55 LNA /
+// oscillator bias through the board's own filter; undriven, the front end may sit unbiased (only close sources heard, LO-independent).
+// Both pins stay high-impedance (exactly as before) until asked:
+//   bias <0-100>   PWM_BIAS duty in %, 20 kHz      bias off   back to high-impedance
+//   shift 0|1      SHIFT low / high                 shift off  back to high-impedance
+//   bias read      the BIAS test pad through a 10k/18k divider on A6 (wire it first; a negative bias reads 0)
+// Wiring (through 1 kOhm series resistors): PWM_BIAS -> D6, SHIFT -> D7, BIAS pad -> A6. Never saved: every boot starts hi-Z.
+#define PIN_PWM_BIAS 6
+#define PIN_SHIFT    7
+#define PIN_BIASRD   A6
+int biasDuty=-1, shiftState=-1;                                       // -1 = high-impedance (not driven)
+static void biasSet(int pct){
+  if(pct<0){ ledcDetachPin(PIN_PWM_BIAS); pinMode(PIN_PWM_BIAS,INPUT); biasDuty=-1; return; }
+  pct=constrain(pct,0,100); ledcSetup(4,20000,10); ledcAttachPin(PIN_PWM_BIAS,4); ledcWrite(4,(uint32_t)pct*1023/100); biasDuty=pct; }
+static void shiftSet(int v){ if(v<0){ pinMode(PIN_SHIFT,INPUT); shiftState=-1; return; } pinMode(PIN_SHIFT,OUTPUT); digitalWrite(PIN_SHIFT,v?HIGH:LOW); shiftState=v?1:0; }
+static float biasReadV(){ long a=0; for(int i=0;i<32;i++) a+=analogRead(PIN_BIASRD); return rawV(a/32,DIV); }
+
 static int laserAdcCh(){
 #if defined(BOARD_HAS_PIN_REMAP)
   int gpio=digitalPinToGPIONumber(PIN_LASER);
@@ -291,12 +309,12 @@ static void laserFast(int ms, bool raw, const char* why){
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3+bias\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+
     ",\"lidar_k\":"+String(LIDAR_K,1)+",\"lidar_min\":"+String(LIDAR_MIN,2)+",\"lidar_margin\":"+String(LIDAR_MARGIN,2)+",\"lidar_learn\":"+String(LIDAR_LEARN,3)+",\"lidar_devlearn\":"+String(LIDAR_DEV_LEARN,3)+",\"lidar_cap\":"+String(lidarCapture?1:0)+",\"fast_auto\":"+String(fastAuto?1:0)+",\"fast_trig\":"+String(fastTrig,2)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
-    ",\"alert\":"+String(alertOn?1:0)+",\"alert_band\":\""+String(alertBand)+"\",\"wifi_want\":"+String(wifiWant?1:0)+",\"wifi_up\":"+String(wifiUp?1:0)+
+    ",\"alert\":"+String(alertOn?1:0)+",\"bias_duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"alert_band\":\""+String(alertBand)+"\",\"wifi_want\":"+String(wifiWant?1:0)+",\"wifi_up\":"+String(wifiUp?1:0)+
     ",\"ssid\":\""+String(wifiUp?WiFi.SSID():String(""))+"\",\"ip\":\""+String(wifiUp?WiFi.localIP().toString():String(""))+"\",\"rssi_dbm\":"+String(wifiUp?WiFi.RSSI():0)+
     ",\"nets\":[\""+String(ssid)+"\",\""+String(ssid2)+"\"],\"udp\":\""+udpIP.toString()+":"+String(udpPort)+"\",\"ble\":"+String(bleConn?1:0)+",\"heap\":"+String(ESP.getFreeHeap())+",\"bands\":[";
   for(int i=0;i<nBands;i++){ Band& b=bands[i]; float t=marginV; if(kSigma*b.dev>t)t=kSigma*b.dev;
@@ -474,6 +492,11 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c=="lidar capture on"){ lidarCapture=true; saveNVS(); Serial.println("lidar capture ON: the window that starts each would-be hit is dumped (event laser_raw)"); }
   else if(c=="lidar capture off"){ lidarCapture=false; saveNVS(); Serial.println("lidar capture OFF"); }
   else if(c=="laser raw"){ laserRawWant=true; Serial.println("laser raw: dumping the next window"); }
+  else if(c=="bias off"){ biasSet(-1); Serial.println("PWM_BIAS high-impedance"); }
+  else if(c=="bias read"){ Serial.printf("BIAS pad %.3f V (duty %d%%)\n", biasReadV(), biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+"}"); }
+  else if(c.startsWith("bias ")){ biasSet(c.substring(5).toInt()); Serial.printf("PWM_BIAS %d%%\n",biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+"}"); }
+  else if(c=="shift off"){ shiftSet(-1); Serial.println("SHIFT high-impedance"); }
+  else if(c=="shift 0"||c=="shift 1"){ shiftSet(c.endsWith("1")?1:0); Serial.printf("SHIFT %d\n",shiftState); }
   else if(c=="laser fast auto on"){ fastAuto=true; saveNVS(); Serial.printf("laser fast auto ON (capture when the frame excursion > %.2f V, every 4 s at most)\n",fastTrig); }
   else if(c=="laser fast auto off"){ fastAuto=false; saveNVS(); Serial.println("laser fast auto OFF"); }
   else if(c.startsWith("laser fast trig ")){ fastTrig=constrain(c.substring(16).toFloat(),0.01f,3.0f); saveNVS(); Serial.printf("laser fast trig %.2f V\n",fastTrig); }
@@ -495,7 +518,7 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c=="load"){ loadNVS(); Serial.println("loaded"); }
   else if(c=="wipe"){ prefs.begin("radar",false); prefs.clear(); prefs.end(); nBands=0; Serial.println("wiped"); }
   else if(c=="diag"){ diag(); }
-  else if(c=="help"){ Serial.println("r p i f<MHz> park sweep sf s del band cal sens sim wifi udp net mon json save load wipe diag"); }
+  else if(c=="help"){ Serial.println("r p i f<MHz> park sweep sf s del band cal sens sim wifi udp net mon json save load wipe diag laser lidar bias shift"); }
   else Serial.printf("? %s\n",c.c_str());
 }
 
