@@ -122,7 +122,7 @@
   <div class="grid" id="radgrid" style="grid-template-rows:repeat(2,1fr);"></div>
   <div class="card" style="margin-top:6px;flex:0 0 auto;max-height:34%;overflow:auto"><div class="lab">Bands / slots <span id="bandnote" style="text-transform:none;letter-spacing:0"></span></div><table id="bands" style="width:100%;font-size:clamp(9px,1.6vw,13px);border-collapse:collapse;margin-top:4px"></table></div>
   <div class="btns" style="height:clamp(28px,11vh,52px)">
-    <div class="btn" data-cmd="diag">REFRESH</div><div class="btn" data-cmd="net">NET</div><div class="btn" data-cmd="tune">TUNE</div><div class="btn" data-cmd="band list">BANDS</div><div class="btn" data-cmd="laser on">LASER ON</div><div class="btn" data-cmd="laser off">LASER OFF</div>
+    <div class="btn" data-cmd="diag">REFRESH</div><div class="btn" data-cmd="net">NET</div><div class="btn" data-cmd="tune">TUNE</div><div class="btn" data-cmd="band list">BANDS</div><div class="btn" data-cmd="laser on">LASER ON</div><div class="btn" data-cmd="laser off">LASER OFF</div><div class="btn" data-cmd="laser fast 300">FAST CAP</div><div class="btn" id="fastauto">FAST AUTO</div>
   </div>
   <div style="display:flex;gap:6px;padding-top:6px"><input id="cmd" placeholder="console: help, sens 6, sf 1 24150 K, wifi on, save ..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="send" style="flex:0 0 90px">SEND</div></div>
 </div>
@@ -241,6 +241,8 @@ async function pollRad() {
     const vcls = d.verdict === 'scanning' ? 'good' : d.verdict === 'silent' || d.verdict === 'alive, not scanning' ? 'warn' : 'bad';
     $('verdict').textContent = d.verdict; $('verdict').style.color = vcls === 'good' ? 'var(--ok)' : vcls === 'warn' ? 'var(--warn)' : 'var(--bad)'; $('why').textContent = d.why || '';
     const age = d.frame_age_s; const lf = d.last_frame || {};
+    let fc = null; try { const ev = (await (await fetch(BRIDGE + '/events', {cache: 'no-store'})).json()).events || []; fc = ev.filter(e => e.event === 'laser_fast').pop() || null; } catch (e) { }
+    $('fastauto').textContent = g.fast_auto ? 'FAST AUTO: ON' : 'FAST AUTO: OFF'; $('fastauto').dataset.on = g.fast_auto ? '1' : '';
     $('radgrid').innerHTML = [
       kv('link', d.link + (age != null ? ` ${age}s` : ''), age != null && age < 10 ? 'good' : 'bad'),
       kv('frames / min', d.frames_per_min, d.frames_per_min > 0 ? 'good' : ''),
@@ -254,6 +256,8 @@ async function pollRad() {
         const lvl = g.lidar_floor != null ? ` floor ${g.lidar_floor} V, gate ${thr} V` : ` gate ${thr} V`;
         return (g.lidar_en ? (src ? `SOURCE ${g.laser_ac} V (${lvl.trim()})` : `on,${lvl}`) : `off,${lvl}`) + (g.lidar_cap ? ', capturing' : ''); })() : '--',
         (g.lidar_en && g.laser_ac > (g.lidar_thr ?? 0.80) && g.laser_duty > 0.25) ? 'bad' : g.lidar_en ? 'good' : ''),
+      kv('fast capture', fc ? `${String(fc.utc || '').slice(11, 19)} ${fc.why}: ${fc.verdict} (${fc.pulses} pulses${fc.prf_hz ? ', ' + fc.prf_hz + ' Hz' : ''}${fc.bursts ? ', ' + fc.bursts + ' bursts @ ' + fc.burst_hz + ' Hz' : ''})` : (g.fast_auto != null ? 'none yet' : '--'),
+        fc ? (/gun/.test(fc.verdict) ? 'bad' : /scanner/.test(fc.verdict) ? 'warn' : 'good') : ''),
       kv('alert', g.alert ? `ON ${g.alert_band}` : (lf.alert ? 'ON' : 'no'), (g.alert || lf.alert) ? 'bad' : ''),
       kv('uptime / heap', g.up_s != null ? `${Math.round(g.up_s / 60)} min, ${Math.round((g.heap || 0) / 1024)} kB` : (hb.up_s != null ? `${Math.round(hb.up_s / 60)} min` : '--')),
       kv('heartbeat', d.heartbeat_age_s != null ? `${d.heartbeat_age_s}s ago` : 'none yet', d.heartbeat_age_s != null && d.heartbeat_age_s < 45 ? 'good' : ''),
@@ -270,6 +274,7 @@ async function radCmd(cmd) {
   setTimeout(pollRad, 1200);
 }
 document.querySelectorAll('#rad .btn[data-cmd]').forEach(b => b.onclick = () => radCmd(b.dataset.cmd));
+$('fastauto').onclick = () => radCmd($('fastauto').dataset.on ? 'laser fast auto off' : 'laser fast auto on');
 $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) { radCmd(c); $('cmd').value = ''; } };
 $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('send').onclick(); });
 setInterval(pollRad, 3000); setTimeout(pollRad, 500);
