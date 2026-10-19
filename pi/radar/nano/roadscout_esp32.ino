@@ -115,9 +115,24 @@ bool laserEn=false;   // OFF by default until the pulse rule is proven on the ro
 // excursion that is NOT the gun's short low-duty pulse train (a spinning RPLIDAR aimed at the lens reads exc 1-3 V, duty 0.6-0.9).
 // Gated high (sunlight glint stays <0.1 V through the optics, so it never qualifies) and held several frames (a glint is brief).
 // Separate enable + its own class so the gun alert stays clean and the drive data tells "gun" from "scanner" apart.
-const float LIDAR_EXC=0.80f;            // excursion this strong = a direct 905 nm source on the diode (the gun needs >0.30; this is far above)
+// v2 (2026-10-19, adaptive): a FIXED 0.80 V gate false-alerted in daylight (ambient excursion there averaged 0.82 V; in shade it is
+// 0.02 V). The gate is now learned from the sensor's own surroundings, CFAR-style like the radar path: an excursion floor and its
+// typical deviation, alert above max(LIDAR_MIN, floor + max(LIDAR_MARGIN, LIDAR_K * dev)). It learns fast while quiet and slowly
+// during a hit, so a source that appears is not absorbed at once. All of it is tunable live (`lidar k|min|margin|learn`, saved).
+float LIDAR_MIN=0.50f, LIDAR_MARGIN=0.30f, LIDAR_K=5.0f, LIDAR_LEARN=0.02f;   // LIDAR_LEARN per frame (~7 frames/s: ~7 s)
+// The deviation learns FAST (always): a jump into sunlight inflates it within a couple of frames, so the gate rises over the new
+// light before 4 frames persist - simulated on real shade data + this morning's daylight profile: 0 false alerts (slow learning
+// gave ~1 s of alert on every shade->sun step). The trade-off, measured on the real C1 recording: a steady close-range FLOOD now
+// reads like a step into sunlight and is absorbed too - this photodiode cannot tell the two apart; sharp intermittent pulses that
+// stand out from the local light still alert. `lidar capture on` records what trips it, to find a real discriminator.
+float LIDAR_DEV_LEARN=0.10f;
+const float LIDAR_LEARN_HIT_DIV=5.0f;   // while hit, learn this many times slower (~35 s): a passing source stays visible
 const int LIDAR_PERSIST=4;              // sustained over this many frames - a real source dwells, a passing glint does not
 int lidarPersist=0; bool lidarEn=false; // OFF by default (other vehicles' lidar is increasingly common; opt in with `lidar on`)
+float lidarFloor=-1, lidarDev=0.02f, lidarThr=0.50f;
+// Raw laser window capture (to see WHAT tripped it - steady light, a PWM-flickering LED, a scanner): `laser raw` dumps the next
+// window; `lidar capture on` dumps the window that STARTS each would-be lidar hit (works with lidar alerts off), at most every 5 s.
+int laserRaw[160]; int laserRawN=0; bool laserRawWant=false, lidarCapture=false; uint32_t lidarCapAt=0;
 bool  alertOn=false; uint32_t alertStart=0; char alertBand[8]="?"; char alertSrc[8]="-"; int clearRun=0; float alertPeak=0;
 float simRssi=0, simLaser=0; bool simOn=false;
 
@@ -146,6 +161,7 @@ static Burst laserBurst(int pin,int ms,float ratio,float jump,int* rawMean){
   while((micros()-t0) < (uint32_t)ms*1000 && n<160){ while((int32_t)(micros()-next)<0){} next+=period; s[n++]=analogRead(pin); }
   long sum=0; int mx=0; for(int i=0;i<n;i++){ sum+=s[i]; if(s[i]>mx)mx=s[i]; }
   int mean=n?(int)(sum/n):0; int thr=mean+(int)(jump/((VFS/4095.0f)*ratio)); int pul=0; for(int i=0;i<n;i++) if(s[i]>thr) pul++;
+  memcpy(laserRaw,s,n*sizeof(int)); laserRawN=n;                   // kept for `laser raw` / `lidar capture`
   *rawMean=mean; laserN=n; Burst b; b.mean=rawV(mean,ratio); b.mx=rawV(mx,ratio); b.pulses=pul; return b;
 }
 
@@ -154,8 +170,8 @@ static void emit(const char* band,bool lock,Burst&rs,Burst&ls,float af,float vt,
     char js[400];
     snprintf(js,sizeof js,
      "{\"t\":%lu,\"band\":\"%s\",\"lock\":%d,\"synth\":%.1f,\"rssi_v\":%.3f,\"rssi_max_v\":%.3f,\"rssi_pulses\":%d,"
-     "\"laser_v\":%.3f,\"laser_max_v\":%.3f,\"laser_pulses\":%d,\"laser_duty\":%.2f,\"laser_blind\":%d,\"af_v\":%.3f,\"vtune_v\":%.2f,\"alert\":%d,\"src\":\"%s\",\"class\":\"%s\"%s}",
-     (unsigned long)millis(),band,lock?1:0,pll.factual/1e6,rs.mean,rs.mx,rs.pulses,ls.mean,ls.mx,ls.pulses,laserDuty,laserBlind?1:0,af,vt,alert?1:0,src,cls,simOn?",\"sim\":true":"");
+     "\"laser_v\":%.3f,\"laser_max_v\":%.3f,\"laser_pulses\":%d,\"laser_duty\":%.2f,\"laser_blind\":%d,\"lidar_thr\":%.3f,\"af_v\":%.3f,\"vtune_v\":%.2f,\"alert\":%d,\"src\":\"%s\",\"class\":\"%s\"%s}",
+     (unsigned long)millis(),band,lock?1:0,pll.factual/1e6,rs.mean,rs.mx,rs.pulses,ls.mean,ls.mx,ls.pulses,laserDuty,laserBlind?1:0,lidarThr,af,vt,alert?1:0,src,cls,simOn?",\"sim\":true":"");
     Serial.println(js);
     if(wifiUp){ udp.beginPacket(udpIP,udpPort); udp.print(js); udp.endPacket(); }
   }
@@ -166,14 +182,22 @@ bool bleConn=false; static void bleNotify(const char* s);   // BLE: defined belo
 
 uint32_t frameCount=0, lastHb=0; char udpCmd[200]; uint32_t bootMs=0; static void handle(String c);
 static void emitLine(const String& js){ Serial.println(js); if(wifiUp){ udp.beginPacket(udpIP,udpPort); udp.print(js); udp.endPacket(); } }
+// one laser window as volts (30 ms at 2.5 kHz), with what the lidar rule saw - lands in the bridge's events log
+static void laserRawDump(const char* why){
+  String js="{\"event\":\"laser_raw\",\"why\":\""+String(why)+"\",\"n\":"+String(laserRawN)+",\"ac\":"+String(laserAc,3)+",\"duty\":"+String(laserDuty,2)+
+            ",\"floor\":"+String(lidarFloor,3)+",\"dev\":"+String(lidarDev,3)+",\"thr\":"+String(lidarThr,3)+",\"v\":[";
+  for(int i=0;i<laserRawN;i++){ js+=String(rawV(laserRaw[i],DIV),3); if(i+1<laserRawN) js+=","; }
+  js+="]}"; emitLine(js);
+}
 // DIAGNOSTICS (owner 2026-10-15): `diag` answers with everything about this board as one JSON line - on serial AND to the bridge over
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
-    ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
+    ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+
+    ",\"lidar_k\":"+String(LIDAR_K,1)+",\"lidar_min\":"+String(LIDAR_MIN,2)+",\"lidar_margin\":"+String(LIDAR_MARGIN,2)+",\"lidar_learn\":"+String(LIDAR_LEARN,3)+",\"lidar_devlearn\":"+String(LIDAR_DEV_LEARN,3)+",\"lidar_cap\":"+String(lidarCapture?1:0)+",\"sim\":"+String(simOn?1:0)+",\"json\":"+String(jsonOn?1:0)+",\"mon\":"+String(monOn?1:0)+
     ",\"alert\":"+String(alertOn?1:0)+",\"alert_band\":\""+String(alertBand)+"\",\"wifi_want\":"+String(wifiWant?1:0)+",\"wifi_up\":"+String(wifiUp?1:0)+
     ",\"ssid\":\""+String(wifiUp?WiFi.SSID():String(""))+"\",\"ip\":\""+String(wifiUp?WiFi.localIP().toString():String(""))+"\",\"rssi_dbm\":"+String(wifiUp?WiFi.RSSI():0)+
     ",\"nets\":[\""+String(ssid)+"\",\""+String(ssid2)+"\"],\"udp\":\""+udpIP.toString()+":"+String(udpPort)+"\",\"ble\":"+String(bleConn?1:0)+",\"heap\":"+String(ESP.getFreeHeap())+",\"bands\":[";
@@ -218,8 +242,14 @@ static void doFrame(){
   if(simOn && simLaser>LASER_JUMP) laserDuty = 0.05f;
   bool laserHit = !laserBlind && laserAc > LASER_JUMP && ls.pulses >= LASER_MIN_PULSES && laserDuty <= LASER_MAX_DUTY;
   if(laserHit) laserPersist++; else laserPersist=0;
-  bool lidarHit = !laserBlind && laserAc > LIDAR_EXC && laserDuty > LASER_MAX_DUTY;   // strong + sustained (mostly-on): a scanner, not the gun's short pulse
+  if(lidarFloor<0){ lidarFloor=laserAc; lidarDev=0.02f; }                // (re)learn from the first window
+  lidarThr = fmaxf(LIDAR_MIN, lidarFloor + fmaxf(LIDAR_MARGIN, LIDAR_K*lidarDev));
+  bool lidarHit = !laserBlind && !simOn && laserAc > lidarThr && laserDuty > LASER_MAX_DUTY;   // well over the learned floor + sustained (mostly-on)
+  if(!laserBlind && !simOn){ lidarDev += LIDAR_DEV_LEARN*(fabsf(laserAc-lidarFloor)-lidarDev);
+    lidarFloor += (lidarHit ? LIDAR_LEARN/LIDAR_LEARN_HIT_DIV : LIDAR_LEARN)*(laserAc-lidarFloor); }
   if(lidarHit) lidarPersist++; else lidarPersist=0;
+  if(laserRawWant){ laserRawWant=false; laserRawDump("asked"); }
+  if(lidarCapture && lidarHit && lidarPersist==1 && millis()-lidarCapAt>5000){ lidarCapAt=millis(); laserRawDump("lidar_hit"); }
 
   const char* src="-"; const char* cls="clear"; bool alert=false;
   if(laserEn && laserPersist>=LASER_PERSIST){ alert=true; src="laser"; cls="laser"; }       // gun: short low-duty pulse train
@@ -256,11 +286,13 @@ static void doFrame(){
 static void saveNVS(){ prefs.begin("radar",false);
   prefs.putInt("nb",nBands); for(int i=0;i<nBands;i++){ char k[8]; snprintf(k,8,"n%d",i); prefs.putBytes(k,&bands[i],sizeof(Band)); }
   prefs.putFloat("mg",marginV); prefs.putDouble("pk",parkMHz); prefs.putFloat("ks",kSigma); prefs.putBool("le",laserEn); prefs.putBool("li",lidarEn);
+  prefs.putFloat("lk",LIDAR_K); prefs.putFloat("lmn",LIDAR_MIN); prefs.putFloat("lmg",LIDAR_MARGIN); prefs.putFloat("lla",LIDAR_LEARN); prefs.putFloat("ldv",LIDAR_DEV_LEARN); prefs.putBool("lcp",lidarCapture);
   prefs.putString("ss",ssid); prefs.putString("pw",pass); prefs.putString("ss2",ssid2); prefs.putString("pw2",pass2); prefs.putBool("ww",wifiWant); prefs.putUInt("uip",(uint32_t)udpIP); prefs.putUShort("up",udpPort); prefs.end(); Serial.println("{\"event\":\"save\"}"); }
 static void loadNVS(){ prefs.begin("radar",true);
   nBands=prefs.getInt("nb",0); if(nBands<0||nBands>MAX_BANDS) nBands=0;
   for(int i=0;i<nBands;i++){ char k[8]; snprintf(k,8,"n%d",i); prefs.getBytes(k,&bands[i],sizeof(Band)); }
   marginV=prefs.getFloat("mg",0.10f); parkMHz=prefs.getDouble("pk",4000.0); kSigma=prefs.getFloat("ks",6.0f); laserEn=prefs.getBool("le",false); lidarEn=prefs.getBool("li",false);
+  LIDAR_K=prefs.getFloat("lk",5.0f); LIDAR_MIN=prefs.getFloat("lmn",0.50f); LIDAR_MARGIN=prefs.getFloat("lmg",0.30f); LIDAR_LEARN=prefs.getFloat("lla",0.02f); LIDAR_DEV_LEARN=prefs.getFloat("ldv",0.10f); lidarCapture=prefs.getBool("lcp",false);
   String s=prefs.getString("ss",""); s.toCharArray(ssid,33); String p=prefs.getString("pw",""); p.toCharArray(pass,65);
   String s2=prefs.getString("ss2",""); s2.toCharArray(ssid2,33); String p2=prefs.getString("pw2",""); p2.toCharArray(pass2,65); wifiWant=prefs.getBool("ww",false);
   udpIP=IPAddress(prefs.getUInt("uip",(uint32_t)IPAddress(100,100,233,56))); udpPort=prefs.getUShort("up",5005); prefs.end(); }
@@ -331,8 +363,18 @@ static void handle(String c){ c.trim(); if(!c.length())return;
     for(int i=0;i<n;i++){ float t=marginV; if(kSigma*bands[i].dev>t)t=kSigma*bands[i].dev; Serial.printf(" [%d]%s base=%.3f dev=%.3f thr=%.3f\n",i,bands[i].name[0]?bands[i].name:"untuned",bands[i].base,bands[i].dev,t); } }
   else if(c=="laser on"){ laserEn=true; saveNVS(); Serial.println("laser ON (pulse rule: peak over window mean > LASER_JUMP, >=2 samples, duty <= 25%, 2 frames; 'blinded' when saturated)"); }
   else if(c=="laser off"){ laserEn=false; saveNVS(); Serial.println("laser OFF"); }
-  else if(c=="lidar on"){ lidarEn=true; saveNVS(); Serial.println("lidar ON (sustained source: excursion > 0.80 V, duty > 25%, 4 frames; class 'lidar', separate from the gun)"); }
+  else if(c=="lidar on"){ lidarEn=true; saveNVS(); Serial.println("lidar ON (adaptive: excursion > max(min, floor + max(margin, k*dev)), duty > 25%, 4 frames; class 'lidar', separate from the gun)"); }
   else if(c=="lidar off"){ lidarEn=false; saveNVS(); Serial.println("lidar OFF"); }
+  else if(c=="lidar"){ Serial.printf("lidar %s floor=%.3f dev=%.3f thr=%.3f | k=%.1f min=%.2f margin=%.2f learn=%.3f devlearn=%.3f capture=%d\n",lidarEn?"ON":"OFF",lidarFloor,lidarDev,lidarThr,LIDAR_K,LIDAR_MIN,LIDAR_MARGIN,LIDAR_LEARN,LIDAR_DEV_LEARN,lidarCapture?1:0); }
+  else if(c.startsWith("lidar k ")){ LIDAR_K=constrain(c.substring(8).toFloat(),1.0f,30.0f); saveNVS(); Serial.printf("lidar k %.1f\n",LIDAR_K); }
+  else if(c.startsWith("lidar min ")){ LIDAR_MIN=constrain(c.substring(10).toFloat(),0.05f,4.0f); saveNVS(); Serial.printf("lidar min %.2f V\n",LIDAR_MIN); }
+  else if(c.startsWith("lidar margin ")){ LIDAR_MARGIN=constrain(c.substring(13).toFloat(),0.0f,4.0f); saveNVS(); Serial.printf("lidar margin %.2f V\n",LIDAR_MARGIN); }
+  else if(c.startsWith("lidar learn ")){ LIDAR_LEARN=constrain(c.substring(12).toFloat(),0.001f,0.5f); saveNVS(); Serial.printf("lidar learn %.3f per frame\n",LIDAR_LEARN); }
+  else if(c.startsWith("lidar devlearn ")){ LIDAR_DEV_LEARN=constrain(c.substring(15).toFloat(),0.001f,0.5f); saveNVS(); Serial.printf("lidar devlearn %.3f per frame\n",LIDAR_DEV_LEARN); }
+  else if(c=="lidar relearn"){ lidarFloor=-1; Serial.println("lidar: relearning the floor from the next window"); }
+  else if(c=="lidar capture on"){ lidarCapture=true; saveNVS(); Serial.println("lidar capture ON: the window that starts each would-be hit is dumped (event laser_raw)"); }
+  else if(c=="lidar capture off"){ lidarCapture=false; saveNVS(); Serial.println("lidar capture OFF"); }
+  else if(c=="laser raw"){ laserRawWant=true; Serial.println("laser raw: dumping the next window"); }
   else if(c.startsWith("sim rssi ")){ simRssi=c.substring(9).toFloat(); simOn=true; Serial.printf("sim rssi %.2f\n",simRssi); }
   else if(c.startsWith("sim laser ")){ simLaser=c.substring(10).toFloat(); simOn=true; Serial.printf("sim laser %.2f\n",simLaser); }
   else if(c=="sim off"){ simOn=false; simRssi=simLaser=0; Serial.println("sim off"); }
