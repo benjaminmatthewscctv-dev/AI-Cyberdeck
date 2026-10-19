@@ -305,6 +305,8 @@ async function pollMap() {
   const smooth = !free && v.fix;
   const changed = v.seq !== lastSeq; const due = Date.now() - lastPost > (n.active ? 3000 : 20000);
   const moved = !smooth && camMoved(view.camera, lastCam);
+  // (the globe needs a camera in every view; while its follow script owns the camera it applies the view WITHOUT flying -
+  //  src/app/embed.js flyTo on the fork's cyberdeck branch)
   if (changed || (due && (moved || (v.annotations || []).length !== (window._lastAnn || 0)))) { postView(view); lastCam = view.camera; lastSeq = v.seq; window._lastAnn = (v.annotations || []).length; $('gevst').textContent = changed ? 'settings applied' : (free ? 'camera free' : (smooth ? 'following (smooth)' : 'on the map')); }
   else if (smooth && $('gevst').textContent === 'globe ready') $('gevst').textContent = 'following (smooth)';
 }
