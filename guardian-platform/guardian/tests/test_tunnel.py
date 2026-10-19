@@ -395,3 +395,41 @@ def test_real_app_enroll_attribution_quick_setup_and_setting(app_client):
     assert fam["tunnel"] == {"phones": 1}
     assert c.delete("/api/f/tunnel/me", headers=h).json() == {"removed": True}
     assert reg.for_ip("10.66.66.2").id is None
+
+
+# ---- free home name (DuckDNS) kept current by Guardian
+def test_duckdns_name_becomes_the_endpoint_and_is_updated(tmp_path):
+    import asyncio
+    from guardian.guardian_features import tunnel as tmod
+    from guardian.guardian_features.store import Store
+    t = tmod.Tunnel(Store(), tmp_path)
+    env = {"DUCKDNS_DOMAIN": "Smith-Home.duckdns.org", "DUCKDNS_TOKEN": "0a1b2c3d-0000-4000-8000-000000000000"}
+    t.env = lambda k: env.get(k, "")
+    calls = []
+
+    async def fetch(url, params):
+        calls.append((url, dict(params)))
+        return "OK"
+    t.ddns_fetch = fetch
+    assert asyncio.run(t.endpoint()) == ("smith-home.duckdns.org", "duckdns")
+    res = asyncio.run(t.ddns_update())
+    assert res["ok"] and calls[0][0] == tmod.DUCKDNS_UPDATE and calls[0][1]["domains"] == "smith-home"
+    env["TUNNEL_ENDPOINT"] = "home.example.net"          # an explicit address still wins
+    assert asyncio.run(t.endpoint()) == ("home.example.net", "setting")
+
+    async def refuse(url, params):
+        return "KO"
+    t.ddns_fetch = refuse
+    assert asyncio.run(t.ddns_update())["ok"] is False
+
+
+def test_duckdns_domain_validation():
+    from guardian.guardian_features.tunnel import clean_duckdns_domain
+    assert clean_duckdns_domain("Smith-Home") == "smith-home"
+    assert clean_duckdns_domain("smith-home.duckdns.org") == "smith-home"
+    for bad in ("https://smith.duckdns.org", "smith home", "-smith", ""):
+        try:
+            clean_duckdns_domain(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
