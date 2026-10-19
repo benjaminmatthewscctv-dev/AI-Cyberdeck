@@ -16,6 +16,7 @@ OUT = os.path.expanduser("~/radar_data/laser_fast")
 
 
 def events(files):
+    seen = set()                       # the bridge logs a Rad event once per path (serial and UDP): keep one copy
     for fn in files:
         with open(fn, errors="replace") as f:
             for line in f:
@@ -23,7 +24,10 @@ def events(files):
                 if i < 0 or "laser_fast" not in line: continue
                 try: o = json.loads(line[i:])
                 except ValueError: continue
-                if str(o.get("event", "")).startswith("laser_fast"): yield line[:i].strip(), o
+                if not str(o.get("event", "")).startswith("laser_fast"): continue
+                k = json.dumps(o, sort_keys=True)
+                if k in seen: continue
+                seen.add(k); yield line[:i].strip(), o
 
 
 def main():
@@ -40,15 +44,15 @@ def main():
             raw[len(raw) - 1]["chunks"][seq] = o.get("c", [])
     if "--last" in a: caps = caps[-int(a[a.index("--last") + 1]):]
     if not caps: print("no laser_fast captures in", ", ".join(os.path.basename(f) for f in files)); return
-    hdr = "%-20s %-6s %6s %6s %6s %5s %8s %6s %5s %7s %6s  %s" % (
-        "utc", "why", "kHz", "base", "noise", "puls", "prf_hz", "cv", "brst", "brst_hz", "w_us", "verdict")
+    hdr = "%-20s %-6s %6s %6s %6s %5s %8s %6s %5s %7s %6s %5s  %s" % (
+        "utc", "why", "kHz", "base", "noise", "puls", "prf_hz", "cv", "brst", "brst_hz", "w_us", "duty", "verdict")
     print(hdr); print("-" * len(hdr))
     for utc, o in caps:
         f = lambda k, fmt="%s": (fmt % o[k]) if o.get(k) is not None else "-"
-        print("%-20s %-6s %6s %6s %6s %5s %8s %6s %5s %7s %6s  %s" % (
+        print("%-20s %-6s %6s %6s %6s %5s %8s %6s %5s %7s %6s %5s  %s" % (
             utc[-19:], str(o.get("why", ""))[:6], f("rate_khz", "%.1f"), f("base_v", "%.2f"), f("noise_mv", "%.0f"),
             f("pulses"), f("prf_hz", "%.1f"), f("iv_cv", "%.2f"), f("bursts"), f("burst_hz", "%.1f"),
-            f("width_med_us", "%.0f"), o.get("verdict", "")))
+            f("width_med_us", "%.0f"), f("duty", "%.2f"), o.get("verdict", "")))
         if "--pulses" in a and o.get("pulse_t_us"): print("    pulses_us:", o["pulse_t_us"])
     if raw:
         os.makedirs(OUT, exist_ok=True)

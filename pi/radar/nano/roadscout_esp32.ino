@@ -198,7 +198,7 @@ static void laserRawDump(const char* why){
 // the spacing - pulse rate, its steadiness, the burst pattern - and a verdict. It also shows whether the Road Scout front end stretches
 // the nanosecond pulses enough for the ADC to see them at all (if not: a comparator into an interrupt pin is the next step).
 //   laser fast [ms] [raw]    capture now (default 150 ms, up to 400); `raw` also sends the waveform (event laser_fast_raw chunks)
-//   laser fast auto on|off   capture by itself when the laser line moves (frame excursion > trig), at most every 4 s
+//   laser fast auto on|off   capture by itself when the laser line moves (frame excursion > trig), 400 ms capture, at most every 4 s
 //   laser fast trig <V>      that trigger level (default 0.08 V)
 static const int FAST_MAX=12000;                                      // 24 KB of samples; long captures are paced down to fit
 static uint16_t fastBuf[FAST_MAX]; static uint32_t fastBlk[FAST_MAX/32+2];   // a micros() stamp every 32 samples: WiFi/BLE gaps show
@@ -235,13 +235,17 @@ static void laserFast(int ms, bool raw, const char* why){
   for(int i=0;i<m;i++) tmp[i]=(uint16_t)abs((int)tmp[i]-med); qsort(tmp,m,sizeof(uint16_t),cmpU16); float mad=tmp[m/2]*1.4826f;
   int thr=max((int)(6*mad),24);                                       // at least ~30 mV below the baseline
   auto tAt=[&](int i)->uint32_t{ int b=i>>5; uint32_t tb=fastBlk[b], tn=(b+1<nBlk)?fastBlk[b+1]:t1; return tb+(uint32_t)((uint64_t)(tn-tb)*(i&31)/32)-t0; };
-  static uint32_t pt[400]; static uint32_t pw[400]; int np=0, npAll=0, run=0, start=0, minRaw=4095, lit=0;
-  for(int i=0;i<=n;i++){
-    bool on = i<n && (int)fastBuf[i] < med-thr;
-    if(i<n && fastBuf[i]<minRaw) minRaw=fastBuf[i];
-    if(on){ if(!run) start=i; run++; lit++; }
-    else if(run){ npAll++; if(np<400){ pt[np]=tAt(start); pw[np]=(uint32_t)(run*dt); np++; } run=0; }
+  // a flash = lit samples; lit samples less than ~60 us apart are ONE flash (noise on a wide dip used to split it in two)
+  static uint32_t pt[400]; static uint32_t pw[400]; int np=0, npAll=0, start=-1, lastOn=-1, minRaw=4095, lit=0;
+  int gapS=max(2,(int)(60.0f/dt));
+  auto closeRun=[&](){ npAll++; if(np<400){ pt[np]=tAt(start); pw[np]=(uint32_t)((lastOn-start+1)*dt); np++; } };
+  for(int i=0;i<n;i++){
+    if(fastBuf[i]<minRaw) minRaw=fastBuf[i];
+    if((int)fastBuf[i] < med-thr){ lit++;
+      if(start>=0 && i-lastOn<=gapS){ lastOn=i; continue; }
+      if(start>=0) closeRun(); start=i; lastOn=i; }
   }
+  if(start>=0) closeRun();
   // spacing between flashes: rate, steadiness, bursts (a gap > 5x the median spacing starts a new burst)
   static uint32_t iv[400], ivs[400]; int ni=np-1; float ivMed=0, ivMean=0, ivSd=0, burstRep=0, perBurst=0; uint32_t ivMin=0, ivMax=0; int bursts=0;
   if(ni>0){
@@ -254,15 +258,19 @@ static void laserFast(int ms, bool raw, const char* why){
   }
   static uint32_t wsrt[400]; for(int i=0;i<np;i++) wsrt[i]=pw[i]; if(np) qsort(wsrt,np,sizeof(uint32_t),cmpU32);
   float prf = ivMed>0 ? 1e6f/ivMed : 0, cv = ivMean>0 ? ivSd/ivMean : 0, burstHz = burstRep>0 ? 1e6f/burstRep : 0;
+  float wMed = np ? (float)wsrt[np/2] : 0, duty = ivMed>0 ? wMed/ivMed : 0;   // a laser flash is short against its spacing; lamps are not
   const char* verdict =
       npAll<3 ? "no pulse train (steady light or nothing)" :
       (bursts>=3 && burstHz>=4 && burstHz<=50) ? "bursts (scanner-like)" :
+      (duty>0.15f && prf>=90 && prf<=130) ? "mains lamp flicker (100/120 Hz, not a laser)" :
+      (duty>0.15f) ? "LED/PWM flicker (wide pulses, not a laser)" :
+      (cv<0.25f && prf>=4 && prf<40) ? "one pass per turn (rotating scanner-like)" :
       (cv<0.15f && prf>=40 && prf<=5000) ? "steady pulse train (gun-like)" : "irregular pulses (unclear)";
   String js="{\"event\":\"laser_fast\",\"why\":\""+String(why)+"\",\"n\":"+String(n)+",\"ms\":"+String((t1-t0)/1000.0f,1)+",\"rate_khz\":"+String(1000.0f/dt,1)+
     ",\"us_per_sample\":"+String(dt,2)+",\"max_gap_us\":"+String(maxGap)+",\"adc\":\""+String(fastCh>=0?"adc1_get_raw":"analogRead")+"\""+
     ",\"base_v\":"+String(rawV(med,DIV),3)+",\"noise_mv\":"+String(rawV((int)(mad+0.5f),DIV)*1000,1)+",\"thr_mv\":"+String(rawV(thr,DIV)*1000,1)+",\"min_v\":"+String(rawV(minRaw,DIV),3)+
     ",\"lit_samples\":"+String(lit)+",\"pulses\":"+String(npAll)+",\"prf_hz\":"+String(prf,1)+",\"iv_med_us\":"+String(ivMed,0)+",\"iv_min_us\":"+String(ivMin)+",\"iv_max_us\":"+String(ivMax)+
-    ",\"iv_cv\":"+String(cv,3)+",\"bursts\":"+String(bursts)+",\"burst_hz\":"+String(burstHz,2)+",\"per_burst\":"+String(perBurst,1)+",\"width_med_us\":"+String(np?wsrt[np/2]:0)+
+    ",\"iv_cv\":"+String(cv,3)+",\"bursts\":"+String(bursts)+",\"burst_hz\":"+String(burstHz,2)+",\"per_burst\":"+String(perBurst,1)+",\"width_med_us\":"+String(np?wsrt[np/2]:0)+",\"duty\":"+String(duty,3)+
     ",\"frame_ac\":"+String(laserAc,3)+",\"verdict\":\""+String(verdict)+"\",\"pulse_t_us\":[";
   for(int i=0;i<np && i<60;i++){ js+=String(pt[i]); if(i+1<np && i<59) js+=","; }
   js+="]}"; emitLine(js);
@@ -280,7 +288,7 @@ static void laserFast(int ms, bool raw, const char* why){
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+
@@ -337,7 +345,7 @@ static void doFrame(){
   if(lidarHit) lidarPersist++; else lidarPersist=0;
   if(laserRawWant){ laserRawWant=false; laserRawDump("asked"); }
   if(lidarCapture && lidarHit && lidarPersist==1 && millis()-lidarCapAt>5000){ lidarCapAt=millis(); laserRawDump("lidar_hit"); }
-  if(fastAuto && !simOn && laserAc>fastTrig && millis()-fastAt>4000){ fastAt=millis(); laserFast(150,false,"auto"); }   // the laser line moved: time it
+  if(fastAuto && !simOn && laserAc>fastTrig && millis()-fastAt>4000){ fastAt=millis(); laserFast(400,false,"auto"); }   // the laser line moved: time it
 
   const char* src="-"; const char* cls="clear"; bool alert=false;
   if(laserEn && laserPersist>=LASER_PERSIST){ alert=true; src="laser"; cls="laser"; }       // gun: short low-duty pulse train
