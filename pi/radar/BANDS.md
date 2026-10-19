@@ -61,3 +61,16 @@ sensor (K band, FMCW 24.0 to 24.25 GHz). What was learned, in order:
   not driven by the sketch (it drives EN and RF only). That is bench work with the board in hand (LO drive at the mixer,
   the other control lines), not something another sweep can settle. Until then alerts stay "untuned": no software band
   label is invented - an LO-independent alert could be any band.
+
+## Road Scout public facts (2026-10-19 research)
+
+- FCC ID **BBORDCAM** (granted 2019-04-23): receive 10.425-10.575, 24.000-24.250, 33.4-36.0 GHz. Schematics, block
+  diagram and the "ST55 RF / ST55 LNA" schematics are confidential; the 15.109 report scans only 11.7-12.2 GHz (ambient), so no
+  LO is published. https://fccid.io/BBORDCAM
+- Manual narrow segments: K 23.950-24.050 / 24.050-24.110 / 24.110-24.176 / 24.176-24.250 GHz; Ka 33.4-33.7 / 33.7-33.9 /
+  33.9-34.6 / 34.6-34.8 / 34.8-35.4 / 35.4-35.6 / 35.6-36.0 GHz.
+- Typical detector plan (patents US7579976, US5315302): first LO ~11.56 GHz swept; fundamental for X, 2nd harmonic for K,
+  3rd for Ka, IF ~1 GHz. From a MAX2870 that is ~5.78 GHz x2 (x4 = K, x6 = Ka). The 10-16 sweep covered 5.78 GHz with no K
+  response -> hardware (LO path / enable lines), not tuning.
+- Police lidar pulse rates: 100-381 pps for most guns (Kustom 200/238/381, Stalker 130, UltraLyte 100-125, TruSpeed ~200),
+  TruSpeed S 4,000 pps. RPLIDAR C1 (BIMO): 905 nm, 1.4 ns, 5 kHz, 8-12 Hz spin. Full status: RADAR_STATUS.md.
