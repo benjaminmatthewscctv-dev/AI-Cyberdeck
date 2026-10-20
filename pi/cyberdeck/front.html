@@ -299,7 +299,7 @@ setInterval(pollRad, 3000); setTimeout(pollRad, 500);
 // ---- MAP: God's Eye View (upstream, on this Pi at :4173) in embed mode; the deck posts views (camera + pins + route + layers + look) from /gev/view
 let gevReady = false, gevSrc = '', lastPost = 0, lastCam = null, lastReq = 0, lastSeq = -1, viewId = 0, settings = {}, catalog = null;
 const globe = $('globe');
-window.addEventListener('message', e => { if (e.source === globe.contentWindow && e.data && e.data.type === 'gev:ready') { gevReady = true; lastCam = null; lastSeq = -1; $('gevst').textContent = 'globe ready'; } });
+window.addEventListener('message', e => { if (e.source === globe.contentWindow && e.data && e.data.type === 'gev:ready') { gevReady = true; window._gevRetries = 0; lastCam = null; lastSeq = -1; $('gevst').textContent = 'globe ready'; } });
 function camMoved(a, b) { if (!a || !b) return true; const d = Math.hypot((a.lat - b.lat) * 110540, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)); const h = Math.abs(((a.heading_deg - b.heading_deg) + 540) % 360 - 180); return d > 12 || h > 15 || Math.abs(a.altitude_m - b.altitude_m) > 80; }
 function postView(view) { viewId += 1; globe.contentWindow.postMessage({type: 'gev:view', id: viewId, view}, '*'); lastPost = Date.now(); }
 function drawTurn(v) {
@@ -319,7 +319,14 @@ async function pollMap() {
   const gevUrl = gev.url ? (local ? gev.url : gev.url.replace('127.0.0.1', location.hostname)) : '';
   if (!gev.ok) { $('gevwait').style.display = 'flex'; if (!window._gevWoken) { window._gevWoken = Date.now(); startProgram('godseye'); } return; }
   $('gevwait').style.display = 'none';
-  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1'; globe.src = gevSrc; $('gevst').textContent = 'loading globe'; }
+  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1'; globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
+  // the frame loads once: if the globe was restarting at that moment it keeps an error page forever. Not ready 20 s after a load
+  // = load it again (each retry waits a little longer, up to a minute).
+  if (!gevReady && gevSrc && Date.now() - (window._gevLoadAt || 0) > Math.min(60000, 20000 * (1 + (window._gevRetries || 0)))) {
+    window._gevRetries = (window._gevRetries || 0) + 1; window._gevLoadAt = Date.now();
+    globe.src = 'about:blank'; setTimeout(() => { globe.src = gevSrc + '&r=' + Date.now(); }, 300);
+    $('gevst').textContent = 'reloading globe (try ' + (window._gevRetries + 1) + ')';
+  }
   if (!gevReady) return;
   if (v.requested && v.requested.seq !== lastReq) { lastReq = v.requested.seq; postView(v.requested.view); lastCam = null; $('gevst').textContent = 'showing the mind\'s view'; return; }
   if (!v.camera) return;
