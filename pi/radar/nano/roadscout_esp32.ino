@@ -209,17 +209,23 @@ bool fastAuto=false; float fastTrig=0.08f; uint32_t fastAt=0; int fastCh=-2;
 // Both pins stay high-impedance (exactly as before) until asked:
 //   bias <0-100>   PWM_BIAS duty in %, 20 kHz      bias off   back to high-impedance
 //   shift 0|1      SHIFT low / high                 shift off  back to high-impedance
-//   bias read      the BIAS test pad through a 10k/18k divider on A6 (wire it first; a negative bias reads 0)
-// Wiring (through 1 kOhm series resistors): PWM_BIAS -> D6, SHIFT -> D7, BIAS pad -> A6. Never saved: every boot starts hi-Z.
+//   bias read      the BIAS test pad through a 100k/180k divider on D4 (a negative bias reads 0), plus the SDATA line
+//   sdata          watch the SDATA pad on D8 (10k series, input only) for 300 ms: idle level and edge count
+// Wiring: PWM_BIAS -> 1k -> D6, SHIFT -> 1k -> D7, BIAS -> 100k -> D4 (180k D4 to GND), SDATA -> 10k -> D8.
+// D4 is the one free ADC1 pin (A4-A7 are ADC2, unreadable while WiFi runs). Never saved: every boot starts hi-Z.
 #define PIN_PWM_BIAS 6
 #define PIN_SHIFT    7
-#define PIN_BIASRD   A6
+#define PIN_BIASRD   4
+#define PIN_SDATA    8
 int biasDuty=-1, shiftState=-1;                                       // -1 = high-impedance (not driven)
 static void biasSet(int pct){
   if(pct<0){ ledcDetachPin(PIN_PWM_BIAS); pinMode(PIN_PWM_BIAS,INPUT); biasDuty=-1; return; }
   pct=constrain(pct,0,100); ledcSetup(4,20000,10); ledcAttachPin(PIN_PWM_BIAS,4); ledcWrite(4,(uint32_t)pct*1023/100); biasDuty=pct; }
 static void shiftSet(int v){ if(v<0){ pinMode(PIN_SHIFT,INPUT); shiftState=-1; return; } pinMode(PIN_SHIFT,OUTPUT); digitalWrite(PIN_SHIFT,v?HIGH:LOW); shiftState=v?1:0; }
-static float biasReadV(){ long a=0; for(int i=0;i<32;i++) a+=analogRead(PIN_BIASRD); return rawV(a/32,DIV); }
+static float biasReadV(){ long a=0; for(int i=0;i<32;i++) a+=analogRead(PIN_BIASRD); return rawV(a/32,DIV); }   // 100k/180k = the same 28/18 ratio as DIV
+static String sdataWatch(int ms){ pinMode(PIN_SDATA,INPUT); int lvl0=digitalRead(PIN_SDATA), last=lvl0, edges=0, highs=0, n=0; uint32_t t0=millis();
+  while(millis()-t0<(uint32_t)ms){ int v=digitalRead(PIN_SDATA); if(v!=last){ edges++; last=v; } highs+=v; n++; }
+  return "\"sdata_idle\":"+String(lvl0)+",\"sdata_edges\":"+String(edges)+",\"sdata_high_pct\":"+String(n?100.0f*highs/n:0,1); }
 
 static int laserAdcCh(){
 #if defined(BOARD_HAS_PIN_REMAP)
@@ -309,7 +315,7 @@ static void laserFast(int ms, bool raw, const char* why){
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3+bias\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3+bias22\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+
@@ -493,8 +499,9 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c=="lidar capture off"){ lidarCapture=false; saveNVS(); Serial.println("lidar capture OFF"); }
   else if(c=="laser raw"){ laserRawWant=true; Serial.println("laser raw: dumping the next window"); }
   else if(c=="bias off"){ biasSet(-1); Serial.println("PWM_BIAS high-impedance"); }
-  else if(c=="bias read"){ Serial.printf("BIAS pad %.3f V (duty %d%%)\n", biasReadV(), biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+"}"); }
+  else if(c=="bias read"){ Serial.printf("BIAS pad %.3f V (duty %d%%)\n", biasReadV(), biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+","+sdataWatch(100)+"}"); }
   else if(c.startsWith("bias ")){ biasSet(c.substring(5).toInt()); Serial.printf("PWM_BIAS %d%%\n",biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+"}"); }
+  else if(c=="sdata"){ emitLine("{\"event\":\"sdata\","+sdataWatch(300)+"}"); }
   else if(c=="shift off"){ shiftSet(-1); Serial.println("SHIFT high-impedance"); }
   else if(c=="shift 0"||c=="shift 1"){ shiftSet(c.endsWith("1")?1:0); Serial.printf("SHIFT %d\n",shiftState); }
   else if(c=="laser fast auto on"){ fastAuto=true; saveNVS(); Serial.printf("laser fast auto ON (capture when the frame excursion > %.2f V, every 4 s at most)\n",fastTrig); }
