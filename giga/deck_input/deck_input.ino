@@ -44,12 +44,13 @@
 #include "PluggableUSBHID.h"
 #include "USBMouseKeyboard.h"
 #include "types.h"
+#include "pinDefinitions.h"      // 0.37: digitalPinToPinName() for the PIN ID raw GPIO reads
 // a USB host talking the protocol (the Pi 5 app) owns the control link: declared before net.h, which checks it
 static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.36"
+#define FW_VERSION   "0.37"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -141,7 +142,7 @@ static void textAt(const char *s, int x, int y, const GFXfont *f, uint16_t col) 
 }
 
 // ---------------------------------------------------------------- pages
-static const char *pageName[PG_COUNT] = { "STATS", "RADAR", "KEYS", "PAD", "VOICE", "DECK", "APPS", "HMMD", "INFO" };
+static const char *pageName[PG_COUNT] = { "STATS", "RADAR", "KEYS", "PAD", "VOICE", "DECK", "APPS", "HMMD", "SNIFF", "INFO" };
 static Page page = PG_STATS;
 static char statusLine[64] = "waiting for UNO Q";
 static char replyText[600] = "";
@@ -232,7 +233,7 @@ static void sendKey(const Key &key) {
 }
 
 // ---------------------------------------------------------------- top bar
-#define TAB_W 70
+#define TAB_W 66
 static void drawBar() {
   tft.fillRect(0, 0, W, BAR_H, C_PANEL);
   for (int i = 0; i < PG_COUNT; i++) {
@@ -549,8 +550,8 @@ static void ubxByte(uint8_t c) {
 }
 // The GPS may sit on any hardware UART at any common baud rate: until valid NMEA arrives, step through the candidates every 3 s.
 // Serial2 (D18/D19) is dedicated to the HMMD mmWave sensor, so the GPS scan skips it (Serial1 is the Road Scout GPS on pin0).
-static arduino::UART *const gpsPorts[] = { &Serial1, &Serial3, &Serial4, &Serial1 };
-static const char *const gpsPortName[] = { "Serial1 RX0=pin0", "Serial3 RX2=pin17", "Serial4 RX3=pin15", "Serial1 RX0=pin0" };
+static arduino::UART *const gpsPorts[] = { &Serial1, &Serial3, &Serial1, &Serial3 };     // 0.37: Serial4 (D14/D15) belongs to the SNIFF page
+static const char *const gpsPortName[] = { "Serial1 RX0=pin0", "Serial3 RX2=pin17", "Serial1 RX0=pin0", "Serial3 RX2=pin17" };
 static const uint32_t gpsBauds[] = { 9600, 38400, 115200, 4800 };
 static uint8_t gpsDump[40]; static int gpsDumpN = 0;
 static int gpsCand = 0; static uint32_t gpsCandMs = 0, gpsRaw = 0; static bool gpsLocked = false;
@@ -560,7 +561,7 @@ static void gpsOpen() { gpsPort()->begin(gpsBauds[gpsCand % 4]); gpsCandMs = mil
 // "pin:edges:level" - a live GPS TX line shows hundreds of edges and idles high; a floating pin shows 0 edges and reads low (pull-down).
 static char gpsPins[120] = "";
 static void gpsProbePins() {
-  static const uint8_t pins[] = { 0, 1, 17, 16, 15, 14 }; int o = 0; gpsPins[0] = 0;   // 18/19 belong to the HMMD on Serial2 - never probe them as GPIO
+  static const uint8_t pins[] = { 0, 1, 17, 16 }; int o = 0; gpsPins[0] = 0;   // 18/19 = the HMMD (Serial2), 14/15 = the sniffer (Serial4): never probe them as GPIO
   for (unsigned i = 0; i < sizeof pins; i++) {
     pinMode(pins[i], INPUT_PULLDOWN); delay(2);
     int last = digitalRead(pins[i]), edges = 0, highs = 0, n = 0; uint32_t t0 = micros();
@@ -686,10 +687,207 @@ static void drawInfo() {
   textAt(netCtrlUp ? "input: over WiFi to deckd (uinput)" : "input: USB HID keyboard + mouse on the USB-C port", 16, BAR_H + 314, &FreeSans9pt7b, C_DIM);
 }
 
+// ---- 0.37 SNIFF page (owner 2026-10-20: "put the sniffer back on the giga"), ported from giga_deck_pro's SNIFF tab and speaking the
+// cyberdeck app's protocol (the Pi's SNIFF tab): a passive UART sniffer on Serial4 (D15 = RX; never wire D14, the GIGA drives it),
+// a 4 KB ring shown as HEX or TEXT, a baud picker, ->PI streaming as U,<base64> lines (the Pi writes them to ~/sniff), and PIN ID:
+// probes A = D15, B = D22, C = D24 watched while the target boots -> TX pin + baud. Target GND -> GIGA GND.
+//   Pi -> GIGA:  U,ON (capture + stream)  U,OFF  U,STAT  U,CLEAR  U,BAUD,<n>  U,PINS (3 s look)  U,PINID (25 s boot window)
+//   GIGA -> Pi:  U,<base64 bytes>   D,snif,<armed>,<baud>,<total>,<rate>,<stream>   D,pinid,<A|B|C>,<pin>,<verdict>,...  D,pinid,END,<msg>
+static const long SNIFF_BAUDS[] = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000 };
+#define SNIFF_NB 9
+#define SBUF 4096
+static int sniffBi = 4; static long sniffBaud = 115200;
+static uint8_t sbuf[SBUF]; static uint32_t sbufN = 0, sTail = 0;
+static uint32_t sniffTotal = 0, sniffSec = 0, sniffRate = 0, sniffLastSec = 0;
+static bool sniffArmed = true, sniffStream = false, sniffText = false;
+static void sniffStatus() { char b[80]; snprintf(b, sizeof b, "D,snif,%d,%ld,%lu,%lu,%d", sniffArmed ? 1 : 0, sniffBaud, (unsigned long)sniffTotal, (unsigned long)sniffRate, sniffStream ? 1 : 0); linkLine(b); }
+static void sniffSetBaud(long baud) {
+  int best = 4; long be = 0x7fffffff; for (int i = 0; i < SNIFF_NB; i++) { long e = labs(SNIFF_BAUDS[i] - baud); if (e < be) { be = e; best = i; } }
+  sniffBi = best; sniffBaud = SNIFF_BAUDS[best]; if (sniffArmed) { Serial4.end(); Serial4.begin(sniffBaud); }
+}
+static void sniffArm(bool on) { if (on && !sniffArmed) Serial4.begin(sniffBaud); if (!on && sniffArmed) Serial4.end(); sniffArmed = on; if (!on) sniffStream = false; }
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+static void sniffSendChunk(const uint8_t *d, int n) {                 // U,<base64> - one line per <= 48 bytes
+  char line[2 + 64 + 2]; int o = 0; line[o++] = 'U'; line[o++] = ',';
+  for (int i = 0; i < n; i += 3) {
+    uint32_t v = (uint32_t)d[i] << 16 | (i + 1 < n ? (uint32_t)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+    line[o++] = B64[(v >> 18) & 63]; line[o++] = B64[(v >> 12) & 63]; line[o++] = i + 1 < n ? B64[(v >> 6) & 63] : '='; line[o++] = i + 2 < n ? B64[v & 63] : '=';
+  }
+  line[o] = 0; linkLine(line);
+}
+static void sniffPoll() {
+  if (sniffArmed) while (Serial4.available()) { uint8_t c = Serial4.read(); sniffTotal++; sniffSec++; sbuf[sbufN % SBUF] = c; sbufN++; }
+  if (sniffStream) {
+    if (sbufN - sTail > (uint32_t)SBUF) sTail = sbufN - SBUF;            // a full ring behind: skip ahead
+    int budget = 8;                                                     // at most 8 lines (384 bytes) per pass keeps the UI responsive
+    while (sTail != sbufN && budget--) { uint8_t ch[48]; int n = 0; while (n < 48 && sTail != sbufN) ch[n++] = sbuf[(sTail++) % SBUF]; sniffSendChunk(ch, n); }
+  } else sTail = sbufN;
+  uint32_t now = millis(); if (now - sniffLastSec >= 1000) { sniffRate = sniffSec; sniffSec = 0; sniffLastSec = now; }
+}
+// ---- PIN ID
+#define NPROBE 3
+static const pin_size_t PROBE_PIN[NPROBE] = { 15, 22, 24 };
+static const char PROBE_TAG[NPROBE] = { 'A', 'B', 'C' };
+enum PVerdict { PV_NONE, PV_TX, PV_RAIL, PV_PULLUP, PV_LOW, PV_FLOAT };
+static const char *const PV_TEXT[] = { "--", "TX", "RAIL", "PULL-UP", "LOW", "FLOAT" };
+#define PKS 24
+#define PNOISE 250
+#define PID_MIN_EDGES 100
+struct Probe { uint32_t edges, small[PKS], bitCyc, baud; uint8_t idlePct, pdPct, verdict; };
+static Probe probe[NPROBE];
+static int pidTx = -1; static bool pidRan = false, pidScanning = false;
+static char pidMsg[110] = "target on, tap PIN SCAN, then power-cycle the target";
+static void dwtOn() { CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; DWT->LAR = 0xC5ACCE55; DWT->CYCCNT = 0; DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk; }
+static long nearestBaud(uint32_t baud) { int best = 0; float be = 1e30f; for (int i = 0; i < SNIFF_NB; i++) { float e = fabsf((float)baud - SNIFF_BAUDS[i]) / SNIFF_BAUDS[i]; if (e < be) { be = e; best = i; } } return SNIFF_BAUDS[best]; }
+static void drawSniff();
+static void pidScan(uint32_t winMs) {
+  bool wasArmed = sniffArmed; if (sniffArmed) Serial4.end();           // free D15 for raw GPIO reads
+  GPIO_TypeDef *port[NPROBE]; uint32_t mask[NPROBE], prev[NPROBE], last[NPROBE]; bool seen[NPROBE];
+  for (int i = 0; i < NPROBE; i++) {
+    pinMode(PROBE_PIN[i], INPUT); PinName pn = digitalPinToPinName(PROBE_PIN[i]);
+    port[i] = (GPIO_TypeDef *)(GPIOA_BASE + 0x400UL * STM_PORT(pn)); mask[i] = 1UL << STM_PIN(pn);
+    Probe &p = probe[i]; p.edges = 0; p.bitCyc = 0; p.baud = 0; p.idlePct = 0; p.pdPct = 0; p.verdict = PV_NONE;
+    for (int k = 0; k < PKS; k++) p.small[k] = 0xFFFFFFFF;
+    prev[i] = port[i]->IDR & mask[i]; seen[i] = false; last[i] = 0;
+  }
+  dwtOn(); pidTx = -1; pidRan = false; pidScanning = true;
+  snprintf(pidMsg, sizeof pidMsg, "POWER-CYCLE THE TARGET NOW  (%lu s window, tap to end early)", (unsigned long)(winMs / 1000));
+  if (page == PG_SNIFF) { tft.startBuffering(); drawSniff(); tft.endBuffering(); }
+  const uint32_t chunk = SystemCoreClock / 20;                          // 50 ms with IRQs off, then a 2 ms breather (USB, WiFi, touch)
+  uint32_t t0 = millis(), lastUi = 0; bool released = false, stop = false;
+  while (!stop && millis() - t0 < winMs) {
+    __disable_irq();
+    uint32_t c0 = DWT->CYCCNT;
+    while (DWT->CYCCNT - c0 < chunk) {
+      uint32_t now = DWT->CYCCNT;
+      for (int i = 0; i < NPROBE; i++) {
+        uint32_t v = port[i]->IDR & mask[i]; if (v == prev[i]) continue;
+        prev[i] = v; Probe &p = probe[i]; p.edges++;
+        if (seen[i]) { uint32_t g = now - last[i]; if (g >= PNOISE && g < p.small[PKS - 1]) { int k = PKS - 1; while (k > 0 && p.small[k - 1] > g) { p.small[k] = p.small[k - 1]; k--; } p.small[k] = g; } }
+        seen[i] = true; last[i] = now;
+      }
+    }
+    __enable_irq();
+    delay(2);
+    for (int i = 0; i < NPROBE; i++) { seen[i] = false; prev[i] = port[i]->IDR & mask[i]; }
+    uint32_t el = millis() - t0;
+    if (el - lastUi >= 1000) {
+      lastUi = el; snprintf(pidMsg, sizeof pidMsg, "POWER-CYCLE THE TARGET NOW  %lu s left  (tap to end early)", (unsigned long)((winMs - el + 999) / 1000));
+      if (page == PG_SNIFF) { tft.startBuffering(); drawSniff(); tft.endBuffering(); }
+      GDTpoint_t pts[5]; uint8_t n = touch.getTouchPoints(pts); if (n == 0) released = true; else if (released) stop = true;
+    }
+  }
+  { GDTpoint_t pts[5]; uint32_t w = millis(); while (touch.getTouchPoints(pts) > 0 && millis() - w < 2000) delay(20); }
+  uint32_t hi[NPROBE] = { 0 }, pdh[NPROBE] = { 0 }, ns = 0, nd = 0;
+  uint32_t ts = millis(); while (millis() - ts < 200) { for (int i = 0; i < NPROBE; i++) if (port[i]->IDR & mask[i]) hi[i]++; ns++; }
+  for (int i = 0; i < NPROBE; i++) pinMode(PROBE_PIN[i], INPUT_PULLDOWN);
+  delay(20); ts = millis(); while (millis() - ts < 100) { for (int i = 0; i < NPROBE; i++) if (port[i]->IDR & mask[i]) pdh[i]++; nd++; }
+  for (int i = 0; i < NPROBE; i++) pinMode(PROBE_PIN[i], INPUT);
+  for (int i = 0; i < NPROBE; i++) {
+    Probe &p = probe[i]; p.idlePct = ns ? (uint8_t)(hi[i] * 100 / ns) : 0; p.pdPct = nd ? (uint8_t)(pdh[i] * 100 / nd) : 0;
+    if (p.small[2] != 0xFFFFFFFF) { uint32_t s0 = p.small[2], lim = s0 + s0 * 3 / 10; uint64_t sum = 0; uint32_t cnt = 0;
+      for (int k = 2; k < PKS && p.small[k] <= lim; k++) { sum += p.small[k]; cnt++; }
+      if (cnt >= 8) { p.bitCyc = (uint32_t)(sum / cnt); p.baud = (uint32_t)((uint64_t)SystemCoreClock / p.bitCyc); } }
+    if (p.edges >= PID_MIN_EDGES && p.bitCyc) p.verdict = PV_TX;
+    else if (p.idlePct >= 95) p.verdict = (p.pdPct >= 90) ? PV_RAIL : PV_PULLUP;
+    else if (p.idlePct <= 5) p.verdict = PV_LOW; else p.verdict = PV_FLOAT;
+    if (p.verdict == PV_TX && (pidTx < 0 || p.edges > probe[pidTx].edges)) pidTx = i;
+  }
+  pidScanning = false; pidRan = true;
+  if (pidTx >= 0) { Probe &t = probe[pidTx]; sniffSetBaud(nearestBaud(t.baud));
+    if (pidTx == 0) snprintf(pidMsg, sizeof pidMsg, "TX on probe A (D15) @ %ld 8N1 - decoding. Power-cycle again to read the boot log.", sniffBaud);
+    else snprintf(pidMsg, sizeof pidMsg, "TX on probe %c (D%d) @ %ld - move that wire to D15, then power-cycle to decode.", PROBE_TAG[pidTx], (int)PROBE_PIN[pidTx], sniffBaud);
+  } else snprintf(pidMsg, sizeof pidMsg, "No UART traffic seen. Check GND and the wires, and power-cycle inside the window.");
+  sbufN = 0; sTail = 0; sniffTotal = 0;
+  if (wasArmed) Serial4.begin(sniffBaud);
+  sniffArmed = wasArmed;
+}
+static void pidReport() {
+  char b[140];
+  for (int i = 0; i < NPROBE; i++) { Probe &p = probe[i];
+    snprintf(b, sizeof b, "D,pinid,%c,%d,%s,%lu,%u,%u,%lu,%lu,%ld", PROBE_TAG[i], (int)PROBE_PIN[i], PV_TEXT[p.verdict], (unsigned long)p.edges, p.idlePct, p.pdPct,
+             (unsigned long)p.bitCyc, (unsigned long)p.baud, p.verdict == PV_TX ? nearestBaud(p.baud) : 0L); linkLine(b); }
+  snprintf(b, sizeof b, "D,pinid,END,%s", pidMsg); linkLine(b);
+}
+// ---- the page
+#define SN_BY (BAR_H + 8)
+#define SN_BH 44
+static const int SN_BX[5] = { 12, 168, 324, 452, 580 }, SN_BW[5] = { 148, 148, 120, 120, 208 };
+static void sniffBtn(int i, const char *label, const char *sub, bool hot) {
+  tft.fillRoundRect(SN_BX[i], SN_BY, SN_BW[i], SN_BH, 8, hot ? C_BAD : C_KEY);
+  if (sub) { textCentered(label, SN_BX[i], SN_BY - 4, SN_BW[i], SN_BH / 2 + 4, &FreeSans9pt7b, hot ? C_TEXT : C_DIM); textCentered(sub, SN_BX[i], SN_BY + SN_BH / 2 - 4, SN_BW[i], SN_BH / 2, &FreeSans9pt7b, C_TEXT); }
+  else textCentered(label, SN_BX[i], SN_BY, SN_BW[i], SN_BH, &FreeSansBold12pt7b, C_TEXT);
+}
+static void drawSniff() {
+  char b[140];
+  tft.fillRect(0, BAR_H, W, H - BAR_H, C_BG);
+  snprintf(b, sizeof b, "%ld", sniffBaud); sniffBtn(0, "BAUD", b, false);
+  sniffBtn(1, sniffStream ? "STREAMING" : "-> PI", sniffStream ? "tap to stop" : "stream bytes", sniffStream);
+  sniffBtn(2, "VIEW", sniffText ? "TEXT" : "HEX", false);
+  sniffBtn(3, "CLEAR", nullptr, false);
+  sniffBtn(4, pidScanning ? "SCANNING" : "PIN SCAN", pidScanning ? "power-cycle now" : "find TX + baud", pidScanning);
+  int y = SN_BY + SN_BH + 22;
+  snprintf(b, sizeof b, "Serial4  RX = D15  @ %ld 8N1   %s   %lu bytes   %lu B/s", sniffBaud, sniffArmed ? "listening" : "off", (unsigned long)sniffTotal, (unsigned long)sniffRate);
+  textAt(b, 12, y, &FreeSans9pt7b, sniffRate ? C_OK : C_DIM);
+  y += 24;                                                              // PIN ID: one line per probe
+  for (int i = 0; i < NPROBE; i++) { Probe &p = probe[i]; char bd[12] = "";
+    if (pidRan && p.verdict == PV_TX) snprintf(bd, sizeof bd, "%ld", nearestBaud(p.baud));
+    if (pidScanning) snprintf(b, sizeof b, "%c D%d  watching  edges %lu", PROBE_TAG[i], (int)PROBE_PIN[i], (unsigned long)p.edges);
+    else if (!pidRan) snprintf(b, sizeof b, "%c D%d  --", PROBE_TAG[i], (int)PROBE_PIN[i]);
+    else snprintf(b, sizeof b, "%c D%d  %s %s  e%lu i%u%% pd%u%%", PROBE_TAG[i], (int)PROBE_PIN[i], PV_TEXT[p.verdict], bd, (unsigned long)p.edges, p.idlePct, p.pdPct);
+    textAt(b, 12 + i * 262, y, &FreeSans9pt7b, pidRan && p.verdict == PV_TX ? C_OK : C_DIM);
+  }
+  y += 22; textAt(pidMsg, 12, y, &FreeSans9pt7b, pidScanning ? C_WARN : pidTx >= 0 ? C_OK : C_DIM);
+  int top = y + 10, rows = (H - top - 6) / 16;                          // the capture: 16 bytes a row (HEX) or text lines (TEXT)
+  tft.drawRect(8, top, W - 16, rows * 16 + 4, C_KEY);
+  tft.setFont(); tft.setTextSize(1); tft.setTextColor(C_TEXT);
+  if (!sniffText) {
+    uint32_t show = sbufN < (uint32_t)(rows * 16) ? sbufN : (uint32_t)(rows * 16); uint32_t start = sbufN - show;
+    for (int r = 0; r * 16 < (int)show; r++) {
+      char line[96]; int o = snprintf(line, sizeof line, "%06lX  ", (unsigned long)(start + r * 16)); char asc[17];
+      for (int c = 0; c < 16; c++) { uint32_t k = start + r * 16 + c;
+        if (k < sbufN) { uint8_t v = sbuf[k % SBUF]; o += snprintf(line + o, sizeof line - o, "%02X ", v); asc[c] = (v >= 32 && v < 127) ? v : '.'; }
+        else { o += snprintf(line + o, sizeof line - o, "   "); asc[c] = ' '; } }
+      asc[16] = 0; snprintf(line + o, sizeof line - o, " %s", asc);
+      tft.setCursor(14, top + 5 + r * 16); tft.print(line);
+    }
+  } else {
+    const int COLS = 128; static char ln[24][COLS + 1]; char cur[COLS + 1]; int head = 0, count = 0, cl = 0, R = rows < 24 ? rows : 24;
+    uint32_t avail = sbufN < (uint32_t)SBUF ? sbufN : (uint32_t)SBUF, take = avail < 2400 ? avail : 2400;
+    for (uint32_t k = sbufN - take; k < sbufN; k++) { uint8_t v = sbuf[k % SBUF];
+      if (v == '\n' || cl >= COLS) { cur[cl] = 0; memcpy(ln[head], cur, cl + 1); head = (head + 1) % R; if (count < R) count++; cl = 0; if (v == '\n') continue; }
+      if (v == '\r') continue;
+      cur[cl++] = (v >= 32 && v < 127) ? (char)v : (v == '\t' ? ' ' : '.'); }
+    if (cl) { cur[cl] = 0; memcpy(ln[head], cur, cl + 1); head = (head + 1) % R; if (count < R) count++; }
+    for (int r = 0; r < count; r++) { tft.setCursor(14, top + 5 + r * 16); tft.print(ln[(head - count + r + R) % R]); }
+  }
+}
+static void sniffTap(int x, int y) {
+  if (y < SN_BY || y > SN_BY + SN_BH) return;
+  int b = -1; for (int i = 0; i < 5; i++) if (x >= SN_BX[i] && x < SN_BX[i] + SN_BW[i]) b = i;
+  if (b == 0) sniffSetBaud(SNIFF_BAUDS[(sniffBi + 1) % SNIFF_NB]);
+  else if (b == 1) { if (!sniffArmed) sniffArm(true); sniffStream = !sniffStream; if (sniffStream) sTail = sbufN - (sbufN < (uint32_t)SBUF ? sbufN : (uint32_t)SBUF); }
+  else if (b == 2) sniffText = !sniffText;
+  else if (b == 3) { sbufN = sTail = 0; sniffTotal = 0; }
+  else if (b == 4) { pidScan(25000); pidReport(); }
+  else return;
+  sniffStatus(); tft.startBuffering(); drawSniff(); tft.endBuffering();
+}
+static void sniffCmd(char *a) {                                         // U,<cmd> from the Pi
+  if (!strcmp(a, "ON")) { sniffArm(true); sniffStream = true; sTail = sbufN; }
+  else if (!strcmp(a, "OFF")) sniffStream = false;
+  else if (!strcmp(a, "CLEAR")) { sbufN = sTail = 0; sniffTotal = 0; }
+  else if (!strncmp(a, "BAUD,", 5)) sniffSetBaud(atol(a + 5));
+  else if (!strcmp(a, "PINS")) { pidScan(3000); pidReport(); }
+  else if (!strcmp(a, "PINID")) { page = PG_SNIFF; drawPage(); pidScan(25000); pidReport(); }
+  sniffStatus();
+  if (page == PG_SNIFF) { tft.startBuffering(); drawSniff(); tft.endBuffering(); }
+}
+
 static void drawPage() {
   tft.startBuffering();
   drawBar();
-  if (page == PG_STATS) drawStats(); else if (page == PG_RADAR) drawRadar(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_APPS) drawApps(); else if (page == PG_HMMD) drawHmmd(); else drawInfo();
+  if (page == PG_STATS) drawStats(); else if (page == PG_RADAR) drawRadar(); else if (page == PG_KEYS) drawKeys(); else if (page == PG_PAD) drawPad(); else if (page == PG_VOICE) drawVoice(); else if (page == PG_DECK) drawDeck(); else if (page == PG_SNIFF) drawSniff(); else if (page == PG_APPS) drawApps(); else if (page == PG_HMMD) drawHmmd(); else drawInfo();
   tft.endBuffering();
 }
 
@@ -793,7 +991,8 @@ static void handleLine(char *l) {
                 if (page == PG_VOICE && !tDown && (!strcmp(a, "vol") || !strcmp(a, "mute"))) { tft.startBuffering(); drawVoiceVolume(); tft.endBuffering(); } } break;
     case 'B': { int i = atoi(a); char *c = strchr(a, ','); if (c && i >= 0 && i < 12) { strncpy(btnLabel[i], c + 1, 19); btnLabel[i][19] = 0; if (page == PG_DECK) { tft.startBuffering(); drawDeckBtn(i, false); tft.endBuffering(); } } } break;
     case 'W': hmmdWriteHex(a); break;
-    case 'I': irSet(a); break;                                      // 0.36: IR pulse generator on D10                                // HMMD config: a raw FD FC FB FA ... 04 03 02 01 frame (hex) -> Serial2
+    case 'I': irSet(a); break;
+    case 'U': sniffCmd(a); break;                                    // 0.37: the SNIFF page, driven by the Pi's SNIFF tab                                      // 0.36: IR pulse generator on D10                                // HMMD config: a raw FD FC FB FA ... 04 03 02 01 frame (hex) -> Serial2
   }
 }
 static void serialPoll() {
@@ -929,6 +1128,7 @@ static void onUp() {
     voiceDownMs = 0;
   }
   if (page == PG_DECK && heldDeck >= 0) { tft.startBuffering(); drawDeckBtn(heldDeck, false); tft.endBuffering(); heldDeck = -1; }
+  if (page == PG_SNIFF && held < 900 && tTravel < 24) sniffTap((int)tLast.x, (int)tLast.y);
   padZone = 0;
 }
 static void touchPoll() {
@@ -950,7 +1150,8 @@ static void touchPoll() {
 void setup() {
   Serial.begin(115200);
   gpsOpen();
-  Serial2.begin(115200); hmmdSetReport();                           // HMMD mmWave sensor on D18/D19; ask for structured report frames
+  Serial2.begin(115200); hmmdSetReport();
+  Serial4.begin(sniffBaud);                                          // 0.37: the sniffer listens from boot (D15 RX)                           // HMMD mmWave sensor on D18/D19; ask for structured report frames
   C_BG = rgb(10, 14, 20); C_KEY = rgb(38, 48, 62); C_KEY_HI = rgb(90, 140, 210); C_KEY_MOD = rgb(70, 60, 110); C_TEXT = rgb(235, 240, 245);
   C_DIM = rgb(120, 135, 150); C_ACC = rgb(60, 200, 190); C_OK = rgb(70, 210, 110); C_WARN = rgb(240, 180, 50); C_BAD = rgb(225, 70, 70); C_PANEL = rgb(22, 28, 38);
   tft.begin(); tft.setRotation(3); tft.setTextWrap(false);                  // 3 = the shield mounted upside down on the deck (was 1)
@@ -972,6 +1173,10 @@ void loop() {
   gpsPoll();
   hmmdPoll();
   irPoll();
+  sniffPoll();
+  { static uint32_t lastSnDraw = 0, lastSnN = 0, lastSnSt = 0;           // the SNIFF page follows the capture (~3 Hz); status to the Pi every 2 s
+    if (page == PG_SNIFF && !tDown && sbufN != lastSnN && millis() - lastSnDraw >= 330) { lastSnDraw = millis(); lastSnN = sbufN; tft.startBuffering(); drawSniff(); tft.endBuffering(); }
+    if (millis() - lastSnSt >= 2000 && voice == V_IDLE) { lastSnSt = millis(); sniffStatus(); } }
   if (voice != V_IDLE) audioPump(false);
   static uint32_t lastHmDraw = 0, hmDrawnFrames = 0;                  // 0.35: the HMMD tab redraws itself on new frames (~5 Hz), not only on a tab switch
   if (page == PG_HMMD && !tDown && hmFrames != hmDrawnFrames && millis() - lastHmDraw >= 200) {
