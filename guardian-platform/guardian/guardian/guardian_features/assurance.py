@@ -748,7 +748,16 @@ def _money_deps(deps: dict) -> dict:
         if str(device or "").startswith(CANARY_PREFIX):
             return CANARY_MONEY_HOUSEHOLD
         return orig(device) if orig else "home"
-    return {**deps, "household_of": household_of, "ai": None, "check_site": None, "advisor": None}
+    orig_posture = deps.get("advisor_posture")
+
+    def advisor_posture(member):
+        # the household's real risk posture (a SIM alert, a remote session...) must not leak into the drill's canary
+        # shopper: the plant measures the engine's own rules, and a raised posture once made the replay test unmintable
+        if str(member or "").startswith(CANARY_PREFIX):
+            return {"risk": "normal", "why": [], "min_level": None}
+        return orig_posture(member) if orig_posture else {"risk": "normal", "why": [], "min_level": None}
+    return {**deps, "household_of": household_of, "ai": None, "check_site": None, "advisor": None,
+            "advisor_posture": advisor_posture}
 
 
 async def _flex(fn, store, deps: dict, values: dict):

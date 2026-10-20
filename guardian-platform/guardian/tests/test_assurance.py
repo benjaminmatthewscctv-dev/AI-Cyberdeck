@@ -588,3 +588,11 @@ def test_network_layer_counts_dns_seen_from_the_phones_own_address(tmp_path):
     assert network_covered()                                       # Guardian answered lookups from that address this week
     store.x("UPDATE lan_devices SET last_seen=? WHERE ip='192.168.1.33'", (now - 30 * 86400,))
     assert not network_covered()                                   # but not a month ago
+
+
+def test_drill_canary_is_insulated_from_the_households_risk_posture():
+    """A real alert (say a SIM change) raises posture for the household; the drill's canary shopper must not inherit it."""
+    raised = {"risk": "elevated", "why": ["a SIM change"], "min_level": "confirm"}
+    mdeps = assurance._money_deps({"advisor_posture": lambda m: raised, "household_of": lambda d: "home"})
+    assert mdeps["advisor_posture"](assurance.CANARY_PREFIX + "x")["min_level"] is None
+    assert mdeps["advisor_posture"]("moms-phone") == raised            # everyone else keeps the real posture

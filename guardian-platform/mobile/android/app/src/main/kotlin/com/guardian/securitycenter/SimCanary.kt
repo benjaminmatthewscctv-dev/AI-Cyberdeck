@@ -108,11 +108,13 @@ object SimCanary {
         handler.removeCallbacks(lostCheck)
     }
 
-    /** Subscription id + carrier name per SIM, sorted so two looks at the same SIMs compare equal. */
+    /** The SIMs' identity, sorted so two looks at the same SIMs compare equal: subscription id, the carrier's numeric
+     *  id and network code (MCC/MNC) and the card slot. Never the display name: it changes on its own, for example
+     *  "T-Mobile" becomes "T-Mobile Wi-Fi Calling" when Wi-Fi calling switches on, which raised a false SIM alert. */
     private fun fingerprint(ctx: Context): Pair<Set<String>, String>? {
         val sm = ctx.getSystemService(SubscriptionManager::class.java) ?: return null
         val list = try { sm.activeSubscriptionInfoList } catch (_: SecurityException) { return null } ?: emptyList()
-        val set = list.map { "${it.subscriptionId}:${it.carrierName ?: ""}" }.toSortedSet()
+        val set = list.map { "${it.subscriptionId}:${it.carrierId}:${it.mccString ?: ""}${it.mncString ?: ""}:${it.cardId}" }.toSortedSet()
         return Pair(set, list.firstOrNull()?.carrierName?.toString() ?: "")
     }
 
@@ -120,8 +122,9 @@ object SimCanary {
     private fun checkSims(ctx: Context) {
         val (now, carrier) = fingerprint(ctx) ?: return
         val p = prefs(ctx)
-        val base = p.getStringSet("baseline", null)
-        p.edit().putStringSet("baseline", HashSet(now)).apply()
+        // baseline v2 = the identity fingerprint above; an older name-based baseline is re-seeded quietly, never alerted on
+        val base = if (p.getInt("baseline_v", 1) >= 2) p.getStringSet("baseline", null) else null
+        p.edit().putStringSet("baseline", HashSet(now)).putInt("baseline_v", 2).apply()
         if (base == null || base == now) return
         PhoneAlerts.notify(ctx, 4310, "Did you just change your SIM?",
             "This phone's SIM or carrier just changed. If you did not do this, someone may be moving your number: call your carrier now from another phone. Your circle has been told.")
