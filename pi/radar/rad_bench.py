@@ -101,7 +101,7 @@ def pintest(label="pintest"):
         time.sleep(1)
         evs, pos = log_tail_from(pos)
         for o in evs:
-            if o.get("event") == "pintest": steps.append(o)
+            if o.get("event") == "pintest" and not any(x.get("step") == o.get("step") for x in steps): steps.append(o)
             elif o.get("event") == "pintest_done": done = True
     if not steps: print("no pintest events: is Rad on firmware +pintest and reachable?"); return
     keys = ["rssi", "af", "vtune", "laser", "bias_v", "ld", "lock"]
