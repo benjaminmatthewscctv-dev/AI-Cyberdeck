@@ -19,3 +19,21 @@
 -keep interface com.wireguard.android.backend.GoBackend$AlwaysOnCallback { *; }
 -keepattributes InnerClasses,EnclosingMethod,Signature
 -dontwarn com.wireguard.**
+
+# QR scanner (mobile_scanner -> CameraX + ML Kit barcode). CameraX loads its camera implementation by name from
+# manifest meta-data and ML Kit registers its components by reflection; after R8 optimisation build 3-5 failed to
+# open the camera with "getClass() on a null object reference". Keep them whole.
+-keep class androidx.camera.** { *; }
+-keep class dev.steenbakker.mobile_scanner.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_barcode** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_common** { *; }
+-keep class com.google.android.odml.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+# Flutter plugins are reached over method channels by class name (biometrics, image picker, url launcher...)
+-keep class io.flutter.plugins.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keepattributes *Annotation*
+-dontwarn com.google.mlkit.**
+-dontwarn androidx.camera.**
