@@ -24,6 +24,7 @@ EVENTS_KM = 80
 READERS_KM = 5
 KEEP_S = 2 * 3600
 REPORTS_FILE = os.path.expanduser("~/.config/cyberdeck/reports.json")
+REGION_FILE = os.path.expanduser("~/.config/cyberdeck/alpr_region.json")
 REPORT_KINDS = {"police": "Police reported", "crash": "Crash reported", "hazard": "Hazard reported", "emergency": "Emergency vehicles"}
 
 
@@ -121,12 +122,17 @@ class RoadInfo(threading.Thread):
         moved = self._readers_pos is None or dist_m(self._readers_pos[0], self._readers_pos[1], pos["lat"], pos["lon"]) > 400
         if not moved and now - self._readers_at < 60: return
         self._readers_at = now; self._readers_pos = (pos["lat"], pos["lon"])
-        try:
+        cams = {}
+        try:                                                           # roadwatch's live set (it adds what it fetches as the car moves)
             d = json.loads(urllib.request.urlopen(self.roadwatch + "/api/cameras?lat=%.5f&lon=%.5f&r=%d" % (pos["lat"], pos["lon"], READERS_KM * 1000), timeout=5).read())
+            for c in d.get("cameras") or []: cams[str(c.get("id"))] = c
         except Exception:
-            return
+            pass
+        for cid, c in self._region().items():                          # + the regional preload (all ALPR in OSM around Alabama)
+            if cid not in cams and abs(c["lat"] - pos["lat"]) < 0.06 and abs(c["lon"] - pos["lon"]) < 0.07 and dist_m(pos["lat"], pos["lon"], c["lat"], c["lon"]) <= READERS_KM * 1000:
+                cams[cid] = {"id": cid, **c}
         out = []
-        for c in d.get("cameras") or []:
+        for c in cams.values():
             if c.get("lat") is None: continue
             t = c.get("tags") or {}
             brand = t.get("manufacturer") or t.get("brand") or t.get("operator") or c.get("manufacturer") or c.get("operator") or "ALPR"
@@ -134,6 +140,16 @@ class RoadInfo(threading.Thread):
                         "lat": float(c["lat"]), "lon": float(c["lon"]), "title": str(brand)[:24], "direction": t.get("direction") or t.get("camera:direction")})
         with self.lock: self.readers = out[:80]
         self.state.set("nav.readers_near", sum(1 for r in out if dist_m(pos["lat"], pos["lon"], r["lat"], r["lon"]) < 3000))
+
+    def _region(self):
+        """~/.config/cyberdeck/alpr_region.json: every ALPR mapped in OSM around Alabama (bulk Overpass download), reloaded when it changes"""
+        try: m = os.path.getmtime(REGION_FILE)
+        except OSError: return {}
+        if m != getattr(self, "_region_m", None):
+            try: self._region_cams = json.load(open(REGION_FILE)).get("cameras", {})
+            except (OSError, ValueError): self._region_cams = {}
+            self._region_m = m
+        return self._region_cams
 
     # ---- Rad's detections
     def _update_detections(self, pos):

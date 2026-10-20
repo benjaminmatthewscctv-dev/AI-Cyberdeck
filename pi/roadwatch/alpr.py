@@ -107,6 +107,14 @@ class AlprMap:
 
     def _save(self) -> None:
         if self.cache_path:
+            # merge with what is on disk first: a bulk preload written while this process ran (2026-10-20: 5346 cameras for the
+            # region, written from the PC while the Overpass servers refused this Pi) must not be overwritten by the smaller
+            # in-memory set
+            try:
+                on_disk = json.loads(Path(self.cache_path).read_text()).get("cameras", {})
+                for k, v in on_disk.items(): self.cameras.setdefault(k, v)
+            except (OSError, ValueError):
+                pass
             tmp = Path(self.cache_path).with_suffix(".tmp")
             tmp.write_text(json.dumps({"cameras": self.cameras}))
             tmp.replace(self.cache_path)
