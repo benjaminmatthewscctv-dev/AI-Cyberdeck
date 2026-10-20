@@ -13,7 +13,7 @@ mkdir -p "$S/unoq/wifi"; cp "$ROOT"/unoq/wifi/* "$S/unoq/wifi/"                 
 GAUGE="$ROOT/../DiaGauge-FX/fw/.pio/build/diagauge/firmware.bin"; [ -f "$GAUGE" ] && cp "$GAUGE" "$S/gauge-firmware.bin" || true
 # the Pi 5 side ("cyberdeck"): the hub app + window, the radar bridge + its tools, Rad's sketch, deck-net
 mkdir -p "$S/cyberdeck" "$S/radar" "$S/deck-net"
-cp "$ROOT"/pi/cyberdeck/{cyberdeck.py,core.py,stats.py,radar.py,nav.py,btlink.py,screen.py,front.html,cyberdeck.yaml,install.sh,reserve-programs.sh,cyberdeck.service,cyberdeck-front.service,cyberdeck-bt.service} "$S/cyberdeck/"
+cp "$ROOT"/pi/cyberdeck/{cyberdeck.py,bimo.py,core.py,stats.py,radar.py,nav.py,btlink.py,screen.py,front.html,cyberdeck.yaml,install.sh,reserve-programs.sh,cyberdeck.service,cyberdeck-front.service,cyberdeck-bt.service} "$S/cyberdeck/"
 mkdir -p "$S/godseye"; cp "$ROOT"/pi/godseye/{setup.sh,README.md} "$S/godseye/"   # God's Eye View: a pointer to the fork's cyberdeck branch (deck/ lives there)
 cp "$ROOT"/pi/radar/{radar_ingest.py,deck_front.html,deck-front.service,radar_dataset.py,radar_analyze.py,radar_bands.py,laser_fast_report.py,ir_pulse_test.py,rad_bench.py,BANDS.md} "$S/radar/"; cp -r "$ROOT/pi/radar/nano" "$S/radar/"
 cp "$ROOT"/pi/deck-net/{install.sh,decknet.py,README.md} "$S/deck-net/"; [ -f "$ROOT/pi/deck-net/psk.local" ] && cp "$ROOT/pi/deck-net/psk.local" "$S/deck-net/" || true
