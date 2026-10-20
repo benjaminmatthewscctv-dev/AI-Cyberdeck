@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cyberdeck
+Comment=Open the cyberdeck window (starts the deck app and the map if they are stopped)
+Exec=/home/techup-dev0/cyberdeck/open-deck.sh
+Icon=/home/techup-dev0/cyberdeck/cyberdeck-icon.svg
+Terminal=false
+Categories=Utility;
+StartupNotify=false

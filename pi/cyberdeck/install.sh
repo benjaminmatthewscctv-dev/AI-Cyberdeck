@@ -10,6 +10,14 @@ cp "$HERE"/cyberdeck.py "$HERE"/bimo.py "$HERE"/core.py "$HERE"/stats.py "$HERE"
 cp "$HERE"/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml
 python3 -c "import serial, yaml" 2>/dev/null || { echo "needs python3-serial and python3-yaml (sudo apt install python3-serial python3-yaml)"; exit 1; }
 cp "$HERE"/cyberdeck.service "$HERE"/cyberdeck-front.service "$HERE"/cyberdeck-bt.service ~/.config/systemd/user/
+# desktop + menu shortcut "Cyberdeck" (opens / reopens the window; owner 2026-10-20)
+cp "$HERE"/open-deck.sh "$HERE"/cyberdeck-icon.svg ~/cyberdeck/ && chmod +x ~/cyberdeck/open-deck.sh
+mkdir -p ~/Desktop ~/.local/share/applications
+sed "s#/home/techup-dev0#$HOME#g" "$HERE"/cyberdeck.desktop > ~/.local/share/applications/cyberdeck.desktop
+cp ~/.local/share/applications/cyberdeck.desktop ~/Desktop/cyberdeck.desktop && chmod +x ~/Desktop/cyberdeck.desktop
+mkdir -p ~/.config/libfm && { grep -q "^quick_exec=" ~/.config/libfm/libfm.conf 2>/dev/null && sed -i "s/^quick_exec=.*/quick_exec=1/" ~/.config/libfm/libfm.conf || printf "[config]
+quick_exec=1
+" >> ~/.config/libfm/libfm.conf; }
 systemctl --user daemon-reload
 systemctl --user disable --now deck-front.service 2>/dev/null || true
 systemctl --user enable cyberdeck.service cyberdeck-front.service cyberdeck-bt.service >/dev/null 2>&1 || true
