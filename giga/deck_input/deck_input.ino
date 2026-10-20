@@ -50,7 +50,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.37"
+#define FW_VERSION   "0.38"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -742,10 +742,17 @@ static long nearestBaud(uint32_t baud) { int best = 0; float be = 1e30f; for (in
 static void drawSniff();
 static void pidScan(uint32_t winMs) {
   bool wasArmed = sniffArmed; if (sniffArmed) Serial4.end();           // free D15 for raw GPIO reads
-  GPIO_TypeDef *port[NPROBE]; uint32_t mask[NPROBE], prev[NPROBE], last[NPROBE]; bool seen[NPROBE];
+  GPIO_TypeDef *port[NPROBE]; uint32_t mask[NPROBE], prev[NPROBE], last[NPROBE]; bool seen[NPROBE]; uint8_t pinNo[NPROBE];
+  // 0.38: set the probe pins up in the GPIO registers themselves. After a first scan had found TX, Serial4 took D15 back as a UART
+  // pin and the next scans read it LOW: Arduino's pinMode() keeps a cached pin object and did not reliably take the pin back out of
+  // the UART's alternate function. MODER = 00 (input), PUPDR = 00 (no pull) on every scan, clock on - whatever owned the pin before.
+  char modes[40] = ""; int mo = 0;
   for (int i = 0; i < NPROBE; i++) {
-    pinMode(PROBE_PIN[i], INPUT); PinName pn = digitalPinToPinName(PROBE_PIN[i]);
-    port[i] = (GPIO_TypeDef *)(GPIOA_BASE + 0x400UL * STM_PORT(pn)); mask[i] = 1UL << STM_PIN(pn);
+    PinName pn = digitalPinToPinName(PROBE_PIN[i]); int pi = STM_PIN(pn); pinNo[i] = pi;
+    RCC->AHB4ENR |= (1UL << STM_PORT(pn)); (void)RCC->AHB4ENR;
+    port[i] = (GPIO_TypeDef *)(GPIOA_BASE + 0x400UL * STM_PORT(pn)); mask[i] = 1UL << pi;
+    mo += snprintf(modes + mo, sizeof modes - mo, "%s%c:%lu", i ? " " : "", PROBE_TAG[i], (unsigned long)((port[i]->MODER >> (pi * 2)) & 3));   // what it was: 0 in 1 out 2 AF 3 analog
+    port[i]->MODER &= ~(3UL << (pi * 2)); port[i]->PUPDR &= ~(3UL << (pi * 2));
     Probe &p = probe[i]; p.edges = 0; p.bitCyc = 0; p.baud = 0; p.idlePct = 0; p.pdPct = 0; p.verdict = PV_NONE;
     for (int k = 0; k < PKS; k++) p.small[k] = 0xFFFFFFFF;
     prev[i] = port[i]->IDR & mask[i]; seen[i] = false; last[i] = 0;
@@ -780,9 +787,9 @@ static void pidScan(uint32_t winMs) {
   { GDTpoint_t pts[5]; uint32_t w = millis(); while (touch.getTouchPoints(pts) > 0 && millis() - w < 2000) delay(20); }
   uint32_t hi[NPROBE] = { 0 }, pdh[NPROBE] = { 0 }, ns = 0, nd = 0;
   uint32_t ts = millis(); while (millis() - ts < 200) { for (int i = 0; i < NPROBE; i++) if (port[i]->IDR & mask[i]) hi[i]++; ns++; }
-  for (int i = 0; i < NPROBE; i++) pinMode(PROBE_PIN[i], INPUT_PULLDOWN);
+  for (int i = 0; i < NPROBE; i++) port[i]->PUPDR = (port[i]->PUPDR & ~(3UL << (pinNo[i] * 2))) | (2UL << (pinNo[i] * 2));   // pull-down on
   delay(20); ts = millis(); while (millis() - ts < 100) { for (int i = 0; i < NPROBE; i++) if (port[i]->IDR & mask[i]) pdh[i]++; nd++; }
-  for (int i = 0; i < NPROBE; i++) pinMode(PROBE_PIN[i], INPUT);
+  for (int i = 0; i < NPROBE; i++) port[i]->PUPDR &= ~(3UL << (pinNo[i] * 2));                                               // pull-down off
   for (int i = 0; i < NPROBE; i++) {
     Probe &p = probe[i]; p.idlePct = ns ? (uint8_t)(hi[i] * 100 / ns) : 0; p.pdPct = nd ? (uint8_t)(pdh[i] * 100 / nd) : 0;
     if (p.small[2] != 0xFFFFFFFF) { uint32_t s0 = p.small[2], lim = s0 + s0 * 3 / 10; uint64_t sum = 0; uint32_t cnt = 0;
@@ -797,7 +804,7 @@ static void pidScan(uint32_t winMs) {
   if (pidTx >= 0) { Probe &t = probe[pidTx]; sniffSetBaud(nearestBaud(t.baud));
     if (pidTx == 0) snprintf(pidMsg, sizeof pidMsg, "TX on probe A (D15) @ %ld 8N1 - decoding. Power-cycle again to read the boot log.", sniffBaud);
     else snprintf(pidMsg, sizeof pidMsg, "TX on probe %c (D%d) @ %ld - move that wire to D15, then power-cycle to decode.", PROBE_TAG[pidTx], (int)PROBE_PIN[pidTx], sniffBaud);
-  } else snprintf(pidMsg, sizeof pidMsg, "No UART traffic seen. Check GND and the wires, and power-cycle inside the window.");
+  } else snprintf(pidMsg, sizeof pidMsg, "No UART traffic seen (pin modes before: %s). Check GND and wires, power-cycle inside the window.", modes);
   sbufN = 0; sTail = 0; sniffTotal = 0;
   if (wasArmed) Serial4.begin(sniffBaud);
   sniffArmed = wasArmed;
