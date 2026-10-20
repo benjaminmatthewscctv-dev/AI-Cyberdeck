@@ -199,6 +199,9 @@ class Nav(threading.Thread):
         out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
                "fixes_per_s": g.get("fixes_per_s"), "sats": g.get("sats"), "source": p["source"] if p else None}
         if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
+        if p and g.get("alt") is not None:
+            try: out["alt_msl"] = float(g["alt"])                          # GPS altitude above sea level: the follow script's ground fallback
+            except (TypeError, ValueError): pass
         ft = self._fix_epoch(g) if p else None                              # when the GPS took the fix (its own UTC), not when it reached us
         if ft and out.get("t") and abs(float(out["t"]) - ft) < 5:
             out["fix_t"] = ft; out["fix_lag_s"] = round(float(out["t"]) - ft, 3)
@@ -362,8 +365,8 @@ class Nav(threading.Thread):
         if follow is None: follow = st.get("camera", "chase") == "chase"
         with self.lock: dest, r = self.dest, self.route
         ann = []
-        if pos:
-            ann.append({"type": "pin", "latitude": round(pos["lat"], 6), "longitude": round(pos["lon"], 6), "label": "cyberdeck", "color": "cyan"})
+        # (no pin for the deck itself any more: the globe's follow script draws the live marker; a posted pin only moved when a view
+        # was posted and sat behind the car - owner's photos 2026-10-20)
         if dest:
             ann.append({"type": "pin", "latitude": round(dest["lat"], 6), "longitude": round(dest["lon"], 6), "label": dest["label"][:60], "color": "red"})
             if r:                                                            # origin fixed at the route's start so the globe's own route fetch stays cached
