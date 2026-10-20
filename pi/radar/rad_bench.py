@@ -5,6 +5,8 @@
   python3 ~/rad_bench.py sweep <label> [a b step]      sweep (default 900 1400 5 MHz), save ~/radar_data/bench/<label>.jsonl
   python3 ~/rad_bench.py compare <label A> <label B>   step-by-step difference B - A, the steps that stand out
   python3 ~/rad_bench.py list                          saved sweeps
+  python3 ~/rad_bench.py ladder [step%] [a b step]     BIAS ladder: `bias` duty 0..100 (D6 -> 1k -> BIAS pad, 10 uF to GND),
+                                                       at each duty: bias read + a sweep, compared with base_nobias_a; ends at `bias off`
   python3 ~/rad_bench.py pintest [label]               Rad's pin test (fw +pintest): every wired line at idle, then each control
                                                        line worked in turn; table + what moved; saved to ~/radar_data/bench/
 
@@ -118,6 +120,24 @@ def pintest(label="pintest"):
     print("saved", fn, "" if done else "(no pintest_done seen: partial)")
 
 
+def ladder(stepp=10, a=900, b=1400, st=10):
+    res = []
+    try:
+        for d in range(0, 101, int(stepp)):
+            post("bias %d" % d); time.sleep(1.5)
+            pos = log_pos(); post("bias read"); time.sleep(2)
+            bv = [o.get("bias_v") for o in log_tail_from(pos)[0] if o.get("event") == "bias"]
+            lab = "ladder_%03d" % d; sweep(lab, a, b, st)
+            h, rows = load(lab); pk = [r["peak"] for r in rows.values()]; mn = [r["rssi"] for r in rows.values()]
+            res.append((d, bv[-1] if bv else None, statistics.mean(mn) if mn else None, max(pk) if pk else None,
+                        max(rows, key=lambda m: rows[m]["peak"]) if rows else None))
+    finally:
+        post("bias off")
+    print(); print("duty  bias_v   mean_rssi  max_peak  at_MHz")
+    for d, bv, mr, mp, mm in res: print("%4d  %6s   %8.3f  %8.3f  %6s" % (d, bv, mr or 0, mp or 0, mm))
+    print("compare any step with:  python3 ~/rad_bench.py compare base_nobias_a ladder_050")
+
+
 def main():
     a = sys.argv[1:]
     if not a: print(__doc__); return
@@ -128,6 +148,7 @@ def main():
     elif a[0] == "sweep": sweep(a[1], *(float(x) for x in a[2:5]))
     elif a[0] == "compare": compare(a[1], a[2])
     elif a[0] == "pintest": pintest(*a[1:2])
+    elif a[0] == "ladder": ladder(*(float(x) for x in a[1:5]))
     elif a[0] == "list":
         for fn in (sorted(f for f in os.listdir(OUT) if not f.startswith('pintest')) if os.path.isdir(OUT) else []):
             with open(os.path.join(OUT, fn)) as f: h = json.loads(f.readline())
