@@ -5,6 +5,8 @@
   python3 ~/rad_bench.py sweep <label> [a b step]      sweep (default 900 1400 5 MHz), save ~/radar_data/bench/<label>.jsonl
   python3 ~/rad_bench.py compare <label A> <label B>   step-by-step difference B - A, the steps that stand out
   python3 ~/rad_bench.py list                          saved sweeps
+  python3 ~/rad_bench.py pintest [label]               Rad's pin test (fw +pintest): every wired line at idle, then each control
+                                                       line worked in turn; table + what moved; saved to ~/radar_data/bench/
 
 Every sweep also records Rad's diag (bias duty, shift, lock) at the start so a file says what state it was taken in.
 """
@@ -93,6 +95,30 @@ def compare(la, lb):
     print("steps that stand out (> 4 sd and > 0.1 V):", [(m, round(p, 3)) for m, p, _ in hits[:25]] or "none")
 
 
+def pintest(label="pintest"):
+    os.makedirs(OUT, exist_ok=True); pos = log_pos(); post("pintest"); steps, done, t0 = [], False, time.time()
+    while time.time() - t0 < 30 and not done:
+        time.sleep(1)
+        evs, pos = log_tail_from(pos)
+        for o in evs:
+            if o.get("event") == "pintest": steps.append(o)
+            elif o.get("event") == "pintest_done": done = True
+    if not steps: print("no pintest events: is Rad on firmware +pintest and reachable?"); return
+    keys = ["rssi", "af", "vtune", "laser", "bias_v", "ld", "lock"]
+    idle = steps[0]
+    print("idle pads: PWM_BIAS %s V, SHIFT %s V, SDATA idle %s, edges %s, high %s %%" % (
+        idle.get("pwm_bias_pad"), idle.get("shift_pad"), idle.get("sdata_idle"), idle.get("sdata_edges"), idle.get("sdata_high_pct")))
+    print("%-16s" % "step" + "".join("%8s" % k for k in keys) + "   moved vs idle (> 0.05 V or a flag)")
+    for o in steps:
+        moved = [k for k in keys[:5] if o.get(k) is not None and abs(o[k] - idle.get(k, 0)) > 0.05] + [k for k in keys[5:] if o.get(k) != idle.get(k)]
+        print("%-16s" % o["step"] + "".join("%8s" % o.get(k, "-") for k in keys) + "   " + (", ".join(moved) or "-") + ("   " + o["why"] if o.get("why") else ""))
+    fn = os.path.join(OUT, "%s_%s.jsonl" % (label, time.strftime("%Y%m%d_%H%M%S")))
+    with open(fn, "w") as f:
+        for o in steps: f.write(json.dumps(o) + "
+")
+    print("saved", fn, "" if done else "(no pintest_done seen: partial)")
+
+
 def main():
     a = sys.argv[1:]
     if not a: print(__doc__); return
@@ -102,8 +128,9 @@ def main():
             if o.get("event") not in ("sweep",) and "t" not in o: print(o)
     elif a[0] == "sweep": sweep(a[1], *(float(x) for x in a[2:5]))
     elif a[0] == "compare": compare(a[1], a[2])
+    elif a[0] == "pintest": pintest(*a[1:2])
     elif a[0] == "list":
-        for fn in sorted(os.listdir(OUT)) if os.path.isdir(OUT) else []:
+        for fn in (sorted(f for f in os.listdir(OUT) if not f.startswith('pintest')) if os.path.isdir(OUT) else []):
             with open(os.path.join(OUT, fn)) as f: h = json.loads(f.readline())
             print("%-28s %s %s" % (fn[:-6], h["utc"], h["state"]))
     else: print(__doc__)

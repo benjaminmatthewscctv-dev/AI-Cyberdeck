@@ -227,6 +227,34 @@ static String sdataWatch(int ms){ pinMode(PIN_SDATA,INPUT); int lvl0=digitalRead
   while(millis()-t0<(uint32_t)ms){ int v=digitalRead(PIN_SDATA); if(v!=last){ edges++; last=v; } highs+=v; n++; }
   return "\"sdata_idle\":"+String(lvl0)+",\"sdata_edges\":"+String(edges)+",\"sdata_high_pct\":"+String(n?100.0f*highs/n:0,1); }
 
+
+// PIN TEST (owner 2026-10-20): `pintest` reads every line wired to the Nano at idle, then works each control line in turn and records
+// what the inputs do. One JSON event per step (event "pintest"). About 8 s; the radar loop pauses meanwhile and is restored after.
+//   idle   all inputs + the PWM_BIAS / SHIFT pads read through their 1k (D6/D7 are ADC1 pins; >= 3.2 V = pulled to 5 V, not driven)
+//   en / rf    EN and RF low then high (separately)            tune   3000 / 4000 / 5000 / 6000 / 1100 MHz: lock and VTUNE
+//   shift  0, 1, released      bias  0 / 25 / 50 / 75 / 100 %, released (skipped if its pad sits at 5 V)
+static float avgV(int pin,float ratio){ long a=0; for(int i=0;i<24;i++) a+=analogRead(pin); return rawV(a/24,ratio); }
+static String snap(){
+  return "\"rssi\":"+String(avgV(PIN_RSSI,DIV),3)+",\"af\":"+String(avgV(PIN_AF,DIV),3)+",\"vtune\":"+String(avgV(PIN_VTUNE,DIV),3)+
+    ",\"laser\":"+String(avgV(PIN_LASER,DIV),3)+",\"ld\":"+String(digitalRead(PIN_LD))+",\"lock\":"+String(bus.locked()?1:0)+",\"bias_v\":"+String(biasReadV(),3); }
+static void ptEmit(const char* step,const String& extra){ emitLine("{\"event\":\"pintest\",\"step\":\""+String(step)+"\","+snap()+(extra.length()?","+extra:"")+"}"); }
+static void pinTest(){
+  int bd=biasDuty, sh=shiftState; biasSet(-1); shiftSet(-1); delay(50);
+  float pb=avgV(PIN_PWM_BIAS,1.0f), ps=avgV(PIN_SHIFT,1.0f); bool pbHot=pb>=3.2f, psHot=ps>=3.2f;
+  ptEmit("idle","\"pwm_bias_pad\":"+String(pb,3)+",\"shift_pad\":"+String(ps,3)+","+sdataWatch(200));
+  digitalWrite(PIN_EN,LOW);  delay(300); ptEmit("en_low","");  digitalWrite(PIN_EN,HIGH); delay(300); ptEmit("en_high","");
+  digitalWrite(PIN_RF,LOW);  delay(300); ptEmit("rf_low","");  digitalWrite(PIN_RF,HIGH); delay(300); ptEmit("rf_high","");
+  const int fs[]={3000,4000,5000,6000,1100};
+  for(int f: fs){ tuneTo(f); delay(150); char b[16]; snprintf(b,sizeof b,"tune_%d",f); ptEmit(b,""); }
+  if(psHot) ptEmit("shift_skipped","\"why\":\"pad at 5 V\"");
+  else { shiftSet(0); delay(300); ptEmit("shift_0",""); shiftSet(1); delay(300); ptEmit("shift_1",""); shiftSet(-1); delay(300); ptEmit("shift_released",""); }
+  if(pbHot) ptEmit("bias_skipped","\"why\":\"pad at 5 V\"");
+  else { const int ds[]={0,25,50,75,100}; for(int d: ds){ biasSet(d); delay(400); char b[16]; snprintf(b,sizeof b,"bias_%d",d); ptEmit(b,""); }
+         biasSet(-1); delay(300); ptEmit("bias_released",""); }
+  if(bd>=0) biasSet(bd); if(sh>=0) shiftSet(sh); setEN(true); tuneTo(parkMHz>0?parkMHz:4000);
+  emitLine("{\"event\":\"pintest_done\"}");
+}
+
 static int laserAdcCh(){
 #if defined(BOARD_HAS_PIN_REMAP)
   int gpio=digitalPinToGPIONumber(PIN_LASER);
@@ -315,7 +343,7 @@ static void laserFast(int ms, bool raw, const char* why){
 // UDP - so the deck can show what Rad sees and whether it is scanning, parked, asleep or off; a heartbeat every 30 s says it is alive
 // even while nothing is detected; commands also arrive over UDP (port 5005, from the bridge) so a Rad at the windshield can be asked.
 static void diag(){
-  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3+bias22\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
+  String js="{\"diag\":1,\"fw\":\"roadscout_esp32 lean+ble+diag+laser2+sweep+lidar2+fast3+bias2+pintest2\",\"up_s\":"+String((millis()-bootMs)/1000)+",\"frames\":"+String(frameCount)+
     ",\"en\":"+String(digitalRead(PIN_EN))+",\"lock\":"+String(bus.locked()?1:0)+",\"cur\":"+String(curBand)+",\"n_bands\":"+String(nBands)+
     ",\"park_mhz\":"+String(parkMHz,0)+",\"margin_v\":"+String(marginV,3)+",\"k_sigma\":"+String(kSigma,1)+",\"learn\":"+String(learnFrames)+
     ",\"laser_en\":"+String(laserEn?1:0)+",\"laser_base\":"+String(laserBase,3)+",\"laser_ac\":"+String(laserAc,3)+",\"laser_duty\":"+String(laserDuty,2)+",\"laser_blind\":"+String(laserBlind?1:0)+",\"lidar_en\":"+String(lidarEn?1:0)+",\"lidar_floor\":"+String(lidarFloor,3)+",\"lidar_dev\":"+String(lidarDev,3)+",\"lidar_thr\":"+String(lidarThr,3)+
@@ -501,6 +529,7 @@ static void handle(String c){ c.trim(); if(!c.length())return;
   else if(c=="bias off"){ biasSet(-1); Serial.println("PWM_BIAS high-impedance"); }
   else if(c=="bias read"){ Serial.printf("BIAS pad %.3f V (duty %d%%)\n", biasReadV(), biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+","+sdataWatch(100)+"}"); }
   else if(c.startsWith("bias ")){ biasSet(c.substring(5).toInt()); Serial.printf("PWM_BIAS %d%%\n",biasDuty); emitLine("{\"event\":\"bias\",\"duty\":"+String(biasDuty)+",\"shift\":"+String(shiftState)+",\"bias_v\":"+String(biasReadV(),3)+"}"); }
+  else if(c=="pintest"){ pinTest(); }
   else if(c=="sdata"){ emitLine("{\"event\":\"sdata\","+sdataWatch(300)+"}"); }
   else if(c=="shift off"){ shiftSet(-1); Serial.println("SHIFT high-impedance"); }
   else if(c=="shift 0"||c=="shift 1"){ shiftSet(c.endsWith("1")?1:0); Serial.printf("SHIFT %d\n",shiftState); }
