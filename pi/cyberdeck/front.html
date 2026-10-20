@@ -98,6 +98,7 @@
   <div class="tab" data-tab="cam">CAM</div>
   <div class="tab" data-tab="sniff">SNIFF</div>
   <div class="tab" data-tab="hmmd">HMMD</div>
+  <div class="tab" data-tab="bimo">BIMO</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -178,6 +179,23 @@
   </div>
   <div style="display:flex;gap:6px;padding-top:6px;align-items:center"><input id="hmhex" placeholder="raw command: FDFCFBFA ... 04030201" style="flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="hmsend" style="flex:0 0 80px;height:clamp(26px,8vh,36px)">SEND</div></div>
   <div id="hmack" style="font:clamp(9px,1.5vw,12px) ui-monospace,Consolas,monospace;color:var(--dim);padding-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">ack: --</div>
+</div>
+<div class="page" id="bimo">
+  <div class="head"><h1>BIMO</h1><span id="bmst" style="margin-left:14px;font-size:clamp(11px,2.2vw,16px);font-weight:700;color:var(--dim)">--</span>
+    <span style="margin-left:auto;display:flex;gap:6px"><div class="btn" id="bmviewtalk" style="padding:0 10px">TALK</div><div class="btn" id="bmviewpanel" style="padding:0 10px">PANEL</div></span></div>
+  <div class="btns" style="height:clamp(26px,9vh,44px)">
+    <div class="btn" data-bm="drive_on">DRIVE ON</div><div class="btn" data-bm="drive_off">DRIVE OFF</div>
+    <div class="btn" data-bm="estop" style="background:var(--bad);color:#fff;font-weight:700">E-STOP</div><div class="btn" data-bm="clear">CLEAR E-STOP</div>
+  </div>
+  <div id="bmtalk" style="flex:1;display:flex;flex-direction:column;min-height:0;padding-top:6px">
+    <div id="bmlog" class="card" style="flex:1;overflow:auto;font-size:clamp(11px,2vw,15px);line-height:1.35;white-space:pre-wrap"></div>
+    <div style="display:flex;gap:6px;padding-top:6px;align-items:center">
+      <input id="bmmsg" placeholder="talk to BIMO..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(11px,2vw,15px)">
+      <label style="font-size:clamp(9px,1.6vw,13px);color:var(--dim);display:flex;align-items:center;gap:4px"><input type="checkbox" id="bmspeak" checked>aloud</label>
+      <div class="btn" id="bmsend" style="flex:0 0 80px">SEND</div><div class="btn" id="bmsay" style="flex:0 0 80px" title="he says your words as they are">SAY</div>
+    </div>
+  </div>
+  <iframe id="bmpanel" title="BIMO panel" style="flex:1;border:0;border-radius:8px;margin-top:6px;display:none;background:#000"></iframe>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -489,6 +507,27 @@ $('hmsend').onclick = () => { const x = $('hmhex').value.replace(/[^0-9a-fA-F]/g
 $('hmhex').addEventListener('keydown', e => { if (e.key === 'Enter') $('hmsend').onclick(); });
 document.querySelector('.tab[data-tab="hmmd"]').addEventListener('click', () => { hmHistAt = 0; setTimeout(pollHmmd, 30); });
 setInterval(pollHmmd, 200);
+// ---- BIMO: talk to him (his brain, spoken aloud by his voice if "aloud"), quick drive controls, and his whole admin panel framed
+// from the deck's loopback proxy (127.0.0.1:8140, his token added server-side). Everything goes through this Pi only (bimo.py).
+const bmLog = (who, t, cls) => { const e = $('bmlog'); const d = document.createElement('div'); d.style.margin = '2px 0';
+  d.innerHTML = `<b style="color:${who === 'BIMO' ? 'var(--acc)' : 'var(--warn)'}">${who}</b> ` ; d.appendChild(document.createTextNode(t)); if (cls) d.style.color = cls; e.appendChild(d); e.scrollTop = e.scrollHeight; };
+async function bmPost(path, body) { const r = await fetch('/bimo/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}); return r.json(); }
+async function bmSend() { const t = $('bmmsg').value.trim(); if (!t) return; $('bmmsg').value = ''; bmLog('you', t); $('bmst').textContent = 'thinking...';
+  try { const r = await bmPost('chat', {message: t, speak: $('bmspeak').checked}); if (r.ok) bmLog('BIMO', r.text); else bmLog('BIMO', r.error || 'no answer', 'var(--bad)'); }
+  catch (e) { bmLog('deck', String(e), 'var(--bad)'); } bmStatus(); }
+async function bmSayIt() { const t = $('bmmsg').value.trim(); if (!t) return; $('bmmsg').value = ''; const r = await bmPost('say', {text: t}); bmLog('said', t, r.ok ? '' : 'var(--bad)'); }
+async function bmStatus() { try { const r = await (await fetch('/bimo/status', {cache: 'no-store'})).json();
+  const st = r.status || {}; $('bmst').textContent = r.ok ? ('online' + (st.name ? ' - ' + st.name : '') + (st.model ? ' - ' + st.model : '')) : ('offline: ' + (r.error || '')).slice(0, 80);
+  $('bmst').style.color = r.ok ? 'var(--ok)' : 'var(--bad)'; } catch (e) { $('bmst').textContent = 'deck app unreachable'; $('bmst').style.color = 'var(--bad)'; } }
+function bmView(panel) { $('bmtalk').style.display = panel ? 'none' : 'flex'; $('bmpanel').style.display = panel ? 'block' : 'none';
+  if (panel && !$('bmpanel').src) $('bmpanel').src = 'http://127.0.0.1:8140/'; $('bmviewtalk').classList.toggle('on', !panel); $('bmviewpanel').classList.toggle('on', panel); }
+$('bmsend').onclick = bmSend; $('bmsay').onclick = bmSayIt; $('bmmsg').addEventListener('keydown', e => { if (e.key === 'Enter') bmSend(); });
+$('bmviewtalk').onclick = () => bmView(false); $('bmviewpanel').onclick = () => bmView(true);
+document.querySelectorAll('#bimo .btn[data-bm]').forEach(b => b.onclick = async () => { const n = b.dataset.bm;
+  if (n === 'drive_on' && !confirm('Let BIMO drive?')) return;
+  try { const r = await bmPost('act', {name: n}); toast(r.ok ? 'BIMO: ' + n.replace('_', ' ') : (r.error || 'failed')); } catch (e) { toast('deck app unreachable'); } });
+document.querySelector('.tab[data-tab="bimo"]').addEventListener('click', () => { bmStatus(); bmView($('bmpanel').style.display === 'block'); });
+setInterval(() => { if ($('bimo').classList.contains('on')) bmStatus(); }, 15000);
 </script>
 </body>
 </html>

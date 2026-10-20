@@ -26,6 +26,7 @@ from core import State
 from stats import StatsFeed
 from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYLES, GEV_MAPS
 import screen
+from bimo import Bimo
 try: import serial
 except ImportError: serial = None
 
@@ -412,6 +413,7 @@ class Deck:
         self.sources = Sources(self.cfg, self.state)
         self.gev = GevClient(str((self.cfg.get("godseye") or {}).get("url") or "http://127.0.0.1:4173"))
         self.programs = Programs(self.cfg, self.state)
+        self.bimo = Bimo(self.cfg)                                       # BIMO's panel + chat through his own token (bimo.py)
         self.token = self.load_token()
         self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
         self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
@@ -464,6 +466,8 @@ class Deck:
 
     def start(self):
         self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start()
+        try: self.bimo.proxy()                                          # 127.0.0.1:8140 = his whole panel, framed by the BIMO tab
+        except OSError as e: print('bimo proxy not started:', e, flush=True)
         threading.Thread(target=self.phone_watch, daemon=True).start()
         threading.Thread(target=self.housekeeping, daemon=True).start()
         threading.Thread(target=self.serve, daemon=True).start()
@@ -561,11 +565,17 @@ class Deck:
             def log_message(self, *a): pass
             def _json(self, code, obj):
                 b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            def _local_or_token(self):
+                return self.client_address[0] in ("127.0.0.1", "::1") or bool(deck.token and self.headers.get("X-Deck-Token", "") == deck.token)
             def do_GET(self):
                 if self.path in ("/", "/index.html"):
                     try: body = open(os.path.join(HERE, "front.html"), "rb").read()
                     except OSError: return self._json(404, {"error": "front.html missing"})
                     self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+                if self.path.startswith("/bimo/"):                              # BIMO: only from this Pi, or with the deck token
+                    if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
+                    if self.path.startswith("/bimo/status"): return self._json(200, deck.bimo.status())
+                    return self._json(404, {"error": "GET /bimo/status; POST /bimo/chat {message, speak} | /bimo/say {text} | /bimo/act {name}"})
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
@@ -638,6 +648,12 @@ class Deck:
                     try: v = [int(float(body.get(k) or d)) for k, d in (("hz", 0), ("width_us", 20), ("seconds", 20), ("burst_hz", 0), ("burst_on_ms", 0))]
                     except (TypeError, ValueError): return self._json(400, {"error": "numbers: hz, width_us, seconds, burst_hz, burst_on_ms"})
                     line = "I," + ",".join(str(max(0, x)) for x in v); deck.giga.send(line); return self._json(200, {"ok": True, "sent": line})
+                if self.path.startswith("/bimo/"):                              # BIMO: talk / say / quick controls - local or deck token only
+                    if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
+                    if self.path.startswith("/bimo/chat"): return self._json(200, deck.bimo.chat(body.get("message") or body.get("text"), bool(body.get("speak"))))
+                    if self.path.startswith("/bimo/say"): return self._json(200, deck.bimo.say(body.get("text") or ""))
+                    if self.path.startswith("/bimo/act"): return self._json(200, deck.bimo.act(str(body.get("name") or "")))
+                    return self._json(404, {"error": "POST /bimo/chat | /bimo/say | /bimo/act"})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop

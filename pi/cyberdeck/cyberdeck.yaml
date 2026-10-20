@@ -138,3 +138,10 @@ buttons:
   - { label: Nav repeat,   action: "nav:repeat" }
   - { label: Nav stop,     action: "nav:stop" }
   - { label: Nav home,     action: "nav:home" }
+
+# BIMO tab (bimo.py): his admin panel through a loopback proxy + talk/quick controls. The token is NOT here: it lives in
+# ~/.config/cyberdeck/bimo.token (0600), issued on his Pi with webguard.issue("cyberdeck", 3650).
+bimo:
+  urls: ["http://100.81.177.23:8100", "http://192.168.1.175:8100"]   # Tailscale first, home LAN second
+  proxy_port: 8140
+  speaker: deck
