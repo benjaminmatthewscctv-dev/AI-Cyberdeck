@@ -202,10 +202,18 @@ class Nav(threading.Thread):
         if p and g.get("alt") is not None:
             try: out["alt_msl"] = float(g["alt"])                          # GPS altitude above sea level: the follow script's ground fallback
             except (TypeError, ValueError): pass
+        rt = (self.route or {}).get("t") if self.dest else None
+        out["route_t"] = rt                                                 # changes whenever the route is (re)planned -> fetch /gev/route
         ft = self._fix_epoch(g) if p else None                              # when the GPS took the fix (its own UTC), not when it reached us
         if ft and out.get("t") and abs(float(out["t"]) - ft) < 5:
             out["fix_t"] = ft; out["fix_lag_s"] = round(float(out["t"]) - ft, 3)
         return out
+
+    def route_geo(self):
+        """the route being navigated, for the globe's progress-bar line: [[lat, lon], ...] along the road, and its plan time"""
+        with self.lock: dest, r = self.dest, self.route
+        if not dest or not r: return {"ok": True, "route_t": None, "points": []}
+        return {"ok": True, "route_t": r.get("t"), "dest": dest.get("label"), "points": [[round(a, 6), round(b, 6)] for a, b in r["geo"]]}
 
     @staticmethod
     def _fix_epoch(g):
@@ -369,8 +377,9 @@ class Nav(threading.Thread):
         # was posted and sat behind the car - owner's photos 2026-10-20)
         if dest:
             ann.append({"type": "pin", "latitude": round(dest["lat"], 6), "longitude": round(dest["lon"], 6), "label": dest["label"][:60], "color": "red"})
-            if r:                                                            # origin fixed at the route's start so the globe's own route fetch stays cached
-                o = r["origin"]; ann.append({"type": "route", "points": [{"latitude": round(o[0], 6), "longitude": round(o[1], 6)}, {"latitude": round(dest["lat"], 6), "longitude": round(dest["lon"], 6)}], "label": "to " + dest["label"][:40], "color": "amber"})
+            # (no "route" annotation any more: the globe's follow script draws the route the deck is navigating, from /gev/route,
+            #  as an orange-ahead / amber-behind progress bar - the annotation path needed the globe to re-route on its own and
+            #  drew nothing on the deck, owner's photo 2026-10-20)
         ann += self.deck_readers(pos)[:24 - len(ann)]
         if pos:
             mph = pos["mph"]; hd = pos["heading"] if pos["heading"] is not None and mph > 2 else 0.0

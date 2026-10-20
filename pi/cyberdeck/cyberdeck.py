@@ -579,6 +579,7 @@ class Deck:
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
+                if self.path.startswith("/gev/route"): return self._json(200, deck.nav.route_geo())       # the navigated route, for the globe's progress line
                 if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
                 if self.path.startswith("/programs"): return self._json(200, {"ok": True, "programs": deck.programs.snapshot()})
                 if self.path.startswith("/sniff"): return self._json(200, {"ok": True, **(deck.state.get("sniff") or {}), "tail": deck.giga.sniff_tail()})
