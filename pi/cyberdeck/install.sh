@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p ~/cyberdeck ~/.config/systemd/user ~/.config/cyberdeck
-cp "$HERE"/cyberdeck.py "$HERE"/bimo.py "$HERE"/core.py "$HERE"/stats.py "$HERE"/radar.py "$HERE"/nav.py "$HERE"/btlink.py "$HERE"/screen.py "$HERE"/front.html ~/cyberdeck/
+cp "$HERE"/cyberdeck.py "$HERE"/bimo.py "$HERE"/roadinfo.py "$HERE"/core.py "$HERE"/stats.py "$HERE"/radar.py "$HERE"/nav.py "$HERE"/btlink.py "$HERE"/screen.py "$HERE"/front.html ~/cyberdeck/
 [ -f ~/cyberdeck/cyberdeck.yaml ] && cp ~/cyberdeck/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml.bak || true
 cp "$HERE"/cyberdeck.yaml ~/cyberdeck/cyberdeck.yaml
 python3 -c "import serial, yaml" 2>/dev/null || { echo "needs python3-serial and python3-yaml (sudo apt install python3-serial python3-yaml)"; exit 1; }

@@ -70,6 +70,17 @@
   .turn b { font-size:clamp(12px,2.6vw,20px); color:var(--acc); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .turn .dist { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; } .turn .eta { margin-left:auto; color:var(--dim); font-size:clamp(9px,1.7vw,13px); white-space:nowrap; }
   .turn.off { background:rgba(240,180,50,.92); color:var(--bg); } .turn.off b { color:var(--bg); }
   .hud .btn { flex:0 0 auto; padding:0 clamp(8px,2vw,14px); height:clamp(22px,8vh,36px); background:rgba(38,48,62,.92); font-size:clamp(10px,1.9vw,14px); }
+  /* road info (roadinfo.py via /gev/alerts): US-style speed limit sign + the deck's speed, the nearest thing ahead, REPORT */
+  #roadbox { position:absolute; left:8px; bottom:26px; z-index:2; display:flex; align-items:flex-end; gap:6px; pointer-events:none; }
+  #sl { background:#fff; color:#000; border:2px solid #000; outline:2px solid #fff; border-radius:6px; text-align:center; padding:2px 6px 3px; min-width:clamp(34px,8vw,54px); font-weight:800; line-height:1; }
+  #sl small { display:block; font-size:clamp(6px,1.2vw,9px); letter-spacing:.5px; } #sl b { display:block; font-size:clamp(16px,4.2vw,30px); }
+  #sl.unknown b { color:#888; } #myspd { background:rgba(10,14,20,.85); color:var(--text); border-radius:6px; padding:3px 7px; font-weight:800; font-size:clamp(13px,3vw,22px); }
+  #myspd.over { background:var(--bad); color:#fff; } #roadname { color:var(--dim); font-size:clamp(8px,1.5vw,11px); background:rgba(10,14,20,.7); border-radius:4px; padding:1px 5px; }
+  #ahead { position:absolute; left:50%; transform:translateX(-50%); top:calc(clamp(22px,8vh,36px) + 14px); z-index:2; display:none; background:rgba(10,14,20,.88); border:2px solid var(--warn);
+           border-radius:8px; padding:3px 10px; font-weight:700; font-size:clamp(10px,2vw,15px); white-space:nowrap; }
+  #reportbtn { position:absolute; right:8px; bottom:26px; z-index:3; height:clamp(22px,8vh,36px); padding:0 12px; background:rgba(60,80,140,.92); }
+  #reportmenu { position:absolute; right:8px; bottom:calc(clamp(22px,8vh,36px) + 32px); z-index:3; display:none; flex-direction:column; gap:5px; }
+  #reportmenu .btn { height:clamp(22px,7vh,32px); padding:0 12px; }
   #gevst { position:absolute; right:10px; bottom:6px; font-size:clamp(9px,1.6vw,12px); color:var(--dim); background:rgba(10,14,20,.6); padding:2px 6px; border-radius:6px; z-index:2; }
   body.fs .tabs { display:none; } body.fs #unfs { display:flex; }
   #unfs { display:none; position:absolute; left:8px; bottom:8px; z-index:3; width:34px; height:34px; border-radius:8px; background:rgba(38,48,62,.92); align-items:center; justify-content:center; font-weight:700; cursor:pointer; }
@@ -128,6 +139,10 @@
   <div style="display:flex;gap:6px;padding-top:6px"><input id="cmd" placeholder="console: help, sens 6, sf 1 24150 K, wifi on, save ..." style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--key);border-radius:8px;padding:6px 10px;font-size:clamp(10px,1.8vw,14px)"><div class="btn" id="send" style="flex:0 0 90px">SEND</div></div>
 </div>
 <div class="page" id="map">
+  <div id="roadbox"><div id="sl" class="unknown"><small>SPEED<br>LIMIT</small><b id="slv">--</b></div><div><div id="roadname"></div><div id="myspd">-- mph</div></div></div>
+  <div id="ahead"></div>
+  <div class="btn" id="reportbtn">REPORT</div>
+  <div id="reportmenu"><div class="btn" data-rep="police">POLICE</div><div class="btn" data-rep="emergency">EMERGENCY</div><div class="btn" data-rep="crash">CRASH</div><div class="btn" data-rep="hazard">HAZARD</div></div>
   <div class="hud"><div class="turn" id="turn"><b id="tstep">no route</b><span class="dist" id="tdist"></span><span class="eta" id="teta"></span></div><div class="btn" id="navstop">STOP</div><div class="btn" id="follow">FOLLOW</div></div>
   <iframe id="globe" title="God's Eye View" allow="geolocation; fullscreen" referrerpolicy="no-referrer"></iframe>
   <div id="gevwait" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:var(--bg);z-index:1;color:var(--dim);font-size:clamp(12px,2.4vw,18px)"><b style="color:var(--acc)">God's Eye View is in reserve</b><span id="gevwaitmsg">waking it up...</span><div class="btn" id="gevstart" style="height:36px;padding:0 18px">START</div></div>
@@ -546,6 +561,31 @@ document.querySelectorAll('#bimo .btn[data-bm]').forEach(b => b.onclick = async 
   try { const r = await bmPost('act', {name: n}); toast(r.ok ? 'BIMO: ' + n.replace('_', ' ') : (r.error || 'failed')); } catch (e) { toast('deck app unreachable'); } });
 document.querySelector('.tab[data-tab="bimo"]').addEventListener('click', () => { bmStatus(); bmView($('bmpanel').style.display === 'block'); });
 setInterval(() => { if ($('bimo').classList.contains('on')) bmStatus(); }, 15000);
+// ---- road info on the MAP tab: speed limit sign + the deck's speed (red when > limit + 5), the nearest reader / event / detection /
+// report ahead, and the REPORT button (police / emergency / crash / hazard at the deck's position, kept 2 h). The globe's follow
+// script draws the same items as markers (deck/follow.js, /deck/alerts).
+const AHEAD_TXT = {flock: 'Flock camera', alpr: 'Plate reader', crash: 'Crash', incident: '', closure: 'Road closed', roadwork: 'Roadwork', detection: '', police: 'Police reported', emergency: 'Emergency vehicles', hazard: 'Hazard'};
+async function pollRoad() {
+  if (!$('map').classList.contains('on')) return;
+  let a; try { a = await (await fetch('/gev/alerts', {cache: 'no-store'})).json(); } catch (e) { return; }
+  const r = a.road || {};
+  $('slv').textContent = r.limit_mph ? r.limit_mph : '--'; $('sl').classList.toggle('unknown', !r.limit_mph);
+  $('sl').title = r.limit_mph ? 'posted ' + r.limit_mph + ' mph (OpenStreetMap)' : 'no posted limit in the map data';
+  $('roadname').textContent = r.name || ''; $('roadname').style.display = r.name ? 'block' : 'none';
+  $('myspd').textContent = (a.mph != null ? a.mph : '--') + ' mph'; $('myspd').classList.toggle('over', !!a.over);
+  const h = a.ahead;
+  if (h) {
+    const label = (h.kind === 'incident' || h.kind === 'detection') ? h.title : (AHEAD_TXT[h.kind] || h.title);
+    const far = h.m >= 1000 ? (h.m / 1609.34).toFixed(1) + ' mi' : Math.max(50, Math.round(h.m * 3.281 / 50) * 50) + ' ft';
+    $('ahead').textContent = '⚠ ' + label + ' ahead, ' + far;
+    $('ahead').style.borderColor = ['crash', 'closure', 'police', 'detection', 'emergency'].includes(h.kind) ? 'var(--bad)' : 'var(--warn)'; $('ahead').style.display = 'block'; }
+  else $('ahead').style.display = 'none';
+}
+setInterval(pollRoad, 2000);
+$('reportbtn').onclick = () => { const m = $('reportmenu'); m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; };
+document.querySelectorAll('#reportmenu .btn').forEach(b => b.onclick = async () => { $('reportmenu').style.display = 'none';
+  try { const r = await (await fetch('/report', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: b.dataset.rep})})).json(); toast(r.message || r.error || 'reported'); }
+  catch (e) { toast('report: deck app unreachable'); } });
 </script>
 </body>
 </html>

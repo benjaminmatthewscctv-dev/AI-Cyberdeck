@@ -27,6 +27,7 @@ from stats import StatsFeed
 from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYLES, GEV_MAPS
 import screen
 from bimo import Bimo
+from roadinfo import RoadInfo
 try: import serial
 except ImportError: serial = None
 
@@ -416,6 +417,7 @@ class Deck:
         self.bimo = Bimo(self.cfg)                                       # BIMO's panel + chat through his own token (bimo.py)
         self.token = self.load_token()
         self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
+        self.roadinfo = RoadInfo(self.cfg, self.state, self.nav)          # speed limit, ALPR / Flock, DOT events, Rad detections, reports (roadinfo.py)
         self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
 
     def load_token(self):
@@ -465,7 +467,7 @@ class Deck:
         return res
 
     def start(self):
-        self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start()
+        self.giga.start(); self.sources.start(); self.stats.start(); self.nav.start(); self.roadinfo.start()
         try: self.bimo.proxy()                                          # 127.0.0.1:8140 = his whole panel, framed by the BIMO tab
         except OSError as e: print('bimo proxy not started:', e, flush=True)
         threading.Thread(target=self.phone_watch, daemon=True).start()
@@ -579,6 +581,7 @@ class Deck:
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
+                if self.path.startswith("/gev/alerts"): return self._json(200, deck.roadinfo.alerts())      # speed limit + readers + events + detections + reports
                 if self.path.startswith("/gev/route"): return self._json(200, deck.nav.route_geo())       # the navigated route, for the globe's progress line
                 if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
                 if self.path.startswith("/programs"): return self._json(200, {"ok": True, "programs": deck.programs.snapshot()})
@@ -649,6 +652,9 @@ class Deck:
                     try: v = [int(float(body.get(k) or d)) for k, d in (("hz", 0), ("width_us", 20), ("seconds", 20), ("burst_hz", 0), ("burst_on_ms", 0))]
                     except (TypeError, ValueError): return self._json(400, {"error": "numbers: hz, width_us, seconds, burst_hz, burst_on_ms"})
                     line = "I," + ",".join(str(max(0, x)) for x in v); deck.giga.send(line); return self._json(200, {"ok": True, "sent": line})
+                if self.path.startswith("/report"):                              # the MAP tab's REPORT button: {kind: police|crash|hazard|emergency}
+                    if not self._local_or_token(): return self._json(401, {"error": "reports come from the deck (or X-Deck-Token)"})
+                    r = deck.roadinfo.report(body.get("kind")); deck.toast(r.get("message") or r.get("error")); return self._json(200, r)
                 if self.path.startswith("/bimo/"):                              # BIMO: talk / say / quick controls - local or deck token only
                     if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
                     if self.path.startswith("/bimo/chat"): return self._json(200, deck.bimo.chat(body.get("message") or body.get("text"), bool(body.get("speak"))))

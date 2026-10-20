@@ -380,7 +380,7 @@ class Nav(threading.Thread):
             # (no "route" annotation any more: the globe's follow script draws the route the deck is navigating, from /gev/route,
             #  as an orange-ahead / amber-behind progress bar - the annotation path needed the globe to re-route on its own and
             #  drew nothing on the deck, owner's photo 2026-10-20)
-        ann += self.deck_readers(pos)[:24 - len(ann)]
+        # (ALPR / Flock readers, DOT events, Rad detections and reports are drawn by the globe's follow script from /gev/alerts now)
         if pos:
             mph = pos["mph"]; hd = pos["heading"] if pos["heading"] is not None and mph > 2 else 0.0
             alt = 400 + min(1600, mph * 25) if dest else 1200
