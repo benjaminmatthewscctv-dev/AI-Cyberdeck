@@ -114,8 +114,7 @@ def pintest(label="pintest"):
         print("%-16s" % o["step"] + "".join("%8s" % o.get(k, "-") for k in keys) + "   " + (", ".join(moved) or "-") + ("   " + o["why"] if o.get("why") else ""))
     fn = os.path.join(OUT, "%s_%s.jsonl" % (label, time.strftime("%Y%m%d_%H%M%S")))
     with open(fn, "w") as f:
-        for o in steps: f.write(json.dumps(o) + "
-")
+        for o in steps: f.write(json.dumps(o) + chr(10))
     print("saved", fn, "" if done else "(no pintest_done seen: partial)")
 
 
