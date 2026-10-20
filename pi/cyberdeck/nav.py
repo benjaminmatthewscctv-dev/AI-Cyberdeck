@@ -199,7 +199,21 @@ class Nav(threading.Thread):
         out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
                "fixes_per_s": g.get("fixes_per_s"), "sats": g.get("sats"), "source": p["source"] if p else None}
         if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
+        ft = self._fix_epoch(g) if p else None                              # when the GPS took the fix (its own UTC), not when it reached us
+        if ft and out.get("t") and abs(float(out["t"]) - ft) < 5:
+            out["fix_t"] = ft; out["fix_lag_s"] = round(float(out["t"]) - ft, 3)
         return out
+
+    @staticmethod
+    def _fix_epoch(g):
+        """the fix's own UTC (NMEA hhmmss.ss + ddmmyy from the GIGA's G line) as a Unix time, or None"""
+        try:
+            hms, dmy = str(g.get("utc") or ""), str(g.get("date") or "")
+            if len(hms) < 6 or len(dmy) != 6: return None
+            import calendar
+            sec = calendar.timegm((2000 + int(dmy[4:6]), int(dmy[2:4]), int(dmy[0:2]), int(hms[0:2]), int(hms[2:4]), 0, 0, 0, 0))
+            return sec + float(hms[4:])
+        except (TypeError, ValueError): return None
 
     # ---- commands
     def go(self, dest, label=None):
@@ -237,8 +251,10 @@ class Nav(threading.Thread):
 
     # ---- routing
     def _plan(self, pos):
+        dest = self.dest                                                    # STOP can clear self.dest while the route is being fetched
+        if not dest: return "stopped"
         try:
-            r = self.gev.route([(pos["lat"], pos["lon"]), (self.dest["lat"], self.dest["lon"])], self.profile)
+            r = self.gev.route([(pos["lat"], pos["lon"]), (dest["lat"], dest["lon"])], self.profile)
         except Exception as e:
             self.state.update("nav", {"status": "route failed", "error": str(e)[:80]}); return str(e)[:80]
         geo = [(float(p[1]), float(p[0])) for p in r.get("geometry") or [] if len(p) >= 2]
@@ -249,6 +265,7 @@ class Nav(threading.Thread):
         for s in steps:                                                     # each maneuver's place along the line
             s["along"] = self._along(geo, cum, float(s["lat"]), float(s["lon"]))[0]
         with self.lock:
+            if self.dest is not dest: return "stopped"                    # stopped (or a new destination) while routing: drop this route
             self.route = {"geo": geo, "cum": cum, "steps": steps, "distanceM": float(r.get("distanceM") or cum[-1]), "durationS": float(r.get("durationS") or 0), "t": time.time(), "origin": (pos["lat"], pos["lon"])}
             self.spoken = {}; self.off_since = None; self.last_route_t = time.time(); self._view_seq += 1
         self.state.update("nav", {"status": "guiding", "error": "", "distance_m": self.route["distanceM"], "duration_s": self.route["durationS"], "steps": len(steps), "route_t": self.route["t"]})
