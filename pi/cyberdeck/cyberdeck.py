@@ -625,6 +625,11 @@ class Deck:
                 for k in ("to", "text", "lat", "lon", "label", "verb", "name"):
                     if k in qs and k not in body: body[k] = qs[k][0]
                 if raw and not body and self.path.startswith(("/nav/go", "/ask")): body = {"to" if self.path.startswith("/nav/go") else "text": raw.decode("utf-8", "ignore").strip().strip('"')}
+                if self.path.startswith("/sniff") and ("tx" in body or "tx_b64" in body):   # {tx: "text"} | {tx_b64: "..."} -> the target's RX via GIGA D14 (a root console: deck only)
+                    if not self._local_or_token(): return self._json(401, {"error": "the target console is local to the deck (or X-Deck-Token)"})
+                    raw = base64.b64decode(str(body["tx_b64"])) if "tx_b64" in body else str(body["tx"]).encode("utf-8", "replace")
+                    for i in range(0, len(raw), 90): deck.giga.send("U,TX," + base64.b64encode(raw[i:i + 90]).decode())
+                    return self._json(200, {"ok": True, "bytes": len(raw)})
                 if self.path.startswith("/sniff"):                            # {cmd: on|off|stat|clear|pins|pinid|baud=<n>}  or  ?cmd=...
                     cmd = str(body.get("cmd") or (qs.get("cmd") or [""])[0]).strip()
                     if not cmd: return self._json(400, {"error": "cmd required: on|off|stat|clear|pins|pinid|baud=<n>"})

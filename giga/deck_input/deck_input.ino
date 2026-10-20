@@ -50,7 +50,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.38"
+#define FW_VERSION   "0.39"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -692,6 +692,7 @@ static void drawInfo() {
 // a 4 KB ring shown as HEX or TEXT, a baud picker, ->PI streaming as U,<base64> lines (the Pi writes them to ~/sniff), and PIN ID:
 // probes A = D15, B = D22, C = D24 watched while the target boots -> TX pin + baud. Target GND -> GIGA GND.
 //   Pi -> GIGA:  U,ON (capture + stream)  U,OFF  U,STAT  U,CLEAR  U,BAUD,<n>  U,PINS (3 s look)  U,PINID (25 s boot window)
+//                U,TX,<base64>  (0.39) bytes out on D14 = Serial4 TX -> wire it to the target's RX (3.3 V logic; check the target first)
 //   GIGA -> Pi:  U,<base64 bytes>   D,snif,<armed>,<baud>,<total>,<rate>,<stream>   D,pinid,<A|B|C>,<pin>,<verdict>,...  D,pinid,END,<msg>
 static const long SNIFF_BAUDS[] = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000 };
 #define SNIFF_NB 9
@@ -880,7 +881,16 @@ static void sniffTap(int x, int y) {
   else return;
   sniffStatus(); tft.startBuffering(); drawSniff(); tft.endBuffering();
 }
+static int b64val(char c) { if (c >= 'A' && c <= 'Z') return c - 'A'; if (c >= 'a' && c <= 'z') return c - 'a' + 26; if (c >= '0' && c <= '9') return c - '0' + 52; if (c == '+') return 62; if (c == '/') return 63; return -1; }
+static uint32_t sniffTxBytes = 0;
+static void sniffTx(const char *b64) {                                  // 0.39: U,TX,<base64> -> the target's RX on D14 (Serial4 TX): a two-way console
+  if (!sniffArmed) sniffArm(true);
+  uint32_t v = 0; int bits = 0;
+  for (const char *p = b64; *p; p++) { int d = b64val(*p); if (d < 0) continue; v = (v << 6) | d; bits += 6;
+    if (bits >= 8) { bits -= 8; Serial4.write((uint8_t)((v >> bits) & 0xFF)); sniffTxBytes++; } }
+}
 static void sniffCmd(char *a) {                                         // U,<cmd> from the Pi
+  if (!strncmp(a, "TX,", 3)) { sniffTx(a + 3); return; }               // console keystrokes: no status echo, no redraw (fast path)
   if (!strcmp(a, "ON")) { sniffArm(true); sniffStream = true; sTail = sbufN; }
   else if (!strcmp(a, "OFF")) sniffStream = false;
   else if (!strcmp(a, "CLEAR")) { sbufN = sTail = 0; sniffTotal = 0; }
