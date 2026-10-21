@@ -155,11 +155,13 @@ studio:
 # the BIMO display (V833 dash display): display_map.py streams the MAP page to its mirror port as role "map" (user unit deck-display-map)
 display:
   nav_focus: true       # while the display shows the map and a route guides, the deck's own window leaves its MAP tab (one globe on the Pi)
+  nav_background: [scrapwired, editor.py, pi_camera.py, roadwatch]   # while a route guides these get idle CPU/IO priority
+  nav_pause: [csi_dataset.py]   # these are stopped (SIGSTOP) while a route guides and continued when it ends: a dataset build can wait
   host: ""              # blank = find the display by its UDP beacon (port 5832, ~/bimo/bimohub.py); or e.g. 192.168.1.78
   port: 5833
   w: 960
   h: 640                # the display's map canvas, blitted 1:1 (multiples of 16)
-  fps: 5                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8). The display decodes 1448x720 in ~115 ms, so
+  fps: 6                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8). The display decodes 1448x720 in ~115 ms, so
   send_scale: 1.0       # 1.0 = frames at the canvas size (the display blits 1:1; smaller frames cost it MORE, the up-scaling blit dominates)
   quality: 74
   max_kb: 150

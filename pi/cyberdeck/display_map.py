@@ -58,7 +58,7 @@ class Renderer:
     def __init__(self):
         self.labwc = None; self.chrome = None; self.display = None; self.env = None
         self.cap_lock = threading.Lock(); self.cap_seq = 0; self.cap_taken = 0; self.cap_data = None; self.cap_t = 0.0; self.cap_run = False; self.cap_thread = None
-        self.cap_proc = None; self.cap_restart = False
+        self.cap_proc = None; self.cap_restart = False; self.cap_q = []
 
     def start(self):
         before = {n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n}
@@ -108,11 +108,11 @@ class Renderer:
         log("renderer output -> %dx%d" % (W, H))
 
     def grab_jpeg(self):
-        """the newest encoded frame from the capture thread (grim -> PIL JPEG runs in the background so capture and the
-        network never wait for each other); None when nothing new since the last call"""
+        """the next encoded frame from the capture thread's short queue (ffmpeg flushes its muxer in bursts, so frames can
+        arrive two at a time: both are sent, the display shows them in order); None when the queue is empty"""
         with self.cap_lock:
-            if self.cap_seq == self.cap_taken: return None
-            self.cap_taken = self.cap_seq; return self.cap_data
+            if not self.cap_q: return None
+            self.cap_taken += 1; return self.cap_q.pop(0)
 
     def capture_loop(self):
         """wf-recorder encodes the headless output as a baseline 4:2:0 MJPEG stream at FPS (ffmpeg's mjpeg encoder, GPU buffers,
@@ -141,10 +141,13 @@ class Renderer:
                         if i > 0: del buf[:i]
                         break
                     data = bytes(buf[i:j + 2]); del buf[:j + 2]; n += 1
+                    if n % 150 == 0: log("capture: %d frames from wf-recorder in %.0f s (%.1f/s), %d published" % (n, time.time() - t0, n / max(time.time() - t0, 1), self.cap_seq))
                     if len(data) > MAX_KB * 1024: data = jpeg(Image.open(io.BytesIO(data)).convert("RGB"))
                     h = hashlib.md5(data).hexdigest()
                     if h != last or time.time() - self.cap_t > 3.0:
-                        with self.cap_lock: self.cap_data = data; self.cap_seq += 1; self.cap_t = time.time()
+                        with self.cap_lock:
+                            self.cap_q.append(data); self.cap_seq += 1; self.cap_t = time.time()
+                            if len(self.cap_q) > 4: del self.cap_q[0]          # the network fell behind: drop the oldest
                         last = h
         finally:
             try: os.killpg(proc.pid, signal.SIGTERM)
@@ -167,7 +170,9 @@ class Renderer:
                     h = hashlib.md5(im.resize((96, 64)).tobytes()).hexdigest()
                     if h != last or time.time() - self.cap_t > 3.0:
                         data = jpeg(im)
-                        with self.cap_lock: self.cap_data = data; self.cap_seq += 1; self.cap_t = time.time()
+                        with self.cap_lock:
+                            self.cap_q.append(data); self.cap_seq += 1; self.cap_t = time.time()
+                            if len(self.cap_q) > 4: del self.cap_q[0]
                         last = h
             except Exception as e:
                 log("capture: %s" % str(e)[:100]); time.sleep(1)
@@ -321,10 +326,12 @@ NAV_FOCUS = bool(CFG.get("nav_focus", True))
 DECK = "http://127.0.0.1:8130"
 _deck = {"t": 0.0, "moving": False, "nav": False, "window": ""}
 def deck_state():
-    """is the car moving / a route guiding, and which tab the deck's own window shows (polled every 10 s, cheap)"""
-    now = time.time()
-    if now - _deck["t"] < 10: return _deck
-    _deck["t"] = now
+    """is the car moving / a route guiding, and which tab the deck's own window shows: a snapshot kept fresh by deck_poll_thread
+    (the deck app's HTTP answers can take seconds under load, so nothing in the frame loop ever waits for them)"""
+    return _deck
+
+def deck_poll():
+    _deck["t"] = time.time()
     try:
         import urllib.request, json as _j
         g = _j.loads(urllib.request.urlopen(DECK + "/gps", timeout=3).read().decode() or "{}")
@@ -335,27 +342,63 @@ def deck_state():
         _deck["window"] = str(((st.get("ui") or {}).get("current")) or "")
     except Exception:
         pass
-    return _deck
+
+def deck_poll_thread(link):
+    while True:
+        try:
+            deck_poll(); nav_focus(link)
+        except Exception as e: log("deck poll: %s" % str(e)[:80])
+        time.sleep(10)
+
+NAV_BACKGROUND = list(CFG.get("nav_background") or ["csi_dataset.py", "scrapwired", "editor.py", "pi_camera.py", "roadwatch"])
+NAV_PAUSE = list(CFG.get("nav_pause") or ["csi_dataset.py"])      # these are STOPPED (SIGSTOP) while a route guides and continued after
+def nav_background(on):
+    """while a route guides, the Pi's background jobs (dataset builds, the studio, the camera recorder) get the lowest CPU and
+    I/O priority so the map renderer and the deck app are never starved; they come back to normal when the route ends"""
+    if not NAV_BACKGROUND: return
+    try:
+        import re as _re
+        out = subprocess.run(["ps", "-eo", "pid,ni,args"], capture_output=True, text=True, timeout=5).stdout
+        changed = 0
+        for line in out.splitlines()[1:]:
+            parts = line.split(None, 2)
+            if len(parts) < 3: continue
+            pid, ni, args = parts
+            if "display_map" in args or args.startswith("ps "): continue
+            if any(k in args for k in NAV_PAUSE):
+                try: os.kill(int(pid), signal.SIGSTOP if on else signal.SIGCONT); changed += 1
+                except Exception: pass
+                continue
+            if not any(k in args for k in NAV_BACKGROUND): continue
+            want = 19 if on else 0
+            if int(ni) == want: continue
+            subprocess.run(["renice", "-n", str(want), "-p", pid], capture_output=True, timeout=5)
+            subprocess.run(["ionice", "-c", "3" if on else "2", "-p", pid], capture_output=True, timeout=5)
+            changed += 1
+        if changed: log("nav %s: %d background process(es) %s" % ("focus" if on else "over", changed, "paused / to idle priority" if on else "continued / back to normal"))
+    except Exception as e: log("nav background: %s" % str(e)[:80])
 
 def nav_focus(link):
     """while the display shows the map and a route is guiding, the deck's own window leaves its MAP tab: two Cesium globes
     on the Pi starve the one the display needs (cyberdeck.yaml display.nav_focus)"""
     if not NAV_FOCUS or not link.s: return
     d = deck_state()
-    if d["nav"] and d["window"] == "map" and time.time() - nav_focus.t > 60:
+    if d["nav"] != nav_focus.bg: nav_focus.bg = d["nav"]; nav_background(d["nav"])
+    if d["nav"] and d["window"] in ("map", "", None) and time.time() - nav_focus.t > 120:   # the window may not report its tab: ask anyway, every 2 min
         nav_focus.t = time.time()
         try:
             import urllib.request, json as _j
             req = urllib.request.Request(DECK + "/ui/tab", data=_j.dumps({"tab": "stats"}).encode(), headers={"Content-Type": "application/json"}, method="POST")
             urllib.request.urlopen(req, timeout=3).read(); log("nav focus: the deck window leaves MAP (the display has the map) - one globe on the Pi")
         except Exception as e: log("nav focus: %s" % str(e)[:80])
-nav_focus.t = 0.0
+nav_focus.t = 0.0; nav_focus.bg = None
 
 def main():
     log("display_map starting (%dx%d, %.1f fps, q%d, <= %d KB)" % (W, H, FPS, QUALITY, MAX_KB))
     r = Renderer(); link = Link(); last_hash = None; last_sent = 0.0; next_ping = 0.0; backoff = 0.0; frames = 0
-    last_change = time.time()
-    def bye(*a): link.close(); r.stop(); sys.exit(0)
+    last_change = time.time(); stats = {"n": 0, "t": 0.0, "max": 0.0, "kb": 0.0, "t0": time.time()}; prof = {"iters": 0, "empty": 0, "poll": 0.0, "grab": 0.0, "t0": time.time()}
+    def bye(*a): nav_background(False); link.close(); r.stop(); sys.exit(0)
+    threading.Thread(target=deck_poll_thread, args=(link,), daemon=True).start()
     signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
     while True:
         try:
@@ -367,11 +410,14 @@ def main():
                 if not host: log("no display found (beacon / display.host)"); backoff = time.time() + 20; continue
                 try: link.connect(host)
                 except OSError as e: log("connect %s: %s" % (host, e)); backoff = time.time() + 15; continue
+            t_it = time.time()
             if link.poll_bye(): backoff = time.time() + 30; continue
+            prof["poll"] += time.time() - t_it
             if (link.want_w, link.want_h) != (W, H): r.resize(link.want_w, link.want_h); last_hash = None; time.sleep(1.5)
             now = time.time()
             if True:
-                data = r.grab_jpeg()
+                t_g = time.time(); data = r.grab_jpeg(); prof["grab"] += time.time() - t_g; prof["iters"] += 1
+                if data is None: prof["empty"] += 1
                 if data is not None:
                     h = hashlib.md5(data).hexdigest()
                     if h != last_hash: last_change = now
@@ -380,12 +426,17 @@ def main():
                         log("page frozen for %d s while %s: restarting chromium" % (now - last_change, "moving" if deck_state()["moving"] else "guiding"))
                         r.stop(); r.start(); time.sleep(8); last_hash = None; last_change = time.time(); continue
                     if h != last_hash or now - last_sent > 3.0:
+                        ts = time.time()
                         if link.send(T_JPEG, data): frames += 1; last_sent = now; last_hash = h
-                        if frames % 300 == 1: log("%d frames sent" % frames)
+                        st = time.time() - ts; stats["n"] += 1; stats["t"] += st; stats["max"] = max(stats["max"], st); stats["kb"] += len(data) / 1024
+                        if time.time() - stats["t0"] > 30:
+                            log("loop: %d iterations, %d empty, poll %.0f ms, grab %.0f ms, total loop time %.1f s of 30" % (prof["iters"], prof["empty"], 1000 * prof["poll"], 1000 * prof["grab"], time.time() - prof["t0"])); prof.update(iters=0, empty=0, poll=0.0, grab=0.0, t0=time.time())
+                            log("send: %d frames in 30 s, avg %.0f ms, max %.0f ms, %.0f KB/frame" % (stats["n"], 1000 * stats["t"] / max(stats["n"], 1), 1000 * stats["max"], stats["kb"] / max(stats["n"], 1)))
+                            stats.update(n=0, t=0.0, max=0.0, kb=0.0, t0=time.time())
                 else:
-                    time.sleep(0.5)
-            if now > next_ping: link.send(T_PING); next_ping = now + 5; nav_focus(link)
-            time.sleep(0.05)
+                    time.sleep(0.02)                 # nothing new from the capture thread yet (it publishes at FPS)
+            if now > next_ping: link.send(T_PING); next_ping = now + 5
+            time.sleep(0.01)
         except Exception as e:
             log("loop: %s" % str(e)[:160]); time.sleep(3)
 
