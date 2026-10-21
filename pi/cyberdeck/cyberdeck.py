@@ -645,7 +645,7 @@ class Deck:
             def _local_or_token(self):
                 return self.client_address[0] in ("127.0.0.1", "::1") or bool(deck.token and self.headers.get("X-Deck-Token", "") == deck.token)
             def do_GET(self):
-                if self.path in ("/", "/index.html"):
+                if self.path.split("?")[0] in ("/", "/index.html"):             # ?kiosk=map etc. is the same page
                     try: body = open(os.path.join(HERE, "front.html"), "rb").read()
                     except OSError: return self._json(404, {"error": "front.html missing"})
                     self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
