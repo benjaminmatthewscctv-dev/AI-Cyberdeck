@@ -1,0 +1,13 @@
+[Unit]
+Description=The cyberdeck's map rendered for the BIMO display (display_map.py: nested headless labwc + chromium -> JPEG -> BMR1 :5833)
+After=cyberdeck.service graphical-session.target
+Wants=cyberdeck.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/cyberdeck/display_map.py
+Restart=always
+RestartSec=8
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+
+[Install]
+WantedBy=default.target

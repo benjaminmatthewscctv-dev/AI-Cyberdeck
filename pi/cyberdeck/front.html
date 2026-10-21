@@ -10,6 +10,7 @@
   body { display:flex; flex-direction:column; width:100vw; height:100vh; }
   .tabs { display:flex; gap:6px; padding:6px 6px 0; height:38px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
+  .kiosk .tabs { display:none; } .kiosk .page { padding:0; } .kiosk #unfs, .kiosk #navstop, .kiosk #follow, .kiosk #reportbtn, .kiosk #reportmenu { display:none !important; }
   .tab { flex:0 0 auto; padding:7px 14px; border-radius:7px; background:var(--key); font-size:14px; cursor:pointer; user-select:none; }
   .tab.on { background:var(--acc); color:var(--bg); font-weight:600; }
   .status { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); padding-right:8px; }
@@ -239,6 +240,8 @@
 // The same two pages cyberbuff (the GIGA) shows, rendered from the cyberdeck app's live state (/state) on this Pi; buttons go to /action.
 let page = 0, pages = [], stale = true, radar = {}, muted = false, gev = {};
 const $ = id => document.getElementById(id);
+const QS = new URLSearchParams(location.search); const KIOSK = QS.get('kiosk') || '';     // ?kiosk=map: the MAP page alone, full window, no tab bar (display_map.py renders it for the BIMO display)
+if (KIOSK) { document.documentElement.classList.add('kiosk'); document.addEventListener('DOMContentLoaded', () => { const t = document.querySelector('.tab[data-tab="' + KIOSK + '"]'); if (t) t.click(); }); }
 function colour(v) { return v.startsWith('!') ? 'bad' : v.startsWith('~') ? 'warn' : v.startsWith('^') ? 'good' : ''; }
 function splitUnit(v) { const m = v.match(/^(-?[\d.\/:]*\d)\s*(.*)$/); return m ? [m[1], m[2]] : [v, '']; }
 function drawStats() {
@@ -276,12 +279,22 @@ async function poll() {
   try {
     const r = await fetch('/state', {cache: 'no-store'}); const s = await r.json();
     pages = s.pages || []; radar = s.radar || {}; stale = !s.ok; gev = s.gev || {}; $('dot').className = 'dot' + (s.ok ? ' ok' : '');
+    if (!KIOSK) followTab(s.ui_tab);
     $('st').textContent = s.ok ? ((s.links||{}).giga ? 'cyberbuff usb' : 'cyberbuff off') : (s.error || 'no app'); $('net').textContent = s.deck_net ? `deck-net ${s.deck_net}` : '';
   } catch (e) { stale = true; $('dot').className = 'dot'; $('st').textContent = 'bridge?'; }
   drawStats(); drawRadar();
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 1800); }
-document.querySelectorAll('.tab').forEach(t => t.onclick = () => { document.querySelectorAll('.tab,.page').forEach(x => x.classList.remove('on')); t.classList.add('on'); $(t.dataset.tab).classList.add('on'); });
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => { document.querySelectorAll('.tab,.page').forEach(x => x.classList.remove('on')); t.classList.add('on'); $(t.dataset.tab).classList.add('on'); if (!KIOSK) reportTab(t.dataset.tab); });
+// the BIMO display (and anything with the deck token) can switch this window's tab or stats page: POST /ui/tab -> /state.ui_tab
+let tabN = null; function reportTab(tab) { fetch('/ui/tab', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({report: tab})}).catch(() => {}); }
+function followTab(req) {
+  if (tabN === null) { tabN = req ? req.n : 0; return; }
+  if (!req || req.n === tabN) return; tabN = req.n;
+  if (req.tab) { const t = document.querySelector('.tab[data-tab="' + req.tab + '"]'); if (t) t.click(); }
+  if (req.page != null && pages.length) { page = req.page === 'next' ? (page + 1) % pages.length : req.page === 'prev' ? (page + pages.length - 1) % pages.length : (parseInt(req.page) || 0) % pages.length; drawStats(); }
+}
+
 $('dots').onclick = e => { if (e.target.dataset.i != null) { page = +e.target.dataset.i; drawStats(); } };
 let sx = null; $('stats').addEventListener('pointerdown', e => sx = e.clientX); $('stats').addEventListener('pointerup', e => { if (sx != null && Math.abs(e.clientX - sx) > 70 && pages.length) { page = (page + (e.clientX < sx ? 1 : -1) + pages.length) % pages.length; drawStats(); } sx = null; });
 document.querySelectorAll('.btn').forEach(b => b.onclick = async () => { try { const r = await fetch('/action', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verb: b.dataset.act})}); const j = await r.json(); toast(j.message || j.error || 'ok'); } catch (e) { toast('bridge?'); } poll(); });
@@ -356,7 +369,7 @@ async function pollMap() {
   const gevUrl = gev.url ? (local ? gev.url : gev.url.replace('127.0.0.1', location.hostname)) : '';
   if (!gev.ok) { $('gevwait').style.display = 'flex'; if (!window._gevWoken) { window._gevWoken = Date.now(); startProgram('godseye'); } return; }
   $('gevwait').style.display = 'none';
-  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1'; globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
+  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1' + (KIOSK ? '&fps=' + (QS.get('fps') || 8) : ''); globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
   // the frame loads once: if the globe was restarting at that moment it keeps an error page forever. Not ready 20 s after a load
   // = load it again (each retry waits a little longer, up to a minute).
   if (!gevReady && gevSrc && Date.now() - (window._gevLoadAt || 0) > Math.min(60000, 20000 * (1 + (window._gevRetries || 0)))) {

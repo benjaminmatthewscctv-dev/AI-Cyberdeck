@@ -151,3 +151,14 @@ studio:
   hub: "http://127.0.0.1:8099"
   editor: "http://127.0.0.1:8098"
   rec_dir: /srv/recordings/scrapwired
+
+# the BIMO display (V833 dash display): display_map.py streams the MAP page to its mirror port as role "map" (user unit deck-display-map)
+display:
+  host: ""              # blank = find the display by its UDP beacon (port 5832, ~/bimo/bimohub.py); or e.g. 192.168.1.78
+  port: 5833
+  w: 960
+  h: 640                # the display's map canvas, blitted 1:1 (multiples of 16)
+  fps: 2                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8)
+  quality: 74
+  max_kb: 150
+  page: "http://127.0.0.1:8130/?kiosk=map&fps=8"

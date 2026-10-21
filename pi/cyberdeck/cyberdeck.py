@@ -408,6 +408,54 @@ class Programs:
                 elif st["state"] == "active" and n not in self.used and n in self.started and time.time() - self.started[n] > idle * 60: self.stop(n, "unused")
 
 
+# ---------------------------------------------------------------- the BIMO display (V833 dash display, V833-display/firmware)
+class DisplayLink:
+    """The deck's screen mirrored to the BIMO display: ~/bimo/bimo-mirror.py (the V833-display project's Linux client) started here
+    from the window or from DeckD (POST /display/link {host?, output?}; blank host = find the display by its UDP beacon), stopped with
+    /display/unlink. The hub side of the display (its telemetry, buttons and GPS feed) is ~/bimo/deck_agent.py, started by cron.
+    (From the V833 display session's bimo-display branch, 2026-10-21; the map itself is display_map.py.)"""
+    def __init__(self, state): self.state = state; self.proc = None; self.host = ""; self.output = ""; self.since = 0; self.lock = threading.Lock()
+
+    def _alive(self):
+        if self.proc is not None and self.proc.poll() is not None: self.proc = None
+        return self.proc is not None
+
+    def status(self):
+        with self.lock:
+            alive = self._alive()
+            try: agent = subprocess.run(["pgrep", "-f", "deck_agent.py"], capture_output=True, text=True, timeout=5).returncode == 0
+            except Exception: agent = False
+            return {"ok": True, "linked": alive, "host": self.host, "output": self.output or "DSI-2", "since": self.since if alive else None,
+                    "agent": agent, "script": os.path.exists(os.path.expanduser("~/bimo/bimo-mirror.py"))}
+
+    def link(self, host="", output=""):
+        with self.lock:
+            script = os.path.expanduser("~/bimo/bimo-mirror.py")
+            if not os.path.exists(script): return {"ok": False, "error": "~/bimo/bimo-mirror.py is not installed on the deck"}
+            if self._alive(): self._stop()
+            cmd = [sys.executable, script] + (["--host", host] if host else []) + (["--output", output] if output else [])
+            env = dict(os.environ); env.setdefault("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()); env.setdefault("WAYLAND_DISPLAY", "wayland-0"); env.setdefault("DISPLAY", ":0")
+            logd = os.path.expanduser("~/cyberdeck/logs"); os.makedirs(logd, exist_ok=True)
+            try:
+                with open(os.path.join(logd, "display.log"), "ab") as lf:
+                    lf.write(("--- %s link %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), host or "(beacon)", output or "")).encode())
+                    self.proc = subprocess.Popen(cmd, env=env, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+            except Exception as e: return {"ok": False, "error": "start failed: %s" % str(e)[:80]}
+            self.host = host; self.output = output; self.since = time.time()
+            return {"ok": True, "message": "mirroring the deck to the BIMO display" + (" at " + host if host else " (found by beacon)")}
+
+    def _stop(self):
+        pr = self.proc; self.proc = None
+        if pr is not None and pr.poll() is None:
+            try: os.killpg(pr.pid, 15)
+            except Exception: pr.terminate()
+
+    def unlink(self):
+        with self.lock:
+            was = self._alive(); self._stop()
+            return {"ok": True, "message": "display link closed" if was else "no display link was running"}
+
+
 # ---------------------------------------------------------------- the app
 class Deck:
     def __init__(self):
@@ -423,6 +471,7 @@ class Deck:
         self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
         self.roadinfo = RoadInfo(self.cfg, self.state, self.nav)          # speed limit, ALPR / Flock, DOT events, Rad detections, reports (roadinfo.py)
         self.studio = Studio(self.cfg, self.state, self.programs, self.nav)   # STUDIO tab: ScrapWired hub + editor, deck recordings as takes (studio.py)
+        self.display = DisplayLink(self.state)                            # the BIMO display: the deck's screen mirrored to it (DisplayLink)
         self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
 
     def load_token(self):
@@ -550,6 +599,26 @@ class Deck:
     def toast(self, text):
         if text: self.state.set("ui.toast", (text, time.time())); self.giga.status(str(text)[:60])
 
+    def gps_report(self):
+        """GET /gps: every receiver the deck hears (deck hub u-blox, cyberbuff's road-scout module, the phone through DeckD) and the one
+        placing the deck right now (nav.position's choice) - what the BIMO display's GPS view and deck_agent.py read"""
+        now = time.time(); s = self.state
+        def one(d, recv):
+            if not isinstance(d, dict) or not d: return None
+            t = d.get("rx") or d.get("t")
+            try: age = round(now - float(t), 1) if t else None
+            except (TypeError, ValueError): age = None
+            try: fix = int(d.get("fix") or 0)
+            except (TypeError, ValueError): fix = 1 if d.get("fix") else 0
+            return {"recv": recv, "fix": max(0, fix), "sats": d.get("sats"), "visible": d.get("visible"), "lat": d.get("lat"), "lon": d.get("lon"), "alt": d.get("alt"),
+                    "mph": d.get("mph"), "course": d.get("course"), "heading": d.get("heading"), "hdop": d.get("hdop"), "acc_m": d.get("acc_m"),
+                    "utc": d.get("utc"), "fixes_per_s": d.get("fixes_per_s"), "age_s": age}
+        hub = s.get("gps") or {}
+        rec = {"hub": one(hub if hub.get("source") in (None, "uno-q") else None, "uno-q"), "giga": one(s.get("gps_giga"), "giga"), "phone": one(s.get("gps_phone"), "phone")}
+        p = self.nav.position()
+        return {"ok": True, "t": now, "fix": bool(p), "position": p, "receivers": {k: v for k, v in rec.items() if v},
+                "window": (s.get("ui") or {}).get("current"), "display": self.display.status()}
+
     # ---- the window
     def view(self):
         s = self.state.snapshot() if hasattr(self.state, "snapshot") else {}
@@ -559,7 +628,8 @@ class Deck:
                 "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")},
                 "receivers": {"hub": {k: (s.get("gps") or {}).get(k) for k in ("fix", "sats", "fixes_per_s", "baud", "rate_set")}, "giga": {k: (s.get("gps_giga") or {}).get(k) for k in ("fix", "sats", "visible", "fixes_per_s")},
                               "giga_port": s.get("giga_gps"), "phone": {k: (s.get("gps_phone") or {}).get(k) for k in ("fix", "acc_m")}},
-                "hmmd": {k: (s.get("hmmd") or {}).get(k) for k in ("present", "dist_cm", "t", "fps")}, "giga_rx": s.get("giga_rx"), "irpwm": s.get("irpwm"), "t": time.time()}
+                "hmmd": {k: (s.get("hmmd") or {}).get(k) for k in ("present", "dist_cm", "t", "fps")}, "giga_rx": s.get("giga_rx"), "irpwm": s.get("irpwm"),
+                "ui_tab": (s.get("ui") or {}).get("tab"), "window": (s.get("ui") or {}).get("current"), "t": time.time()}
 
     @staticmethod
     def deck_net():
@@ -584,6 +654,8 @@ class Deck:
                     if self.path.startswith("/bimo/status"): return self._json(200, deck.bimo.status())
                     return self._json(404, {"error": "GET /bimo/status; POST /bimo/chat {message, speak} | /bimo/say {text} | /bimo/act {name}"})
                 if self.path.startswith("/state"): return self._json(200, deck.view())
+                if self.path.startswith("/gps"): return self._json(200, deck.gps_report())            # every receiver + the deck's position (BIMO display)
+                if self.path.startswith("/display"): return self._json(200, deck.display.status())    # the BIMO display link
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
                 if self.path.startswith("/studio"): return self._json(200, deck.studio.status())       # STUDIO tab: episode, takes, recorder states
@@ -715,6 +787,18 @@ class Deck:
                     if len(parts) == 3 and parts[2] in ("start", "stop"):
                         r = deck.programs.start(parts[1]) if parts[2] == "start" else deck.programs.stop(parts[1]); deck.toast(r.get("message") or r.get("error")); return self._json(200 if r.get("ok") else 400, r)
                     return self._json(400, {"error": "POST /programs/<name>/start or /stop"})
+                if self.path.startswith("/ui/tab"):                              # {tab: stats|radar|...} and/or {page: next|prev|<n>}: the window follows; {report: <tab>} from the window itself
+                    if not self._local_or_token(): return self._json(401, {"error": "the window is driven from the deck (or X-Deck-Token)"})
+                    if body.get("report") is not None: deck.state.set("ui.current", str(body.get("report"))[:16]); return self._json(200, {"ok": True})
+                    cur = deck.state.get("ui.tab") or {}
+                    req = {"tab": str(body.get("tab") or (qs.get("tab") or [""])[0] or "")[:16], "page": body.get("page"), "n": int(cur.get("n") or 0) + 1, "t": time.time()}
+                    deck.state.set("ui.tab", req); return self._json(200, {"ok": True, **req})
+                if self.path.startswith("/display/"):                            # the BIMO display: /display/link {host?, output?} | /display/unlink
+                    if not self._local_or_token(): return self._json(401, {"error": "the display link is driven from the deck (or X-Deck-Token)"})
+                    if self.path.startswith("/display/link"): r = deck.display.link(str(body.get("host") or "").strip()[:64], str(body.get("output") or "").strip()[:24])
+                    elif self.path.startswith("/display/unlink"): r = deck.display.unlink()
+                    else: r = {"ok": False, "error": "POST /display/link or /display/unlink"}
+                    deck.toast(r.get("message") or r.get("error")); return self._json(200 if r.get("ok") else 400, r)
                 if self.path.startswith("/phone/sensors"):                      # DeckD's Phone sensors service; needs the deck token unless it comes from this Pi
                     ip = self.client_address[0]
                     if deck.token and ip not in ("127.0.0.1", "::1") and self.headers.get("X-Deck-Token", "") != deck.token: return self._json(401, {"error": "X-Deck-Token required"})

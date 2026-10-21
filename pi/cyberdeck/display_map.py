@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""display_map.py - the cyberdeck's real map on the BIMO display (V833 dash display, NAV tab / MAP mode).
+
+The display is a native LVGL app with no browser: its map is a picture stream. This service renders the deck's own map page
+(God's Eye View in the deck window's MAP page: the globe following the deck, the route as the orange / amber progress bar,
+readers / events / detections markers, the turn banner and the speed-limit sign) and sends it as JPEG frames:
+
+  nested compositor   a second labwc with the headless backend (GPU rendering through the usual Mesa / V3D path, no screen),
+                      one output HEADLESS-1 sized W x H
+  the page            chromium --app=http://127.0.0.1:8130/?kiosk=map&fps=8  (front.html hides the tab bar, the globe renders
+                      at <= 8 fps so the second Cesium instance stays cheap)
+  capture             grim of that output at FPS (default 2) -> baseline 4:2:0 JPEG, only when the picture changed, <= MAX_KB
+  transport           the display's mirror port (TCP 5833), framed "BMR1" (12-byte header: magic, type, flags, u16, u32 len LE),
+                      HELLO json {"name":"deck map","role":"map","w":W,"h":H,"touch":false}, then JPEG frames, PING every 5 s;
+                      the display answers BYE when it closes the map session (then we back off and try again later).
+                      The display is found by its UDP beacon (port 5832, ~/bimo/bimohub.py discover) or display.host in cyberdeck.yaml.
+
+While streaming, ~/bimo/.map_external holds this process's pid: the deck_agent's own OSM tile map (deck_map.py) stands down
+when it sees that file. Runs as the user unit deck-display-map.service; log in ~/cyberdeck/logs/display_map.log.
+"""
+import hashlib, io, json, os, signal, socket, struct, subprocess, sys, time
+
+try: import yaml
+except ImportError: yaml = None
+from PIL import Image
+
+HOME = os.path.expanduser("~")
+CFG = {}
+try:
+    for p in (os.path.join(HOME, "cyberdeck", "cyberdeck.yaml"), os.path.join(HOME, ".config", "cyberdeck", "config.yaml")):
+        if yaml and os.path.exists(p): CFG.update((yaml.safe_load(open(p)) or {}).get("display") or {})
+except Exception: pass
+W, H = int(CFG.get("w") or 960), int(CFG.get("h") or 640)
+FPS = float(CFG.get("fps") or 2); QUALITY = int(CFG.get("quality") or 74); MAX_KB = int(CFG.get("max_kb") or 150)
+PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
+PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+FLAG = os.path.join(HOME, "bimo", ".map_external")
+LOG = os.path.join(HOME, "cyberdeck", "logs", "display_map.log")
+MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_BYE = 1, 2, 3, 8
+
+
+def log(msg):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    line = "%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line, flush=True)
+    try:
+        with open(LOG, "a") as f: f.write(line + "\n")
+    except OSError: pass
+
+
+# ---------------------------------------------------------------- the nested compositor + the page
+class Renderer:
+    def __init__(self):
+        self.labwc = None; self.chrome = None; self.display = None; self.env = None
+
+    def start(self):
+        before = {n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n}
+        env = dict(os.environ); env.pop("WAYLAND_DISPLAY", None); env.pop("DISPLAY", None)
+        env.update({"XDG_RUNTIME_DIR": RUNTIME, "WLR_BACKENDS": "headless", "WLR_RENDERER": "gles2", "WLR_HEADLESS_OUTPUTS": "1"})
+        self.labwc = subprocess.Popen(["labwc"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(40):
+            time.sleep(0.25)
+            new = [n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n and n not in before]
+            if new: self.display = sorted(new)[-1]; break
+        if not self.display: raise RuntimeError("the nested labwc made no wayland socket")
+        self.env = dict(env); self.env["WAYLAND_DISPLAY"] = self.display
+        subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prof = os.path.join(HOME, ".config", "deck-display-map")
+        self.chrome = subprocess.Popen(["chromium", "--ozone-platform=wayland", "--app=" + PAGE, "--window-size=%d,%d" % (W, H), "--start-fullscreen",
+                                        "--user-data-dir=" + prof, "--no-first-run", "--noerrdialogs", "--disable-infobars", "--autoplay-policy=no-user-gesture-required"],
+                                       env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        log("renderer up: %s, %dx%d, %s" % (self.display, W, H, PAGE))
+
+    def alive(self):
+        return self.labwc and self.labwc.poll() is None and self.chrome and self.chrome.poll() is None
+
+    def grab(self):
+        r = subprocess.run(["grim", "-o", "HEADLESS-1", "-t", "ppm", "-"], env=self.env, capture_output=True, timeout=5)
+        if r.returncode != 0 or not r.stdout: return None
+        return Image.open(io.BytesIO(r.stdout)).convert("RGB")
+
+    def stop(self):
+        for p in (self.chrome, self.labwc):
+            if p and p.poll() is None:
+                try: os.killpg(p.pid, signal.SIGTERM)
+                except Exception: p.terminate()
+        self.chrome = self.labwc = None
+
+
+def jpeg(im):
+    """baseline 4:2:0 (the display decodes that in software), under MAX_KB: the quality steps down when a busy frame is too big"""
+    q = QUALITY
+    while True:
+        b = io.BytesIO(); im.save(b, "JPEG", quality=q, subsampling=2, progressive=False, optimize=False)
+        if b.tell() <= MAX_KB * 1024 or q <= 35: return b.getvalue()
+        q -= 8
+
+
+# ---------------------------------------------------------------- the display
+def find_display():
+    if HOST_CFG: return HOST_CFG
+    try:
+        sys.path.insert(0, os.path.join(HOME, "bimo"))
+        from bimohub import discover
+        info = discover(timeout=6.0)
+        ip = (info or {}).get("ip") or (info or {}).get("host")
+        if ip: return ip
+    except Exception as e:
+        log("beacon: %s" % str(e)[:80])
+    return ""
+
+
+class Link:
+    def __init__(self): self.s = None; self.host = ""
+
+    def connect(self, host):
+        s = socket.create_connection((host, PORT), timeout=6); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.settimeout(0.05)
+        self.s = s; self.host = host
+        self.send(T_HELLO, json.dumps({"name": "deck map", "role": "map", "w": W, "h": H, "touch": False}).encode())
+        with open(FLAG, "w") as f: f.write(str(os.getpid()))
+        log("streaming the map to %s:%d" % (host, PORT))
+
+    def send(self, t, payload=b""):
+        if not self.s: return False
+        try: self.s.sendall(MAGIC + struct.pack("<BBHI", t, 0, 0, len(payload)) + payload); return True
+        except OSError as e: log("send failed: %s" % e); self.close(); return False
+
+    def poll_bye(self):
+        """the display's side: BYE = it closed the map session (we stop and retry later); anything else is ignored"""
+        if not self.s: return False
+        try:
+            h = self.s.recv(12)
+        except socket.timeout: return False
+        except OSError: self.close(); return False
+        if not h: self.close(); return False
+        if len(h) == 12 and h[:4] == MAGIC and h[4] == T_BYE: log("the display closed the map session (BYE)"); self.close(); return True
+        return False
+
+    def close(self):
+        if self.s:
+            try: self.s.close()
+            except OSError: pass
+        self.s = None
+        try: os.remove(FLAG)
+        except OSError: pass
+
+
+def main():
+    log("display_map starting (%dx%d, %.1f fps, q%d, <= %d KB)" % (W, H, FPS, QUALITY, MAX_KB))
+    r = Renderer(); link = Link(); last_hash = None; last_sent = 0.0; next_ping = 0.0; backoff = 0.0; frames = 0
+    def bye(*a): link.close(); r.stop(); sys.exit(0)
+    signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
+    while True:
+        try:
+            if not r.alive():
+                r.stop(); r.start(); time.sleep(8); last_hash = None
+            if not link.s:
+                if time.time() < backoff: time.sleep(1); continue
+                host = find_display()
+                if not host: log("no display found (beacon / display.host)"); backoff = time.time() + 20; continue
+                try: link.connect(host)
+                except OSError as e: log("connect %s: %s" % (host, e)); backoff = time.time() + 15; continue
+            if link.poll_bye(): backoff = time.time() + 30; continue
+            now = time.time()
+            if now - last_sent >= 1.0 / FPS:
+                im = r.grab()
+                if im is not None:
+                    if im.size != (W, H): im = im.resize((W, H))
+                    h = hashlib.md5(im.resize((96, 64)).tobytes()).hexdigest()
+                    if h != last_hash or now - last_sent > 3.0:
+                        if link.send(T_JPEG, jpeg(im)): frames += 1; last_sent = now; last_hash = h
+                        if frames % 300 == 1: log("%d frames sent" % frames)
+                else:
+                    time.sleep(0.5)
+            if now > next_ping: link.send(T_PING); next_ping = now + 5
+            time.sleep(0.05)
+        except Exception as e:
+            log("loop: %s" % str(e)[:160]); time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()
