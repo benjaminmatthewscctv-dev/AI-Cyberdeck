@@ -59,7 +59,19 @@ class Renderer:
         before = {n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n}
         env = dict(os.environ); env.pop("WAYLAND_DISPLAY", None); env.pop("DISPLAY", None)
         env.update({"XDG_RUNTIME_DIR": RUNTIME, "WLR_BACKENDS": "headless", "WLR_RENDERER": "gles2", "WLR_HEADLESS_OUTPUTS": "1"})
-        self.labwc = subprocess.Popen(["labwc"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        # a private config dir with an EMPTY autostart: without it the nested labwc runs the desktop's
+        # /etc/xdg/labwc/autostart (squeekboard, pcmanfm, kanshi...) on the hidden output, and the
+        # single-instance on-screen keyboard then lives there instead of on the touchscreen
+        cfg = os.path.join(HOME, ".config", "deck-display-map", "labwc")
+        os.makedirs(cfg, exist_ok=True)
+        files = {"autostart": "# intentionally empty: nothing but chromium runs on the headless output" + chr(10),
+                 "environment": "",
+                 "rc.xml": '<?xml version="1.0"?>' + chr(10) + "<labwc_config><core><decoration>none</decoration></core></labwc_config>" + chr(10)}
+        for name, body in files.items():
+            try:
+                with open(os.path.join(cfg, name), "w") as f: f.write(body)
+            except OSError: pass
+        self.labwc = subprocess.Popen(["labwc", "-C", cfg], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(40):
             time.sleep(0.25)
             new = [n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n and n not in before]
