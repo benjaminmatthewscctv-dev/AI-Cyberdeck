@@ -18,7 +18,7 @@ readers / events / detections markers, the turn banner and the speed-limit sign)
 While streaming, ~/bimo/.map_external holds this process's pid: the deck_agent's own OSM tile map (deck_map.py) stands down
 when it sees that file. Runs as the user unit deck-display-map.service; log in ~/cyberdeck/logs/display_map.log.
 """
-import hashlib, io, json, os, select, signal, socket, struct, subprocess, sys, time
+import hashlib, io, json, os, select, signal, socket, struct, subprocess, sys, threading, time
 
 try: import yaml
 except ImportError: yaml = None
@@ -32,6 +32,8 @@ try:
 except Exception: pass
 W, H = int(CFG.get("w") or 960), int(CFG.get("h") or 640)
 FPS = float(CFG.get("fps") or 2); QUALITY = int(CFG.get("quality") or 74); MAX_KB = int(CFG.get("max_kb") or 150)
+SOI = bytes.fromhex("ffd8ff"); EOI = bytes.fromhex("ffd9")
+WF_CAPTURE = bool(CFG.get("wf_capture", True)); WF_QSCALE = int(CFG.get("wf_qscale") or 4)   # wf-recorder mjpeg: qscale 2 (best) .. 31
 SEND_SCALE = float(CFG.get("send_scale") or 1.0)      # < 1: frames go out smaller (grim -s), the display scales them up to its canvas: more fps for the same decode budget
 PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
 PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
@@ -55,6 +57,8 @@ def log(msg):
 class Renderer:
     def __init__(self):
         self.labwc = None; self.chrome = None; self.display = None; self.env = None
+        self.cap_lock = threading.Lock(); self.cap_seq = 0; self.cap_taken = 0; self.cap_data = None; self.cap_t = 0.0; self.cap_run = False; self.cap_thread = None
+        self.cap_proc = None; self.cap_restart = False
 
     def start(self):
         before = {n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n}
@@ -84,6 +88,7 @@ class Renderer:
         self.chrome = subprocess.Popen(["chromium", "--ozone-platform=wayland", "--app=" + PAGE, "--window-size=%d,%d" % (W, H), "--start-fullscreen",
                                         "--user-data-dir=" + prof, "--no-first-run", "--noerrdialogs", "--disable-infobars", "--autoplay-policy=no-user-gesture-required"],
                                        env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.cap_run = True; self.cap_thread = threading.Thread(target=self.capture_loop, daemon=True); self.cap_thread.start()
         log("renderer up: %s, %dx%d, %s" % (self.display, W, H, PAGE))
 
     def alive(self):
@@ -93,16 +98,82 @@ class Renderer:
         """the display asked for another canvas size: re-mode the headless output (the fullscreen page follows)"""
         global W, H
         if (w, h) == (W, H): return
+        self.cap_restart = True
+        p = self.cap_proc
+        if p:
+            try: os.killpg(p.pid, signal.SIGTERM)
+            except Exception: pass
         W, H = w, h
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         log("renderer output -> %dx%d" % (W, H))
 
     def grab_jpeg(self):
-        """grim encodes the JPEG itself (libjpeg, baseline 4:2:0): no 3 MB PPM through a pipe and PIL for every frame"""
-        args = ["grim", "-o", "HEADLESS-1", "-t", "jpeg", "-q", str(QUALITY)] + (["-s", "%.3f" % SEND_SCALE] if SEND_SCALE < 0.999 else []) + ["-"]
-        r = subprocess.run(args, env=self.env, capture_output=True, timeout=5)
-        if r.returncode != 0 or len(r.stdout) < 1000: return None
-        return r.stdout
+        """the newest encoded frame from the capture thread (grim -> PIL JPEG runs in the background so capture and the
+        network never wait for each other); None when nothing new since the last call"""
+        with self.cap_lock:
+            if self.cap_seq == self.cap_taken: return None
+            self.cap_taken = self.cap_seq; return self.cap_data
+
+    def capture_loop(self):
+        """wf-recorder encodes the headless output as a baseline 4:2:0 MJPEG stream at FPS (ffmpeg's mjpeg encoder, GPU buffers,
+        one long-running process: ~2x the frame rate of grim + PIL); the stream is split at JPEG SOI/EOI and the newest frame
+        published. grim + PIL remains the fallback when wf-recorder is missing or dies."""
+        while self.cap_run:
+            if WF_CAPTURE and self.wf_loop(): continue
+            self.grim_loop()
+
+    def wf_loop(self):
+        args = ["wf-recorder", "-o", "HEADLESS-1", "-c", "mjpeg", "-x", "yuvj420p", "-r", str(int(round(FPS))), "-p", "qscale=%d" % WF_QSCALE,
+                "-m", "mjpeg", "-y", "-f", "/dev/stdout"]
+        try: proc = subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e: log("wf-recorder: %s (grim fallback)" % e); return False
+        self.cap_proc = proc; buf = bytearray(); t0 = time.time(); n = 0; last = None
+        try:
+            while self.cap_run and not self.cap_restart:
+                chunk = proc.stdout.read(65536)
+                if not chunk: break
+                buf += chunk
+                while True:
+                    i = buf.find(SOI)
+                    if i < 0: del buf[:-2]; break
+                    j = buf.find(EOI, i + 2)
+                    if j < 0:
+                        if i > 0: del buf[:i]
+                        break
+                    data = bytes(buf[i:j + 2]); del buf[:j + 2]; n += 1
+                    if len(data) > MAX_KB * 1024: data = jpeg(Image.open(io.BytesIO(data)).convert("RGB"))
+                    h = hashlib.md5(data).hexdigest()
+                    if h != last or time.time() - self.cap_t > 3.0:
+                        with self.cap_lock: self.cap_data = data; self.cap_seq += 1; self.cap_t = time.time()
+                        last = h
+        finally:
+            try: os.killpg(proc.pid, signal.SIGTERM)
+            except Exception: pass
+            self.cap_proc = None
+        if self.cap_restart: self.cap_restart = False; return True             # the output was re-moded: start again at the new size
+        if time.time() - t0 < 5 and n == 0: log("wf-recorder produced nothing (grim fallback)"); return False
+        log("wf-recorder ended after %d frames, restarting" % n); time.sleep(1); return True
+
+    def grim_loop(self):
+        """grim (PPM, this grim has no JPEG support) + PIL encode, paced at FPS; a frame that did not change is dropped here"""
+        last = None
+        while self.cap_run and not self.cap_restart:
+            t0 = time.time()
+            try:
+                im = self.grab()
+                if im is not None:
+                    sw, sh = (int(W * SEND_SCALE) // 16 * 16, int(H * SEND_SCALE) // 16 * 16) if SEND_SCALE < 0.999 else (W, H)
+                    if im.size != (sw, sh): im = im.resize((sw, sh))
+                    h = hashlib.md5(im.resize((96, 64)).tobytes()).hexdigest()
+                    if h != last or time.time() - self.cap_t > 3.0:
+                        data = jpeg(im)
+                        with self.cap_lock: self.cap_data = data; self.cap_seq += 1; self.cap_t = time.time()
+                        last = h
+            except Exception as e:
+                log("capture: %s" % str(e)[:100]); time.sleep(1)
+            dt = time.time() - t0
+            if dt < 1.0 / FPS: time.sleep(1.0 / FPS - dt)
+        self.cap_restart = False
 
     def grab(self):
         args = ["grim", "-o", "HEADLESS-1", "-t", "ppm"] + (["-s", "%.3f" % SEND_SCALE] if SEND_SCALE < 0.999 else []) + ["-"]
@@ -111,6 +182,7 @@ class Renderer:
         return Image.open(io.BytesIO(r.stdout)).convert("RGB")
 
     def stop(self):
+        self.cap_run = False
         for p in (self.chrome, self.labwc):
             if p and p.poll() is None:
                 try: os.killpg(p.pid, signal.SIGTERM)
@@ -298,10 +370,9 @@ def main():
             if link.poll_bye(): backoff = time.time() + 30; continue
             if (link.want_w, link.want_h) != (W, H): r.resize(link.want_w, link.want_h); last_hash = None; time.sleep(1.5)
             now = time.time()
-            if now - last_sent >= 1.0 / FPS:
+            if True:
                 data = r.grab_jpeg()
                 if data is not None:
-                    if len(data) > MAX_KB * 1024: data = jpeg(Image.open(io.BytesIO(data)).convert("RGB"))   # a busy frame: step the quality down
                     h = hashlib.md5(data).hexdigest()
                     if h != last_hash: last_change = now
                     elif now - last_change > 45 and (deck_state()["moving"] or deck_state()["nav"]):
