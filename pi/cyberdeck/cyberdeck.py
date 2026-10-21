@@ -715,6 +715,13 @@ class Deck:
                         try: os.remove(tmp)
                         except OSError: pass
                 n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n) if n else b""
+                if self.path.startswith("/bimo/listen"):                       # raw S16LE 16 kHz mono PCM from the display's microphone (deck_agent.py)
+                    if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
+                    surface = "display" if "surface=display" in self.path else "voice"
+                    heard = deck.voice.transcribe(raw, 16000)
+                    if not heard: return self._json(200, {"ok": False, "heard": "", "error": "I could not make out any words"})
+                    r = deck.bimo.converse(heard, speak=True, surface=surface, mind=lambda t: deck.voice.ask(t), say=deck.voice.say)
+                    return self._json(200, {"heard": heard, **r})
                 try: body = json.loads(raw or b"{}")
                 except ValueError: body = {}
                 if not isinstance(body, dict): body = {}
