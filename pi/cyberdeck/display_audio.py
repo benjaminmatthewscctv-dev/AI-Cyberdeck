@@ -44,6 +44,19 @@ def ensure_sink():
     return r.returncode == 0
 
 
+def own_addresses():
+    """this Pi's own IPv4 addresses: the relay listens on the display's ports, so a scan or a stale note could point at ourselves
+    and the audio loop would feed its own sink back into itself (a feedback howl)"""
+    own = {"127.0.0.1", "::1"}
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True, timeout=5).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) > 3 and parts[2] == "inet": own.add(parts[3].split("/")[0])
+    except Exception: pass
+    return own
+
+
 def port_open(ip, port, timeout=1.2):
     try:
         s = socket.create_connection((ip, port), timeout=timeout); s.close(); return True
@@ -51,17 +64,19 @@ def port_open(ip, port, timeout=1.2):
 
 
 def find_display():
+    own = own_addresses()
     try:
         ip = open(HOST_FILE).read().split()[0]
-        if port_open(ip, PORT_AUDIO): return ip
+        if ip not in own and port_open(ip, PORT_AUDIO): return ip
     except (OSError, IndexError): pass
     for cand in ("192.168.7.1", "192.168.43.1"):
-        if port_open(cand, PORT_AUDIO, 0.6): return cand
+        if cand not in own and port_open(cand, PORT_AUDIO, 0.6): return cand
     try:
         sys.path.insert(0, os.path.join(HOME, "bimo"))
         from bimohub import discover
         info = discover(timeout=6.0)
         ip = (info or {}).get("ip") or (info or {}).get("host")
+        if ip in own: log("discovery pointed at this Pi itself (%s): ignored" % ip); ip = None
         if ip and port_open(ip, PORT_AUDIO): return ip
     except Exception as e:
         log("beacon: %s" % str(e)[:80])
@@ -167,7 +182,9 @@ def listen(port, handler):
     except OSError as e:
         log("relay: cannot listen on %d (%s)" % (port, e)); return
     while True:
-        c, _ = ls.accept()
+        c, peer = ls.accept()
+        if peer[0] in own_addresses():                       # our own audio loop / a scan landing on ourselves: never relay that
+            log("relay %d: refused a connection from this Pi itself" % port); c.close(); continue
         threading.Thread(target=handler, args=(c,), daemon=True).start()
 
 

@@ -142,7 +142,13 @@ def scan_subnet():
             s = socket.create_connection((ip, PORT), timeout=0.5); s.close()
             with lock: found.append(ip)
         except OSError: pass
-    hosts = [str(h) for net in nets for h in net.hosts()]
+    own = set()
+    try:
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) > 3 and parts[2] == "inet": own.add(parts[3].split("/")[0])
+    except Exception: pass
+    hosts = [str(h) for net in nets for h in net.hosts() if str(h) not in own]   # never ourselves: the deck's relay listens on 5833 too
     if LAST_HOST["ip"]: hosts = [LAST_HOST["ip"]] + [h for h in hosts if h != LAST_HOST["ip"]]
     ts = []
     for ip in hosts:
