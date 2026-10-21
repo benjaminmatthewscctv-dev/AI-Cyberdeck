@@ -22,8 +22,8 @@ HOST_FILE = os.path.join(HOME, "bimo", ".display_host")
 SINK = "bimo_display"
 PORT_AUDIO, RELAY_PORTS = 5835, (5833, 5834, 5836)
 CHUNK = 640                       # 20 ms of S16LE mono 16 kHz
-SILENCE = 180                     # |sample| below this is silence
-TAIL_S = 0.4                      # keep sending this long after the last sound
+SILENCE = 120                     # |sample| below this is silence
+TAIL_S = 1.5                      # keep sending this long after the last sound: pauses between words stay in the stream (no re-buffering gaps)
 DISPLAY = {"ip": None}
 
 
