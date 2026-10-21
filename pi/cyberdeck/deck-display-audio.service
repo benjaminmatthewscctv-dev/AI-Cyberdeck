@@ -1,0 +1,13 @@
+[Unit]
+Description=The deck's audio on the BIMO display (display_audio.py: bimo_display sink -> TCP 5835) + relay for the phone app
+After=cyberdeck.service pipewire-pulse.service
+Wants=cyberdeck.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/cyberdeck/display_audio.py
+Restart=always
+RestartSec=8
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+
+[Install]
+WantedBy=default.target

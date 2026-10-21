@@ -14,7 +14,7 @@ pc:                                                       # the PC over Tailscal
 
 voice:
   tts_voice: bm_george
-  play_cmd: "aplay -q {wav}"                              # this Pi's Codec Zero; the radar bridge's /volume moves the same mixer
+  play_cmd: "~/cyberdeck/play_out.sh {wav}"               # this Pi's Codec Zero + the BIMO display / car stereo (display_audio.py); the radar bridge's /volume moves the Codec Zero mixer
 
 window:
   port: 8130
