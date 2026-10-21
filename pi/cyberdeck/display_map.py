@@ -236,9 +236,44 @@ class Link:
         except OSError: pass
 
 
+NAV_FOCUS = bool(CFG.get("nav_focus", True))
+DECK = "http://127.0.0.1:8130"
+_deck = {"t": 0.0, "moving": False, "nav": False, "window": ""}
+def deck_state():
+    """is the car moving / a route guiding, and which tab the deck's own window shows (polled every 10 s, cheap)"""
+    now = time.time()
+    if now - _deck["t"] < 10: return _deck
+    _deck["t"] = now
+    try:
+        import urllib.request, json as _j
+        g = _j.loads(urllib.request.urlopen(DECK + "/gps", timeout=3).read().decode() or "{}")
+        n = _j.loads(urllib.request.urlopen(DECK + "/nav", timeout=3).read().decode() or "{}")
+        st = _j.loads(urllib.request.urlopen(DECK + "/state", timeout=3).read().decode() or "{}")
+        _deck["moving"] = float(((g.get("position") or {}).get("mph")) or 0) > 3
+        _deck["nav"] = bool(n.get("active"))
+        _deck["window"] = str(((st.get("ui") or {}).get("current")) or "")
+    except Exception:
+        pass
+    return _deck
+
+def nav_focus(link):
+    """while the display shows the map and a route is guiding, the deck's own window leaves its MAP tab: two Cesium globes
+    on the Pi starve the one the display needs (cyberdeck.yaml display.nav_focus)"""
+    if not NAV_FOCUS or not link.s: return
+    d = deck_state()
+    if d["nav"] and d["window"] == "map" and time.time() - nav_focus.t > 60:
+        nav_focus.t = time.time()
+        try:
+            import urllib.request, json as _j
+            req = urllib.request.Request(DECK + "/ui/tab", data=_j.dumps({"tab": "stats"}).encode(), headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=3).read(); log("nav focus: the deck window leaves MAP (the display has the map) - one globe on the Pi")
+        except Exception as e: log("nav focus: %s" % str(e)[:80])
+nav_focus.t = 0.0
+
 def main():
     log("display_map starting (%dx%d, %.1f fps, q%d, <= %d KB)" % (W, H, FPS, QUALITY, MAX_KB))
     r = Renderer(); link = Link(); last_hash = None; last_sent = 0.0; next_ping = 0.0; backoff = 0.0; frames = 0
+    last_change = time.time()
     def bye(*a): link.close(); r.stop(); sys.exit(0)
     signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
     while True:
@@ -259,12 +294,17 @@ def main():
                 if im is not None:
                     if im.size != (W, H): im = im.resize((W, H))
                     h = hashlib.md5(im.resize((96, 64)).tobytes()).hexdigest()
+                    if h != last_hash: last_change = now
+                    elif now - last_change > 45 and (deck_state()["moving"] or deck_state()["nav"]):
+                        # the page's WebGL has died (frozen picture while the car moves / a route guides): a fresh chromium
+                        log("page frozen for %d s while %s: restarting chromium" % (now - last_change, "moving" if deck_state()["moving"] else "guiding"))
+                        r.stop(); r.start(); time.sleep(8); last_hash = None; last_change = time.time(); continue
                     if h != last_hash or now - last_sent > 3.0:
                         if link.send(T_JPEG, jpeg(im)): frames += 1; last_sent = now; last_hash = h
                         if frames % 300 == 1: log("%d frames sent" % frames)
                 else:
                     time.sleep(0.5)
-            if now > next_ping: link.send(T_PING); next_ping = now + 5
+            if now > next_ping: link.send(T_PING); next_ping = now + 5; nav_focus(link)
             time.sleep(0.05)
         except Exception as e:
             log("loop: %s" % str(e)[:160]); time.sleep(3)

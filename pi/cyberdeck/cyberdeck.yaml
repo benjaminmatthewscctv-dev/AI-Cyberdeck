@@ -154,6 +154,7 @@ studio:
 
 # the BIMO display (V833 dash display): display_map.py streams the MAP page to its mirror port as role "map" (user unit deck-display-map)
 display:
+  nav_focus: true       # while the display shows the map and a route guides, the deck's own window leaves its MAP tab (one globe on the Pi)
   host: ""              # blank = find the display by its UDP beacon (port 5832, ~/bimo/bimohub.py); or e.g. 192.168.1.78
   port: 5833
   w: 960
