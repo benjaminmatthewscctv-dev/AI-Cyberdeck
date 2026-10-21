@@ -64,7 +64,11 @@ class Studio:
         except Exception: editor_ok = False
         try: du = shutil.disk_usage(self.rec_dir); disk = {"free_gb": round(du.free / 1e9, 1), "pct": round(100 * du.used / du.total)}
         except OSError: disk = None
-        with self.lock: mr, cr, sr = dict(self.map_rec), dict(self.cam_rec), dict(self.scr_rec)
+        with self.lock:
+            if self.map_rec.get("state") == "starting" and time.time() - self.map_rec.get("started", 0) > 15:   # the globe never answered
+                self.map_rec = {"state": "error", "detail": "the globe is not loaded: open the MAP tab once (it records itself), then REC MAP again"}
+                self._cmd = None
+            mr, cr, sr = dict(self.map_rec), dict(self.cam_rec), dict(self.scr_rec)
         for r in (mr, cr, sr):
             if r.get("started") and r.get("state") == "recording": r["elapsed_s"] = round(time.time() - r["started"])
         cam = (self.programs.snapshot() if self.programs else {}).get("camera") or {}
