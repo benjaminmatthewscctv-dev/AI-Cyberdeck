@@ -89,6 +89,12 @@ class BimoActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 9) start()
+        if (requestCode == 10 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) BimoVoiceService.start(this)
+    }
+
+    private fun startVoice() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10); return }
+        BimoVoiceService.start(this)
     }
 
     private fun apply() { BimoLink.setDisplayHost(this, displayHost.value); if (BimoLink.running) BimoService.apply(this) }
@@ -135,6 +141,17 @@ class BimoActivity : ComponentActivity() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { start() }) { Text(if (BimoLink.running) "Apply" else "Start") }
                 OutlinedButton(onClick = { BimoService.stop(this@BimoActivity) }) { Text("Stop") }
+            }
+
+            DeckCard("Hey BIMO", "Say \"Hey BIMO, navigate to <place>\" (or \"stop navigation\") to route the deck's GPS, or just talk to him: his answer comes from his brain through the deck, voiced on the display, and every exchange goes into his training.") {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Switch(checked = BimoVoiceService.running, onCheckedChange = { on -> if (on) startVoice() else BimoVoiceService.stop(this@BimoActivity) },
+                           colors = SwitchDefaults.colors(checkedThumbColor = Deck.Bg, checkedTrackColor = Deck.Acc))
+                    Spacer(Modifier.width(10.dp))
+                    Text(BimoVoiceService.status, color = if (BimoVoiceService.running) Deck.Ok else Deck.Dim, fontSize = 13.sp)
+                }
+                if (BimoVoiceService.lastHeard.isNotBlank()) Text("heard: ${BimoVoiceService.lastHeard}", color = Deck.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                if (BimoVoiceService.lastReply.isNotBlank()) Text("BIMO: ${BimoVoiceService.lastReply}", color = Deck.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             }
 
             DeckCard("Share the internet", "The display and the Pi get online through this phone's hotspot. Android only lets you switch it on yourself; this opens the tethering page. ${BimoLink.ownAddresses().joinToString("  ")}") {

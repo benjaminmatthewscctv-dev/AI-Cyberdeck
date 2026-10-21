@@ -13,7 +13,8 @@ config. Changing BIMO's password revokes it.
 
 Addresses come from cyberdeck.yaml `bimo.urls` (Tailscale first, home LAN second); the last one that answered is tried first.
 """
-import json, os, threading, time, urllib.error, urllib.request
+import json
+import threading, os, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ACTIONS = {"drive_on": (8081, "/drive/on"), "drive_off": (8081, "/drive/off"), "estop": (8081, "/estop"), "clear": (8081, "/clear")}
@@ -29,6 +30,15 @@ class Bimo:
         self.proxy_port = int(c.get("proxy_port") or 8140)
         self.speaker = str(c.get("speaker") or "deck")
         self.good = 0; self.last_err = ""; self.last_ok = 0.0
+        self.brain_url = str(c.get("brain_url") or "http://100.101.188.108:8121").rstrip("/")   # his mind's /deck/exchange (the dataset feed)
+        self.log_path = os.path.expanduser(c.get("exchanges") or "~/.config/cyberdeck/bimo_exchanges.jsonl")
+        self.queue = []; self.qlock = threading.Lock(); self.fed = 0
+        threading.Thread(target=self._flush_timer, daemon=True).start()
+
+    def _flush_timer(self):
+        while True:
+            time.sleep(60)
+            if self.queue: self.flush()
 
     def token(self):
         try: return open(self.token_file).read().strip()
@@ -76,6 +86,50 @@ class Bimo:
             try: self._json(8094, "/say", {"text": text}, timeout=10)
             except Exception as e: r["say_error"] = str(e)[:120]
         return {"ok": bool(text), "text": text, "route": r.get("route"), "error": r.get("error")}
+
+    # ---- conversation that trains him: the display's BIMO chat, "Hey BIMO" on the phone ----
+    def converse(self, text, speak=False, surface="deck", mind=None, say=None):
+        """One turn with BIMO as the owner: his brain (his Pi, speaker "owner") when it answers, else the deck's mind wearing his
+        personality (mind(text) -> reply). Either way the exchange is appended to ~/.config/cyberdeck/bimo_exchanges.jsonl and
+        POSTed to his mind's /deck/exchange (bimo.brain_url, the dataset his model is built from); failed posts are retried."""
+        text = str(text or "").strip()[:2000]
+        if not text: return {"ok": False, "error": "text required"}
+        reply, via = "", ""
+        try:
+            r = self._json(8092, "/chat", {"message": text, "speaker": "owner", "surface": surface}, timeout=90)
+            reply = str(r.get("text") or "").strip(); via = "brain" if reply else ""
+        except Exception as e: self.last_err = str(e)[:120]
+        if not reply and mind:
+            try: reply = str(mind(text) or "").strip(); via = "mind"
+            except Exception as e: return {"ok": False, "error": "no brain, no mind: %s" % str(e)[:120]}
+        if not reply: return {"ok": False, "error": "BIMO did not answer (%s)" % (self.last_err or "no reply")}
+        if speak and say and via == "brain": threading.Thread(target=say, args=(reply,), daemon=True).start()   # the mind path already speaks
+        self.record(text, reply, surface)
+        return {"ok": True, "text": reply, "via": via}
+
+    def record(self, user, assistant, where="deck"):
+        row = {"t": time.time(), "where": where, "speaker": "owner", "user": user, "assistant": assistant}
+        try:
+            os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
+            with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + chr(10))
+        except OSError: pass
+        with self.qlock: self.queue.append(row)
+        threading.Thread(target=self.flush, daemon=True).start()
+
+    def flush(self):
+        """POST queued exchanges to his mind's /deck/exchange; what fails stays queued (retried on the next exchange or by the timer)"""
+        if not self.brain_url or not self.qlock.acquire(timeout=0.5): return
+        try:
+            while self.queue:
+                row = self.queue[0]
+                hdr = {"Content-Type": "application/json"}
+                tok = self.token()
+                if tok: hdr["X-BiMo-Token"] = tok
+                req = urllib.request.Request(self.brain_url + "/deck/exchange", data=json.dumps(row).encode(), headers=hdr, method="POST")
+                try: urllib.request.urlopen(req, timeout=8).read(); self.queue.pop(0); self.fed += 1
+                except Exception as e: self.last_err = "exchange: %s" % str(e)[:100]; break
+            if len(self.queue) > 500: del self.queue[:-500]
+        finally: self.qlock.release()
 
     def say(self, text):
         try: return {"ok": True, **self._json(8094, "/say", {"text": str(text)[:500]}, timeout=10)}

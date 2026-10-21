@@ -776,10 +776,13 @@ class Deck:
                     r = deck.roadinfo.report(body.get("kind")); deck.toast(r.get("message") or r.get("error")); return self._json(200, r)
                 if self.path.startswith("/bimo/"):                              # BIMO: talk / say / quick controls - local or deck token only
                     if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
+                    if self.path.startswith("/bimo/converse"):               # the display's BIMO chat / "Hey BIMO": his brain, else the deck's mind as him; every exchange trains him
+                        return self._json(200, deck.bimo.converse(body.get("text") or body.get("message"), speak=bool(body.get("speak")), surface=str(body.get("surface") or "deck"),
+                                                                  mind=lambda t: deck.voice.ask(t), say=deck.voice.say))
                     if self.path.startswith("/bimo/chat"): return self._json(200, deck.bimo.chat(body.get("message") or body.get("text"), bool(body.get("speak"))))
                     if self.path.startswith("/bimo/say"): return self._json(200, deck.bimo.say(body.get("text") or ""))
                     if self.path.startswith("/bimo/act"): return self._json(200, deck.bimo.act(str(body.get("name") or "")))
-                    return self._json(404, {"error": "POST /bimo/chat | /bimo/say | /bimo/act"})
+                    return self._json(404, {"error": "POST /bimo/converse | /bimo/chat | /bimo/say | /bimo/act"})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop

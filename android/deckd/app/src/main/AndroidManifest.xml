@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- BIMO display: the phone's media audio to the display / car is Android playback capture (needs RECORD_AUDIO). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- The Bluetooth link to the deck (classic RFCOMM to the paired Pi), and joining the deck's own WiFi for its data. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -96,6 +97,10 @@
             android:name="com.cyberdeck.bimo.BimoService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|location" />
+        <service
+            android:name="com.cyberdeck.bimo.BimoVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <service
             android:name="com.cyberdeck.bimo.BimoTouchService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
