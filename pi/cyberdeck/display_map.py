@@ -98,6 +98,41 @@ def jpeg(im):
 
 
 # ---------------------------------------------------------------- the display
+LAST_HOST = {"ip": ""}
+
+
+def scan_subnet():
+    """the beacon is a broadcast, and a phone hotspot does not pass broadcasts between its clients: look for the display's
+    map port (TCP 5833) on every address of this Pi's own network instead (unicast works there); a few seconds, in threads"""
+    import ipaddress, threading
+    nets = []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True, timeout=5).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) > 3 and parts[1] not in ("lo",) and not parts[1].startswith("tailscale") and not parts[1].startswith("docker"):
+                net = ipaddress.ip_interface(parts[3]).network
+                if net.prefixlen >= 22 and net.is_private: nets.append(net)
+    except Exception as e:
+        log("subnet: %s" % str(e)[:80]); return ""
+    found = []; lock = threading.Lock()
+    def probe(ip):
+        try:
+            s = socket.create_connection((ip, PORT), timeout=0.5); s.close()
+            with lock: found.append(ip)
+        except OSError: pass
+    hosts = [str(h) for net in nets for h in net.hosts()]
+    if LAST_HOST["ip"]: hosts = [LAST_HOST["ip"]] + [h for h in hosts if h != LAST_HOST["ip"]]
+    ts = []
+    for ip in hosts:
+        t = threading.Thread(target=probe, args=(ip,), daemon=True); t.start(); ts.append(t)
+        if len(ts) >= 64: [x.join() for x in ts]; ts = []
+        if found: break
+    [x.join() for x in ts]
+    if found: log("found the display's map port by scanning: %s" % found[0]); return found[0]
+    return ""
+
+
 def find_display():
     if HOST_CFG: return HOST_CFG
     try:
@@ -105,10 +140,12 @@ def find_display():
         from bimohub import discover
         info = discover(timeout=6.0)
         ip = (info or {}).get("ip") or (info or {}).get("host")
-        if ip: return ip
+        if ip: LAST_HOST["ip"] = ip; return ip
     except Exception as e:
         log("beacon: %s" % str(e)[:80])
-    return ""
+    ip = scan_subnet()
+    if ip: LAST_HOST["ip"] = ip
+    return ip
 
 
 class Link:
