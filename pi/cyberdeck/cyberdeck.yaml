@@ -159,7 +159,7 @@ display:
   port: 5833
   w: 960
   h: 640                # the display's map canvas, blitted 1:1 (multiples of 16)
-  fps: 2                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8)
+  fps: 3                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8)
   quality: 74
   max_kb: 150
   page: "http://127.0.0.1:8130/?kiosk=map&fps=8"
