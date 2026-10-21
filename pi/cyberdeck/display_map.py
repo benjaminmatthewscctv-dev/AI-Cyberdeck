@@ -76,6 +76,14 @@ class Renderer:
     def alive(self):
         return self.labwc and self.labwc.poll() is None and self.chrome and self.chrome.poll() is None
 
+    def resize(self, w, h):
+        """the display asked for another canvas size: re-mode the headless output (the fullscreen page follows)"""
+        global W, H
+        if (w, h) == (W, H): return
+        W, H = w, h
+        subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log("renderer output -> %dx%d" % (W, H))
+
     def grab(self):
         r = subprocess.run(["grim", "-o", "HEADLESS-1", "-t", "ppm", "-"], env=self.env, capture_output=True, timeout=5)
         if r.returncode != 0 or not r.stdout: return None
@@ -161,11 +169,12 @@ def find_display():
 
 
 class Link:
-    def __init__(self): self.s = None; self.host = ""
+    def __init__(self): self.s = None; self.host = ""; self.want_w = W; self.want_h = H
 
     def connect(self, host):
         s = socket.create_connection((host, PORT), timeout=6); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.settimeout(15)   # a 150 KB frame over slow hotspot WiFi can take seconds
         self.s = s; self.host = host
+        self.want_w, self.want_h = W, H
         self.send(T_HELLO, json.dumps({"name": "deck map", "role": "map", "w": W, "h": H, "touch": False}).encode())
         with open(FLAG, "w") as f: f.write(str(os.getpid()))
         log("streaming the map to %s:%d" % (host, PORT))
@@ -184,7 +193,20 @@ class Link:
         except socket.timeout: return False
         except OSError: self.close(); return False
         if not h: self.close(); return False
-        if len(h) == 12 and h[:4] == MAGIC and h[4] == T_BYE: log("the display closed the map session (BYE)"); self.close(); return True
+        if len(h) != 12 or h[:4] != MAGIC: return False
+        t, n = h[4], struct.unpack("<I", h[8:12])[0]
+        p = b""
+        try:
+            self.s.settimeout(3)
+            while len(p) < n: c = self.s.recv(n - len(p)); p += c; 
+            self.s.settimeout(15)
+        except OSError: self.close(); return False
+        if t == T_BYE: log("the display closed the map session (BYE)"); self.close(); return True
+        if t == 6:                                                      # ACK {"t":"ack","w":..,"h":..}: the display's canvas size - follow it
+            try:
+                j = json.loads(p.decode(errors="replace") or "{}"); w, hh = int(j.get("w") or 0), int(j.get("h") or 0)
+                if w >= 320 and hh >= 240 and (w, hh) != (self.want_w, self.want_h): self.want_w, self.want_h = w, hh; log("the display wants %dx%d" % (w, hh))
+            except (ValueError, TypeError): pass
         return False
 
     def close(self):
@@ -212,6 +234,7 @@ def main():
                 try: link.connect(host)
                 except OSError as e: log("connect %s: %s" % (host, e)); backoff = time.time() + 15; continue
             if link.poll_bye(): backoff = time.time() + 30; continue
+            if (link.want_w, link.want_h) != (W, H): r.resize(link.want_w, link.want_h); last_hash = None; time.sleep(1.5)
             now = time.time()
             if now - last_sent >= 1.0 / FPS:
                 im = r.grab()
