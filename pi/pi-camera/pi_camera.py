@@ -19,6 +19,7 @@ and the service looked healthy), the process exits after STALL_S without a frame
   journalctl -u pi-camera -f
 """
 import json, os, threading, time
+from PIL import Image
 from picamera2 import Picamera2
 from picamera2.encoders import H264Encoder
 from picamera2.outputs import FfmpegOutput
@@ -86,18 +87,26 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     threading.Thread(target=watchdog, daemon=True).start()
     cam = Picamera2()
-    cam.configure(cam.create_video_configuration(main={"size": SIZE, "format": "YUV420"}, buffer_count=4))
+    # main = YUV420 for the H.264 encoder; snapshots come from a second, RGB "lores" stream (the Pi 5's ISP allows RGB there; picamera2's
+    # make_image cannot read YUV420). If this Pi refuses an RGB lores stream, fall back to RGB main only: snapshots work, no recording.
+    can_record = True
+    try:
+        cam.configure(cam.create_video_configuration(main={"size": SIZE, "format": "YUV420"}, lores={"size": SNAP, "format": "RGB888"}, buffer_count=4))
+    except Exception as e:
+        print("pi-camera: no RGB lores stream (%s) - snapshots only, recording off" % str(e)[:120], flush=True)
+        can_record = False
+        cam.configure(cam.create_video_configuration(main={"size": SNAP, "format": "RGB888"}, buffer_count=2))
     cam.start(); time.sleep(1.0)
-    print("pi-camera: %s at %dx%d, snapshot every %.1f s -> %s, takes on request" % (cam.camera_properties.get("Model", "?"), SIZE[0], SIZE[1], PERIOD_S, OUT), flush=True)
+    print("pi-camera: %s at %dx%d, snapshot every %.1f s -> %s, takes %s" % (cam.camera_properties.get("Model", "?"), SIZE[0], SIZE[1], PERIOD_S, OUT, "on request" if can_record else "OFF"), flush=True)
+    snap_stream = "lores" if can_record else "main"
     while True:
         t0 = time.time()
-        control(cam)
-        req = cam.capture_request()
-        try:
-            img = req.make_image("main")                         # YUV420 -> RGB (picamera2's helper)
-        finally:
-            req.release()
-        img.resize(SNAP).save(OUT + ".tmp", "JPEG", quality=80)
+        if can_record: control(cam)
+        else:
+            try: os.remove(CTL); status(state="error", error="this camera build cannot record (no RGB lores stream)")
+            except OSError: pass
+        frame = cam.capture_array(snap_stream)                   # RGB888 in picamera2 is BGR byte order
+        Image.fromarray(frame[:, :, ::-1]).save(OUT + ".tmp", "JPEG", quality=80)
         os.replace(OUT + ".tmp", OUT); last_frame = time.time()
         if rec.get("state") == "recording" and time.time() - rec.get("started", 0) > MAX_REC_S:
             print("pi-camera: recording hit the %d s limit" % MAX_REC_S, flush=True); stop_recording(cam)

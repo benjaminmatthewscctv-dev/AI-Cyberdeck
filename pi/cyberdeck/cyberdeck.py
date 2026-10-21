@@ -373,7 +373,10 @@ class Programs:
             if cur["state"] in ("active", "starting", "system"): return {"ok": True, "state": cur["state"], "message": "%s already %s" % (p.get("label", name), cur["state"])}
             try:
                 if p.get("unit"): subprocess.run(["systemctl", "--user", "start", p["unit"]], check=True, timeout=30)
-                else: self.procs[name] = subprocess.Popen(str(p["cmd"]), shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                else:
+                    logd = os.path.expanduser("~/cyberdeck/logs"); os.makedirs(logd, exist_ok=True)      # the program's output: ~/cyberdeck/logs/<name>.log (2026-10-21: was /dev/null)
+                    lf = open(os.path.join(logd, name + ".log"), "ab"); lf.write(("--- %s start" % time.strftime("%Y-%m-%d %H:%M:%S")).encode() + b"\n")
+                    self.procs[name] = subprocess.Popen(str(p["cmd"]), shell=True, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True); lf.close()
             except Exception as e: return {"ok": False, "error": "start failed: %s" % str(e)[:80]}
             self.started[name] = time.time(); return {"ok": True, "state": "starting", "message": "%s starting" % p.get("label", name)}
 

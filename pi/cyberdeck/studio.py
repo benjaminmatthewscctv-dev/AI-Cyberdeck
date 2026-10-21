@@ -180,6 +180,10 @@ class Studio:
                     return
                 continue
             s = st.get("state")
+            prog = ((self.programs.snapshot() if self.programs else {}).get("camera") or {}).get("state")
+            if s == "recording" and prog not in ("active", "starting"):                       # the camera program died mid-take
+                with self.lock: self.cam_rec = {"state": "error", "detail": "the camera program stopped while recording (see ~/cyberdeck/logs/camera.log)"}
+                return
             if s == "recording":
                 with self.lock:
                     if self.cam_rec.get("state") == "starting": self.cam_rec["state"] = "recording"; self.cam_rec["started"] = st.get("started") or time.time()
