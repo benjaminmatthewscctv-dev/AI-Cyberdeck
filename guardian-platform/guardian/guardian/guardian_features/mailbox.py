@@ -144,11 +144,12 @@ def _data_dir(deps: dict) -> Path:
     return Path(str(d)) if d else Path(os.environ.get("DATA_DIR") or "data")
 
 
-def load_fernet(data_dir: Path):
-    """The at-rest key for refresh tokens: created once, 0600, never leaves the home PC."""
+def load_fernet(data_dir: Path, key_file: str = KEY_FILE):
+    """The at-rest key for refresh tokens (and, with its own key_file, other modules' secrets such as the exposure
+    check's identifiers): created once, 0600, never leaves the home PC."""
     from cryptography.fernet import Fernet
     data_dir.mkdir(parents=True, exist_ok=True)
-    p = data_dir / KEY_FILE
+    p = data_dir / key_file
     if not p.exists():
         p.write_bytes(Fernet.generate_key())
         with contextlib.suppress(OSError):
@@ -272,6 +273,35 @@ class Mailbox:
         self.store.x("DELETE FROM mail_accounts WHERE device=?", (device,))
         self.store.x("DELETE FROM mail_seen WHERE device=?", (device,))
         return {"ok": True, "connected": False, "message": "Guardian no longer has access to the mailbox. Past counts are kept for a week."}
+
+    # ---------------- the connected address (for "My exposure" email verification) ----------------
+    async def account_address(self, device: str) -> str | None:
+        """The email address of this phone's connected mailbox, read from the provider's own profile endpoint with the
+        read-only token (Gmail users/me/profile is covered by gmail.readonly; Graph /me needs User.Read, which the
+        Outlook scope does not ask for — a refusal simply means "not known"). Used only to compare with an address
+        the member typed; it is never stored. None when no healthy mailbox is connected or the provider says no."""
+        if not self.configured:
+            return None
+        rows = self.store.q("SELECT * FROM mail_accounts WHERE device=? AND broken=0", (device,))
+        if not rows:
+            return None
+        acc = dict(rows[0])
+        try:
+            async with self._client() as c:
+                token = await self._access_token(c, acc, int(time.time()))
+                if not token:
+                    return None
+                headers = {"authorization": f"Bearer {token}"}
+                if acc["provider"] == "gmail":
+                    r = await c.get("https://gmail.googleapis.com/gmail/v1/users/me/profile", headers=headers)
+                    addr = r.json().get("emailAddress") if r.status_code == 200 else None
+                else:
+                    r = await c.get("https://graph.microsoft.com/v1.0/me", params={"$select": "mail,userPrincipalName"}, headers=headers)
+                    j = r.json() if r.status_code == 200 else {}
+                    addr = j.get("mail") or j.get("userPrincipalName")
+        except (httpx.HTTPError, ValueError):
+            return None
+        return str(addr).strip().lower() if addr and "@" in str(addr) else None
 
     # ---------------- status ----------------
     def status(self, household: str, device: str | None) -> dict:
@@ -511,6 +541,7 @@ def mount(r, deps: dict):
     store.ensure(SCHEMA)
     either = device_or_admin(device_auth, require_auth)
     mb = Mailbox(store, deps, env=deps.get("mail_env"), transport=deps.get("mail_transport"), redirect_uri=deps.get("mail_redirect_uri"))
+    deps.setdefault("mailbox", mb)              # "My exposure" asks it whether a typed email is this phone's own mailbox
 
     @r.get("/api/f/mail/status")
     async def status(device: str | None = Depends(either)):

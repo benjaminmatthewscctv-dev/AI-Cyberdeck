@@ -7,6 +7,7 @@ import '../docs_screens.dart';
 import '../messages.dart';
 import '../phone_guard.dart';
 import '../photo_check.dart';
+import 'exposure.dart';
 import 'home_tunnel.dart';
 import 'levels.dart';
 import 'models.dart';
@@ -16,6 +17,8 @@ class ProtectStatus {
   String? accounts; bool? armed, safeword, callsOn, installGuard; int computersAlert = 0, devicesRed = 0, devicesAmber = 0;
   /// Part 6: home protection when away, as the phone sees it (null = not known).
   TunnelState? tunnel;
+  /// Part 7: My exposure (null = not known).
+  ExposureView? exposure;
 }
 
 class ProtectGrid extends StatefulWidget {
@@ -42,6 +45,7 @@ class _ProtectGridState extends State<ProtectGrid> {
       tryIt(() async => n.tunnel = await HomeTunnel.status()),
       if (api.linked) ...[
         tryIt(() async => n.accounts = str((await api.accountHealth())['status'])),
+        tryIt(() async => n.exposure = ExposureView.fromMap(await api.exposure())),
         tryIt(() async { final r = await api.payStatus(); n.armed = r['armed_until'] != null; }),
         tryIt(() async => n.safeword = (await api.safewordStatus())['set'] == true),
         tryIt(() async => n.computersAlert = maps((await api.computers())['computers']).where((c) => (numOf(c['score']) ?? 0) >= 70 && c['cleared'] != true).length),
@@ -77,6 +81,10 @@ class _ProtectGridState extends State<ProtectGrid> {
           () => widget.open('protect.tunnel')),
       _Tile(Icons.manage_accounts_outlined, 'Accounts', switch (s.accounts) { 'red' => 'Act now', 'amber' => 'A few steps left', 'green' => 'All set', _ => 'SIM swap and breaches' },
           switch (s.accounts) { 'red' => act, 'amber' => look, 'green' => ok, _ => null }, () => widget.open('protect.accounts')),
+      _Tile(Icons.person_search_outlined, 'My exposure', switch (s.exposure) {
+            final v? when v.openCount > 0 => '${v.openCount} to fix', final v? when v.identifiers.isNotEmpty => 'Nothing open', _ => "What's out there about you" },
+          switch (s.exposure) { final v? when v.openCount > 0 => v.anyHigh ? act : look, final v? when v.identifiers.isNotEmpty => ok, _ => null },
+          () => widget.open('protect.exposure')),
       _Tile(Icons.install_mobile_outlined, 'New apps', s.installGuard == false ? 'Not checked' : 'Checked when installed',
           s.installGuard == null ? null : s.installGuard! ? ok : look, () => widget.open('settings')),
       _Tile(Icons.front_hand_outlined, 'Before you pay', s.armed == true ? 'Payments paused' : 'Three quick questions', s.armed == true ? look : ok, () => widget.open('protect.tools')),

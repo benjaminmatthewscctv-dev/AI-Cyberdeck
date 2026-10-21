@@ -180,6 +180,12 @@ class AdminApi {
   Future<Map<String, dynamic>> advisorInsights({String? member}) => _get('/api/f/advisor/insights${_q({'member': member})}');
   Future<Map<String, dynamic>> advisorAdvice(String requestId) => _get('/api/f/advisor/advice/${_id(requestId)}');
 
+  // ---- Part 7 (CONTRACT-PART7.md): the My exposure catalog grows without code changes. New entries are validated by the
+  // node against the catalog schema; built-in entries can only be hidden, never deleted.
+  Future<Map<String, dynamic>> exposureCatalog() => _get('/api/f/exposure/catalog');
+  Future<Map<String, dynamic>> exposureCatalogAdd(Map<String, dynamic> entry) => _post('/api/admin/exposure/catalog', entry);
+  Future<Map<String, dynamic>> exposureCatalogHide(String id) => _post('/api/admin/exposure/catalog/${_id(id)}/hide');
+
   // ---- Part 5 (CONTRACT-PART5.md), Explore -> Manage -> Quick actions: setup from anywhere. Keys and secrets are
   // write-only: the node reports set / not set (a URL's host at most), never a value, and this client never keeps one.
   // (link-browser is not here: it hands a browser its link code and only the admin page on that browser can use it.)

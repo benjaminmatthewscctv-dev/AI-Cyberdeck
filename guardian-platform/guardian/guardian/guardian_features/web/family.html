@@ -138,6 +138,9 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
   <h2>People</h2>
   <div class="panel" id="people-sum"><p class="empty" style="margin:0">Loading…</p></div>
 
+  <h2>My exposure</h2>
+  <div class="panel" id="exposure-sum"><p class="empty" style="margin:0">Loading…</p></div>
+
   <h2>Downloads and new apps</h2>
   <div class="panel" id="downloads"><p class="empty" style="margin:0">Loading…</p></div>
 
@@ -514,6 +517,48 @@ function renderCardsAgents(f) {
   if (adv) h += `<h3>Guardian's helper</h3>` + advLines.map(l => `<p class="small" style="margin:.2rem 0 0">${esc(l)}</p>`).join("") + summaryHtml(adv, ADVISOR_LABELS);
   box.innerHTML = h;
 }
+// ---- My exposure (Part 7): COUNTS ONLY. Emails, phone numbers, names and usernames stay with each person and are never
+// shown here, even if a reply ever carried one: only numbers (and a member's own label) are rendered.
+const EXPOSURE_LABELS = {members_checked:"members checked", members:"members checked", identifiers:"details being checked", open:"open to fix",
+  findings_open:"open to fix", open_findings:"open to fix", breaches:"in data breaches", pastes:"posted publicly", brokers_open:"people-search listings",
+  profiles:"old accounts found", fixed:"fixed", score:"exposure score", avg_score:"average exposure score", min_score:"lowest exposure score",
+  scans_30d:"checks in 30 days", recheck_due:"sites to check again", consented:"let their circle check", circle_ok:"lets the circle check"};
+const countsOnly = d => {
+  const out = {};
+  if (!d || typeof d !== "object" || Array.isArray(d)) return out;
+  for (const [k, v] of Object.entries(d)) {
+    if (/(^|_)(ts|at|scan)$|^last_/.test(k)) continue;                        // times are shown as words below, not as counts
+    if (typeof v === "number" && isFinite(v)) out[k] = v;
+    else if (Array.isArray(v) && /^(identifiers|findings)$/.test(k)) out[k === "findings" ? "open" : k] = v.length;
+  }
+  return out;
+};
+const looksLikeIdentifier = s => /@|\d{4,}|•|\*/.test(s);
+function renderExposureSum(f) {
+  const box = document.getElementById("exposure-sum");
+  if (!box) return;
+  const d = f && f.exposure && typeof f.exposure === "object" && !Array.isArray(f.exposure) ? f.exposure : null;
+  if (!d) { box.innerHTML = `<p class="empty" style="margin:0">Nobody has checked their exposure yet. Each person can start in the app under Protect → My exposure, with their own details only.</p>`; return; }
+  const top = {...countsOnly(d), ...countsOnly(d.summary)};
+  let h = Object.keys(top).length ? `<div class="nums">` + Object.entries(top).map(([k, v]) => `<span><b>${esc(v)}</b>${esc(EXPOSURE_LABELS[k] || humanKey(k))}</span>`).join("") + `</div>` : "";
+  const members = Array.isArray(d.members) ? d.members
+    : d.members && typeof d.members === "object" ? Object.entries(d.members).map(([k, v]) => ({label: k, ...(v && typeof v === "object" ? v : {})})) : [];
+  for (const m of members.slice(0, 12)) {
+    if (!m || typeof m !== "object") continue;
+    let who = str(m.label || m.name || m.member || m.device);
+    if (!who || looksLikeIdentifier(who)) who = "A family member";
+    const c = {...countsOnly(m), ...countsOnly(m.summary)};
+    const ok = m.circle_ok === true || m.consent === true;
+    const ents = Object.entries(c).slice(0, 10);
+    if (!ents.length && !ok) continue;
+    h += `<p class="small" style="margin:.6rem 0 0"><b>${esc(who)}</b>${ok ? " · lets the circle check" : ""}</p>`;
+    if (ents.length) h += `<div class="kvs">` + ents.map(([k, v]) => `<span>${esc(EXPOSURE_LABELS[k] || humanKey(k))}</span><b>${esc(v)}</b>`).join("") + `</div>`;
+  }
+  const last = typeof d.last_scan === "number" ? d.last_scan : null;
+  if (last) h += `<p class="small" style="margin:.5rem 0 0">Last check: ${esc(when(last))}</p>`;
+  if (!h) h = `<p class="empty" style="margin:0">Nothing checked yet.</p>`;
+  box.innerHTML = h + `<p class="small" style="margin:.5rem 0 0">Counts only. The details themselves stay with each person and are never shown here.</p>`;
+}
 let lastFamily = null;
 function renderGuardian2(f) {
   lastFamily = f || {};
@@ -553,6 +598,7 @@ async function load() {
     renderComputers(f); renderDevices(f); renderSeason(f);
     renderAssurance(f);
     renderPart3(f);
+    renderExposureSum(f);
     renderGuardian2(f);
     renderTransparency();
 
@@ -566,6 +612,7 @@ async function load() {
     document.getElementById("people").innerHTML = `<p>${esc(e.message)}</p>`;
     renderAssurance(null);                                             // the certificate has its own endpoint
     renderPart3({});
+    renderExposureSum({});
     renderGuardian2({});
     renderTransparency();
   }

@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var purchases: MethodChannel? = null
     private var launchApprove: String? = null
     private var pendingVpn: MethodChannel.Result? = null
+    private var pendingCallPermission: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -108,6 +109,30 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Part 7: My exposure phone tools (PhoneChecks.kt). CALL_PHONE is asked for only when "Check call forwarding" is tapped.
+        MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/phonechecks").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "permitted" -> result.success(PhoneChecks.permitted(this))
+                "requestCallPermission" -> {
+                    if (PhoneChecks.permitted(this)) result.success(true)
+                    else if (pendingCallPermission != null) result.success(false)
+                    else {
+                        pendingCallPermission = result
+                        try { androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.CALL_PHONE), PhoneChecks.CALL_PHONE_REQUEST) }
+                        catch (_: Exception) { pendingCallPermission = null; result.success(false) }
+                    }
+                }
+                "forwarding" -> PhoneChecks.forwarding(this) { result.success(it) }
+                "dial" -> result.success(PhoneChecks.dial(this, call.argument<String>("code") ?: ""))
+                "saveImage" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val name = call.argument<String>("name") ?: "clean_photo.jpg"
+                    if (bytes == null) result.success(false)
+                    else Thread { val ok = PhoneChecks.saveImage(this, bytes, name); runOnUiThread { result.success(ok) } }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
         if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
         SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
         CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
@@ -162,6 +187,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun enableTunnel(result: MethodChannel.Result) =
         HomeTunnel.async({ HomeTunnel.setEnabled(this, true); HomeTunnel.evaluate(this); HomeTunnel.status(this) + mapOf("ok" to true) }, { result.success(it) })
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == PhoneChecks.CALL_PHONE_REQUEST) {
+            val r = pendingCallPermission; pendingCallPermission = null
+            r?.success(grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
 
     @Deprecated("FlutterFragmentActivity still delivers results here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

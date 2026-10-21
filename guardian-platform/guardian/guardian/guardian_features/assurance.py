@@ -352,9 +352,19 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
             breaches += len(json.loads(r["known"] or "[]"))
         except (TypeError, ValueError):
             continue
+    # Part 7: a finished "My exposure" check in the last 90 days counts as watching; its open breaches count as leaks
+    exposure_checked = False
+    try:
+        from . import exposure as exposure_mod
+        exposure_checked = exposure_mod.checked_recently(store, device, now)
+    except ImportError:
+        pass
+    open_exp = _q(store, "SELECT COUNT(*) n FROM exposure_findings WHERE member=? AND kind='breach' AND status IN ('open','fixing')", (device,))
+    breaches += int(open_exp[0]["n"]) if open_exp else 0
     needed = {"port_out_pin", "authenticator", "carrier_account_pin", "email_recovery"} | ({"breach_password_changed"} if breaches else set())
-    if not watched:
-        out["accounts"] = (False, f"No email is watched for leaks on {who} — add one under Guardian app → Protect → Leak alerts.")
+    if not watched and not exposure_checked:
+        out["accounts"] = (False, f"No email is watched for leaks on {who} — add one under Guardian app → Protect → Leak alerts, "
+                                  "or run a check under Protect → My exposure.")
     elif needed - done:
         out["accounts"] = (False, f"{who} still has {len(needed - done)} account step(s) to tick off — "
                                   "Guardian app → Protect → Account health.")

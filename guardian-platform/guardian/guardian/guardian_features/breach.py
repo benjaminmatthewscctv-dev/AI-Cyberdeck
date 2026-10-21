@@ -64,8 +64,26 @@ class BreachWatch:
             return []
         r.raise_for_status()
         return [{"name": b["Name"], "title": b.get("Title", b["Name"]), "date": b.get("BreachDate"),
-                 "data": b.get("DataClasses", []), "advice": advice_for(b.get("DataClasses", []))}
+                 "data": b.get("DataClasses", []), "advice": advice_for(b.get("DataClasses", [])),
+                 "domain": b.get("Domain") or None}
                 for b in r.json()]
+
+    async def lookup_pastes(self, email: str) -> list[dict] | None:
+        """Pastes (Pastebin and similar dumps) that list this email. None without an API key, [] when none.
+        Only the paste's source, id, title and date come back — never what the paste contained."""
+        if not self.key:
+            return None
+        c = self._c()
+        try:
+            r = await c.get(f"{HIBP}/pasteaccount/{quote(email)}", headers={**UA, "hibp-api-key": self.key})
+        finally:
+            if c is not self._client:
+                await c.aclose()
+        if r.status_code == 404:
+            return []
+        r.raise_for_status()
+        return [{"source": p.get("Source") or "paste", "id": str(p.get("Id") or ""), "title": p.get("Title") or None,
+                 "date": p.get("Date"), "emails": p.get("EmailCount")} for p in (r.json() or [])]
 
     async def run_once(self, notify=None) -> list[dict]:
         """Re-check every watched email; return (and notify) only new breaches."""

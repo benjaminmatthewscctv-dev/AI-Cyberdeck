@@ -78,6 +78,12 @@ AREA_ROUTES = [
     ("GET", "/api/f/cards"), ("POST", "/api/f/cards"), ("POST", "/api/f/cards/{id}/controls"), ("POST", "/api/f/cards/{id}/simulate"),
     ("GET", "/api/f/agents"), ("POST", "/api/f/agents"), ("POST", "/api/f/agents/{id}/limits"), ("DELETE", "/api/f/agents/{id}"),
     ("POST", "/api/f/advisor/ask"),
+    # Part 7: My exposure (exposure.py). Fixed paths before the {id} ones.
+    ("GET", "/api/f/exposure"), ("POST", "/api/f/exposure/identifiers"),
+    ("POST", "/api/f/exposure/identifiers/{id}/verify"), ("DELETE", "/api/f/exposure/identifiers/{id}"),
+    ("POST", "/api/f/exposure/scan"), ("GET", "/api/f/exposure/scan/{id}"), ("POST", "/api/f/exposure/findings/{id}"),
+    ("GET", "/api/f/exposure/brokers"), ("POST", "/api/f/exposure/brokers/{id}"), ("POST", "/api/f/exposure/consent"),
+    ("GET", "/api/f/exposure/catalog"),
 ]
 
 
@@ -227,6 +233,17 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/agents": ("GET", "/api/f/agents"),                                 # assistants; also POST (token shown once)
     "/api/f/agents/": ("POST", "/api/f/agents/1/limits"),                      # also DELETE (switch off)
     "/api/f/advisor/ask": ("POST", "/api/f/advisor/ask"),                      # Ask Guardian on Home
+    # Part 7: Protect -> My exposure (the member's OWN details only; counts only on family.html)
+    "/api/f/exposure": ("GET", "/api/f/exposure"),                             # score, summary, masked identifiers, findings, next steps
+    "/api/f/exposure/identifiers": ("POST", "/api/f/exposure/identifiers"),    # {kind, value}: email starts verification
+    "/api/f/exposure/identifiers/": ("POST", "/api/f/exposure/identifiers/1/verify"),   # {code}; also DELETE .../{id}
+    "/api/f/exposure/scan": ("POST", "/api/f/exposure/scan"),                  # 202 {scan_id}
+    "/api/f/exposure/scan/": ("GET", "/api/f/exposure/scan/1"),                # progress
+    "/api/f/exposure/findings/": ("POST", "/api/f/exposure/findings/1"),       # {status: open|fixing|fixed|ignored, reason?}
+    "/api/f/exposure/brokers": ("GET", "/api/f/exposure/brokers"),             # people-search sites with pre-filled search links
+    "/api/f/exposure/brokers/": ("POST", "/api/f/exposure/brokers/spokeo"),    # {status: found|requested|gone|not_listed}
+    "/api/f/exposure/consent": ("POST", "/api/f/exposure/consent"),            # {circle_ok}
+    "/api/f/exposure/catalog": ("GET", "/api/f/exposure/catalog"),             # lock-down guides (account, google, phone, credit, gov, search)
 }
 
 
@@ -321,3 +338,61 @@ def test_family_page_script_parses(tmp_path):
         f.write_text(js, encoding="utf-8")
         r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, f"family.html script {i}: {r.stderr[:400]}"
+
+
+def test_exposure_surfaces_in_the_page():
+    """Part 7: Protect -> My exposure. Every element its script fills exists, and the guardrails hold in the page itself."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    for el_id in ("sect-exposure", "exp-score", "exp-counts", "exp-scan", "exp-scan-out", "exp-next", "exp-findings", "exp-consent",
+                  "exp-ids", "exp-kind", "exp-value", "exp-city", "exp-add-go", "exp-verify", "exp-code", "exp-code-go", "exp-add-out",
+                  "exp-brokers-progress", "exp-brokers", "exp-pw", "exp-pw-go", "exp-pw-out", "exp-photo", "exp-photo-out", "exp-guides"):
+        assert f'id="{el_id}"' in html, el_id
+    assert 'data-jump="sect-exposure"' in html
+    kinds = re.search(r'<select id="exp-kind">(.*?)</select>', html, re.S).group(1)
+    assert re.findall(r'value="([a-z_]+)"', kinds) == ["email", "phone", "username", "name"]     # only "add what to check" for yourself
+    assert "Let my circle check my exposure" in html and "I did this" in html and "Not me" in html and "Ignore" in html
+    for word in ("Found me", "Removal requested", "Not listed", "Check again"):
+        assert word in html, word
+    # the password check is k-anonymous and local: only the first 5 characters of the SHA-1 go to Pwned Passwords, never to Guardian
+    assert 'crypto.subtle.digest("SHA-1"' in html and '"https://api.pwnedpasswords.com/range/" + h.slice(0, 5)' in html
+    assert '"Add-Padding": "true"' in html
+    pw_js = html[html.index("Is my password leaked? Pwned Passwords"):html.index("Check a photo before you post it: a small EXIF")]
+    assert "/api/" not in pw_js and "console." not in pw_js and "store.set" not in pw_js
+    # links to other sites open in a new tab without a referrer
+    assert 'target: "_blank", rel: "noopener noreferrer"' in html
+    assert "onclick=" not in html.split("<script>")[0]                              # CSP: no inline handlers in the markup
+
+
+def test_family_page_exposure_counts_only():
+    """family.html shows My exposure as counts only: no identifier ever reaches that page."""
+    page = (Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html").read_text(encoding="utf-8")
+    assert 'id="exposure-sum"' in page and "f.exposure" in page and "renderExposureSum(f)" in page
+    js = page[page.index("const EXPOSURE_LABELS"):page.index("let lastFamily")]
+    assert "looksLikeIdentifier" in js and "countsOnly" in js
+    assert "label" not in js.split("countsOnly = d =>")[1].split("};")[0]          # counts are numbers only, never a value's text
+
+
+def test_exposure_fields_the_page_reads(client):
+    """Part 7: the keys the Protect -> My exposure script reads, from the real routes; family.html gets counts only."""
+    h = phone(client)
+    r = client.post("/api/f/exposure/identifiers", headers=h, json={"kind": "username", "value": "marysews42"})
+    assert r.status_code == 200, r.text
+    ident = r.json()["identifier"]
+    assert {"id", "kind", "label", "verified", "verified_how"} <= ident.keys() and "marysews42" not in ident["label"]
+    assert client.post("/api/f/exposure/identifiers", headers=h, json={"kind": "name", "value": "Mary Johnson"}).status_code == 200
+    assert client.post("/api/f/exposure/identifiers", headers=h, json={"kind": "city_state", "value": "Madison, AL"}).status_code == 200
+    v = client.get("/api/f/exposure", headers=h).json()
+    assert {"score", "summary", "identifiers", "findings", "next_steps", "last_scan", "circle_ok"} <= v.keys()
+    assert {"breaches", "pastes", "brokers_open", "profiles", "fixed"} <= v["summary"].keys()
+    assert all(i["label"] != "Mary Johnson" for i in v["identifiers"])
+    b = client.get("/api/f/exposure/brokers", headers=h).json()
+    assert b["brokers"] and {"id", "name", "search_url", "optout_url", "steps", "status"} <= b["brokers"][0].keys()
+    sid = b["brokers"][0]["id"]
+    assert client.post(f"/api/f/exposure/brokers/{sid}", headers=h, json={"status": "requested"}).status_code == 200
+    assert client.post("/api/f/exposure/consent", headers=h, json={"circle_ok": True}).json()["circle_ok"] is True
+    cat = client.get("/api/f/exposure/catalog", headers=h).json()
+    assert {"account", "google", "phone"} <= {e["kind"] for e in cat["entries"]}
+    fam = client.get("/api/f/family").json().get("exposure")
+    if fam is not None:                                                         # counts only, never an identifier
+        text = str(fam)
+        assert "Mary" not in text and "marysews" not in text and "Madison" not in text

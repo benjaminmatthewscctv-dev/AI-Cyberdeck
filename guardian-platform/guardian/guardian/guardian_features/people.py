@@ -515,6 +515,11 @@ RETENTION = [
     {"store": "Caregiver log", "what": "What a caregiver read or tried to change, and when.", "kept_for": f"{ACTIONS_KEEP_DAYS} days"},
     {"store": "Family drills", "what": "Which script, who ran it, who it was with, the outcome. Each person's consent flag.", "kept_for": "a year of outcomes; consent until switched off"},
     {"store": "Profile-cloning watch", "what": "The name and town you chose to watch (your own). For a hit: the headline and link only.", "kept_for": f"hits {HITS_KEEP_DAYS} days; the watch until you remove it"},
+    {"store": "My exposure", "what": "The emails, usernames, phone, name and town you chose to check (your own), encrypted on the home PC. "
+                                    "For each finding: the site's name, the kind, the date, a link and what you marked. Never a leaked "
+                                    "password or what a leak contained. Pre-filled search links are built when you open them and never stored.",
+     "kept_for": "until you remove an item (its findings go with it); fixed or ignored findings 1 year; check results 6 months; "
+                 "email codes 30 minutes"},
     {"store": "Safe word", "what": "A salted hash. The word itself is never stored.", "kept_for": "until changed"},
     {"store": "Caller numbers", "what": "Arrive already hashed; a reputation score per hash.", "kept_for": "with the reputation"},
     # Guardian 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here

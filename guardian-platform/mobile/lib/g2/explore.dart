@@ -96,6 +96,11 @@ const kFeatureMap = [
       ('Rests at home', 'On the home Wi-Fi it switches itself off: the home network already protects the phone.'),
       ('Fingerprint to turn off', 'Turning it off asks for your fingerprint or face, so nobody else can switch it off quietly.'),
     ]),
+    Feature('exposure', 'My exposure', 'What is out there about you, and how to fix it', Icons.person_search_outlined, 'protect.exposure', [
+      ('Only your own details', 'Add your email, phone, usernames, name and city from your own phone. Nobody can add them for someone else.'),
+      ('Breaches and old accounts', 'Your emails are checked against breach lists; your usernames against public sites.'),
+      ('People-search sites', 'Open each search yourself, mark what you found, and ask for removal. Guardian keeps the list.'),
+    ]),
     Feature('accounts', 'Accounts and SIM', 'SIM swaps, breaches and passkeys', Icons.manage_accounts_outlined, 'protect.accounts', [
       ('SIM swap alerts', 'If your number moves to another phone, you and your circle hear at once.'),
       ('Breach watch', 'Find out when an email address shows up in a breach.'),

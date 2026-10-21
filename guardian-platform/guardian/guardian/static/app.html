@@ -132,6 +132,9 @@
   .cardart .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
   .snippet { font: 13px/1.45 ui-monospace, Menlo, monospace; background: var(--chip); border-radius: 12px; padding: 10px 12px; margin-top: 8px; white-space: pre-wrap; word-break: break-all; user-select: all; }
   .ladder { margin: 10px 0 0; padding: 0; list-style: none; } .ladder li { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 15px; }
+  /* Part 7: My exposure */
+  a.btn.ghost { background: var(--chip); color: var(--fg); }
+  details > summary { cursor: pointer; }
   .answer { background: var(--chip); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; }
 </style>
 </head>
@@ -429,6 +432,7 @@
     <button data-jump="sect-money">Money</button>
     <button data-jump="sect-help">If something went wrong</button>
     <button data-jump="sect-accounts">Accounts</button>
+    <button data-jump="sect-exposure">My exposure</button>
     <button data-jump="sect-people">People</button>
     <button data-jump="sect-letters">Letters and payees</button>
     <button data-jump="sect-devices">Devices</button>
@@ -499,6 +503,80 @@
     <div class="grid" id="mail-week"></div>
     <div class="row tight" id="mail-actions"></div>
     <div id="mail-out" aria-live="polite"></div>
+  </div>
+  <h2 class="sect" id="sect-exposure" tabindex="-1">My exposure</h2>
+  <div class="card" id="exp-card">
+    <h2>What's out there about you</h2>
+    <p class="muted small">Security Center checks your own email addresses and usernames against public breach lists, and keeps a list of the people-search sites to remove yourself from. Only your own details: nobody can add them for someone else.</p>
+    <div class="status" id="exp-score" style="margin-top:8px"></div>
+    <div class="counts" id="exp-counts"></div>
+    <div class="row tight"><button id="exp-scan">Scan now</button></div>
+    <div id="exp-scan-out" aria-live="polite"></div>
+    <div id="exp-next"></div>
+    <div id="exp-findings"></div>
+    <label class="switch"><input type="checkbox" id="exp-consent"><span>Let my circle check my exposure</span></label>
+    <p class="muted small" id="exp-consent-state">Someone in your trusted circle can run a check for you and see the counts. Nobody can add details for you.</p>
+  </div>
+  <div class="card" id="exp-ids-card">
+    <h2>What to check</h2>
+    <ul class="list" id="exp-ids"></ul>
+    <div id="exp-add">
+      <label for="exp-kind">Add what to check</label>
+      <select id="exp-kind">
+        <option value="email">My email address</option>
+        <option value="phone">My phone number</option>
+        <option value="username">A username I use</option>
+        <option value="name">My name and city</option>
+      </select>
+      <label for="exp-value" id="exp-value-label">Your email address</label>
+      <input id="exp-value" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+      <div id="exp-city-wrap" class="hidden">
+        <label for="exp-city">Your city and state</label>
+        <input id="exp-city" autocomplete="address-level2" placeholder="e.g. Madison, AL">
+      </div>
+      <p class="muted small" id="exp-add-note">Checked against public breach lists. Security Center first makes sure it is yours.</p>
+      <div class="row tight"><button id="exp-add-go">Add</button></div>
+      <div id="exp-verify" class="hidden">
+        <label for="exp-code" id="exp-code-label">The 6-digit code from the email</label>
+        <div class="inline"><input id="exp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button id="exp-code-go">Confirm</button></div>
+        <div class="row tight"><button class="ghost" id="exp-code-resend">Send the code again</button></div>
+      </div>
+      <div id="exp-add-out" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="card" id="exp-brokers-card">
+    <h2>People-search sites</h2>
+    <p class="muted small">These sites list names, addresses, phone numbers and relatives. Open each search yourself (Security Center never searches them for you), mark what you found, and ask them to remove you.</p>
+    <div id="exp-brokers-progress"></div>
+    <ul class="list" id="exp-brokers"></ul>
+  </div>
+  <div class="card" id="exp-pw-card">
+    <h2>Is my password leaked?</h2>
+    <p class="muted small">Your password never leaves this browser and never goes to Security Center. The browser turns it into a scrambled fingerprint and sends only its first 5 characters to Have I Been Pwned, which sends back hundreds of possible matches for the browser to compare.</p>
+    <label for="exp-pw">A password you use</label>
+    <div class="inline"><input id="exp-pw" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="exp-pw-go">Check</button></div>
+    <div id="exp-pw-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="exp-photo-card">
+    <h2>Check a photo before you post it</h2>
+    <p class="muted small">Photos can carry where and when they were taken, and on what phone. The photo is read here in the browser; nothing is uploaded.</p>
+    <label for="exp-photo">Choose a photo</label>
+    <input id="exp-photo" type="file" accept="image/*">
+    <div id="exp-photo-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="exp-fwd-card">
+    <h2>Is someone getting my calls?</h2>
+    <p class="muted small">A scammer who gets into your phone account can forward your calls to themselves and receive your bank's "is this you?" calls and codes.</p>
+    <ul class="steps">
+      <li>Open the Phone app, type <b>*#21#</b> and press call. The answer says whether your calls are forwarded.</li>
+      <li>To turn all forwarding off, type <b>##002#</b> and press call. On Verizon the code is <b>*73</b>.</li>
+      <li>On an Android phone with the Security Center app, Protect → My exposure → Call forwarding checks it for you.</li>
+    </ul>
+  </div>
+  <div class="card" id="exp-guides-card">
+    <h2>Lock-down guides</h2>
+    <p class="muted small">Step-by-step checks for the accounts that matter most. Tick each step as you go; the ticks stay in this browser.</p>
+    <div id="exp-guides"></div>
   </div>
   <h2 class="sect" id="sect-people" tabindex="-1">People</h2>
   <div class="card" id="watch-card">
@@ -1388,6 +1466,7 @@
   function loadAreas() {
     loadPayStatus(); loadSeason(); loadAccount(); loadPayees(); loadChecks(); loadComputers(); loadDevices();
     loadMoney(); loadMail(); loadWatch(); loadDrills(); loadCaregiverLog(); loadNetAudit(); loadDownloads();   // Part 3
+    loadExposure();                                                    // Part 7: My exposure
   }
 
   // Area 4: a remote-control session on a family computer arms a 24 h payment pause for the household.
@@ -1775,6 +1854,505 @@
     if (!confirm("Stop watching your mailbox? The saved permission is deleted.")) return;
     try { await api("/api/f/mail/disconnect", { method: "POST", body: {} }); toast("Mailbox watching is off."); $("mail-out").replaceChildren(); } catch (e) { toast(e.message); }
     loadMail();
+  }
+
+  // ---------------------------------------------------------------- My exposure (Part 7): a self-check of your OWN exposed information
+  // Only your own details (the node ties every identifier to this link's member), shown masked; no free-text person
+  // search anywhere; people-search sites are links you open and mark; the circle switch is yours alone. The password and
+  // photo checks run in this browser and send nothing to Security Center.
+  const EXP_KIND = { paste: ["Posted publicly", 0], breach: ["Data breaches", 1], profile: ["Accounts using your username or email", 2],
+    broker: ["People-search sites", 3], search: ["Search results", 4], account: ["Your accounts", 5], phone: ["Your phone number", 6],
+    google: ["Google", 7], credit: ["Credit", 8], gov: ["Government records", 9] };
+  const ID_KIND = { email: "Email", phone: "Phone number", username: "Username", name: "Name", city_state: "City" };
+  const BROKER_STATUS = { found: "Found me", requested: "Removal requested", gone: "Gone", not_listed: "Not listed" };
+  const SEV = { high: ["bad", "Act now"], medium: ["warn", "Fix soon"], low: ["", "Good to tidy up"] };
+  const GUIDE_KIND = { account: "Accounts and passwords", google: "Google account review", phone: "Phone number", credit: "Credit freezes", gov: "Government", search: "Search engines" };
+  const webUrl = u => { const s = str(u); return /^https?:\/\/[^\s"<>]+$/i.test(s) ? s : ""; };
+  const linkBtn = (href, label, ghost) => el("a", { class: "btn" + (ghost ? " ghost" : ""), href, target: "_blank", rel: "noopener noreferrer" }, label);
+  function maskId(kind, value) {
+    const v = str(value);
+    if (!v || v.includes("•") || v.includes("*")) return v;
+    if (kind === "email") { const at = v.lastIndexOf("@"); return at <= 0 ? "•••" : v[0] + "•••" + v.slice(at); }
+    if (kind === "phone") { const d = v.replace(/\D/g, ""); return d.length >= 4 ? "•••-" + d.slice(-4) : "•••"; }
+    if (kind === "username") { const u = v.replace(/^@/, ""); return !u ? "•••" : u.length <= 2 ? u[0] + "•••" : u[0] + "•••" + u[u.length - 1]; }
+    if (kind === "name") return v.split(/\s+/).filter(Boolean).map(p => p[0] + "•••").join(" ");
+    return v;
+  }
+  function expSeverity(v) {
+    if (typeof v === "number" || /^\d/.test(str(v))) { const x = Number(v); if (x > 3) return x >= 70 ? "high" : x >= 40 ? "medium" : "low"; return x >= 3 ? "high" : x >= 2 ? "medium" : "low"; }
+    const s = str(v).toLowerCase();
+    return /critical|high|urgent|severe|red/.test(s) ? "high" : /medium|moderate|amber|warn/.test(s) ? "medium" : "low";
+  }
+  function expDetails(f) {
+    const d = f.details || f.details_json;
+    if (d && typeof d === "object") return d;
+    if (typeof d === "string" && d.trim().startsWith("{")) { try { return JSON.parse(d); } catch (e) {} }
+    return {};
+  }
+  const expStepList = v => (typeof v === "string" ? [v] : Array.isArray(v) ? v : []).map(x => x && typeof x === "object" ? str(x.text || x.step || x.title || x.label) : str(x)).filter(Boolean);
+  function expSteps(f, d) {
+    const rem = f.remediation || d.remediation;
+    const s = expStepList(f.steps || d.steps || (rem && typeof rem === "object" ? rem.steps : rem));
+    if (s.length) return s;
+    if (f.kind === "paste") return ["Do this today: change the password for that site.", "Turn on 2-step sign-in there.", "If you used the same password anywhere else, change it there too."];
+    if (f.kind === "breach") return ["Change the password for that site.", "Turn on 2-step sign-in there.", "If you used the same password anywhere else, change it there too."];
+    if (f.kind === "profile") return ["Is this your account? If you no longer use it, delete it.", "If it is not yours, choose \"Not me\"."];
+    if (f.kind === "broker") return ["Open the site and find your listing.", "Ask the site to remove it on its opt-out page.", "Check back in a few weeks that it is gone."];
+    return ["Open the link and follow the steps on that page."];
+  }
+  function expLinks(f, d) {
+    const out = [], seen = new Set();
+    const add = (label, u) => { const h = webUrl(u); if (h && !seen.has(h)) { seen.add(h); out.push([label, h]); } };
+    for (const src of [f.links, d.links]) for (const l of maps(src)) add(str(l.label || l.title || l.name) || "Open the page", l.url || l.href);
+    for (const [k, label] of [["fix_url", "Open the fix page"], ["security_url", "Open the site's security page"], ["password_url", "Change the password there"],
+      ["delete_url", "Delete the account"], ["deletion_url", "Delete the account"], ["optout_url", "Open the opt-out page"]]) add(label, f[k] || d[k]);
+    add(f.kind === "profile" ? "See the account" : f.kind === "broker" ? "See the listing" : "Open the site", f.url || d.url);
+    return out;
+  }
+  const expOpen = f => ["open", "fixing", "new", ""].includes(str(f.status).toLowerCase());
+  const EXP_STATUS_WORDS = { fixing: "Working on it", fixed: "Done", ignored: "Dismissed" };
+
+  let expView = null, expPendingCode = null, expScanning = false;
+  async function loadExposure() {
+    try {
+      expView = await api("/api/f/exposure");
+      renderExposure(expView);
+    } catch (e) {
+      $("exp-score").replaceChildren(el("div", { class: "muted small" }, e.message));
+    }
+    loadBrokers(); loadGuides();
+  }
+  function renderExposure(d) {
+    const score = typeof d.score === "number" || /^\d/.test(str(d.score)) ? Math.max(0, Math.min(100, Math.round(Number(d.score)))) : null;
+    const findings = maps(d.findings), ids = maps(d.identifiers);
+    const open = findings.filter(expOpen), done = findings.filter(f => !expOpen(f));
+    const cls = score == null ? "" : score >= 80 ? "ok" : score >= 50 ? "warn" : "bad";
+    const when = d.last_scan && typeof d.last_scan === "object" ? (d.last_scan.ts || d.last_scan.finished) : d.last_scan;
+    $("exp-score").replaceChildren(el("div", { class: "dot " + (cls || "warn"), "aria-hidden": "true" }, score == null ? "–" : String(score)),
+      el("div", {}, el("b", {}, ids.length ? (open.length ? open.length + " thing" + (open.length === 1 ? "" : "s") + " to fix" : "Nothing open right now") : "Nothing checked yet"),
+        el("span", { class: "muted small" }, score == null ? "100 means nothing about you was found exposed." : "Exposure score " + score + " of 100." + (when ? " Last checked " + stamp(when) + "." : ""))));
+    const sum = d.summary && typeof d.summary === "object" ? d.summary : {};
+    const tiles = [["breaches", "Breaches"], ["pastes", "Pastes"], ["brokers_open", "People-search"], ["profiles", "Accounts"], ["fixed", "Fixed"]]
+      .filter(([k]) => typeof sum[k] === "number").map(([k, label]) => el("div", {}, el("b", {}, String(sum[k])), el("span", {}, label)));
+    $("exp-counts").replaceChildren(...tiles);
+    $("exp-scan").disabled = !ids.length || expScanning;
+    const next = (Array.isArray(d.next_steps) ? d.next_steps : []).slice(0, 3).map(x => x && typeof x === "object" ? x : { text: str(x) }).filter(x => str(x.text || x.title));
+    $("exp-next").replaceChildren(...(next.length ? [el("h2", { style: "font-size:16px;margin-top:14px" }, "Most important first"),
+      el("ol", { class: "steps" }, ...next.map(n => el("li", {}, str(n.text || n.title), " ", nextStepAction(n, ids))))] : []));
+    const box = [];
+    if (!open.length) box.push(el("p", { class: "muted small", style: "margin-top:12px" }, ids.length ? "Nothing open. Security Center checks again every month and tells you if something new turns up." : "Add what to check below, then press Scan now."));
+    const kinds = [...new Set(open.map(f => str(f.kind)))].sort((a, b) => (EXP_KIND[a] || ["", 99])[1] - (EXP_KIND[b] || ["", 99])[1]);
+    const rank = f => ["high", "medium", "low"].indexOf(expSeverity(f.severity));
+    for (const k of kinds) {
+      const items = open.filter(f => str(f.kind) === k).sort((a, b) => rank(a) - rank(b));
+      box.push(el("h2", { style: "font-size:16px;margin-top:14px" }, (EXP_KIND[k] || ["Other"])[0] + " (" + items.length + ")"), el("ul", { class: "list" }, ...items.map(findingItem)));
+    }
+    if (done.length) box.push(el("details", { style: "margin-top:12px" }, el("summary", {}, "Done and dismissed (" + done.length + ")"), el("ul", { class: "list" }, ...done.map(findingItem))));
+    $("exp-findings").replaceChildren(...box);
+    const consent = d.consent;
+    $("exp-consent").checked = d.circle_ok === true || consent === true || (consent && typeof consent === "object" && consent.circle_ok === true);
+    $("exp-ids").replaceChildren(...(ids.length ? ids.map(identifierItem) : [el("li", { class: "muted small" }, "Nothing yet. Add your own email, phone, usernames, and your name and city.")]));
+  }
+  function nextStepAction(n, ids) {
+    const action = str(n.action).toLowerCase(), url = webUrl(n.url);
+    const small = (label, fn) => el("button", { class: "ghost", style: "padding:4px 10px;font-size:13px", onclick: fn }, label);
+    const jump = id => () => { const t = $(id); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); };
+    if (action === "verify") { const i = ids.find(x => String(x.id) === String(n.identifier_id)); return i ? small("Enter code", () => askCode(i.id, maskId("email", str(i.label)))) : null; }
+    if (action === "add_identifier") return small("Add", () => { jump("exp-ids-card")(); try { $("exp-value").focus({ preventScroll: true }); } catch (e) {} });
+    if (action === "brokers") return small("Open the list", jump("exp-brokers-card"));
+    if (n.finding_id != null) return small("Show me", () => { const li = document.querySelector('[data-finding="' + String(n.finding_id).replace(/[^\w-]/g, "") + '"]'); if (li) { const dt = li.querySelector("details"); if (dt) dt.open = true; li.scrollIntoView({ behavior: "smooth", block: "center" }); } });
+    return url ? linkBtn(url, "Open", true) : null;
+  }
+  function findingItem(f) {
+    const d = expDetails(f), sev = SEV[expSeverity(f.severity || d.severity)], isOpen = expOpen(f);
+    const site = str(f.site || f.source_name || d.site || d.name || f.source || f.source_id);
+    const title = str(f.title) || site || (EXP_KIND[str(f.kind)] || ["Something found"])[0];
+    const idl = maskId(str(f.identifier_kind || d.identifier_kind).toLowerCase(), str(f.identifier_label || f.identifier || d.identifier_label));
+    const found = f.found_ts || f.found || f.ts;
+    const meta = [sev[1], idl, found ? "found " + stamp(found) : "", EXP_STATUS_WORDS[str(f.status).toLowerCase()] || ""].filter(Boolean).join(" · ");
+    const links = expLinks(f, d).map(([label, href]) => {
+      const a = linkBtn(href, label, true);
+      a.style.marginTop = "8px";
+      if (str(f.status).toLowerCase() === "open") a.addEventListener("click", () => { api("/api/f/exposure/findings/" + encodeURIComponent(f.id), { method: "POST", body: { status: "fixing" } }).catch(() => {}); });
+      return a;
+    });
+    const acts = isOpen ? el("div", { class: "row tight" },
+        el("button", { onclick: () => setFinding(f.id, "fixed", null, "Marked as done. Well done.") }, "I did this"),
+        el("button", { class: "ghost", onclick: () => setFinding(f.id, "ignored", "not_me", "Noted: not you.") }, str(f.kind) === "profile" ? "Not my account" : "Not me"),
+        el("button", { class: "ghost", onclick: () => setFinding(f.id, "ignored", null, "Dismissed.") }, "Ignore"))
+      : el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setFinding(f.id, "open", null, "Back on the list.") }, "Put it back on the list"));
+    return el("li", { "data-finding": String(f.id).replace(/[^\w-]/g, "") }, el("details", {},
+      el("summary", {}, el("span", { class: "light " + sev[0] }), el("b", {}, title), el("div", { class: "muted small" }, meta)),
+      el("h2", { style: "font-size:15px;margin-top:10px" }, "What to do"),
+      el("ol", { class: "steps" }, ...expSteps(f, d).map(s => el("li", {}, s))),
+      ...links, acts));
+  }
+  async function setFinding(id, status, reason, said) {
+    try {
+      await api("/api/f/exposure/findings/" + encodeURIComponent(id), { method: "POST", body: Object.assign({ status }, reason ? { reason } : {}) });
+      toast(said);
+      loadExposure();
+    } catch (e) { toast(e.message); }
+  }
+  function identifierItem(i) {
+    const kind = str(i.kind).toLowerCase(), label = maskId(kind, str(i.label || i.masked)) || ID_KIND[kind] || "Detail";
+    const how = str(i.verified_how || i.how).toLowerCase(), verified = i.verified === true || i.verified === 1;
+    const words = kind !== "email" ? "Used only to fill in links you open" : how.includes("self") ? "Breach check only (not confirmed as yours)"
+      : !verified ? "Waiting for the code from the email" : how.includes("mail") ? "Confirmed by your linked mailbox" : "Confirmed as yours";
+    const row = el("div", { class: "row" }, el("div", { style: "flex:1 1 60%" }, el("b", {}, label), el("div", { class: "muted small" }, (ID_KIND[kind] || kind) + " · " + words)));
+    if (kind === "email" && !verified && !how.includes("self")) row.append(el("button", { class: "ghost", style: "flex:0 0 auto", onclick: () => askCode(i.id, label) }, "Enter code"));
+    row.append(el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Stop checking " + label, onclick: () => removeIdentifier(i.id, label) }, "Remove"));
+    return el("li", {}, row);
+  }
+  async function removeIdentifier(id, label) {
+    if (!confirm("Stop checking " + label + "? Security Center forgets it, and what was found for it.")) return;
+    try { await api("/api/f/exposure/identifiers/" + encodeURIComponent(id), { method: "DELETE" }); toast("Removed."); } catch (e) { toast(e.message); }
+    loadExposure();
+  }
+  function askCode(id, label, message) {
+    expPendingCode = id;
+    $("exp-code-label").textContent = message || ("Security Center sent a 6-digit code to " + (label || "that address") + ". Type it here.");
+    $("exp-code").value = "";
+    $("exp-verify").classList.remove("hidden");
+    try { $("exp-code").focus(); } catch (e) {}
+  }
+  const EXP_ADD = {
+    email: ["Your email address", "email", "email", "Checked against public breach lists. Security Center first makes sure it is yours."],
+    phone: ["Your phone number", "tel", "tel", "Never sent anywhere. It only fills in the people-search links you open yourself."],
+    username: ["A username you use, like on Instagram", "text", "username", "Security Center looks for public accounts with this name, so you can delete old ones you no longer use."],
+    name: ["Your name as people know it", "text", "name", "Never sent anywhere. Your name and city only fill in the people-search links you open yourself."],
+  };
+  function expValidate(kind, v) {
+    if (kind === "email") return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v) ? "" : "That does not look like an email address.";
+    if (kind === "phone") { const d = v.replace(/\D/g, ""); return d.length >= 7 && d.length <= 15 ? "" : "Enter the whole number, with the area code."; }
+    if (kind === "username") return /^[A-Za-z0-9._-]{2,40}$/.test(v.replace(/^@/, "")) ? "" : "A username has letters, numbers, dots, dashes or underscores.";
+    if (kind === "name") return v.length >= 2 && /[A-Za-z]/.test(v) ? "" : "Enter your name as people know it.";
+    if (kind === "city_state") return v.length >= 2 ? "" : "Enter your city and state, like Madison, AL.";
+    return "Pick what to add.";
+  }
+  $("exp-kind").addEventListener("change", () => {
+    const k = $("exp-kind").value, w = EXP_ADD[k] || EXP_ADD.email;
+    $("exp-value-label").textContent = w[0]; $("exp-value").type = w[1]; $("exp-value").setAttribute("autocomplete", w[2]); $("exp-value").value = "";
+    $("exp-add-note").textContent = w[3];
+    $("exp-city-wrap").classList.toggle("hidden", k !== "name");
+    $("exp-add-out").replaceChildren();
+  });
+  $("exp-add-go").addEventListener("click", async () => {
+    const kind = $("exp-kind").value, v = $("exp-value").value.trim(), city = $("exp-city").value.trim();
+    const bad = expValidate(kind, v) || (kind === "name" ? expValidate("city_state", city) : "");
+    if (bad) { $("exp-add-out").replaceChildren(el("div", { class: "verdict warn" }, bad)); return; }
+    $("exp-add-go").disabled = true;
+    try {
+      const r = await api("/api/f/exposure/identifiers", { method: "POST", body: { kind, value: kind === "username" ? v.replace(/^@/, "") : v } });
+      if (kind === "name") await api("/api/f/exposure/identifiers", { method: "POST", body: { kind: "city_state", value: city } });
+      $("exp-value").value = ""; $("exp-city").value = "";
+      const inner = r.identifier && typeof r.identifier === "object" ? r.identifier : {};
+      const ver = r.verification && typeof r.verification === "object" ? r.verification : {};
+      const how = str(ver.method || r.verified_how || r.how || inner.verified_how || (typeof r.verification === "string" ? r.verification : "")).toLowerCase();
+      const msg = str(ver.message || r.message || inner.message);
+      const label = maskId(kind, v);
+      if (kind === "email" && !(r.verified === true || inner.verified === true || ver.verified === true)) {
+        if (how.includes("self")) $("exp-add-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Checked for breaches only"),
+          el("div", { class: "small" }, msg || "Security Center at home cannot send email yet, so it cannot confirm that " + label + " is yours. It checks it against breach lists, but does not look for accounts that use it.")));
+        else if (str(r.id || inner.id)) { askCode(str(r.id || inner.id), label, msg); $("exp-add-out").replaceChildren(); }
+      } else if (kind === "email") {
+        $("exp-add-out").replaceChildren(el("div", { class: "verdict ok" }, msg || label + " is confirmed as yours."));
+      } else {
+        $("exp-add-out").replaceChildren(el("div", { class: "verdict ok" }, kind === "name" ? "Saved. Your name and city fill in the people-search links you open." : "Saved: " + label));
+      }
+      loadExposure();
+    } catch (e) { $("exp-add-out").replaceChildren(el("div", { class: "verdict warn" }, e.message)); }
+    $("exp-add-go").disabled = false;
+  });
+  $("exp-code-go").addEventListener("click", async () => {
+    const code = $("exp-code").value.replace(/\D/g, "");
+    if (code.length !== 6) { toast("The code has 6 digits."); return; }
+    if (!expPendingCode) return;
+    try {
+      const r = await api("/api/f/exposure/identifiers/" + encodeURIComponent(expPendingCode) + "/verify", { method: "POST", body: { code } });
+      if (r.verified === false || r.ok === false) { toast(str(r.message) || "That code did not match."); return; }
+      expPendingCode = null; $("exp-verify").classList.add("hidden");
+      toast("Confirmed. It is checked in the next scan.");
+      loadExposure();
+    } catch (e) { toast(e.message); }
+  });
+  $("exp-code-resend").addEventListener("click", async () => {
+    if (!expPendingCode) return;
+    try {
+      const r = await api("/api/f/exposure/identifiers/" + encodeURIComponent(expPendingCode) + "/verify", { method: "POST", body: { code: "", resend: true } });
+      const ver = r.verification && typeof r.verification === "object" ? r.verification : {};
+      toast(str(ver.message || r.message) || "A new code is on its way.");
+    } catch (e) { toast(e.message); }
+  });
+  $("exp-consent").addEventListener("change", async ev => {
+    const on = ev.target.checked;
+    try {
+      await api("/api/f/exposure/consent", { method: "POST", body: { circle_ok: on } });
+      toast(on ? "Your circle can now run a check for you and see the counts." : "Only you can check your exposure now.");
+    } catch (e) { ev.target.checked = !on; toast(e.message); }
+  });
+  const scanDone = s => s.done === true || s.finished === true || typeof s.finished === "number" || s.complete === true || ["done", "finished", "complete", "completed", "error", "failed", "ok"].includes(str(s.status || s.state).toLowerCase()) || s.finished_ts != null;
+  function scanFraction(s) {
+    if (s.progress && typeof s.progress === "object") return scanFraction(s.progress);
+    if (s.progress != null || s.percent != null) { const p = Number(s.progress != null ? s.progress : s.percent); if (isFinite(p)) return Math.max(0, Math.min(1, p > 1 ? p / 100 : p)); }
+    const done = Number(s.done_steps != null ? s.done_steps : s.checked != null ? s.checked : typeof s.done === "number" ? s.done : NaN), total = Number(s.total != null ? s.total : s.of);
+    return isFinite(done) && isFinite(total) && total > 0 ? Math.max(0, Math.min(1, done / total)) : null;
+  }
+  $("exp-scan").addEventListener("click", async () => {
+    if (expScanning) return;
+    expScanning = true; $("exp-scan").disabled = true;
+    const out = $("exp-scan-out");
+    const show = (f, line) => out.replaceChildren(el("div", { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round((f || 0) * 100)) },
+      el("i", { style: "width:" + Math.max(5, Math.round((f || 0) * 100)) + "%" })), el("div", { class: "small muted" }, line));
+    show(0, "Starting the check…");
+    try {
+      const r = await api("/api/f/exposure/scan", { method: "POST", body: {} });
+      const id = str(r.scan_id || r.id);
+      const until = Date.now() + 6 * 60000;
+      let misses = 0;
+      while (id && !scanDone(r) && Date.now() < until) {
+        await new Promise(res => setTimeout(res, 1500));
+        let s;
+        try { s = await api("/api/f/exposure/scan/" + encodeURIComponent(id)); misses = 0; } catch (e) { if (++misses >= 3) break; continue; }
+        const f = scanFraction(s);
+        show(f, str(s.message || s.step || s.current) || (f != null ? "Checking… " + Math.round(f * 100) + "%" : "Checking…"));
+        if (scanDone(s)) { if (str(s.error)) toast(str(s.error)); break; }
+      }
+      out.replaceChildren(el("div", { class: "small muted" }, "Check finished."));
+    } catch (e) { out.replaceChildren(el("div", { class: "verdict warn" }, e.message)); }
+    expScanning = false;
+    loadExposure();
+  });
+
+  // people-search sites: links the person opens and marks; the 90-day re-checks come first
+  const tsOf = t => typeof t === "number" ? (t > 1e12 ? t / 1000 : t) : (t ? Date.parse(t) / 1000 : NaN);
+  function brokerDue(b) {
+    const st = str(b.status).toLowerCase();
+    if (b.recheck_due === true || b.due === true || st === "check_again" || st === "recheck" || st === "due") return true;
+    const next = b.recheck_ts || b.next_check || b.due_ts;
+    if (next) return tsOf(next) <= Date.now() / 1000;
+    const checked = tsOf(b.status_ts || b.checked_ts || b.updated);
+    return BROKER_STATUS[st] != null && isFinite(checked) && Date.now() / 1000 - checked >= 90 * 86400;
+  }
+  let expBrokers = [], expSearches = [], expNeedsName = false;
+  async function loadBrokers() {
+    try {
+      const r = await api("/api/f/exposure/brokers");
+      expBrokers = listOf(r, "brokers").filter(b => b && typeof b === "object" && b.id != null);
+      expSearches = maps(r && r.searches).filter(x => str(x.name));
+      expNeedsName = !!(r && r.needs_name === true) || expBrokers.some(b => Array.isArray(b.missing) && b.missing.some(m => /^(name|city|city_state|state)$/.test(str(m))));
+      renderBrokers();
+    } catch (e) { $("exp-brokers").replaceChildren(el("li", { class: "muted small" }, e.message)); }
+  }
+  const brokerStatus = b => { const s = str(b.status).toLowerCase(); return s === "check_again" || s === "recheck" || s === "due" ? str(b.last_status).toLowerCase() : s; };
+  function brokerItem(b) {
+    const st = brokerStatus(b), due = brokerDue(b), search = webUrl(b.search_url), opt = webUrl(b.optout_url || b.opt_out_url || b.site_url), steps = expStepList(b.steps);
+    return el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, str(b.name) || String(b.id)),
+        due ? el("span", { class: "chip warn" }, "Check again") : el("span", { class: "chip" + (st === "gone" || st === "not_listed" ? " ok" : st === "found" ? " bad" : "") }, BROKER_STATUS[st] || "Not checked yet")),
+      el("div", { class: "row tight" }, search ? linkBtn(search, "Search for me") : el("span", { class: "muted small" }, "No search link yet"), opt ? linkBtn(opt, "Opt-out page", true) : null),
+      el("div", { class: "row tight" }, ...Object.entries(BROKER_STATUS).map(([k, label]) =>
+        el("button", { class: k === st && !due ? "" : "ghost", style: "padding:6px 10px;font-size:14px", "aria-pressed": String(k === st && !due), onclick: () => markBroker(b, k) }, label))),
+      steps.length ? el("details", { class: "small", style: "margin-top:6px" }, el("summary", {}, "How to remove me"), el("ol", { class: "steps" }, ...steps.map(s => el("li", {}, s)))) : null);
+  }
+  function renderBrokers() {
+    const list = expBrokers;
+    const checked = list.filter(b => BROKER_STATUS[brokerStatus(b)]).length;
+    const pct = list.length ? Math.round(100 * checked / list.length) : 0;
+    const prog = [];
+    if (list.length) prog.push(el("b", {}, checked + " of " + list.length + " checked"), el("div", { class: "bar", role: "img", "aria-label": pct + "% checked" }, el("i", { style: "width:" + pct + "%" })));
+    if (expNeedsName || (list.length && list.every(b => !webUrl(b.search_url)))) prog.push(el("p", { class: "muted small" }, "Add your name and city above so each search opens already filled in."));
+    $("exp-brokers-progress").replaceChildren(...prog);
+    const due = list.filter(brokerDue), rest = list.filter(b => !brokerDue(b));
+    const rows = [];
+    if (due.length) rows.push(el("li", { class: "muted small" }, "Check again: listings come back. It has been 90 days since you last looked at these."), ...due.map(brokerItem));
+    rows.push(...rest.map(brokerItem));
+    if (expSearches.length) rows.push(el("li", {}, el("b", {}, "Search engines")), ...expSearches.map(e => {
+      const links = [[webUrl(e.search_url), "Search for me"], [webUrl(e.url), "Open the page"], ...maps(e.links).map(l => [webUrl(l.url), str(l.label) || "Open"])].filter(x => x[0]);
+      const steps = expStepList(e.steps);
+      return el("li", {}, el("b", {}, str(e.name)), steps.length ? el("ol", { class: "steps" }, ...steps.map(x => el("li", {}, x))) : null,
+        el("div", { class: "row tight" }, ...links.map(([h, label], i) => linkBtn(h, label, i > 0))));
+    }));
+    $("exp-brokers").replaceChildren(...(rows.length ? rows : [el("li", { class: "muted small" }, "No people-search sites on the list yet.")]));
+  }
+  async function markBroker(b, status) {
+    try {
+      await api("/api/f/exposure/brokers/" + encodeURIComponent(b.id), { method: "POST", body: { status } });
+      Object.assign(b, { status, recheck_due: false, due: false, recheck_ts: null, next_check: null, due_ts: null, status_ts: Date.now() / 1000 });
+      renderBrokers();
+    } catch (e) { toast(e.message); }
+  }
+
+  // Is my password leaked? Pwned Passwords range API (k-anonymity): SHA-1 here, only the first 5 hex characters leave the browser.
+  async function sha1Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  $("exp-pw-go").addEventListener("click", async () => {
+    const field = $("exp-pw"), out = $("exp-pw-out");
+    let pw = field.value;
+    field.value = "";                                                  // cleared straight away; nothing is kept or logged
+    if (!pw) { toast("Type the password first."); return; }
+    if (!(window.crypto && crypto.subtle)) { out.replaceChildren(el("div", { class: "verdict warn" }, "This browser can't do the check. Use the phone app, or haveibeenpwned.com/Passwords.")); return; }
+    $("exp-pw-go").disabled = true;
+    try {
+      const h = await sha1Hex(pw);
+      pw = "";
+      const r = await fetch("https://api.pwnedpasswords.com/range/" + h.slice(0, 5), { headers: { "Add-Padding": "true" }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!r.ok) throw new Error("Have I Been Pwned didn't answer just now. Try again in a minute.");
+      const suffix = h.slice(5);
+      let n = 0;
+      for (const line of (await r.text()).split(/\r?\n/)) { const [s, c] = line.split(":"); if (s && s.trim().toUpperCase() === suffix) { n = parseInt(c, 10) || 0; break; } }
+      out.replaceChildren(n > 0
+        ? el("div", { class: "verdict bad" }, el("b", {}, "Seen " + (n === 1 ? "once" : n.toLocaleString() + " times") + " in leaks. Retire it everywhere."),
+            el("div", { class: "small" }, "Criminals try leaked passwords on every site. Change it on every account that uses it, starting with your email and your bank, and never use it again."))
+        : el("div", { class: "verdict ok" }, el("b", {}, "Not seen in any known leak"), el("div", { class: "small" }, "Good. Keep it for one site only, and turn on 2-step sign-in where you can.")));
+    } catch (e) {
+      out.replaceChildren(el("div", { class: "verdict warn" }, /Pwned/.test(e.message) ? e.message
+        : "This page couldn't reach Have I Been Pwned. Use the phone app's check (Protect → My exposure), or haveibeenpwned.com/Passwords."));
+    }
+    $("exp-pw-go").disabled = false;
+  });
+
+  // Check a photo before you post it: a small EXIF reader (JPEG), and a clean copy drawn without any metadata.
+  function readExif(buf) {
+    const v = new DataView(buf);
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o + 10 <= v.byteLength && v.getUint8(o) === 0xFF) {
+      const m = v.getUint8(o + 1), len = v.getUint16(o + 2);
+      if (m === 0xDA || m === 0xD9 || len < 2) break;
+      if (m === 0xE1 && v.getUint32(o + 4) === 0x45786966) return parseTiff(v, o + 10);
+      o += 2 + len;
+    }
+    return {};
+  }
+  function parseTiff(v, t) {
+    if (t + 8 > v.byteLength) return {};
+    const le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+    if (u16(t + 2) !== 42) return {};
+    const SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8, 11: 4, 12: 8 };
+    function val(e) {
+      const type = u16(e + 2), count = u32(e + 4), size = (SIZE[type] || 1) * count, p = size <= 4 ? e + 8 : t + u32(e + 8);
+      if (p + size > v.byteLength || count > 4096) return null;
+      if (type === 2) { let s = ""; for (let i = 0; i < count; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s.trim(); }
+      if (type === 5 || type === 10) { const a = []; for (let i = 0; i < count; i++) { const n = type === 5 ? u32(p + 8 * i) : v.getInt32(p + 8 * i, le), d = type === 5 ? u32(p + 8 * i + 4) : v.getInt32(p + 8 * i + 4, le); a.push(d ? n / d : 0); } return a; }
+      if (type === 12) { const a = []; for (let i = 0; i < count; i++) a.push(v.getFloat64(p + 8 * i, le)); return a; }
+      if (type === 3) return u16(p);
+      if (type === 4) return u32(p);
+      return null;
+    }
+    function ifd(off, tags) {
+      const res = {};
+      if (!off || t + off + 2 > v.byteLength) return res;
+      const n = u16(t + off);
+      for (let i = 0; i < n && i < 512; i++) {
+        const e = t + off + 2 + i * 12;
+        if (e + 12 > v.byteLength) break;
+        const tag = u16(e);
+        if (tags[tag]) res[tags[tag]] = (tag === 0x8769 || tag === 0x8825) ? u32(e + 8) : val(e);
+      }
+      return res;
+    }
+    const i0 = ifd(u32(t + 4), { 0x010F: "make", 0x0110: "model", 0x0131: "software", 0x0132: "modified", 0x013B: "artist", 0x8298: "copyright", 0x8769: "exif", 0x8825: "gps" });
+    const ex = ifd(i0.exif, { 0x9003: "taken", 0x9004: "digitized", 0xA430: "owner", 0xA431: "serial" });
+    const g = ifd(i0.gps, { 0x0001: "latRef", 0x0002: "lat", 0x0003: "lonRef", 0x0004: "lon" });
+    const deg = (a, ref) => { if (!Array.isArray(a) || !a.length) return null; const x = a.length >= 3 ? a[0] + a[1] / 60 + a[2] / 3600 : a[0]; return /^[SW]/i.test(str(ref)) ? -x : x; };
+    const lat = deg(g.lat, g.latRef), lon = deg(g.lon, g.lonRef);
+    return { make: str(i0.make), model: str(i0.model), software: str(i0.software), modified: str(i0.modified), artist: str(i0.artist), copyright: str(i0.copyright),
+      taken: str(ex.taken || ex.digitized), owner: str(ex.owner), serial: str(ex.serial), lat: lat && lon ? lat : null, lon: lat && lon ? lon : null };
+  }
+  function exifDate(s) {
+    const m = /^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2})/.exec(str(s));
+    if (!m) return str(s);
+    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    return isNaN(d) ? str(s) : d.toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) + " at " + m[4] + ":" + m[5];
+  }
+  $("exp-photo").addEventListener("change", async ev => {
+    const file = ev.target.files && ev.target.files[0], out = $("exp-photo-out");
+    if (!file) return;
+    let meta = null;
+    try { meta = readExif(await file.arrayBuffer()); } catch (e) { meta = {}; }
+    const rows = [];
+    if (meta) {
+      if (meta.lat != null) rows.push(["Where it was taken", meta.lat.toFixed(5) + ", " + meta.lon.toFixed(5)]);
+      if (meta.taken) rows.push(["When it was taken", exifDate(meta.taken)]);
+      if (meta.modified && meta.modified !== meta.taken) rows.push(["Last changed", exifDate(meta.modified)]);
+      const dev = [meta.make, meta.model].filter(Boolean).join(" ");
+      if (dev) rows.push(["Taken with", dev]);
+      if (meta.software) rows.push(["Software", meta.software]);
+      const author = [...new Set([meta.artist, meta.owner].filter(Boolean))].join(", ");
+      if (author) rows.push(["Author", author]);
+      if (meta.copyright) rows.push(["Copyright", meta.copyright]);
+      if (meta.serial) rows.push(["Camera serial number", meta.serial]);
+    }
+    const cls = !meta ? "none" : meta.lat != null ? "bad" : rows.length ? "warn" : "ok";
+    const head = !meta ? "This page can read the details of JPEG photos only" : meta.lat != null ? "This photo shows where it was taken" : rows.length ? "This photo carries some details" : "No hidden details found";
+    const map = meta && meta.lat != null ? linkBtn("https://www.openstreetmap.org/?mlat=" + meta.lat + "&mlon=" + meta.lon + "#map=16/" + meta.lat + "/" + meta.lon, "See it on a map", true) : null;
+    if (map) map.style.marginTop = "8px";
+    const save = el("button", { class: "ghost", style: "margin-top:10px" }, "Make a clean copy");
+    const saveOut = el("div", { "aria-live": "polite" });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        const url = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+        const im = new Image();
+        await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = url; });
+        const c = document.createElement("canvas");
+        c.width = im.naturalWidth; c.height = im.naturalHeight;
+        c.getContext("2d").drawImage(im, 0, 0);                         // a canvas carries pixels only: no location, times or device
+        const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
+        if (!blob) throw new Error("no image");
+        const name = (file.name || "photo").replace(/\.[A-Za-z0-9]+$/, "") + "_clean.jpg";
+        const a = el("a", { class: "btn", href: URL.createObjectURL(blob), download: name, style: "margin-top:8px" }, "Save " + name);
+        saveOut.replaceChildren(a, el("div", { class: "small muted" }, "Post this copy: it has no location, times or device."));
+      } catch (e) { saveOut.replaceChildren(el("div", { class: "small" }, "This photo could not be copied here.")); }
+      save.disabled = false;
+    });
+    out.replaceChildren(el("div", { class: "verdict " + cls }, el("b", {}, head),
+      rows.length ? el("div", { class: "kv" }, ...rows.flatMap(([k, val]) => [el("span", {}, k), el("b", {}, val)])) : null, map),
+      save, saveOut);
+  });
+
+  // Lock-down guides: the node's catalog playbooks as checklists; the ticks stay in this browser.
+  async function loadGuides() {
+    const box = $("exp-guides");
+    let entries = [];
+    try {
+      const r = await api("/api/f/exposure/catalog");
+      entries = listOf(r, "entries").filter(g => g && typeof g === "object" && GUIDE_KIND[str(g.kind).toLowerCase()] && g.hidden !== true);
+    } catch (e) { box.replaceChildren(el("p", { class: "muted small" }, e.message)); return; }
+    const order = Object.keys(GUIDE_KIND);
+    entries.sort((a, b) => order.indexOf(str(a.kind).toLowerCase()) - order.indexOf(str(b.kind).toLowerCase()));
+    const parts = [];
+    let last = "";
+    for (const g of entries) {
+      const kind = str(g.kind).toLowerCase(), id = str(g.id), key = "exp_guide_" + id;
+      if (kind !== last) { parts.push(el("h2", { style: "font-size:16px;margin-top:14px" }, GUIDE_KIND[kind])); last = kind; }
+      let done = [];
+      try { done = JSON.parse(store.get(key) || "[]"); } catch (e) { done = []; }
+      if (!Array.isArray(done)) done = [];
+      const steps = (Array.isArray(g.steps) ? g.steps : []).map(s => s && typeof s === "object" ? [str(s.text || s.step || s.title), webUrl(s.url || s.link)]
+        : [str(s), webUrl((/https?:\/\/[^\s)>\]"]+/.exec(str(s)) || [""])[0].replace(/[.,;]+$/, ""))]).filter(s => s[0]);
+      const count = el("span", { class: "chip" }, done.filter(i => i < steps.length).length + " of " + steps.length);
+      const list = el("div", {}, ...steps.map(([text, href], i) => {
+        const cb = el("input", { type: "checkbox", id: "g-" + id + "-" + i });
+        cb.checked = done.includes(i);
+        cb.addEventListener("change", () => {
+          done = cb.checked ? [...new Set([...done, i])] : done.filter(x => x !== i);
+          store.set(key, done.length ? JSON.stringify(done) : "");
+          count.textContent = done.filter(x => x < steps.length).length + " of " + steps.length;
+        });
+        return el("div", { class: "check-item" }, cb, el("label", { for: "g-" + id + "-" + i, style: "margin:0;font-weight:500" }, text),
+          href ? el("a", { href, target: "_blank", rel: "noopener noreferrer", class: "small", style: "flex:none" }, "Open") : null);
+      }));
+      const url = webUrl(g.url);
+      parts.push(el("details", { class: "cardbox" }, el("summary", {}, el("b", {}, str(g.name) || id), " ", count),
+        url ? linkBtn(url, "Open " + (str(g.name) || "the page"), true) : null,
+        ...maps(g.links).filter(l => webUrl(l.url)).map(l => { const a = linkBtn(webUrl(l.url), str(l.label) || "Open the page", true); a.style.marginTop = "6px"; return a; }), list,
+        str(g.source) ? el("p", { class: "muted small" }, "From: " + str(g.source)) : null));
+    }
+    box.replaceChildren(...(parts.length ? parts : [el("p", { class: "muted small" }, "No guides yet.")]));
   }
 
   // ---------------------------------------------------------------- someone pretending to be me (#7): own name only, with consent

@@ -21,6 +21,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Part 7 My exposure: "Check call forwarding" sends the read-only carrier query *#21# (PhoneChecks.kt). Asked for at runtime
+         only when that button is tapped. Not required hardware: tablets without a SIM still install the app. -->
+    <uses-permission android:name="android.permission.CALL_PHONE"/>
+    <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <application
         android:label="Security Center"
         android:name="${applicationName}"

@@ -65,7 +65,9 @@ AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "
                 # Guardian 2: approvals before purchases happen (agents first so their limits exist when purchases mounts)
                 "agents", "advisor", "budget", "purchases", "cards",
                 # Part 6: Guardian's own home WireGuard tunnel for phones away from home
-                "tunnel", "assurance")
+                "tunnel",
+                # Part 7: "My exposure" self-check (after mailbox, which it asks to confirm an email; before assurance)
+                "exposure", "assurance")
 
 
 async def _call(fn, *a, **k):

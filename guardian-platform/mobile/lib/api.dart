@@ -348,6 +348,34 @@ class Api {
   Future<Map<String, dynamic>> tunnelStatus() => _get('/api/f/tunnel/status');
   Future<void> tunnelRemove() => _delete('/api/f/tunnel/me');
 
+  // Part 7: My exposure (exposure.py, CONTRACT-PART7.md) — a self-check of the member's OWN exposed information. The node
+  // scopes every route to this phone's member; identifiers are only ever added from the member's own phone. Name, city and
+  // phone are never sent to a third party: the node only builds the links the person opens. Replies are read defensively.
+  /// {score 0-100, summary: {breaches, pastes, brokers_open, profiles, fixed}, identifiers: [{id, kind, label (masked), verified,
+  /// verified_how}], findings: [...], next_steps, last_scan, circle_ok?}
+  Future<Map<String, dynamic>> exposure() => _get('/api/f/exposure');
+  /// [kind] is email | phone | username | name | city_state. An email starts verification (mailbox, a code, or self-declared).
+  Future<Map<String, dynamic>> exposureAdd(String kind, String value, {String? label}) =>
+      _post('/api/f/exposure/identifiers', {'kind': kind, 'value': value, if (label != null && label.isNotEmpty) 'label': label});
+  /// {code}, or {resend: true} for a new code (the node sends one only when SMTP is set up at home).
+  Future<Map<String, dynamic>> exposureVerify(Object id, String code, {bool resend = false}) =>
+      _post('/api/f/exposure/identifiers/${_id(id)}/verify', {'code': code, if (resend) 'resend': true});
+  Future<void> exposureRemove(Object id) => _delete('/api/f/exposure/identifiers/${_id(id)}');
+  /// Starts a background scan: 202 {scan_id}. One full scan per identifier per 24 h (the node says so in its own words).
+  Future<Map<String, dynamic>> exposureScan() => _post('/api/f/exposure/scan', {});
+  Future<Map<String, dynamic>> exposureScanStatus(Object id) => _get('/api/f/exposure/scan/${_id(id)}');
+  /// [status] is open | fixing | fixed | ignored; "Not me" is ignored with reason "not_me".
+  Future<Map<String, dynamic>> exposureFinding(Object id, String status, {String? reason}) =>
+      _post('/api/f/exposure/findings/${_id(id)}', {'status': status, if (reason != null) 'reason': reason});
+  /// People-search sites: [{id, name, search_url (pre-filled in the reply only), optout_url, steps, status}].
+  Future<Map<String, dynamic>> exposureBrokers() => _get('/api/f/exposure/brokers');
+  /// [status] is found | requested | gone | not_listed.
+  Future<Map<String, dynamic>> exposureBroker(Object id, String status) => _post('/api/f/exposure/brokers/${_id(id)}', {'status': status});
+  /// "Let my circle check my exposure", from this member's own phone only.
+  Future<Map<String, dynamic>> exposureConsent(bool circleOk) => _post('/api/f/exposure/consent', {'circle_ok': circleOk});
+  /// The catalog of tools and playbooks (breach, paste, broker, profile, search, credit, gov, account, phone, google).
+  Future<Map<String, dynamic>> exposureCatalog() => _get('/api/f/exposure/catalog');
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).
