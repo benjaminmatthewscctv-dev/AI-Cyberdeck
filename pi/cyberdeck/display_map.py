@@ -32,6 +32,7 @@ try:
 except Exception: pass
 W, H = int(CFG.get("w") or 960), int(CFG.get("h") or 640)
 FPS = float(CFG.get("fps") or 2); QUALITY = int(CFG.get("quality") or 74); MAX_KB = int(CFG.get("max_kb") or 150)
+SEND_SCALE = float(CFG.get("send_scale") or 1.0)      # < 1: frames go out smaller (grim -s), the display scales them up to its canvas: more fps for the same decode budget
 PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
 PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
@@ -96,8 +97,16 @@ class Renderer:
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         log("renderer output -> %dx%d" % (W, H))
 
+    def grab_jpeg(self):
+        """grim encodes the JPEG itself (libjpeg, baseline 4:2:0): no 3 MB PPM through a pipe and PIL for every frame"""
+        args = ["grim", "-o", "HEADLESS-1", "-t", "jpeg", "-q", str(QUALITY)] + (["-s", "%.3f" % SEND_SCALE] if SEND_SCALE < 0.999 else []) + ["-"]
+        r = subprocess.run(args, env=self.env, capture_output=True, timeout=5)
+        if r.returncode != 0 or len(r.stdout) < 1000: return None
+        return r.stdout
+
     def grab(self):
-        r = subprocess.run(["grim", "-o", "HEADLESS-1", "-t", "ppm", "-"], env=self.env, capture_output=True, timeout=5)
+        args = ["grim", "-o", "HEADLESS-1", "-t", "ppm"] + (["-s", "%.3f" % SEND_SCALE] if SEND_SCALE < 0.999 else []) + ["-"]
+        r = subprocess.run(args, env=self.env, capture_output=True, timeout=5)
         if r.returncode != 0 or not r.stdout: return None
         return Image.open(io.BytesIO(r.stdout)).convert("RGB")
 
@@ -290,17 +299,17 @@ def main():
             if (link.want_w, link.want_h) != (W, H): r.resize(link.want_w, link.want_h); last_hash = None; time.sleep(1.5)
             now = time.time()
             if now - last_sent >= 1.0 / FPS:
-                im = r.grab()
-                if im is not None:
-                    if im.size != (W, H): im = im.resize((W, H))
-                    h = hashlib.md5(im.resize((96, 64)).tobytes()).hexdigest()
+                data = r.grab_jpeg()
+                if data is not None:
+                    if len(data) > MAX_KB * 1024: data = jpeg(Image.open(io.BytesIO(data)).convert("RGB"))   # a busy frame: step the quality down
+                    h = hashlib.md5(data).hexdigest()
                     if h != last_hash: last_change = now
                     elif now - last_change > 45 and (deck_state()["moving"] or deck_state()["nav"]):
                         # the page's WebGL has died (frozen picture while the car moves / a route guides): a fresh chromium
                         log("page frozen for %d s while %s: restarting chromium" % (now - last_change, "moving" if deck_state()["moving"] else "guiding"))
                         r.stop(); r.start(); time.sleep(8); last_hash = None; last_change = time.time(); continue
                     if h != last_hash or now - last_sent > 3.0:
-                        if link.send(T_JPEG, jpeg(im)): frames += 1; last_sent = now; last_hash = h
+                        if link.send(T_JPEG, data): frames += 1; last_sent = now; last_hash = h
                         if frames % 300 == 1: log("%d frames sent" % frames)
                 else:
                     time.sleep(0.5)
