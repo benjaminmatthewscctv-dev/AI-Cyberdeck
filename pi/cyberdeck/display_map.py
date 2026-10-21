@@ -18,7 +18,7 @@ readers / events / detections markers, the turn banner and the speed-limit sign)
 While streaming, ~/bimo/.map_external holds this process's pid: the deck_agent's own OSM tile map (deck_map.py) stands down
 when it sees that file. Runs as the user unit deck-display-map.service; log in ~/cyberdeck/logs/display_map.log.
 """
-import hashlib, io, json, os, signal, socket, struct, subprocess, sys, time
+import hashlib, io, json, os, select, signal, socket, struct, subprocess, sys, time
 
 try: import yaml
 except ImportError: yaml = None
@@ -152,7 +152,7 @@ class Link:
     def __init__(self): self.s = None; self.host = ""
 
     def connect(self, host):
-        s = socket.create_connection((host, PORT), timeout=6); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.settimeout(0.05)
+        s = socket.create_connection((host, PORT), timeout=6); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.settimeout(15)   # a 150 KB frame over slow hotspot WiFi can take seconds
         self.s = s; self.host = host
         self.send(T_HELLO, json.dumps({"name": "deck map", "role": "map", "w": W, "h": H, "touch": False}).encode())
         with open(FLAG, "w") as f: f.write(str(os.getpid()))
@@ -167,6 +167,7 @@ class Link:
         """the display's side: BYE = it closed the map session (we stop and retry later); anything else is ignored"""
         if not self.s: return False
         try:
+            if not select.select([self.s], [], [], 0)[0]: return False      # nothing waiting: never block the sender here
             h = self.s.recv(12)
         except socket.timeout: return False
         except OSError: self.close(); return False
