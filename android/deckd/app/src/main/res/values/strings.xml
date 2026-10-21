@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DeckD</string>
+    <string name="bimo_touch_service_desc">Lets the BIMO dash display tap and swipe this phone while it is mirrored (gestures only, nothing is read).</string>
 </resources>

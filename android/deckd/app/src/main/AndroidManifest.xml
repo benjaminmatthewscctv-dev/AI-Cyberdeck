@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- BIMO display: the phone's media audio to the display / car is Android playback capture (needs RECORD_AUDIO). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- The Bluetooth link to the deck (classic RFCOMM to the paired Pi), and joining the deck's own WiFi for its data. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -84,6 +86,25 @@
             android:name="com.cyberdeck.deckd.PhoneSensorsService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- BIMO display: the phone on the dash display (mirror, media audio, GPS + sensors), direct or via the Pi. -->
+        <activity
+            android:name="com.cyberdeck.bimo.BimoActivity"
+            android:exported="false"
+            android:label="BIMO display" />
+        <service
+            android:name="com.cyberdeck.bimo.BimoService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|location" />
+        <service
+            android:name="com.cyberdeck.bimo.BimoTouchService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/bimo_touch_service" />
+        </service>
 
         <!-- Gauge Display (was the Gauge Link app). -->
         <activity

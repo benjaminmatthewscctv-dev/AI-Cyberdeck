@@ -23,8 +23,8 @@ android {
         applicationId = "com.cyberdeck.gaugelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.7"
+        versionCode = 15
+        versionName = "2.8"
     }
 
     signingConfigs {

@@ -254,6 +254,8 @@ class HomeActivity : ComponentActivity() {
             }
 
             // ---- tools
+            Tool("BIMO display", "This phone on the dash display, Android-Auto style: mirror the screen, media through the display or the car, GPS + sensors shared, direct or via the Pi.\n${bimoLine()}",
+                 Amber) { startActivity(Intent(this@HomeActivity, com.cyberdeck.bimo.BimoActivity::class.java)) }
             Tool("Gauge Display", "The DiaGauge display: USB or deckhub connection, second screen, mirroring, photos and text, display controls and firmware.",
                  Teal) { startActivity(Intent(this@HomeActivity, MainActivity::class.java)) }
             Tool("Health Link", "Wearable readings from Health Connect to deckhub, as timestamped ground truth for the WiFi sensing.\n${healthLine.value}",
@@ -271,6 +273,8 @@ class HomeActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun bimoLine(): String = if (com.cyberdeck.bimo.BimoLink.running) com.cyberdeck.bimo.BimoLink.status else "off"
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable

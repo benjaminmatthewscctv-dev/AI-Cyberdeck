@@ -2,4 +2,5 @@
 <resources>
     <!-- The dev build sits next to the release DeckD on the same phone; this is how to tell them apart in the launcher. -->
     <string name="app_name">DeckD dev</string>
+    <string name="bimo_touch_service_desc">Lets the BIMO dash display tap and swipe this phone while it is mirrored (gestures only, nothing is read).</string>
 </resources>
