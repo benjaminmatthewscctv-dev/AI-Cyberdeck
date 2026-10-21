@@ -28,6 +28,7 @@ from nav import Nav, GevClient, DECK_TOOLS, gev_tool_specs, GEV_LAYERS, GEV_STYL
 import screen
 from bimo import Bimo
 from roadinfo import RoadInfo
+from studio import Studio, receive_body
 try: import serial
 except ImportError: serial = None
 
@@ -418,6 +419,7 @@ class Deck:
         self.token = self.load_token()
         self.nav = Nav(self.cfg, self.state, self.gev, self.say_nav)
         self.roadinfo = RoadInfo(self.cfg, self.state, self.nav)          # speed limit, ALPR / Flock, DOT events, Rad detections, reports (roadinfo.py)
+        self.studio = Studio(self.cfg, self.state, self.programs, self.nav)   # STUDIO tab: ScrapWired hub + editor, deck recordings as takes (studio.py)
         self.voice.tool_specs = self.tool_specs; self.voice.run_tool = self.run_tool
 
     def load_token(self):
@@ -581,6 +583,8 @@ class Deck:
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/nav"): return self._json(200, {"ok": True, **(deck.state.get("nav") or {}), "where": deck.nav.where()})
                 if self.path.startswith("/gev/pos"): deck.programs.touch("godseye"); return self._json(200, deck.nav.pos())
+                if self.path.startswith("/studio"): return self._json(200, deck.studio.status())       # STUDIO tab: episode, takes, recorder states
+                if self.path.startswith("/gev/clipcmd"): return self._json(200, deck.studio.clipcmd_get())  # the globe's follow script: record the map?
                 if self.path.startswith("/gev/alerts"): return self._json(200, deck.roadinfo.alerts())      # speed limit + readers + events + detections + reports
                 if self.path.startswith("/gev/route"): return self._json(200, deck.nav.route_geo())       # the navigated route, for the globe's progress line
                 if self.path.startswith("/gev/view"): deck.programs.touch("godseye"); return self._json(200, deck.nav.view())
@@ -615,6 +619,26 @@ class Deck:
                     except Exception as e: return self._json(503, {"ok": False, "error": str(e)[:100]})
                 self._json(404, {"error": "GET / /state /nav /gev/view /gev/tools; POST /action {verb} | /ask {text} | /nav/go {to} | /nav/stop | /gev/tool {name, arguments}"})
             def do_POST(self):
+                if self.path.startswith("/studio/upload") or self.path.startswith("/studio/drop"):   # a clip (raw body) -> a take in the hub's episode
+                    import urllib.parse as _up
+                    qs = {k: v[0] for k, v in _up.parse_qs(_up.urlsplit(self.path).query).items()}
+                    if self.path.startswith("/studio/drop") and not self._local_or_token(): return self._json(401, {"error": "drops need the deck token off this Pi (X-Deck-Token)"})
+                    try: tmp = receive_body(self)
+                    except ValueError as e: return self._json(411, {"error": str(e)})
+                    try:
+                        if self.path.startswith("/studio/drop"): out = deck.studio.drop(qs.get("name") or "drop.bin", tmp)
+                        elif (qs.get("source") or "") == "director": out = deck.studio.drop(qs.get("label") or "director-export.json", tmp)   # the globe director's JSON exports
+                        else:
+                            out = deck.studio.upload_file(tmp, qs.get("ext") or "webm", dur=qs.get("dur"), source=qs.get("source") or "deck", label=qs.get("label") or "")
+                            if (qs.get("source") or "") == "map": deck.studio.map_uploaded(out)
+                        deck.toast("take %s saved" % out.get("take", "")); return self._json(200, {"ok": True, **out})
+                    except Exception as e:
+                        if (qs.get("source") or "") == "map":
+                            with deck.studio.lock: deck.studio.map_rec = {"state": "error", "detail": str(e)[:120]}
+                        return self._json(502, {"ok": False, "error": str(e)[:160]})
+                    finally:
+                        try: os.remove(tmp)
+                        except OSError: pass
                 n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n) if n else b""
                 try: body = json.loads(raw or b"{}")
                 except ValueError: body = {}
@@ -657,6 +681,21 @@ class Deck:
                     try: v = [int(float(body.get(k) or d)) for k, d in (("hz", 0), ("width_us", 20), ("seconds", 20), ("burst_hz", 0), ("burst_on_ms", 0))]
                     except (TypeError, ValueError): return self._json(400, {"error": "numbers: hz, width_us, seconds, burst_hz, burst_on_ms"})
                     line = "I," + ",".join(str(max(0, x)) for x in v); deck.giga.send(line); return self._json(200, {"ok": True, "sent": line})
+                if self.path.startswith("/studio/"):                             # STUDIO tab controls (deck-local or deck token)
+                    if not self._local_or_token(): return self._json(401, {"error": "studio control is local to the deck (or X-Deck-Token)"})
+                    if self.path.startswith("/studio/record"):                     # {source: map|cam|screen, action: start|stop}
+                        src, act = str(body.get("source") or ""), str(body.get("action") or "")
+                        r = deck.studio.map_record(act) if src == "map" else deck.studio.cam_record(act) if src == "cam" else deck.studio.screen_record(act) if src == "screen" else {"ok": False, "error": "source: map|cam|screen"}
+                        if r.get("ok"): deck.toast("%s: %s" % (src, act))
+                        return self._json(200 if r.get("ok") else 400, r)
+                    if self.path.startswith("/studio/take"):                       # {name, keep|star|note | action: trash|restore}
+                        try: return self._json(200, {"ok": True, **deck.studio.take(str(body.get("name") or ""), body, body.get("action"))})
+                        except Exception as e: return self._json(502, {"ok": False, "error": str(e)[:160]})
+                    if self.path.startswith("/studio/assemble"):
+                        try: return self._json(200, {"ok": True, **deck.studio.assemble(body.get("trim", True))})
+                        except Exception as e: return self._json(502, {"ok": False, "error": str(e)[:160]})
+                    return self._json(404, {"error": "POST /studio/record | /studio/take | /studio/assemble | /studio/upload?ext= | /studio/drop?name="})
+                if self.path.startswith("/gev/clipcmd"): return self._json(200, deck.studio.clipcmd_report(body))   # follow.js: recording / uploading / error
                 if self.path.startswith("/report"):                              # the MAP tab's REPORT button: {kind: police|crash|hazard|emergency}
                     if not self._local_or_token(): return self._json(401, {"error": "reports come from the deck (or X-Deck-Token)"})
                     r = deck.roadinfo.report(body.get("kind")); deck.toast(r.get("message") or r.get("error")); return self._json(200, r)

@@ -8,7 +8,8 @@
   :root { --bg:#0a0e14; --panel:#161c26; --key:#26303e; --text:#ebf0f5; --dim:#788796; --acc:#3cc8be; --ok:#46d26e; --warn:#f0b432; --bad:#e14646; }
   html,body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; height:100%; overflow:hidden; }
   body { display:flex; flex-direction:column; width:100vw; height:100vh; }
-  .tabs { display:flex; gap:6px; padding:6px 6px 0; height:38px; }
+  .tabs { display:flex; gap:6px; padding:6px 6px 0; height:38px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
   .tab { flex:0 0 auto; padding:7px 14px; border-radius:7px; background:var(--key); font-size:14px; cursor:pointer; user-select:none; }
   .tab.on { background:var(--acc); color:var(--bg); font-weight:600; }
   .status { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); padding-right:8px; }
@@ -110,6 +111,7 @@
   <div class="tab" data-tab="sniff">SNIFF</div>
   <div class="tab" data-tab="hmmd">HMMD</div>
   <div class="tab" data-tab="bimo">BIMO</div>
+  <div class="tab" data-tab="studio">STUDIO</div>
   <div class="status"><span id="net"></span><div class="dot" id="dot"></div><span id="st">connecting</span></div>
 </div>
 <div class="page on" id="stats">
@@ -211,6 +213,26 @@
     </div>
   </div>
   <iframe id="bmpanel" title="BIMO panel" style="flex:1;border:0;border-radius:8px;margin-top:6px;display:none;background:#000"></iframe>
+</div>
+<div class="page" id="studio">
+  <div class="head"><h1>STUDIO</h1><span id="sdst" style="margin-left:14px;font-size:clamp(11px,2.2vw,16px);font-weight:700;color:var(--dim)">--</span>
+    <span style="margin-left:auto;display:flex;gap:6px"><div class="btn" id="sdviewdeck" style="padding:0 10px">TAKES</div><div class="btn" id="sdviewhub" style="padding:0 10px">STUDIO</div><div class="btn" id="sdvieweditor" style="padding:0 10px">EDITOR</div></span></div>
+  <div id="sddeck" style="flex:1;display:flex;flex-direction:column;min-height:0;padding-top:6px;gap:6px">
+    <div id="sdtopic" style="font-size:clamp(10px,1.8vw,13px);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+    <div class="btns" style="height:clamp(26px,9vh,44px)">
+      <div class="btn" data-rec="map">REC MAP</div><div class="btn" data-rec="cam">REC CAM</div><div class="btn" data-rec="screen">REC SCREEN</div><div class="btn" id="sdassemble">ASSEMBLE</div>
+    </div>
+    <div id="sdrec" style="font-size:clamp(9px,1.6vw,12px);color:var(--dim)"></div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:6px;min-height:0">
+      <div id="sdtakes" class="card" style="overflow:auto;font-size:clamp(10px,1.8vw,13px)"></div>
+      <div class="card" style="display:flex;flex-direction:column;min-height:0;padding:4px">
+        <video id="sdvideo" controls playsinline style="flex:1;min-height:0;width:100%;background:#000;border-radius:6px"></video>
+        <div id="sdplaying" style="font-size:clamp(9px,1.6vw,12px);color:var(--dim);padding-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">tap a take to play it</div>
+      </div>
+    </div>
+  </div>
+  <iframe id="sdhub" title="ScrapWired studio" style="flex:1;border:0;border-radius:8px;margin-top:6px;display:none;background:#000"></iframe>
+  <iframe id="sdeditor" title="ScrapWired editor" style="flex:1;border:0;border-radius:8px;margin-top:6px;display:none;background:#000"></iframe>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -586,6 +608,57 @@ $('reportbtn').onclick = () => { const m = $('reportmenu'); m.style.display = m.
 document.querySelectorAll('#reportmenu .btn').forEach(b => b.onclick = async () => { $('reportmenu').style.display = 'none';
   try { const r = await (await fetch('/report', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: b.dataset.rep})})).json(); toast(r.message || r.error || 'reported'); }
   catch (e) { toast('report: deck app unreachable'); } });
+// ---- STUDIO: ScrapWired on this Pi (studio.py). TAKES = the deck's own view: record the map / the ultrawide / the screen as takes
+// of the hub's current episode, review them (play, keep, star, trash), assemble. STUDIO / EDITOR frame the hub's own pages.
+let sd = {}, sdSel = null;
+const fmtSz = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(0) + ' MB' : Math.round(b / 1e3) + ' kB';
+const fmtDur = d => d == null ? '' : (d >= 60 ? Math.floor(d / 60) + 'm ' + Math.round(d % 60) + 's' : Math.round(d) + 's');
+async function sdPost(path, body) { const r = await fetch('/studio/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}); return r.json(); }
+function sdRecLine(label, r) {
+  if (!r || !r.state || r.state === 'idle') return '';
+  const t = r.state === 'recording' ? ' ' + fmtDur(r.elapsed_s) : r.state === 'done' ? ' -> take ' + (r.take || '') : r.detail ? ' - ' + r.detail : '';
+  return `<span style="color:${r.state === 'recording' ? 'var(--bad)' : r.state === 'error' ? 'var(--bad)' : r.state === 'done' ? 'var(--ok)' : 'var(--warn)'}">${label}: ${r.state}${t}</span>`;
+}
+function sdDraw() {
+  const d = sd || {};
+  $('sdst').textContent = !d.ok ? ('hub offline' + (d.error ? ': ' + d.error : '')) : (d.episode + (d.editor ? '' : ' - editor offline') + (d.disk ? ' - ' + d.disk.free_gb + ' GB free' : ''));
+  $('sdst').style.color = d.ok ? (d.editor ? 'var(--ok)' : 'var(--warn)') : 'var(--bad)';
+  $('sdtopic').textContent = d.topic ? (d.segments + ' lines - ' + d.topic) : (d.ok ? 'no script yet (write one in STUDIO)' : '');
+  document.querySelectorAll('#studio .btn[data-rec]').forEach(b => { const r = d[b.dataset.rec === 'map' ? 'map_rec' : b.dataset.rec === 'cam' ? 'cam_rec' : 'screen_rec'] || {};
+    const on = ['recording', 'starting', 'stopping', 'uploading'].includes(r.state); b.classList.toggle('on', on); b.textContent = (on ? 'STOP ' : 'REC ') + b.dataset.rec.toUpperCase(); });
+  const a = d.assemble; const al = a && a.status && a.status !== 'done' ? ` <span style="color:var(--warn)">assemble: ${a.status} ${a.progress != null ? Math.round(a.progress * 100) + '%' : ''}</span>` : '';
+  $('sdrec').innerHTML = [sdRecLine('map', d.map_rec), sdRecLine('ultrawide', d.cam_rec), sdRecLine('screen', d.screen_rec)].filter(Boolean).join(' &nbsp; ') + al + (d.wf_recorder === false ? ' <span style="color:var(--dim)">(screen: install wf-recorder)</span>' : '');
+  const T = $('sdtakes'); const takes = (d.takes || []).filter(t => !t.trashed);
+  if (!takes.length) { T.innerHTML = '<div style="color:var(--dim)">no takes in ' + (d.episode || 'this episode') + ' yet</div>'; return; }
+  T.innerHTML = takes.slice().reverse().map(t => { const c = t.compact || {}; const busy = c.status && c.status !== 'done';
+    return `<div class="sdtake" data-name="${esc(t.name)}" style="display:flex;gap:6px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--key);${sdSel === t.name ? 'background:var(--key);' : ''}">
+      <span style="flex:0 0 auto;font-weight:700;color:${t.keep ? 'var(--text)' : 'var(--dim)'}">${t.star ? '★ ' : ''}#${t.take}</span>
+      <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)">${fmtDur(t.dur)} ${fmtSz(t.size || 0)}${busy ? ' - ' + esc(c.status) : ''}${t.note ? ' - ' + esc(t.note) : ''}</span>
+      <span class="btn" data-act="keep" style="padding:0 6px;height:22px;font-size:11px;${t.keep ? 'background:var(--ok);color:#000' : ''}">KEEP</span>
+      <span class="btn" data-act="star" style="padding:0 6px;height:22px;font-size:11px;${t.star ? 'background:var(--warn);color:#000' : ''}">★</span>
+      <span class="btn" data-act="trash" style="padding:0 6px;height:22px;font-size:11px;background:var(--bad)">X</span></div>`; }).join('');
+  T.querySelectorAll('.sdtake').forEach(row => {
+    row.querySelectorAll('[data-act]').forEach(b => b.onclick = async (e) => { e.stopPropagation(); const name = row.dataset.name, act = b.dataset.act;
+      const t = takes.find(x => x.name === name) || {};
+      if (act === 'trash' && !confirm('Move take ' + t.take + ' to the trash?')) return;
+      const r = await sdPost('take', act === 'trash' ? {name, action: 'trash'} : {name, [act]: !t[act]}); if (!r.ok) toast(r.error || 'failed'); sdPoll(); });
+    row.onclick = () => { const t = takes.find(x => x.name === row.dataset.name); if (!t) return; sdSel = t.name;
+      if (!t.playable) { toast('still compacting'); return; }
+      $('sdvideo').src = (d.hub_url || 'http://127.0.0.1:8099') + t.url; $('sdvideo').play().catch(() => {}); $('sdplaying').textContent = 'take ' + t.take + ' - ' + t.name; sdDraw(); };
+  });
+}
+async function sdPoll() { if (!$('studio').classList.contains('on')) return; try { sd = await (await fetch('/studio', {cache: 'no-store'})).json(); } catch (e) { sd = {ok: false, error: 'deck app unreachable'}; } sdDraw(); }
+document.querySelectorAll('#studio .btn[data-rec]').forEach(b => b.onclick = async () => { const src = b.dataset.rec; const r = sd[src === 'map' ? 'map_rec' : src === 'cam' ? 'cam_rec' : 'screen_rec'] || {};
+  const on = ['recording', 'starting', 'stopping', 'uploading'].includes(r.state);
+  try { const x = await sdPost('record', {source: src, action: on ? 'stop' : 'start'}); if (!x.ok) toast(x.error || 'failed'); } catch (e) { toast('deck app unreachable'); } setTimeout(sdPoll, 500); });
+$('sdassemble').onclick = async () => { if (!confirm('Assemble the kept takes of ' + (sd.episode || 'this episode') + '?')) return; const r = await sdPost('assemble', {trim: true}); toast(r.ok ? 'assembling' : (r.error || 'failed')); };
+function sdView(v) { $('sddeck').style.display = v === 'deck' ? 'flex' : 'none'; $('sdhub').style.display = v === 'hub' ? 'block' : 'none'; $('sdeditor').style.display = v === 'editor' ? 'block' : 'none';
+  if (v === 'hub' && !$('sdhub').src) $('sdhub').src = (sd.hub_url || 'http://127.0.0.1:8099') + '/';
+  if (v === 'editor' && !$('sdeditor').src) $('sdeditor').src = (sd.editor_url || 'http://127.0.0.1:8099/editor/');
+  for (const [id, k] of [['sdviewdeck', 'deck'], ['sdviewhub', 'hub'], ['sdvieweditor', 'editor']]) $(id).classList.toggle('on', v === k); }
+$('sdviewdeck').onclick = () => sdView('deck'); $('sdviewhub').onclick = () => sdView('hub'); $('sdvieweditor').onclick = () => sdView('editor');
+document.querySelector('.tab[data-tab="studio"]').addEventListener('click', () => { sdPoll(); if ($('sdhub').style.display !== 'block' && $('sdeditor').style.display !== 'block') sdView('deck'); });
+setInterval(sdPoll, 2000);
 </script>
 </body>
 </html>

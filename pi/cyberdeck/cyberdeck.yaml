@@ -50,7 +50,7 @@ programs:
     page: map
   camera:
     label: "Pi camera recorder (ultrawide)"
-    cmd: "/usr/bin/python3 /opt/pi-camera/pi_camera.py"     # run as this user while active; the system unit pi-camera must be disabled once (reserve-programs.sh)
+    cmd: "/usr/bin/python3 /home/techup-dev0/cyberdeck/pi_camera.py"   # the deck's copy (install.sh ships it; records takes for the STUDIO tab); the system unit pi-camera must be disabled once (reserve-programs.sh)
     system_unit: pi-camera.service
     idle_min: 10
     warm_s: 6
@@ -145,3 +145,9 @@ bimo:
   urls: ["http://100.81.177.23:8100", "http://192.168.1.175:8100"]   # Tailscale first, home LAN second
   proxy_port: 8140
   speaker: deck
+
+# STUDIO tab (studio.py): ScrapWired on this Pi - the hub (:8099, episode + script AI director + takes) and the editor (:8098, AI editor)
+studio:
+  hub: "http://127.0.0.1:8099"
+  editor: "http://127.0.0.1:8098"
+  rec_dir: /srv/recordings/scrapwired
