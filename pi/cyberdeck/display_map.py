@@ -36,6 +36,7 @@ PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
 PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
 FLAG = os.path.join(HOME, "bimo", ".map_external")
+HOST_FILE = os.path.join(HOME, "bimo", ".display_host")     # shared with deck_agent.py / bimohub.py: the display's address, first token
 LOG = os.path.join(HOME, "cyberdeck", "logs", "display_map.log")
 MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_BYE = 1, 2, 3, 8
 
@@ -133,18 +134,29 @@ def scan_subnet():
     return ""
 
 
+def remember_host(ip):
+    try:
+        os.makedirs(os.path.dirname(HOST_FILE), exist_ok=True)
+        with open(HOST_FILE, "w") as f: f.write(ip + chr(10))
+    except OSError: pass
+
+
 def find_display():
     if HOST_CFG: return HOST_CFG
+    try:                                                                # last known address first (written by us or by deck_agent)
+        ip = open(HOST_FILE).read().split()[0]
+        s = socket.create_connection((ip, PORT), timeout=1.5); s.close(); LAST_HOST["ip"] = ip; return ip
+    except (OSError, IndexError): pass
     try:
         sys.path.insert(0, os.path.join(HOME, "bimo"))
         from bimohub import discover
         info = discover(timeout=6.0)
         ip = (info or {}).get("ip") or (info or {}).get("host")
-        if ip: LAST_HOST["ip"] = ip; return ip
+        if ip: LAST_HOST["ip"] = ip; remember_host(ip); return ip
     except Exception as e:
         log("beacon: %s" % str(e)[:80])
     ip = scan_subnet()
-    if ip: LAST_HOST["ip"] = ip
+    if ip: LAST_HOST["ip"] = ip; remember_host(ip)
     return ip
 
 
