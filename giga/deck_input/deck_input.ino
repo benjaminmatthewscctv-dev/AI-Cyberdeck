@@ -50,7 +50,7 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.39"
+#define FW_VERSION   "0.40"
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -716,7 +716,9 @@ static void sniffSendChunk(const uint8_t *d, int n) {                 // U,<base
   }
   line[o] = 0; linkLine(line);
 }
+static uint32_t txLowUntil = 0;                                       // 0.40: U,TXLOW,<ms> holds D14 LOW as a plain output (a meter test of the TX wire)
 static void sniffPoll() {
+  if (txLowUntil) { if ((int32_t)(millis() - txLowUntil) < 0) return; txLowUntil = 0; pinMode(14, INPUT); if (sniffArmed) Serial4.begin(sniffBaud); }
   if (sniffArmed) while (Serial4.available()) { uint8_t c = Serial4.read(); sniffTotal++; sniffSec++; sbuf[sbufN % SBUF] = c; sbufN++; }
   if (sniffStream) {
     if (sbufN - sTail > (uint32_t)SBUF) sTail = sbufN - SBUF;            // a full ring behind: skip ahead
@@ -890,7 +892,9 @@ static void sniffTx(const char *b64) {                                  // 0.39:
     if (bits >= 8) { bits -= 8; Serial4.write((uint8_t)((v >> bits) & 0xFF)); sniffTxBytes++; } }
 }
 static void sniffCmd(char *a) {                                         // U,<cmd> from the Pi
-  if (!strncmp(a, "TX,", 3)) { sniffTx(a + 3); return; }               // console keystrokes: no status echo, no redraw (fast path)
+  if (!strncmp(a, "TX,", 3)) { sniffTx(a + 3); return; }
+  if (!strncmp(a, "TXLOW,", 6)) { long ms = atol(a + 6); if (ms < 100) ms = 100; if (ms > 10000) ms = 10000;   // D14 low for ms, then back to the UART
+    Serial4.end(); pinMode(14, OUTPUT); digitalWrite(14, LOW); txLowUntil = millis() + ms; return; }               // console keystrokes: no status echo, no redraw (fast path)
   if (!strcmp(a, "ON")) { sniffArm(true); sniffStream = true; sTail = sbufN; }
   else if (!strcmp(a, "OFF")) sniffStream = false;
   else if (!strcmp(a, "CLEAR")) { sbufN = sTail = 0; sniffTotal = 0; }

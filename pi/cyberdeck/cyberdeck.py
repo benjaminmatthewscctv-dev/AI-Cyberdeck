@@ -541,8 +541,8 @@ class Deck:
             if not dest: return self.toast("no home set in cyberdeck.yaml (nav.home)")
             return threading.Thread(target=lambda: self.say_nav(self.nav.go(dest)), daemon=True).start()
         if verb == "sniff":                                                  # sniff:on|off|stat|clear|pins|pinid|baud=<n>  -> cyberbuff's SNIFF page
-            a = arg.strip().upper().replace("BAUD=", "BAUD,")
-            if a in ("ON", "OFF", "STAT", "CLEAR", "PINS", "PINID") or a.startswith("BAUD,"): self.giga.send("U," + a); return self.toast("sniff " + arg.lower())
+            a = arg.strip().upper().replace("BAUD=", "BAUD,").replace("TXLOW=", "TXLOW,")
+            if a in ("ON", "OFF", "STAT", "CLEAR", "PINS", "PINID") or a.startswith("BAUD,") or a.startswith("TXLOW,"): self.giga.send("U," + a); return self.toast("sniff " + arg.lower())
             return self.toast("sniff: on|off|stat|clear|pins|pinid|baud=<n>")
         if verb == "sh":
             out = subprocess.run(arg, shell=True, capture_output=True, text=True, timeout=60).stdout.strip()[-300:]; return self.toast(out or "done")
@@ -660,7 +660,7 @@ class Deck:
                 if self.path.startswith("/sniff"):                            # {cmd: on|off|stat|clear|pins|pinid|baud=<n>}  or  ?cmd=...
                     cmd = str(body.get("cmd") or (qs.get("cmd") or [""])[0]).strip()
                     if not cmd: return self._json(400, {"error": "cmd required: on|off|stat|clear|pins|pinid|baud=<n>"})
-                    deck.action("sniff:" + cmd); return self._json(200, {"ok": True, "sent": "U," + cmd.upper().replace("BAUD=", "BAUD,")})
+                    deck.action("sniff:" + cmd); return self._json(200, {"ok": True, "sent": "U," + cmd.upper().replace("BAUD=", "BAUD,").replace("TXLOW=", "TXLOW,")})
                 if self.path.startswith("/action"):
                     verb = str(body.get("verb") or "").upper()
                     if verb in ("VOLUP", "VOLDN", "MUTE", "TEST", "FALSE", "CLEAR"): return self._json(200, {"ok": True, "message": deck.stats.radar.event(verb)})
