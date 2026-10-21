@@ -65,6 +65,8 @@ class BimoHub(private val ctx: Context, private val host: String, private val on
     /** Tell the display a control's state (after the phone changed it itself). */
     fun state(id: String, v: Int) { states = states + (id to v); runCatching { send(JSONObject().put("t", "state").put("id", id).put("v", v)) } }
     fun view(name: String) { runCatching { send(JSONObject().put("t", "view").put("name", name)) } }
+    /** the display's audio output: 0 auto, 1 its speaker, 2 the car line-out (3.5 mm) - saved on the display */
+    fun audioOut(mode: Int) { runCatching { send(JSONObject().put("t", "audio").put("out", mode)) } }
 
     @Synchronized private fun send(j: JSONObject) { writer?.let { it.write(j.toString()); it.write("\n"); it.flush() } }
 

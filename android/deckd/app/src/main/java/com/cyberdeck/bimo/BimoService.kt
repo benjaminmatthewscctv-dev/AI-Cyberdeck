@@ -141,6 +141,8 @@ class BimoService : Service() {
         thread { applyAll("display ctrl $id=$v") }
     }
 
+    fun displayAudioOut(mode: Int): Boolean { val h = hub ?: return false; h.audioOut(mode); return true }
+
     private fun stopLinks() { stopMirror(); audio?.stop(); audio = null; hub?.stop(); hub = null }
 
     // ---------------- mirror ----------------

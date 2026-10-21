@@ -54,6 +54,14 @@ import kotlinx.coroutines.delay
 class BimoActivity : ComponentActivity() {
     private val tick = mutableIntStateOf(0)
     private val displayHost = mutableStateOf("")
+    private val displayOut = mutableIntStateOf(-1)
+    private val displayOutMsg = mutableStateOf("")
+
+    private fun setDisplayOut(mode: Int) {
+        displayOut.intValue = mode
+        val ok = BimoService.instance?.displayAudioOut(mode) == true
+        displayOutMsg.value = if (ok) "sent to the display" else "start the link with GPS + sensors on first"
+    }
 
     private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK && res.data != null)
@@ -136,6 +144,15 @@ class BimoActivity : ComponentActivity() {
                 }
                 Text(if (BimoLink.headsetPlugged) "3.5 mm jack: plugged in" else "3.5 mm jack: not plugged", color = if (BimoLink.headsetPlugged) Deck.Warn else Deck.Dim,
                      fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+
+            DeckCard("Display output", "Where the display plays everything (BIMO's voice, this phone's media, alerts). The display has no plug sensor: Auto is the car line-out while the cyberdeck is on its hub, else its own speaker. Needs the sensors link running.") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    DeckChip("Auto", displayOut.intValue == 0) { setDisplayOut(0) }
+                    DeckChip("Speaker", displayOut.intValue == 1) { setDisplayOut(1) }
+                    DeckChip("Car 3.5 mm", displayOut.intValue == 2) { setDisplayOut(2) }
+                }
+                if (displayOutMsg.value.isNotBlank()) Text(displayOutMsg.value, color = Deck.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

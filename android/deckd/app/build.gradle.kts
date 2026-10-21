@@ -23,7 +23,7 @@ android {
         applicationId = "com.cyberdeck.gaugelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
+        versionCode = 16
         versionName = "2.8"
     }
 
