@@ -85,7 +85,7 @@ class Renderer:
         self.env = dict(env); self.env["WAYLAND_DISPLAY"] = self.display
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         prof = os.path.join(HOME, ".config", "deck-display-map")
-        self.chrome = subprocess.Popen(["chromium", "--ozone-platform=wayland", "--app=" + PAGE, "--window-size=%d,%d" % (W, H), "--start-fullscreen",
+        self.chrome = subprocess.Popen(["chromium", "--ozone-platform=wayland", "--password-store=basic", "--app=" + PAGE, "--window-size=%d,%d" % (W, H), "--start-fullscreen",
                                         "--user-data-dir=" + prof, "--no-first-run", "--noerrdialogs", "--disable-infobars", "--autoplay-policy=no-user-gesture-required"],
                                        env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.cap_run = True; self.cap_thread = threading.Thread(target=self.capture_loop, daemon=True); self.cap_thread.start()
