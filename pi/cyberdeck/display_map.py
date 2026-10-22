@@ -359,14 +359,16 @@ def nav_background(on):
     if not NAV_BACKGROUND: return
     try:
         import re as _re
-        out = subprocess.run(["ps", "-eo", "pid,ni,args"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["ps", "-eo", "pid,ni,stat,args"], capture_output=True, text=True, timeout=5).stdout
         changed = 0
         for line in out.splitlines()[1:]:
-            parts = line.split(None, 2)
-            if len(parts) < 3: continue
-            pid, ni, args = parts
+            parts = line.split(None, 3)
+            if len(parts) < 4: continue
+            pid, ni, stat, args = parts
             if "display_map" in args or args.startswith("ps "): continue
             if any(k in args for k in NAV_PAUSE):
+                stopped = stat.startswith("T")
+                if on == stopped: continue                       # already in the wanted state (re-applied periodically)
                 try: os.kill(int(pid), signal.SIGSTOP if on else signal.SIGCONT); changed += 1
                 except Exception: pass
                 continue
@@ -388,7 +390,8 @@ def nav_focus(link):
     d = deck_state()
     if not NAV_FOCUS and not PAUSE_WHILE_STREAMING: return
     quiet = bool(d["nav"]) or (PAUSE_WHILE_STREAMING and link.s is not None)   # a route guiding, or simply the display showing the map
-    if quiet != nav_focus.bg: nav_focus.bg = quiet; nav_background(quiet)
+    if quiet != nav_focus.bg: nav_focus.bg = quiet; nav_focus.reapply = time.time(); nav_background(quiet)
+    elif quiet and time.time() - nav_focus.reapply > 60: nav_focus.reapply = time.time(); nav_background(True)   # catches programs started since
     if d["nav"] and d["window"] in ("map", "", None) and time.time() - nav_focus.t > 120:   # the window may not report its tab: ask anyway, every 2 min
         nav_focus.t = time.time()
         try:
@@ -396,7 +399,7 @@ def nav_focus(link):
             req = urllib.request.Request(DECK + "/ui/tab", data=_j.dumps({"tab": "stats"}).encode(), headers={"Content-Type": "application/json"}, method="POST")
             urllib.request.urlopen(req, timeout=3).read(); log("nav focus: the deck window leaves MAP (the display has the map) - one globe on the Pi")
         except Exception as e: log("nav focus: %s" % str(e)[:80])
-nav_focus.t = 0.0; nav_focus.bg = None
+nav_focus.t = 0.0; nav_focus.bg = None; nav_focus.reapply = 0.0
 
 def main():
     log("display_map starting (%dx%d, %.1f fps, q%d, <= %d KB)" % (W, H, FPS, QUALITY, MAX_KB))
