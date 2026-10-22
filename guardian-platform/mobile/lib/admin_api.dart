@@ -36,23 +36,38 @@ class AdminApi {
         if (cookie.isNotEmpty) 'cookie': 'guardian_session=$cookie',
       };
 
-  /// Sign in to [node] (default: the app's primary node). Throws [ApiError] with a plain message.
+  /// The addresses this phone can reach the home PC by, best first: the one the app is using right now (it already
+  /// failed over if Tailscale is off), then the rest of the linked list. The home PC is one node, so its session
+  /// cookie is valid whichever of its addresses carries it (Tailscale name, home Wi-Fi address, tunnel address).
+  List<String> _candidates([String? first]) => {
+        if (first != null && first.isNotEmpty) first,
+        if (api.server.isNotEmpty) api.server,
+        ...api.servers,
+      }.toList();
+
+  /// Sign in to [node] (default: whichever address of the home PC answers). Throws [ApiError] with a plain message.
   Future<void> signIn(String password, {String? node}) async {
-    final base = node ?? (api.primary.isNotEmpty ? api.primary : api.server);
-    if (base.isEmpty) throw ApiError('Link this phone first so the app knows your node.');
-    http.Response r;
-    try {
-      r = await http
-          .post(Uri.parse('$base/api/login'),
-              headers: {'content-type': 'application/json'}, body: jsonEncode({'password': password}))
-          .timeout(const Duration(seconds: 8));
-    } on SocketException {
-      throw ApiError('The node did not answer.');
-    } on TimeoutException {
-      throw ApiError('The node did not answer.');
-    } on http.ClientException {
-      throw ApiError('The node did not answer.');
+    final candidates = node != null ? [node] : _candidates();
+    if (candidates.isEmpty) throw ApiError('Link this phone first so the app knows your node.');
+    http.Response? r;
+    var base = '';
+    for (final c in candidates) {
+      try {
+        r = await http
+            .post(Uri.parse('$c/api/login'),
+                headers: {'content-type': 'application/json'}, body: jsonEncode({'password': password}))
+            .timeout(const Duration(seconds: 6));
+        base = c;
+        break;
+      } on SocketException {
+        continue;
+      } on TimeoutException {
+        continue;
+      } on http.ClientException {
+        continue;
+      }
     }
+    if (r == null) throw ApiError('The home PC did not answer at any of its addresses. Check you are on the home Wi-Fi or connected away from home.');
     if (r.statusCode == 401) throw ApiError('Wrong admin password.');
     if (r.statusCode >= 400) throw ApiError('Sign-in failed (${r.statusCode}).');
     final m = RegExp(r'guardian_session=([^;]+)').firstMatch(r.headers['set-cookie'] ?? '');
@@ -72,22 +87,27 @@ class AdminApi {
 
   Future<dynamic> _send(String method, String path, [Map<String, dynamic>? body]) async {
     if (!signedIn) throw ApiError('Sign in as admin first.');
-    final uri = Uri.parse('$server$path');
-    http.Response r;
-    try {
-      final f = switch (method) {
-        'POST' => http.post(uri, headers: _h, body: jsonEncode(body ?? <String, dynamic>{})),
-        'DELETE' => http.delete(uri, headers: _h),
-        _ => http.get(uri, headers: _h),
-      };
-      r = await f.timeout(const Duration(seconds: 10));
-    } on SocketException {
-      throw ApiError('The node did not answer.');
-    } on TimeoutException {
-      throw ApiError('The node did not answer.');
-    } on http.ClientException {
-      throw ApiError('The node did not answer.');
+    http.Response? r;
+    for (final base in _candidates(server)) {           // the signed-in address first, then the PC's other addresses
+      final uri = Uri.parse('$base$path');
+      try {
+        final f = switch (method) {
+          'POST' => http.post(uri, headers: _h, body: jsonEncode(body ?? <String, dynamic>{})),
+          'DELETE' => http.delete(uri, headers: _h),
+          _ => http.get(uri, headers: _h),
+        };
+        r = await f.timeout(const Duration(seconds: 10));
+        if (base != server) { server = base; await _save(); }
+        break;
+      } on SocketException {
+        continue;
+      } on TimeoutException {
+        continue;
+      } on http.ClientException {
+        continue;
+      }
     }
+    if (r == null) throw ApiError('The home PC did not answer at any of its addresses.');
     if (r.statusCode == 401) {
       cookie = '';
       await _save();
