@@ -278,14 +278,40 @@ static void netTask() {
   }
 }
 
-static void netBegin() { netThread.start(netTask); }
-static char txBuf[900]; static size_t txLen = 0;
-static void netFlush() {                                            // everything queued this pass goes out as one TCP segment
+// 0.41: the control-link writes leave the main loop. WiFiClient::write blocks for the socket timeout whenever the link
+// stalls (a flapping hotspot), and it ran once per loop pass: the screen and touch froze with it. netFlush now hands the
+// pass's packet to a small sender thread and returns at once; a write that does not complete within TX_STALL_MS drops the
+// control link (the net thread reconnects) instead of holding anything up.
+#define TX_STALL_MS 1500
+static char txBuf[900]; static size_t txLen = 0;                    // filled by the main loop (netSend)
+static char txPend[900]; static size_t txPendLen = 0;               // handed to the sender thread (under txMx)
+static rtos::Mutex txMx; static rtos::Semaphore txSem(0, 1);
+static rtos::Thread txThread(osPriorityNormal, 6 * 1024, NULL, "nettx");
+static volatile uint32_t txStalls = 0;
+static void txTask() {
+  static char out[900];
+  for (;;) {
+    txSem.acquire();
+    size_t n;
+    txMx.lock(); n = txPendLen; if (n) memcpy(out, txPend, n); txPendLen = 0; txMx.unlock();
+    if (!n || !netCtrlUp) continue;
+    ctrlClient.setTimeout(TX_STALL_MS);
+    uint32_t t0 = millis();
+    size_t w = ctrlClient.write((const uint8_t *)out, n);
+    if (w != n || millis() - t0 >= TX_STALL_MS) { netCtrlUp = false; txStalls++; }
+  }
+}
+static void netFlush() {                                            // everything queued this pass goes out as one TCP segment, sent by txTask
   if (!txLen) return;
   size_t n = txLen; txLen = 0;
   if (!netCtrlUp) return;
-  if (ctrlClient.write((const uint8_t *)txBuf, n) != n) netCtrlUp = false;
+  txMx.lock();
+  if (txPendLen + n <= sizeof txPend) { memcpy(txPend + txPendLen, txBuf, n); txPendLen += n; }   // the previous packet is still going: append
+  else { memcpy(txPend, txBuf, n); txPendLen = n; }                                                // or replace it (the link is stalling anyway)
+  txMx.unlock();
+  txSem.release();
 }
+static void netBegin() { txThread.start(txTask); netThread.start(netTask); }
 static void netSend(const char *line) {
   if (!netCtrlUp) return;
   size_t n = strlen(line);

@@ -50,7 +50,8 @@ static uint32_t serialHostMs = 0;
 static inline bool serialHostUp() { return serialHostMs && millis() - serialHostMs < 10000; }
 #include "net.h"
 
-#define FW_VERSION   "0.40"
+#define FW_VERSION   "0.41"
+#define WDT_MS       8000      // 0.41: hardware watchdog timeout; loop() kicks it every pass
 #define AUDIO_RATE   16000
 #define TOUCH_FLIP   0          // set to 1 if touches land mirrored (shield mounted the other way round)
 
@@ -1181,10 +1182,14 @@ void setup() {
   if (!PDM.begin(1, AUDIO_RATE)) strcpy(statusLine, "mic failed");
   drawPage();
   netBegin();
+  // 0.41: the hardware watchdog (IWDG). A lock anywhere - the WiFi driver on a dropped link was the one seen - reboots the board
+  // within WDT_MS instead of staying frozen until someone cycles the power. loop() kicks it on every pass.
+  mbed::Watchdog::get_instance().start(WDT_MS);
   Serial.println("H,deck_input," FW_VERSION);
 }
 
 void loop() {
+  mbed::Watchdog::get_instance().kick();
   hid.flush(); netFlush();                                          // one packet per pass keeps the pointer responsive
   if (!tDown && voice == V_IDLE) delay(2);                          // leave CPU time for the network and USB-host threads
   static uint32_t lastGpsTx = 0, lastBar = 0, lastHmTx = 0; static bool wasLinked = false;
