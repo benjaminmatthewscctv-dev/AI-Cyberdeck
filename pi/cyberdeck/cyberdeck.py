@@ -767,6 +767,11 @@ class Deck:
                     verb = str(body.get("verb") or "").upper()
                     if verb in ("VOLUP", "VOLDN", "MUTE", "TEST", "FALSE", "CLEAR"): return self._json(200, {"ok": True, "message": deck.stats.radar.event(verb)})
                     if verb == "STOP": deck.voice.stop(); return self._json(200, {"ok": True, "message": "stopped"})
+                    if verb.startswith("AUDIO:"):                                 # AUDIO:SPEAKER | AUX | BOTH | NEXT (the window's OUT button)
+                        arg = verb[6:].lower(); order = ["both", "speaker", "aux"]; cur = str(deck.state.get("voice.output") or "both")
+                        mode = order[(order.index(cur) + 1) % 3] if arg == "next" else arg
+                        if mode not in order: return self._json(400, {"error": "audio: speaker | aux | both | next"})
+                        return self._json(200, {"ok": True, "message": deck.audio_out(mode), "output": mode})
                     return self._json(400, {"error": "unknown verb"})
                 if self.path.startswith("/ask"):
                     text = str(body.get("text") or "").strip()
