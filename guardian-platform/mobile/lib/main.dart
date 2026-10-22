@@ -23,6 +23,7 @@ import 'g2/explore.dart';
 import 'g2/family.dart';
 import 'g2/exposure.dart';
 import 'g2/exposure_tools.dart';
+import 'g2/optout.dart';
 import 'g2/home_tunnel.dart';
 import 'g2/how_approvals.dart';
 import 'g2/money_hub.dart';
@@ -344,6 +345,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       case 'protect.exposure.forwarding' || 'call_forwarding': go(const ForwardingCheckScreen());
       case 'protect.exposure.photo' || 'photo_metadata': go(const PhotoMetaScreen());
       case 'protect.exposure.guides' || 'guides': go(GuidesScreen(api: api));
+      case 'protect.optout' || 'protect.exposure.optout' || 'optout' || 'opt_me_out': go(OptoutScreen(api: api));
       case 'protect.tools' || 'protect.pay' || 'protect.safeword' || 'protect.recovery' || 'safety': go(ProtectScreen(api: api, caregiver: circle.isCaregiver));
       case 'protect.money' || 'bank_alerts': go(MoneyScreen(api: api, canAdd: !circle.isCaregiver));
       case 'protect.voicemail' || 'voicemail': go(VoicemailCheckScreen(api: api));

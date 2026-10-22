@@ -376,6 +376,20 @@ class Api {
   /// The catalog of tools and playbooks (breach, paste, broker, profile, search, credit, gov, account, phone, google).
   Future<Map<String, dynamic>> exposureCatalog() => _get('/api/f/exposure/catalog');
 
+  // Part 7B: "Opt me out" (CONTRACT-PART7B.md) — removal requests for the member's OWN data. Guardian writes the letters;
+  // the member sends them from their own mail app (mailto), fills guided forms themselves, and taps what happened.
+  // Guardian never sends mail for them, never fills or submits a form, and never needs their mail password.
+  /// The letter profile, masked: {full_name, state, city?, email_for_replies} (possibly under "profile").
+  Future<Map<String, dynamic>> optoutProfile() => _get('/api/f/exposure/optout/profile');
+  /// {full_name?, state, city?, email_for_replies?} — a blank field is left out so the node reuses what it already has.
+  Future<Map<String, dynamic>> optoutSaveProfile(Map<String, dynamic> profile) => _post('/api/f/exposure/optout/profile', profile);
+  /// The queue: {brokers: [{id, name, method, to?, subject?, body?, mailto?, form_url?, checklist?, requires, status, due}], nationwide: [...]}.
+  Future<Map<String, dynamic>> optoutPlan() => _post('/api/f/exposure/optout/plan', {});
+  /// [status] is sent | awaiting_confirmation | confirmed | gone | refused | no_reply.
+  Future<Map<String, dynamic>> optoutStatus(String broker, String status) => _post('/api/f/exposure/optout/${_id(broker)}/status', {'status': status});
+  /// The follow-up letter once a broker's deadline has passed without a confirmation.
+  Future<Map<String, dynamic>> optoutFollowup(String broker) => _get('/api/f/exposure/optout/followup/${_id(broker)}');
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).

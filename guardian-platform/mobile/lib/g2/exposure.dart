@@ -13,6 +13,7 @@ import '../api.dart';
 import 'exposure_tools.dart';
 import 'levels.dart';
 import 'models.dart';
+import 'optout.dart';
 import 'ui.dart';
 
 /// Opens a link outside the app. Tests hand in a fake.
@@ -438,6 +439,8 @@ class _ExposureScreenState extends State<ExposureScreen> {
       // ---- people-search sites
       children.add(G2Section('People-search sites', action: 'Open the list', onAction: _openBrokers));
       children.add(_BrokerSummary(brokers: brokers, onTap: _openBrokers));
+      // Part 7B: "Opt me out" — Guardian writes the removal letters, the member sends them from their own email
+      children.add(Padding(padding: const EdgeInsets.only(top: Gap.m), child: OptoutEntryCard(onTap: _openOptout)));
 
       // ---- what Guardian checks
       children.add(G2Section('What Guardian checks', action: 'Add', onAction: _add));
@@ -487,8 +490,14 @@ class _ExposureScreenState extends State<ExposureScreen> {
     if (n.action == 'verify' && ident != null) { await _code(ident); }
     else if (n.action == 'add_identifier') { await _add(n.text.toLowerCase().contains('name') ? 'name' : 'email'); }
     else if (n.action == 'brokers') { await _openBrokers(); }
+    else if (n.action == 'optout' || n.action == 'opt_out') { await _openOptout(); }
     else if (f != null) { await _finding(f); }
     else if (n.link != null) { await _opener(n.link!); }
+  }
+
+  Future<void> _openOptout() async {
+    await push(context, OptoutScreen(api: widget.api, opener: widget.opener));
+    await _load();
   }
 
   Future<void> _openBrokers() async {

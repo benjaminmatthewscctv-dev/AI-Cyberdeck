@@ -1,0 +1,1299 @@
+{
+ "source": "ISO 18245 merchant category codes - the public range structure plus common codes (labels are plain-English summaries).",
+ "version": "2026-10-18",
+ "categories": [
+  "groceries",
+  "dining",
+  "shopping",
+  "subscriptions",
+  "gifts",
+  "travel",
+  "utilities",
+  "health",
+  "entertainment",
+  "kids",
+  "transport",
+  "gift_cards",
+  "crypto",
+  "money_transfer",
+  "other"
+ ],
+ "ranges": [
+  {
+   "from": 1,
+   "to": 1499,
+   "category": "other",
+   "label": "Agricultural services"
+  },
+  {
+   "from": 1500,
+   "to": 2999,
+   "category": "other",
+   "label": "Contracted services"
+  },
+  {
+   "from": 3000,
+   "to": 3299,
+   "category": "travel",
+   "label": "Airlines"
+  },
+  {
+   "from": 3300,
+   "to": 3499,
+   "category": "travel",
+   "label": "Car rental"
+  },
+  {
+   "from": 3500,
+   "to": 3999,
+   "category": "travel",
+   "label": "Hotels and lodging"
+  },
+  {
+   "from": 4000,
+   "to": 4799,
+   "category": "transport",
+   "label": "Transportation services"
+  },
+  {
+   "from": 4800,
+   "to": 4999,
+   "category": "utilities",
+   "label": "Utilities and telecommunications"
+  },
+  {
+   "from": 5000,
+   "to": 5599,
+   "category": "shopping",
+   "label": "Retail outlets"
+  },
+  {
+   "from": 5600,
+   "to": 5699,
+   "category": "shopping",
+   "label": "Clothing stores"
+  },
+  {
+   "from": 5700,
+   "to": 5799,
+   "category": "shopping",
+   "label": "Home furnishing and electronics stores"
+  },
+  {
+   "from": 5800,
+   "to": 5899,
+   "category": "dining",
+   "label": "Eating and drinking places"
+  },
+  {
+   "from": 5900,
+   "to": 5999,
+   "category": "shopping",
+   "label": "Miscellaneous stores"
+  },
+  {
+   "from": 6000,
+   "to": 6999,
+   "category": "other",
+   "label": "Financial services"
+  },
+  {
+   "from": 7000,
+   "to": 7299,
+   "category": "other",
+   "label": "Lodging and personal services"
+  },
+  {
+   "from": 7300,
+   "to": 7529,
+   "category": "other",
+   "label": "Business services"
+  },
+  {
+   "from": 7530,
+   "to": 7549,
+   "category": "transport",
+   "label": "Automotive services"
+  },
+  {
+   "from": 7550,
+   "to": 7799,
+   "category": "other",
+   "label": "Repair services"
+  },
+  {
+   "from": 7800,
+   "to": 7999,
+   "category": "entertainment",
+   "label": "Amusement and entertainment"
+  },
+  {
+   "from": 8000,
+   "to": 8099,
+   "category": "health",
+   "label": "Medical services"
+  },
+  {
+   "from": 8100,
+   "to": 8999,
+   "category": "other",
+   "label": "Professional services and organizations"
+  },
+  {
+   "from": 9000,
+   "to": 9999,
+   "category": "utilities",
+   "label": "Government services"
+  }
+ ],
+ "codes": {
+  "0742": {
+   "category": "other",
+   "label": "Veterinary services"
+  },
+  "0763": {
+   "category": "other",
+   "label": "Agricultural co-operatives"
+  },
+  "0780": {
+   "category": "other",
+   "label": "Landscaping and horticultural services"
+  },
+  "1520": {
+   "category": "other",
+   "label": "General contractors"
+  },
+  "1711": {
+   "category": "other",
+   "label": "Heating, plumbing and air-conditioning contractors"
+  },
+  "1731": {
+   "category": "other",
+   "label": "Electrical contractors"
+  },
+  "1799": {
+   "category": "other",
+   "label": "Special trade contractors"
+  },
+  "2741": {
+   "category": "shopping",
+   "label": "Miscellaneous publishing and printing"
+  },
+  "4011": {
+   "category": "transport",
+   "label": "Railroads - freight"
+  },
+  "4111": {
+   "category": "transport",
+   "label": "Commuter transport and ferries"
+  },
+  "4112": {
+   "category": "travel",
+   "label": "Passenger railways"
+  },
+  "4119": {
+   "category": "health",
+   "label": "Ambulance services"
+  },
+  "4121": {
+   "category": "transport",
+   "label": "Taxicabs and limousines"
+  },
+  "4131": {
+   "category": "transport",
+   "label": "Bus lines"
+  },
+  "4214": {
+   "category": "other",
+   "label": "Freight carriers and trucking"
+  },
+  "4215": {
+   "category": "shopping",
+   "label": "Courier services"
+  },
+  "4411": {
+   "category": "travel",
+   "label": "Cruise lines"
+  },
+  "4457": {
+   "category": "entertainment",
+   "label": "Boat rentals and leasing"
+  },
+  "4468": {
+   "category": "transport",
+   "label": "Marinas and marine service"
+  },
+  "4511": {
+   "category": "travel",
+   "label": "Airlines and air carriers"
+  },
+  "4582": {
+   "category": "travel",
+   "label": "Airports and airport terminals"
+  },
+  "4722": {
+   "category": "travel",
+   "label": "Travel agencies and tour operators"
+  },
+  "4784": {
+   "category": "transport",
+   "label": "Tolls and bridge fees"
+  },
+  "4789": {
+   "category": "transport",
+   "label": "Transportation services (other)"
+  },
+  "4812": {
+   "category": "shopping",
+   "label": "Telecommunication equipment and phone sales"
+  },
+  "4814": {
+   "category": "utilities",
+   "label": "Telecommunication services"
+  },
+  "4816": {
+   "category": "subscriptions",
+   "label": "Computer network and information services"
+  },
+  "4821": {
+   "category": "money_transfer",
+   "label": "Telegraph services"
+  },
+  "4829": {
+   "category": "money_transfer",
+   "label": "Wire transfers and money orders"
+  },
+  "4899": {
+   "category": "subscriptions",
+   "label": "Cable, satellite and streaming television"
+  },
+  "4900": {
+   "category": "utilities",
+   "label": "Electric, gas, water and sanitary utilities"
+  },
+  "5013": {
+   "category": "transport",
+   "label": "Motor vehicle supplies and new parts"
+  },
+  "5021": {
+   "category": "shopping",
+   "label": "Office and commercial furniture"
+  },
+  "5039": {
+   "category": "shopping",
+   "label": "Construction materials"
+  },
+  "5044": {
+   "category": "shopping",
+   "label": "Photographic and copy equipment"
+  },
+  "5045": {
+   "category": "shopping",
+   "label": "Computers and software"
+  },
+  "5047": {
+   "category": "health",
+   "label": "Medical, dental and hospital equipment"
+  },
+  "5065": {
+   "category": "shopping",
+   "label": "Electrical parts and equipment"
+  },
+  "5072": {
+   "category": "shopping",
+   "label": "Hardware equipment"
+  },
+  "5094": {
+   "category": "shopping",
+   "label": "Precious stones, metals and jewelry"
+  },
+  "5111": {
+   "category": "shopping",
+   "label": "Stationery and office supplies"
+  },
+  "5122": {
+   "category": "health",
+   "label": "Drugs and druggist sundries"
+  },
+  "5137": {
+   "category": "shopping",
+   "label": "Uniforms and commercial clothing"
+  },
+  "5139": {
+   "category": "shopping",
+   "label": "Commercial footwear"
+  },
+  "5169": {
+   "category": "shopping",
+   "label": "Chemicals and allied products"
+  },
+  "5172": {
+   "category": "transport",
+   "label": "Petroleum and petroleum products"
+  },
+  "5192": {
+   "category": "shopping",
+   "label": "Books, periodicals and newspapers"
+  },
+  "5193": {
+   "category": "gifts",
+   "label": "Florist supplies, nursery stock and flowers"
+  },
+  "5198": {
+   "category": "shopping",
+   "label": "Paints, varnishes and supplies"
+  },
+  "5199": {
+   "category": "shopping",
+   "label": "Non-durable goods"
+  },
+  "5200": {
+   "category": "shopping",
+   "label": "Home supply warehouse stores"
+  },
+  "5211": {
+   "category": "shopping",
+   "label": "Lumber and building materials"
+  },
+  "5231": {
+   "category": "shopping",
+   "label": "Glass, paint and wallpaper stores"
+  },
+  "5251": {
+   "category": "shopping",
+   "label": "Hardware stores"
+  },
+  "5261": {
+   "category": "shopping",
+   "label": "Nurseries and lawn and garden supply"
+  },
+  "5271": {
+   "category": "shopping",
+   "label": "Mobile home dealers"
+  },
+  "5300": {
+   "category": "shopping",
+   "label": "Wholesale clubs"
+  },
+  "5309": {
+   "category": "shopping",
+   "label": "Duty-free stores"
+  },
+  "5310": {
+   "category": "shopping",
+   "label": "Discount stores"
+  },
+  "5311": {
+   "category": "shopping",
+   "label": "Department stores"
+  },
+  "5331": {
+   "category": "shopping",
+   "label": "Variety stores"
+  },
+  "5399": {
+   "category": "shopping",
+   "label": "General merchandise"
+  },
+  "5411": {
+   "category": "groceries",
+   "label": "Grocery stores and supermarkets"
+  },
+  "5422": {
+   "category": "groceries",
+   "label": "Freezer and meat lockers, meat provisioners"
+  },
+  "5441": {
+   "category": "groceries",
+   "label": "Candy, nut and confectionery stores"
+  },
+  "5451": {
+   "category": "groceries",
+   "label": "Dairy product stores"
+  },
+  "5462": {
+   "category": "groceries",
+   "label": "Bakeries"
+  },
+  "5499": {
+   "category": "groceries",
+   "label": "Convenience and specialty food stores"
+  },
+  "5511": {
+   "category": "transport",
+   "label": "Car and truck dealers (new and used)"
+  },
+  "5521": {
+   "category": "transport",
+   "label": "Car and truck dealers (used only)"
+  },
+  "5531": {
+   "category": "transport",
+   "label": "Auto and home supply stores"
+  },
+  "5532": {
+   "category": "transport",
+   "label": "Automotive tire stores"
+  },
+  "5533": {
+   "category": "transport",
+   "label": "Automotive parts and accessories"
+  },
+  "5541": {
+   "category": "transport",
+   "label": "Service stations"
+  },
+  "5542": {
+   "category": "transport",
+   "label": "Automated fuel dispensers"
+  },
+  "5551": {
+   "category": "entertainment",
+   "label": "Boat dealers"
+  },
+  "5561": {
+   "category": "entertainment",
+   "label": "Camper and recreational vehicle dealers"
+  },
+  "5571": {
+   "category": "transport",
+   "label": "Motorcycle shops and dealers"
+  },
+  "5592": {
+   "category": "entertainment",
+   "label": "Motor home dealers"
+  },
+  "5598": {
+   "category": "entertainment",
+   "label": "Snowmobile dealers"
+  },
+  "5599": {
+   "category": "transport",
+   "label": "Automotive, aircraft and farm equipment dealers"
+  },
+  "5611": {
+   "category": "shopping",
+   "label": "Men's and boys' clothing"
+  },
+  "5621": {
+   "category": "shopping",
+   "label": "Women's ready-to-wear stores"
+  },
+  "5631": {
+   "category": "shopping",
+   "label": "Women's accessory and specialty shops"
+  },
+  "5641": {
+   "category": "kids",
+   "label": "Children's and infants' wear"
+  },
+  "5651": {
+   "category": "shopping",
+   "label": "Family clothing stores"
+  },
+  "5655": {
+   "category": "shopping",
+   "label": "Sports and riding apparel"
+  },
+  "5661": {
+   "category": "shopping",
+   "label": "Shoe stores"
+  },
+  "5681": {
+   "category": "shopping",
+   "label": "Furriers and fur shops"
+  },
+  "5691": {
+   "category": "shopping",
+   "label": "Men's and women's clothing stores"
+  },
+  "5697": {
+   "category": "shopping",
+   "label": "Tailors and alterations"
+  },
+  "5698": {
+   "category": "shopping",
+   "label": "Wig and toupee stores"
+  },
+  "5699": {
+   "category": "shopping",
+   "label": "Miscellaneous apparel and accessories"
+  },
+  "5712": {
+   "category": "shopping",
+   "label": "Furniture and home furnishings"
+  },
+  "5713": {
+   "category": "shopping",
+   "label": "Floor covering stores"
+  },
+  "5714": {
+   "category": "shopping",
+   "label": "Drapery and upholstery stores"
+  },
+  "5718": {
+   "category": "shopping",
+   "label": "Fireplace and accessories stores"
+  },
+  "5719": {
+   "category": "shopping",
+   "label": "Miscellaneous home furnishing"
+  },
+  "5722": {
+   "category": "shopping",
+   "label": "Household appliance stores"
+  },
+  "5732": {
+   "category": "shopping",
+   "label": "Electronics stores"
+  },
+  "5733": {
+   "category": "entertainment",
+   "label": "Music stores and instruments"
+  },
+  "5734": {
+   "category": "shopping",
+   "label": "Computer software stores"
+  },
+  "5735": {
+   "category": "entertainment",
+   "label": "Record stores"
+  },
+  "5811": {
+   "category": "dining",
+   "label": "Caterers"
+  },
+  "5812": {
+   "category": "dining",
+   "label": "Restaurants"
+  },
+  "5813": {
+   "category": "dining",
+   "label": "Bars, taverns and nightclubs"
+  },
+  "5814": {
+   "category": "dining",
+   "label": "Fast food restaurants"
+  },
+  "5815": {
+   "category": "entertainment",
+   "label": "Digital goods - books, movies and music"
+  },
+  "5816": {
+   "category": "entertainment",
+   "label": "Digital goods - games"
+  },
+  "5817": {
+   "category": "entertainment",
+   "label": "Digital goods - applications"
+  },
+  "5818": {
+   "category": "subscriptions",
+   "label": "Digital goods - large merchants and multi-category"
+  },
+  "5912": {
+   "category": "health",
+   "label": "Drug stores and pharmacies"
+  },
+  "5921": {
+   "category": "groceries",
+   "label": "Package stores - beer, wine and liquor"
+  },
+  "5931": {
+   "category": "shopping",
+   "label": "Used merchandise and second-hand stores"
+  },
+  "5932": {
+   "category": "shopping",
+   "label": "Antique shops"
+  },
+  "5933": {
+   "category": "money_transfer",
+   "label": "Pawn shops"
+  },
+  "5935": {
+   "category": "other",
+   "label": "Wrecking and salvage yards"
+  },
+  "5937": {
+   "category": "shopping",
+   "label": "Antique reproductions"
+  },
+  "5940": {
+   "category": "shopping",
+   "label": "Bicycle shops"
+  },
+  "5941": {
+   "category": "shopping",
+   "label": "Sporting goods stores"
+  },
+  "5942": {
+   "category": "shopping",
+   "label": "Book stores"
+  },
+  "5943": {
+   "category": "shopping",
+   "label": "Stationery and office supply stores"
+  },
+  "5944": {
+   "category": "shopping",
+   "label": "Jewelry, watch and clock stores"
+  },
+  "5945": {
+   "category": "kids",
+   "label": "Hobby, toy and game shops"
+  },
+  "5946": {
+   "category": "shopping",
+   "label": "Camera and photographic supply stores"
+  },
+  "5947": {
+   "category": "gifts",
+   "label": "Gift, card, novelty and souvenir shops"
+  },
+  "5948": {
+   "category": "shopping",
+   "label": "Luggage and leather goods stores"
+  },
+  "5949": {
+   "category": "shopping",
+   "label": "Sewing, needlework and fabric stores"
+  },
+  "5950": {
+   "category": "shopping",
+   "label": "Glassware and crystal stores"
+  },
+  "5960": {
+   "category": "other",
+   "label": "Direct marketing - insurance services"
+  },
+  "5962": {
+   "category": "travel",
+   "label": "Direct marketing - travel"
+  },
+  "5963": {
+   "category": "shopping",
+   "label": "Door-to-door sales"
+  },
+  "5964": {
+   "category": "shopping",
+   "label": "Direct marketing - catalog merchants"
+  },
+  "5965": {
+   "category": "shopping",
+   "label": "Direct marketing - catalog and retail"
+  },
+  "5966": {
+   "category": "other",
+   "label": "Direct marketing - outbound telemarketing"
+  },
+  "5967": {
+   "category": "other",
+   "label": "Direct marketing - inbound telemarketing"
+  },
+  "5968": {
+   "category": "subscriptions",
+   "label": "Direct marketing - subscription and continuity"
+  },
+  "5969": {
+   "category": "shopping",
+   "label": "Direct marketing - other"
+  },
+  "5970": {
+   "category": "shopping",
+   "label": "Artist's supply and craft shops"
+  },
+  "5971": {
+   "category": "shopping",
+   "label": "Art dealers and galleries"
+  },
+  "5972": {
+   "category": "shopping",
+   "label": "Stamp and coin stores"
+  },
+  "5973": {
+   "category": "gifts",
+   "label": "Religious goods stores"
+  },
+  "5975": {
+   "category": "health",
+   "label": "Hearing aids - sales and service"
+  },
+  "5976": {
+   "category": "health",
+   "label": "Orthopedic goods and prosthetic devices"
+  },
+  "5977": {
+   "category": "shopping",
+   "label": "Cosmetic stores"
+  },
+  "5978": {
+   "category": "shopping",
+   "label": "Typewriter stores"
+  },
+  "5983": {
+   "category": "utilities",
+   "label": "Fuel dealers - fuel oil, wood, coal"
+  },
+  "5992": {
+   "category": "gifts",
+   "label": "Florists"
+  },
+  "5993": {
+   "category": "shopping",
+   "label": "Cigar stores and stands"
+  },
+  "5994": {
+   "category": "shopping",
+   "label": "News dealers and newsstands"
+  },
+  "5995": {
+   "category": "shopping",
+   "label": "Pet shops, pet food and supplies"
+  },
+  "5996": {
+   "category": "shopping",
+   "label": "Swimming pools - sales and supplies"
+  },
+  "5997": {
+   "category": "shopping",
+   "label": "Electric razor stores"
+  },
+  "5998": {
+   "category": "shopping",
+   "label": "Tent and awning shops"
+  },
+  "5999": {
+   "category": "shopping",
+   "label": "Miscellaneous and specialty retail"
+  },
+  "6010": {
+   "category": "money_transfer",
+   "label": "Manual cash disbursements"
+  },
+  "6011": {
+   "category": "money_transfer",
+   "label": "Automated cash disbursements (ATM)"
+  },
+  "6012": {
+   "category": "money_transfer",
+   "label": "Financial institutions - merchandise and services"
+  },
+  "6050": {
+   "category": "money_transfer",
+   "label": "Quasi-cash - financial institutions"
+  },
+  "6051": {
+   "category": "crypto",
+   "label": "Quasi-cash - cryptocurrency, money orders and foreign currency"
+  },
+  "6211": {
+   "category": "other",
+   "label": "Security brokers and dealers"
+  },
+  "6300": {
+   "category": "utilities",
+   "label": "Insurance sales and premiums"
+  },
+  "6381": {
+   "category": "utilities",
+   "label": "Insurance premiums"
+  },
+  "6399": {
+   "category": "utilities",
+   "label": "Insurance (other)"
+  },
+  "6513": {
+   "category": "utilities",
+   "label": "Real estate agents and rentals"
+  },
+  "6529": {
+   "category": "gift_cards",
+   "label": "Remote stored-value load - financial institution"
+  },
+  "6530": {
+   "category": "gift_cards",
+   "label": "Remote stored-value load - merchant"
+  },
+  "6531": {
+   "category": "money_transfer",
+   "label": "Payment service provider - money transfer"
+  },
+  "6532": {
+   "category": "money_transfer",
+   "label": "Payment transaction - financial institution"
+  },
+  "6533": {
+   "category": "money_transfer",
+   "label": "Payment transaction - merchant"
+  },
+  "6534": {
+   "category": "money_transfer",
+   "label": "Money transfer - financial institution"
+  },
+  "6535": {
+   "category": "gift_cards",
+   "label": "Value purchase - financial institution"
+  },
+  "6536": {
+   "category": "money_transfer",
+   "label": "Money transfer - domestic (MoneySend)"
+  },
+  "6537": {
+   "category": "money_transfer",
+   "label": "Money transfer - international (MoneySend)"
+  },
+  "6538": {
+   "category": "money_transfer",
+   "label": "Money transfer funding (MoneySend)"
+  },
+  "6540": {
+   "category": "gift_cards",
+   "label": "Stored-value and prepaid card purchase or load"
+  },
+  "7011": {
+   "category": "travel",
+   "label": "Hotels, motels and resorts"
+  },
+  "7012": {
+   "category": "travel",
+   "label": "Timeshares"
+  },
+  "7032": {
+   "category": "kids",
+   "label": "Sporting and recreational camps"
+  },
+  "7033": {
+   "category": "travel",
+   "label": "Trailer parks and campgrounds"
+  },
+  "7210": {
+   "category": "other",
+   "label": "Laundry, cleaning and garment services"
+  },
+  "7211": {
+   "category": "other",
+   "label": "Laundries"
+  },
+  "7216": {
+   "category": "other",
+   "label": "Dry cleaners"
+  },
+  "7217": {
+   "category": "other",
+   "label": "Carpet and upholstery cleaning"
+  },
+  "7221": {
+   "category": "other",
+   "label": "Photographic studios"
+  },
+  "7230": {
+   "category": "health",
+   "label": "Beauty and barber shops"
+  },
+  "7251": {
+   "category": "shopping",
+   "label": "Shoe repair and shoe shine"
+  },
+  "7261": {
+   "category": "other",
+   "label": "Funeral services and crematories"
+  },
+  "7273": {
+   "category": "other",
+   "label": "Dating and escort services"
+  },
+  "7276": {
+   "category": "other",
+   "label": "Tax preparation services"
+  },
+  "7277": {
+   "category": "health",
+   "label": "Counseling services"
+  },
+  "7278": {
+   "category": "other",
+   "label": "Buying and shopping services and clubs"
+  },
+  "7296": {
+   "category": "shopping",
+   "label": "Clothing rental"
+  },
+  "7297": {
+   "category": "health",
+   "label": "Massage parlors"
+  },
+  "7298": {
+   "category": "health",
+   "label": "Health and beauty spas"
+  },
+  "7299": {
+   "category": "other",
+   "label": "Miscellaneous personal services"
+  },
+  "7311": {
+   "category": "other",
+   "label": "Advertising services"
+  },
+  "7321": {
+   "category": "other",
+   "label": "Consumer credit reporting agencies"
+  },
+  "7333": {
+   "category": "other",
+   "label": "Commercial photography and art"
+  },
+  "7338": {
+   "category": "other",
+   "label": "Quick copy and reproduction"
+  },
+  "7339": {
+   "category": "other",
+   "label": "Stenographic and secretarial services"
+  },
+  "7342": {
+   "category": "utilities",
+   "label": "Exterminating and disinfecting services"
+  },
+  "7349": {
+   "category": "utilities",
+   "label": "Cleaning and maintenance services"
+  },
+  "7361": {
+   "category": "other",
+   "label": "Employment agencies"
+  },
+  "7372": {
+   "category": "subscriptions",
+   "label": "Computer programming and data processing"
+  },
+  "7375": {
+   "category": "subscriptions",
+   "label": "Information retrieval services"
+  },
+  "7379": {
+   "category": "other",
+   "label": "Computer maintenance and repair"
+  },
+  "7392": {
+   "category": "other",
+   "label": "Management and consulting services"
+  },
+  "7393": {
+   "category": "other",
+   "label": "Detective and security services"
+  },
+  "7394": {
+   "category": "other",
+   "label": "Equipment rental and leasing"
+  },
+  "7395": {
+   "category": "shopping",
+   "label": "Photofinishing laboratories"
+  },
+  "7399": {
+   "category": "other",
+   "label": "Business services (other)"
+  },
+  "7512": {
+   "category": "travel",
+   "label": "Car rental agencies"
+  },
+  "7513": {
+   "category": "transport",
+   "label": "Truck and trailer rentals"
+  },
+  "7519": {
+   "category": "travel",
+   "label": "Motor home and RV rentals"
+  },
+  "7523": {
+   "category": "transport",
+   "label": "Parking lots and garages"
+  },
+  "7531": {
+   "category": "transport",
+   "label": "Auto body repair shops"
+  },
+  "7534": {
+   "category": "transport",
+   "label": "Tire retreading and repair"
+  },
+  "7535": {
+   "category": "transport",
+   "label": "Auto paint shops"
+  },
+  "7538": {
+   "category": "transport",
+   "label": "Auto service shops"
+  },
+  "7542": {
+   "category": "transport",
+   "label": "Car washes"
+  },
+  "7549": {
+   "category": "transport",
+   "label": "Towing services"
+  },
+  "7622": {
+   "category": "other",
+   "label": "Electronics repair shops"
+  },
+  "7623": {
+   "category": "utilities",
+   "label": "Air-conditioning and refrigeration repair"
+  },
+  "7629": {
+   "category": "other",
+   "label": "Electrical and small appliance repair"
+  },
+  "7631": {
+   "category": "other",
+   "label": "Watch, clock and jewelry repair"
+  },
+  "7641": {
+   "category": "other",
+   "label": "Furniture repair and refinishing"
+  },
+  "7692": {
+   "category": "other",
+   "label": "Welding services"
+  },
+  "7699": {
+   "category": "other",
+   "label": "Miscellaneous repair shops"
+  },
+  "7800": {
+   "category": "entertainment",
+   "label": "Government-owned lotteries"
+  },
+  "7801": {
+   "category": "entertainment",
+   "label": "Government-licensed online casinos"
+  },
+  "7802": {
+   "category": "entertainment",
+   "label": "Government-licensed horse and dog racing"
+  },
+  "7829": {
+   "category": "entertainment",
+   "label": "Motion picture and video production"
+  },
+  "7832": {
+   "category": "entertainment",
+   "label": "Movie theaters"
+  },
+  "7841": {
+   "category": "entertainment",
+   "label": "Video and DVD rental"
+  },
+  "7911": {
+   "category": "entertainment",
+   "label": "Dance halls, studios and schools"
+  },
+  "7922": {
+   "category": "entertainment",
+   "label": "Theatrical producers and ticket agencies"
+  },
+  "7929": {
+   "category": "entertainment",
+   "label": "Bands, orchestras and entertainers"
+  },
+  "7932": {
+   "category": "entertainment",
+   "label": "Billiard and pool establishments"
+  },
+  "7933": {
+   "category": "entertainment",
+   "label": "Bowling alleys"
+  },
+  "7941": {
+   "category": "entertainment",
+   "label": "Sports clubs, fields and promoters"
+  },
+  "7991": {
+   "category": "entertainment",
+   "label": "Tourist attractions and exhibits"
+  },
+  "7992": {
+   "category": "entertainment",
+   "label": "Golf courses - public"
+  },
+  "7993": {
+   "category": "entertainment",
+   "label": "Video amusement game supplies"
+  },
+  "7994": {
+   "category": "entertainment",
+   "label": "Video game arcades"
+  },
+  "7995": {
+   "category": "entertainment",
+   "label": "Betting, casino gaming and lottery"
+  },
+  "7996": {
+   "category": "entertainment",
+   "label": "Amusement parks, circuses and carnivals"
+  },
+  "7997": {
+   "category": "entertainment",
+   "label": "Membership clubs - sports, recreation, country clubs"
+  },
+  "7998": {
+   "category": "entertainment",
+   "label": "Aquariums, seaquariums and dolphinariums"
+  },
+  "7999": {
+   "category": "entertainment",
+   "label": "Recreation services (other)"
+  },
+  "8011": {
+   "category": "health",
+   "label": "Doctors and physicians"
+  },
+  "8021": {
+   "category": "health",
+   "label": "Dentists and orthodontists"
+  },
+  "8031": {
+   "category": "health",
+   "label": "Osteopaths"
+  },
+  "8041": {
+   "category": "health",
+   "label": "Chiropractors"
+  },
+  "8042": {
+   "category": "health",
+   "label": "Optometrists and ophthalmologists"
+  },
+  "8043": {
+   "category": "health",
+   "label": "Opticians and eyeglasses"
+  },
+  "8049": {
+   "category": "health",
+   "label": "Podiatrists and chiropodists"
+  },
+  "8050": {
+   "category": "health",
+   "label": "Nursing and personal care facilities"
+  },
+  "8062": {
+   "category": "health",
+   "label": "Hospitals"
+  },
+  "8071": {
+   "category": "health",
+   "label": "Medical and dental laboratories"
+  },
+  "8099": {
+   "category": "health",
+   "label": "Medical services and health practitioners"
+  },
+  "8111": {
+   "category": "other",
+   "label": "Legal services and attorneys"
+  },
+  "8211": {
+   "category": "kids",
+   "label": "Elementary and secondary schools"
+  },
+  "8220": {
+   "category": "other",
+   "label": "Colleges and universities"
+  },
+  "8241": {
+   "category": "other",
+   "label": "Correspondence schools"
+  },
+  "8244": {
+   "category": "other",
+   "label": "Business and secretarial schools"
+  },
+  "8249": {
+   "category": "other",
+   "label": "Trade and vocational schools"
+  },
+  "8299": {
+   "category": "other",
+   "label": "Schools and educational services"
+  },
+  "8351": {
+   "category": "kids",
+   "label": "Child care services"
+  },
+  "8398": {
+   "category": "gifts",
+   "label": "Charitable and social service organizations"
+  },
+  "8641": {
+   "category": "other",
+   "label": "Civic, social and fraternal associations"
+  },
+  "8651": {
+   "category": "other",
+   "label": "Political organizations"
+  },
+  "8661": {
+   "category": "gifts",
+   "label": "Religious organizations"
+  },
+  "8675": {
+   "category": "transport",
+   "label": "Automobile associations"
+  },
+  "8699": {
+   "category": "other",
+   "label": "Membership organizations"
+  },
+  "8734": {
+   "category": "health",
+   "label": "Testing laboratories"
+  },
+  "8911": {
+   "category": "other",
+   "label": "Architectural, engineering and surveying"
+  },
+  "8931": {
+   "category": "other",
+   "label": "Accounting and bookkeeping"
+  },
+  "8999": {
+   "category": "other",
+   "label": "Professional services"
+  },
+  "9211": {
+   "category": "utilities",
+   "label": "Court costs and alimony"
+  },
+  "9222": {
+   "category": "utilities",
+   "label": "Fines"
+  },
+  "9223": {
+   "category": "utilities",
+   "label": "Bail and bond payments"
+  },
+  "9311": {
+   "category": "utilities",
+   "label": "Tax payments"
+  },
+  "9399": {
+   "category": "utilities",
+   "label": "Government services"
+  },
+  "9402": {
+   "category": "shopping",
+   "label": "Postal services - government only"
+  },
+  "9405": {
+   "category": "utilities",
+   "label": "Intra-government purchases"
+  },
+  "9950": {
+   "category": "other",
+   "label": "Intra-company purchases"
+  }
+ }
+}

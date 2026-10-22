@@ -416,11 +416,11 @@ def test_people_search_checklist_and_90_day_recheck(tmp_path):
     assert s["search_email"]["search_url"] == "https://www.google.com/search?q=%22mary.smith%40example.com%22"
     assert s["reverse_image"]["search_url"] is None and "photo" in " ".join(s["reverse_image"]["steps"])
     assert c.post("/api/f/exposure/brokers/spokeo", json={"status": "found"}, headers=DEV).json()["status"] == "found"
-    assert c.post("/api/f/exposure/brokers/radaris", json={"status": "not_listed"}, headers=DEV).status_code == 200
+    assert c.post("/api/f/exposure/brokers/thatsthem", json={"status": "not_listed"}, headers=DEV).status_code == 200
     assert c.post("/api/f/exposure/brokers/nope", json={"status": "found"}, headers=DEV).status_code == 404
     assert c.post("/api/f/exposure/brokers/spokeo", json={"status": "sure"}, headers=DEV).status_code == 400
     over = c.get("/api/f/exposure", headers=DEV).json()
-    assert over["summary"]["brokers_open"] == 1 and not any(f["source_id"] == "radaris" for f in over["findings"])
+    assert over["summary"]["brokers_open"] == 1 and not any(f["source_id"] == "thatsthem" for f in over["findings"])
     assert any(s["text"].startswith("Ask Spokeo") for s in over["next_steps"])
     c.post("/api/f/exposure/brokers/spokeo", json={"status": "requested"}, headers=DEV)
     prog = c.get("/api/f/exposure/brokers", headers=DEV).json()["progress"]
@@ -572,7 +572,9 @@ def test_bundled_catalog_is_real_and_complete():
     assert kinds["broker"] >= 8 and kinds["google"] >= 8
     for e in entries:
         assert e["kind"] in exposure.KINDS and e["steps"] and e["source"] and e["url"].startswith("https://")
-        assert e["checked"] and e["final_url"].startswith("https://") and 200 <= e["http_status"] < 400
+        assert e["checked"] and e["final_url"].startswith("https://")
+        # every page answered a script, or (bot walls) was checked by hand in a real browser
+        assert (e.get("http_status") and 200 <= e["http_status"] < 400) or "browser" in e.get("checked_how", "")
         assert set(e["needs"]) <= set(exposure.NEEDS)
         if e["kind"] == "broker":
             assert e["optout_url"].startswith("https://") and not e["automated"]
@@ -587,8 +589,10 @@ def test_bundled_catalog_is_real_and_complete():
     iphone = next(e for e in entries if e["id"] == "iphone_access_check")["steps"]
     assert len(iphone) == 6
     assert all(d["reason"] for d in cat["dropped"])                                  # every dropped page says why
-    first = [e["id"] for e in entries if e["kind"] == "broker"][:3]
-    assert first == ["spokeo", "intelius", "radaris"]                                  # the guide's order, minus the dropped ones
+    first = [e["id"] for e in entries if e["kind"] == "broker"][:5]
+    assert first == ["whitepages", "spokeo", "beenverified", "intelius", "mylife"]      # the guide's checklist order
+    # radaris.com and peekyou.com now show court-ordered domain-transfer notices: dropped, with the reason
+    assert {"radaris", "peekyou"} <= {d["id"] for d in cat["dropped"]}
 
 
 def test_bundled_whatsmyname_dataset_and_license():

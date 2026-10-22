@@ -1,0 +1,83 @@
+# Guardian streaming-TV scam hosts (DNS category "tv_scams")
+# Built 2026-10-16 from public phishing feeds, filtered to streaming-TV bait hosts:
+#   Phishing.Database (phishing-domains-ACTIVE), URLhaus (abuse.ch) hostfile, OpenPhish feed.
+# Keyword + regex filter (guardian_addons.categories.TV_SCAMS_RE):
+#   (roku|firetv|netflix|hulu|disney)[a-z-]*(activate|renew|billing|support)
+# Fake 'subscription renewal' / 'activation code' / 'billing problem' / 'support' pages for
+# Roku, Fire TV, Netflix, Hulu and Disney+. Only hosts that appear in the feeds above; no look-alikes
+# were invented. Hosts on shared platforms (duckdns, workers.dev, firebaseapp, mybluehost...) match
+# exactly, never as a wildcard (see NO_WILDCARD / domains.SHARED_HOSTING). On by default for the household.
+# One host per line; '#' starts a comment. Rebuild with the same feeds + filter.
+accountnetflixsubscription-renewal-394i3.duckdns.org
+disney-support.gotdns.ch
+home-netflix-app-tv-online-support-login.u686583l29.ha004.t.justns.ru
+login.netflix.online-account-manager.support
+login.netflix.online-manager-membership.support
+login.netflix.support-activate-membership.com
+login.netflix.validate.member-credential.support
+mail.netflix.billing-australia.com
+netflix-account-membership-activate-login.casacoimbramaputo.com
+netflix-account-membership-activate-login.etinsultan.qa
+netflix-billing-problem.com
+netflix-billing-renew.com
+netflix-billing-resolve.info
+netflix-billing-update.codeanyapp.com
+netflix-billing-verify.com
+netflix-billingissue.com
+netflix-customer-support-online.gsrc.com.au
+netflix-details-support.com
+netflix-help-billing.com
+netflix-mymembership-renew.com
+netflix-paysupport.serveirc.com
+netflix-rebillings.com
+netflix-renew-package.com
+netflix-renew-plan.com
+netflix-renewbilling.com
+netflix-renewmyplan.com
+netflix-renewplan.com
+netflix-support-refund.firebaseapp.com
+netflix-support-us.solemprehyt.com
+netflix-support.eu
+netflix-support.rnx.xka.mybluehost.me
+netflix-support.servebeer.com
+netflix-supports.ignorelist.com
+netflix-supportuk.com
+netflix.billing-error.co.uk
+netflix.billing-errors.com
+netflix.billing-faults.com
+netflix.billing-preference.co.uk
+netflix.billing-support-centre.com
+netflix.com-supporter.workers.dev
+netflix.error-with-billing.com
+netflix.failedbilling-info.com
+netflix.issue-with-billing.com
+netflix.login-review.infomations-apply.support
+netflix.login.member-information-required.support
+netflix.login.members-valid-support.com
+netflix.login.reset-billing-connection-wallet.support
+netflix.login.support-members-registration.com
+netflix.login.support-valid.com
+netflix.membership.request-confirmation-profile.support
+netflix.problem-with-billing.com
+netflix.recover-billing.co.uk
+netflix.secure-billing-auth2.com
+netflix.securebillingupdates.com
+netflix.uksupportfix.com
+netflix.update.billing.ishiguro.co.id
+netflix.userlogin.members-valid-support.com
+netflix.validate.manage-info.support
+netflix.verify-billing-au.com
+netflix.verifybillingdetail.com
+netflix.view-mybilling.com
+netflixbilling-issue.com
+netflixbilling.bfdcabe87.workers.dev
+netflixbilling.igekiejoelgmailcom.workers.dev
+netflixbilling01-001-site1.1tempurl.com
+netflixmembership-renewal.com
+netflixsubscription-renew.com
+netflixsubscriptionrenewal-securelivereb.duckdns.org
+netflixsupport.info
+netflixsupport.sccaminhoes.com.br
+netflixsupport01-20.info
+netflixsupportcenter.compla.pl
+netflixsupportgroup.me

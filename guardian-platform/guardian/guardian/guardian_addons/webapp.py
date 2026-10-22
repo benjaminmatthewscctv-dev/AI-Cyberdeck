@@ -43,7 +43,9 @@ def security_headers(nodes: list[str]) -> dict[str, str]:
     # The page loads nothing off-origin except the peer nodes' APIs on failover, so connect-src lists
     # 'self' plus every node. 'unsafe-inline' is needed for the single inline <script> and <style>;
     # everything else is locked down. frame-ancestors 'none' keeps the linked app out of any <iframe>.
-    connect = " ".join(["'self'", *nodes])
+    # Pwned Passwords is the one outside address: the page sends only the first 5 characters of a password's SHA-1
+    # fingerprint (k-anonymity) and compares the rest itself, so the password never leaves the page.
+    connect = " ".join(["'self'", *nodes, "https://api.pwnedpasswords.com"])
     return {
         "content-security-policy": (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "

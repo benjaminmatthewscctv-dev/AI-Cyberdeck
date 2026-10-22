@@ -522,7 +522,11 @@ function renderCardsAgents(f) {
 const EXPOSURE_LABELS = {members_checked:"members checked", members:"members checked", identifiers:"details being checked", open:"open to fix",
   findings_open:"open to fix", open_findings:"open to fix", breaches:"in data breaches", pastes:"posted publicly", brokers_open:"people-search listings",
   profiles:"old accounts found", fixed:"fixed", score:"exposure score", avg_score:"average exposure score", min_score:"lowest exposure score",
-  scans_30d:"checks in 30 days", recheck_due:"sites to check again", consented:"let their circle check", circle_ok:"lets the circle check"};
+  scans_30d:"checks in 30 days", recheck_due:"sites to check again", consented:"let their circle check", circle_ok:"lets the circle check",
+  // Part 7B "Opt me out": removal requests, counts only (never a site, a name or a letter)
+  optout_sent:"removal requests sent", optout_requests_sent:"removal requests sent", optout_requests:"removal requests sent",
+  optout_confirmed:"removals confirmed", optout_gone:"listings gone", optout_overdue:"removal replies overdue", optout_refused:"removals refused",
+  optout_waiting:"removal steps waiting", optout_members:"members opting out"};
 const countsOnly = d => {
   const out = {};
   if (!d || typeof d !== "object" || Array.isArray(d)) return out;
@@ -533,13 +537,19 @@ const countsOnly = d => {
   }
   return out;
 };
+// "Opt me out" counts arrive as {optout: {sent, confirmed, overdue}} or as optout_* numbers; both end up as optout_* counts
+const optoutCounts = d => {
+  const o = d && typeof d === "object" ? (d.optout || d.opt_out) : null, out = {};
+  for (const [k, v] of Object.entries(countsOnly(o))) out["optout_" + k.replace(/^optout_/, "")] = v;
+  return out;
+};
 const looksLikeIdentifier = s => /@|\d{4,}|•|\*/.test(s);
 function renderExposureSum(f) {
   const box = document.getElementById("exposure-sum");
   if (!box) return;
   const d = f && f.exposure && typeof f.exposure === "object" && !Array.isArray(f.exposure) ? f.exposure : null;
   if (!d) { box.innerHTML = `<p class="empty" style="margin:0">Nobody has checked their exposure yet. Each person can start in the app under Protect → My exposure, with their own details only.</p>`; return; }
-  const top = {...countsOnly(d), ...countsOnly(d.summary)};
+  const top = {...countsOnly(d), ...countsOnly(d.summary), ...optoutCounts(d), ...optoutCounts(d.summary)};
   let h = Object.keys(top).length ? `<div class="nums">` + Object.entries(top).map(([k, v]) => `<span><b>${esc(v)}</b>${esc(EXPOSURE_LABELS[k] || humanKey(k))}</span>`).join("") + `</div>` : "";
   const members = Array.isArray(d.members) ? d.members
     : d.members && typeof d.members === "object" ? Object.entries(d.members).map(([k, v]) => ({label: k, ...(v && typeof v === "object" ? v : {})})) : [];
@@ -547,7 +557,7 @@ function renderExposureSum(f) {
     if (!m || typeof m !== "object") continue;
     let who = str(m.label || m.name || m.member || m.device);
     if (!who || looksLikeIdentifier(who)) who = "A family member";
-    const c = {...countsOnly(m), ...countsOnly(m.summary)};
+    const c = {...countsOnly(m), ...countsOnly(m.summary), ...optoutCounts(m), ...optoutCounts(m.summary)};
     const ok = m.circle_ok === true || m.consent === true;
     const ents = Object.entries(c).slice(0, 10);
     if (!ents.length && !ok) continue;

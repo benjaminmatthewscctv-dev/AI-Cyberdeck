@@ -39,6 +39,21 @@ Routes (bearer device token unless noted; ?member= / {member} only for a verifie
     POST   /api/admin/exposure/catalog               admin: add or replace an extra entry (validated)
     POST   /api/admin/exposure/catalog/{id}/hide     admin: {hidden: true|false}; built-in entries are hidden, never deleted
 
+Part 7B "Opt me out" — removal requests for the member's OWN data (own phone only; no verifier access):
+    GET    /api/f/exposure/optout/profile            {profile: {full_name, state, state_name, city, email_for_replies} masked, set, ...}
+    POST   /api/f/exposure/optout/profile            any subset of {full_name, state, city, email_for_replies}; blank = keep
+    DELETE /api/f/exposure/optout/profile
+    POST   /api/f/exposure/optout/plan               {brokers?: [ids]} -> {state, brokers: [...], nationwide: [...], confirmations: [...]}
+    POST   /api/f/exposure/optout/{broker}/status    {status: sent|awaiting_confirmation|confirmed|gone|refused|no_reply}
+    GET    /api/f/exposure/optout/followup/{broker}  the follow-up letter (409 when nothing was sent)
+    POST   /api/f/exposure/brokers/{id} also takes {listing_url} (the member's own listing, encrypted) for the letter.
+  Guardian never sends email for the member and never fills in or submits a form: each letter is a mailto: link the
+  member sends from their own mail app (split into numbered drafts when long), built in the reply and never stored.
+  The legal basis comes from data/state_privacy_laws.json (each row checked against the state's statute or attorney
+  general page); a law is named only for a state that has one, otherwise the request is a polite voluntary one.
+  Opt-out name / state / town / email are encrypted like identifiers. The mailbox worker (when connected for the reply
+  address) hands this module broker mail in memory; only "broker id + time" of a confirmation request is kept.
+
 Optional deps: exposure_env (dict, default os.environ), exposure_transport (httpx transport for Gravatar and the
 username check), exposure_resolver (host -> [ip]), exposure_smtp_send(to, subject, body), exposure_inline (run scans
 before answering; tests), exposure_rate (requests per second), exposure_hibp_gap_s, mailbox (set by mailbox.py),
@@ -94,6 +109,15 @@ CREATE TABLE IF NOT EXISTS exposure_codes (
     attempts INTEGER NOT NULL DEFAULT 0, sent_ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS exposure_last (
     identifier_id INTEGER PRIMARY KEY, member TEXT NOT NULL, last_full INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS exposure_optout_profile (
+    member TEXT PRIMARY KEY, name_enc BLOB, state_enc BLOB, city_enc BLOB, email_enc BLOB, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS exposure_optout (
+    member TEXT NOT NULL, broker TEXT NOT NULL, status TEXT NOT NULL, status_ts INTEGER NOT NULL, sent_ts INTEGER,
+    due INTEGER, sends INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (member, broker));
+CREATE TABLE IF NOT EXISTS exposure_optout_confirm (
+    member TEXT NOT NULL, broker TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (member, broker));
+CREATE TABLE IF NOT EXISTS exposure_listings (
+    member TEXT NOT NULL, broker TEXT NOT NULL, urls_enc BLOB NOT NULL, PRIMARY KEY (member, broker));
 """
 
 DAY = 86400
@@ -119,7 +143,7 @@ CLOSED_KEEP_S = 365 * DAY
 HIBP_GAP_S = 1.6
 SKIP_CATEGORIES = {"xx NSFW xx"}       # a family app does not go looking for adult-site accounts
 
-KINDS = ("breach", "paste", "broker", "profile", "search", "credit", "gov", "account", "phone", "google", "service")
+KINDS = ("breach", "paste", "broker", "profile", "search", "credit", "gov", "account", "phone", "google", "service", "optout")
 NEEDS = ("email", "phone", "name", "city", "state", "username")
 ID_KINDS = ("email", "phone", "username", "name", "city_state")
 STATUSES = ("open", "fixing", "fixed", "ignored")
@@ -164,6 +188,28 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{2,40}$")
 NAME_RE = re.compile(r"^[^\W\d_]+(?:[ '\-.][^\W\d_]+)*\.?$", re.U)
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,39}$")
 URL_RE = re.compile(r"^https://[^\s{}]+$")
+
+# ---------------- Part 7B: "Opt me out" (removal requests the member sends themselves)
+LAWS_FILE = DATA / "state_privacy_laws.json"
+OPTOUT_STATUSES = ("sent", "awaiting_confirmation", "confirmed", "gone", "refused", "no_reply")
+OPTOUT_WAITING = ("sent", "awaiting_confirmation", "no_reply")
+OPTOUT_DONE = ("confirmed", "gone")
+DEFAULT_DEADLINE_DAYS = 45                 # no state law: the usual 45 days as a polite yardstick
+REQUIRES = ("captcha", "email_confirm", "id_upload", "phone_confirm")
+FORM_FIELDS = ("listing_url", "name", "city", "state", "email", "phone", "address", "zip", "age")
+MAILTO_MAX = 2000                          # whole mailto: URL (a common safe limit); longer letters become numbered drafts
+MAILTO_SAFE = "!$'()*,;:@"                 # RFC 6068 some-delims left as they are (never '+', '&', '=', '%' or a space)
+MAX_LISTINGS = 5
+CONFIRM_KEEP_S = 14 * DAY
+OPTOUT_WATCH_S = 60 * DAY                  # the mailbox looks for confirmations for 60 days after a request
+LETTER_SUBJECT = "Request to delete my personal information and opt out of its sale or sharing"
+CONFIRM_RX = re.compile(r"\b(confirm|verify|verification|activate|complete|click)\w*\b.{0,80}?\b(opt[- ]?out|remov|suppress|privacy request|"
+                        r"deletion|delete|do not sell)|\b(opt[- ]?out|remov\w*|suppression|privacy request|deletion)\b.{0,80}?\b(confirm|verif|activat)",
+                        re.I | re.S)
+REQUIRE_WORDS = {"captcha": "a 'not a robot' check (CAPTCHA)", "email_confirm": "a confirmation link sent to your email",
+                 "id_upload": "a photo of an ID", "phone_confirm": "a phone call or text with a code"}
+OPTOUT_SENDS_NOTE = ("Guardian never sends these for you and never fills in or submits a form. Each letter opens in your own "
+                     "mail app, ready to send.")
 
 _mounted: dict[str, Any] = {}
 
@@ -300,7 +346,8 @@ def validate_entry(raw: Any) -> dict:
     if not isinstance(raw, dict):
         raise ValueError("Send the entry as a JSON object")
     allowed = {"id", "name", "kind", "url", "search_url_template", "optout_url", "steps", "needs", "automated", "api",
-               "source", "links", "aliases", "domains", "note"}
+               "source", "links", "aliases", "domains", "note", "privacy_email", "privacy_email_source", "form_fields",
+               "requires", "typical_days", "only_state", "email_domains"}
     extra = set(raw) - allowed
     if extra:
         raise ValueError(f"Unknown field(s): {', '.join(sorted(extra))}")
@@ -372,10 +419,49 @@ def validate_entry(raw: Any) -> dict:
             e[key] = [x.strip() for x in vals]
     if raw.get("note"):
         e["note"] = str(raw["note"])[:300]
+    e.update(validate_optout_fields(raw, e))
     text = " ".join([e["name"], *e["steps"], e.get("note", "")])
     if DESTRUCTIVE_CODES.search(text):
         raise ValueError("That entry contains a phone code that can wipe or reset a phone. Guardian never lists those.")
     return e
+
+
+def validate_optout_fields(raw: dict, e: dict) -> dict:
+    """The Part 7B fields of a catalog entry (bundled or owner-added). Raises ValueError(plain reason)."""
+    out: dict[str, Any] = {}
+    pe = str(raw.get("privacy_email") or "").strip().lower()
+    if pe:
+        if len(pe) > 254 or not EMAIL_RE.match(pe):
+            raise ValueError("privacy_email must be an email address")
+        if e.get("kind") != "broker":
+            raise ValueError("Only people-search sites (kind broker) take removal letters")
+        src = str(raw.get("privacy_email_source") or "").strip()
+        if not URL_RE.match(src) or not urlparse(src).hostname:
+            raise ValueError("privacy_email_source must be the https:// page where the site publishes that address")
+        out["privacy_email"], out["privacy_email_source"] = pe, src
+    for key, allowed in (("form_fields", FORM_FIELDS), ("requires", REQUIRES)):
+        vals = raw.get(key)
+        if vals in (None, ""):
+            continue
+        if not isinstance(vals, list) or any(v not in allowed for v in vals):
+            raise ValueError(f"{key} may only contain: " + ", ".join(allowed))
+        out[key] = [v for v in allowed if v in vals]
+    td = raw.get("typical_days")
+    if td not in (None, ""):
+        if isinstance(td, bool) or not isinstance(td, int) or not 0 <= td <= 120:
+            raise ValueError("typical_days is a whole number of days, 0-120")
+        out["typical_days"] = td
+    st = raw.get("only_state")
+    if st not in (None, ""):
+        if str(st).upper() not in STATES:
+            raise ValueError("only_state is a two-letter state code")
+        out["only_state"] = str(st).upper()
+    doms = raw.get("email_domains")
+    if doms not in (None, ""):
+        if not isinstance(doms, list) or len(doms) > 10 or not all(isinstance(d, str) and re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", d) for d in doms):
+            raise ValueError("email_domains is a list of up to 10 domain names")
+        out["email_domains"] = list(doms)
+    return out
 
 
 def catalog(store, include_hidden: bool = False) -> list[dict]:
@@ -752,6 +838,175 @@ def remediation(f: dict, cat: dict[str, dict], breach_count: int = 0) -> tuple[l
         e = cat.get(f["source_id"]) or {}
         return list(e.get("steps") or []), ([{"label": "Opt-out page", "url": e["optout_url"]}] if e.get("optout_url") else [])
     return [], []
+
+
+# ====================================================================== Part 7B: state laws, letters, mailto drafts
+_laws_cache: dict[str, Any] = {}
+
+
+def state_laws() -> dict:
+    """The bundled table: {built, note, california_drop, states: {CA: {law_name, short, citation, response_days, ...}}}.
+    Every row was checked against the state's statute or attorney general page (source_url)."""
+    if "l" not in _laws_cache:
+        _laws_cache["l"] = json.loads(LAWS_FILE.read_text(encoding="utf-8"))
+    return _laws_cache["l"]
+
+
+def law_for(state: str | None) -> dict | None:
+    return state_laws()["states"].get(str(state or "").upper()) if state else None
+
+
+def deadline_days(state: str | None) -> int:
+    law = law_for(state)
+    return int(law["response_days"]) if law else DEFAULT_DEADLINE_DAYS
+
+
+def _date(ts: int) -> str:
+    t = time.localtime(int(ts))
+    return f"{time.strftime('%B', t)} {t.tm_mday}, {t.tm_year}"
+
+
+def _about_me(prof: dict, listings: list[str]) -> list[str]:
+    where = ", ".join(x for x in (prof.get("city"), STATES.get(prof.get("state") or "", prof.get("state") or "")) if x)
+    lines = [f"Name: {prof['full_name']}"] + ([f"Where I live: {where}"] if where else []) + [f"Email for your reply: {prof['email']}"]
+    para = ["About me, so you can find my records:\n" + "\n".join(lines)]
+    if listings:
+        para.append("The listing(s) on your site that I believe are about me:\n" + "\n".join(listings))
+    else:
+        para.append("I may appear on your site or in records you supply to others. Please search for my name and town.")
+    return para
+
+
+def law_paragraph(law: dict | None, state: str | None, broker: dict) -> str:
+    """The legal basis, chosen from the member's state. A law is named only when the member's state has one; the
+    wording says 'to the extent it applies to your business' because coverage depends on the business, and nothing is
+    threatened. Without a state law the request is voluntary and points to the site's own opt-out policy."""
+    if not law:
+        page = broker.get("privacy_email_source") or broker.get("optout_url") or broker.get("url")
+        return ("My state does not have a general consumer privacy law that covers this, so I am asking you to honour your own "
+                "published opt-out policy" + (f" ({page})" if page else "") + ". I would be grateful if you would.")
+    name = f"{law['law_name']} ({law['citation']})"
+    days = int(law["response_days"])
+    if law.get("deletion_scope") == "provided_by_consumer":
+        text = (f"I live in {law['state']}. Under the {name}, to the extent it applies to your business, I ask you to stop "
+                f"selling or sharing my personal information, to delete the personal information that law covers, and to "
+                f"respond within {days} days. Please delete any other information about me voluntarily.")
+    else:
+        text = (f"I live in {law['state']}. I am making this request under the {name}, to the extent it applies to your "
+                f"business. That law asks a business to respond within {days} days of receiving a request.")
+    if law.get("opt_out_sale_days"):
+        text += f" A request to stop selling or sharing is to be honoured within {law['opt_out_sale_days']} {law.get('opt_out_sale_days_unit', 'days')}."
+    return text
+
+
+def removal_letter(broker: dict, prof: dict, listings: list[str], law: dict | None) -> dict:
+    """{to, subject, body}: polite, plain, and built for this reply only (never stored)."""
+    site = broker["name"]
+    body = "\n\n".join([
+        "Hello,",
+        f"I am writing to ask {site} to delete my personal information and to stop selling or sharing it.",
+        *_about_me(prof, listings),
+        "Please:\n"
+        "1. Delete all personal information you hold about me, including any listing or record on your site and on any "
+        "site you run or supply.\n"
+        "2. Stop selling or sharing my personal information, and do not add it back.\n"
+        "3. Confirm in writing, to the email above, when this is done.",
+        law_paragraph(law, prof.get("state"), broker),
+        "Please use these details only to find and remove my records.",
+        f"Thank you for your help.\n\n{prof['full_name']}",
+    ])
+    return {"to": broker.get("privacy_email") or "", "subject": LETTER_SUBJECT, "body": body}
+
+
+def followup_letter(broker: dict, prof: dict, listings: list[str], law: dict | None, sent_ts: int) -> dict:
+    site = broker["name"]
+    when = _date(sent_ts)
+    lawline = (f"The {law['law_name']} asks a business to respond within {int(law['response_days'])} days, and that time has "
+               "now passed." if law else "")
+    body = "\n\n".join(x for x in [
+        "Hello,",
+        f"On {when} I wrote to ask {site} to delete my personal information and to stop selling or sharing it. I have not "
+        "yet had a reply confirming that this was done.",
+        lawline,
+        f"Please could you complete the request and confirm in writing to {prof['email']}. If you need anything more from me "
+        "to find my records, please tell me what it is.",
+        *_about_me(prof, listings),
+        f"Thank you.\n\n{prof['full_name']}",
+    ] if x)
+    return {"to": broker.get("privacy_email") or "", "subject": f"Follow-up: {LETTER_SUBJECT.lower()} (first sent {when})",
+            "body": body}
+
+
+def _enc_len(s: str) -> int:
+    return len(quote(s.replace("\n", "\r\n"), safe=MAILTO_SAFE))
+
+
+def mailto_url(to: str, subject: str, body: str) -> str:
+    """RFC 6068: percent-encoded, CRLF line breaks."""
+    return (f"mailto:{quote(to, safe='@')}?subject={quote(subject, safe=MAILTO_SAFE)}"
+            f"&body={quote(body.replace(chr(10), chr(13) + chr(10)), safe=MAILTO_SAFE)}")
+
+
+def _chunks(text: str, budget: int) -> list[str]:
+    """Split text into pieces whose encoded length fits the budget: at paragraphs, then lines, then words, then characters."""
+    if _enc_len(text) <= budget:
+        return [text]
+    for sep in ("\n\n", "\n", " "):
+        parts = text.split(sep)
+        if len(parts) > 1:
+            out, cur = [], ""
+            for p in parts:
+                for piece in _chunks(p, budget):
+                    cand = piece if not cur else cur + sep + piece
+                    if _enc_len(cand) <= budget:
+                        cur = cand
+                    else:
+                        if cur:
+                            out.append(cur)
+                        cur = piece
+            return out + ([cur] if cur else [])
+    out, cur = [], ""
+    for ch in text:
+        if cur and _enc_len(cur + ch) > budget:
+            out.append(cur)
+            cur = ""
+        cur += ch
+    return out + ([cur] if cur else [])
+
+
+def mailto_drafts(to: str, subject: str, body: str, limit: int = MAILTO_MAX) -> list[dict]:
+    """[{subject, body, mailto}]: one draft when the whole mailto: link fits in `limit` characters, otherwise numbered
+    drafts ("part 1 of 2") split at paragraph breaks, each link within the limit."""
+    whole = mailto_url(to, subject, body)
+    if len(whole) <= limit:
+        return [{"subject": subject, "body": body, "mailto": whole}]
+    cont = "(continued)\n\n"
+    head = len(mailto_url(to, f"{subject} (part 99 of 99)", ""))
+    budget = max(200, limit - head - _enc_len(cont))
+    parts = _chunks(body, budget)
+    n = len(parts)
+    out = []
+    for i, p in enumerate(parts, 1):
+        s, b = f"{subject} (part {i} of {n})", (p if i == 1 else cont + p)
+        out.append({"subject": s, "body": b, "mailto": mailto_url(to, s, b)})
+    return out
+
+
+def broker_domains(e: dict) -> set[str]:
+    """The site's own domains: its web addresses, its privacy address and any listed in email_domains."""
+    out = set(e.get("email_domains") or [])
+    for u in (e.get("url"), e.get("optout_url")):
+        h = urlparse(u or "").hostname
+        if h:
+            out.add(h.removeprefix("www."))
+    if e.get("privacy_email"):
+        out.add(e["privacy_email"].rsplit("@", 1)[1])
+    return {d.lower() for d in out if d}
+
+
+def _domain_match(host: str, domains: set[str]) -> bool:
+    host = host.lower().rstrip(".")
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 # ====================================================================== the engine
@@ -1353,12 +1608,16 @@ class Exposure:
                 "progress": {"checked": checked, "total": len(out_b), **tally},
                 "note": "These links open on your phone. Guardian never sends your name, town or phone number to these sites."}
 
-    def set_broker(self, member: str, bid: str, status: str) -> dict:
+    def set_broker(self, member: str, bid: str, status: str, listing_url: str | None = None) -> dict:
         if status not in BROKER_STATUSES:
             raise HTTPException(400, "status is found, requested, gone, not_listed or check_again")
         e = next((x for x in catalog(self.store) if x["id"] == bid and x["kind"] == "broker"), None)
         if not e:
             raise HTTPException(404, "No such people-search site in the list")
+        if listing_url:
+            self.add_listing(member, e, listing_url)     # used in the removal letter / form checklist (Part 7B)
+        if status == "not_listed":
+            self.store.x("DELETE FROM exposure_listings WHERE member=? AND broker=?", (member, bid))
         now = int(time.time())
         fid, _ = self.upsert_finding(member, 0, bid, "broker", e["name"], e.get("optout_url") or e.get("url"), "medium",
                                      {"broker_status": status}, now)
@@ -1387,6 +1646,341 @@ class Exposure:
             await self._notify(member, "exposure_brokers", f"Time to check again: {listed}. People-search sites often add people "
                                                            "back. Open Guardian → My exposure → People-search sites.")
         return sum(len(v) for v in per_member.values())
+
+    # ---------------- Part 7B: "Opt me out"
+    def _dec(self, b) -> str | None:
+        if not b:
+            return None
+        try:
+            return self.vault.dec(b)
+        except Exception:  # noqa: BLE001 - encrypted under a lost key
+            return None
+
+    def _optout_row(self, member: str) -> dict:
+        r = self.store.q("SELECT * FROM exposure_optout_profile WHERE member=?", (member,))
+        if not r:
+            return {}
+        return {k: self._dec(r[0][f"{k}_enc"]) for k in ("name", "state", "city", "email")}
+
+    def optout_profile_plain(self, member: str) -> dict:
+        """{full_name, state, city, email} for the member's own letters: the saved opt-out details, filled in from the
+        member's own identifiers where nothing was saved. Plaintext — only ever placed in a no-store reply."""
+        saved = self._optout_row(member)
+        plain = self.plain(member)
+        ident_city, ident_state = None, None
+        if plain.get("city_state"):
+            ident_city, _, ident_state = plain["city_state"][0][1].rpartition(", ")
+        emails = plain.get("email") or []
+        ident_email = next((v for _, v, ok in emails if ok), None) or (emails[0][1] if emails else None)
+        return {"full_name": saved.get("name") or self._first(plain, "name"),
+                "state": saved.get("state") or ident_state,
+                "city": saved.get("city") or (ident_city if not saved.get("state") or saved.get("state") == ident_state else None),
+                "email": saved.get("email") or ident_email}
+
+    def optout_profile(self, member: str) -> dict:
+        p = self.optout_profile_plain(member)
+        law = law_for(p["state"])
+        return {"profile": {"full_name": mask("name", p["full_name"]) if p["full_name"] else "",
+                            "state": p["state"] or "", "state_name": STATES.get(p["state"] or "", ""),
+                            "city": f"{p['city'][:1]}•••" if p["city"] else "",
+                            "email_for_replies": mask("email", p["email"]) if p["email"] else ""},
+                "set": bool(p["full_name"] and p["state"] and p["email"]),
+                "saved": bool(self.store.q("SELECT 1 FROM exposure_optout_profile WHERE member=?", (member,))),
+                "missing": [k for k, v in (("full_name", p["full_name"]), ("state", p["state"]), ("email_for_replies", p["email"])) if not v],
+                "law": ({"name": law["law_name"], "short": law["short"], "response_days": law["response_days"]} if law else None),
+                "deadline_days": deadline_days(p["state"])}
+
+    def set_optout_profile(self, member: str, body: dict) -> dict:
+        """Any subset of {full_name, state, city, email_for_replies}; a blank or missing field keeps what is stored."""
+        cur = self._optout_row(member)
+        new = dict(cur)
+        try:
+            if str(body.get("full_name") or "").strip():
+                new["name"] = normalize("name", body["full_name"])
+            if str(body.get("state") or "").strip():
+                st = str(body["state"]).strip().rstrip(".")
+                code = st.upper() if st.upper() in STATES else STATE_BY_NAME.get(st.lower())
+                if not code:
+                    raise ValueError("Choose your state, like AL or Alabama")
+                new["state"] = code
+            if str(body.get("city") or "").strip():
+                city = " ".join(str(body["city"]).split())
+                if not 2 <= len(city) <= 60 or not NAME_RE.match(city):
+                    raise ValueError("Enter the name of your town or city (letters only)")
+                new["city"] = " ".join(w[:1].upper() + w[1:] for w in city.split())
+            if str(body.get("email_for_replies") or "").strip():
+                new["email"] = normalize("email", body["email_for_replies"])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        enc = {k: (self.vault.enc(v) if v else None) for k, v in new.items()}
+        self.store.x("INSERT OR REPLACE INTO exposure_optout_profile(member,name_enc,state_enc,city_enc,email_enc,updated) "
+                     "VALUES(?,?,?,?,?,?)", (member, enc.get("name"), enc.get("state"), enc.get("city"), enc.get("email"), int(time.time())))
+        out = self.optout_profile(member)
+        out["ok"] = True
+        out["message"] = ("Saved. Your letters are ready under 'Send these requests'." if out["set"] else
+                          "Saved. Add " + " and ".join({"full_name": "your full name", "state": "your state",
+                                                       "email_for_replies": "an email for replies"}[m] for m in out["missing"]) +
+                          " so Guardian can write your letters.")
+        return out
+
+    def delete_optout_profile(self, member: str) -> dict:
+        self.store.x("DELETE FROM exposure_optout_profile WHERE member=?", (member,))
+        self.store.x("DELETE FROM exposure_listings WHERE member=?", (member,))
+        return {"ok": True, "message": "Your opt-out details are removed. Requests you already sent stay on the list."}
+
+    def _listings(self, member: str) -> dict[str, list[str]]:
+        out = {}
+        for r in self.store.q("SELECT broker, urls_enc FROM exposure_listings WHERE member=?", (member,)):
+            v = self._dec(r["urls_enc"])
+            out[r["broker"]] = _loads(v, []) if v else []
+        return out
+
+    def add_listing(self, member: str, e: dict, url: str) -> None:
+        """The web address of the member's own listing on that site (it holds their name, so it is encrypted)."""
+        url = str(url or "").strip()
+        h = urlparse(url).hostname or ""
+        if not URL_RE.match(url) or len(url) > 500 or not _domain_match(h, broker_domains(e)):
+            raise HTTPException(400, f"Paste the web address of your listing on {e['name']} (it starts with https://).")
+        have = self._listings(member).get(e["id"], [])
+        if url not in have:
+            have = (have + [url])[-MAX_LISTINGS:]
+        self.store.x("INSERT OR REPLACE INTO exposure_listings(member,broker,urls_enc) VALUES(?,?,?)",
+                     (member, e["id"], self.vault.enc(json.dumps(have))))
+
+    def _broker(self, bid: str) -> dict:
+        e = next((x for x in catalog(self.store) if x["id"] == bid and x["kind"] == "broker"), None)
+        if not e:
+            raise HTTPException(404, "That site is not on the opt-out list.")
+        return e
+
+    def _requests(self, member: str) -> dict[str, dict]:
+        return {r["broker"]: dict(r) for r in self.store.q("SELECT * FROM exposure_optout WHERE member=?", (member,))}
+
+    def _confirm_url(self, member: str, e: dict) -> str:
+        """A link that opens the confirmation email in the member's own mailbox (built here; the email is never kept)."""
+        acc = _q(self.store, "SELECT provider FROM mail_accounts WHERE device=?", (member,))
+        dom = sorted(broker_domains(e), key=len)[0] if broker_domains(e) else ""
+        if acc and acc[0]["provider"] == "outlook":
+            return "https://outlook.live.com/mail/0/"
+        return f"https://mail.google.com/mail/u/0/#search/{quote(f'from:{dom} newer_than:14d', safe='')}"
+
+    def _checklist(self, e: dict, prof: dict, listings: list[str]) -> list[dict]:
+        vals = {"name": prof.get("full_name"), "city": prof.get("city"), "state": STATES.get(prof.get("state") or "") or prof.get("state"),
+                "email": prof.get("email")}
+        items: list[dict] = [{"label": "Open the opt-out page", "value": "", "kind": "open", "url": e.get("optout_url")}]
+        fields = list(e.get("form_fields") or ["name", "city", "state", "email"])
+        if "listing_url" in fields or listings:
+            if listings:
+                items += [{"label": "Paste the link to your listing", "value": u, "kind": "listing_url"} for u in listings]
+            else:
+                items.append({"label": "Find your listing with the search link, then copy its web address", "value": "", "kind": "listing_url"})
+        words = {"name": "Your full name", "city": "Your city", "state": "Your state", "email": "Your email (for their confirmation)",
+                 "phone": "Your phone number (type it yourself)", "address": "Your street address (type it yourself)",
+                 "zip": "Your ZIP code (type it yourself)", "age": "Your age (type it yourself)"}
+        for f in ("name", "city", "state", "email", "phone", "address", "zip", "age"):
+            if f in fields:
+                items.append({"label": words[f], "value": vals.get(f) or "", "kind": f})
+        for req in e.get("requires") or []:
+            items.append({"label": {"captcha": "Complete the 'I am not a robot' check yourself",
+                                    "email_confirm": "Open the email they send and tap its confirmation link",
+                                    "phone_confirm": "Answer their call or text and type the code they give you",
+                                    "id_upload": "They ask for a photo of an ID: only you can decide to send one"}[req],
+                          "value": "", "kind": req})
+        items.append({"label": "Send the form, then tap 'I sent the form' here", "value": "", "kind": "done"})
+        return items
+
+    def optout_plan(self, member: str, only: list[str] | None = None) -> dict:
+        """The member's removal queue, built fresh for this reply from their own details; letters, mailto links and the
+        checklist values are never stored."""
+        prof = self.optout_profile_plain(member)
+        ready = bool(prof["full_name"] and prof["state"] and prof["email"])
+        law = law_for(prof["state"])
+        now = int(time.time())
+        reqs, listings = self._requests(member), self._listings(member)
+        confirms = {r["broker"]: r["ts"] for r in self.store.q("SELECT broker, ts FROM exposure_optout_confirm WHERE member=? AND ts>=?",
+                                                              (member, now - CONFIRM_KEEP_S))}
+        listed = {}
+        for r in self.store.q("SELECT source_id, details_json FROM exposure_findings WHERE member=? AND kind='broker'", (member,)):
+            listed[r["source_id"]] = (_loads(r["details_json"], {}) or {}).get("broker_status")
+        brokers, confirmations = [], []
+        counts = {"removed": 0, "total": 0, "sent": 0, "waiting": 0, "overdue": 0, "refused": 0}
+        for e in catalog(self.store):
+            if e["kind"] != "broker" or (only and e["id"] not in only):
+                continue
+            email_ok, form_ok = bool(e.get("privacy_email")), bool(e.get("optout_url"))
+            if not (email_ok or form_ok):
+                continue
+            rq = reqs.get(e["id"]) or {}
+            status = rq.get("status") or ""
+            due = rq.get("due")
+            overdue = status in OPTOUT_WAITING and (status == "no_reply" or bool(due and now > int(due)))
+            mine = listings.get(e["id"], [])
+            item: dict[str, Any] = {
+                "id": e["id"], "name": e["name"], "method": "both" if email_ok and form_ok else "email" if email_ok else "form",
+                "requires": list(e.get("requires") or []), "requires_words": [REQUIRE_WORDS[x] for x in e.get("requires") or [] if x in REQUIRE_WORDS],
+                "form_fields": list(e.get("form_fields") or []), "typical_days": e.get("typical_days"),
+                "status": status, "status_ts": rq.get("status_ts"), "sent_ts": rq.get("sent_ts"), "due": due,
+                "days_left": (int((int(due) - now) // DAY) if due else None), "overdue": overdue,
+                "followup": bool(overdue and email_ok), "listed": listed.get(e["id"]) or "not_checked", "listings": len(mine),
+                "law": law["short"] if law else "", "steps": list(e.get("steps") or []),
+            }
+            if email_ok:
+                item["privacy_email_source"] = e.get("privacy_email_source")
+                if ready:
+                    letter = removal_letter(e, prof, mine, law)
+                    drafts = mailto_drafts(letter["to"], letter["subject"], letter["body"])
+                    item.update(letter)
+                    item["drafts"] = drafts
+                    item["mailto"] = drafts[0]["mailto"] if len(drafts) == 1 else [d["mailto"] for d in drafts]
+                else:
+                    item["to"] = e["privacy_email"]
+            if form_ok:
+                item["form_url"] = e["optout_url"]
+                item["checklist"] = self._checklist(e, prof, mine)
+            if e["id"] in confirms and status not in OPTOUT_DONE + ("refused",):
+                item["confirm_url"] = self._confirm_url(member, e)
+                confirmations.append({"broker": e["id"], "name": e["name"], "url": item["confirm_url"], "ts": confirms[e["id"]],
+                                      "title": f"Confirm your {e['name']} removal"})
+            if item["listed"] != "not_listed":
+                counts["total"] += 1
+            counts["removed"] += status in OPTOUT_DONE
+            counts["sent"] += bool(rq.get("sent_ts"))
+            counts["waiting"] += status in OPTOUT_WAITING
+            counts["overdue"] += overdue
+            counts["refused"] += status == "refused"
+            brokers.append(item)
+        nationwide = []
+        for e in catalog(self.store):
+            if e["kind"] != "optout" or (e.get("only_state") and e["only_state"] != prof["state"]):
+                continue
+            n = {"id": e["id"], "name": e["name"], "url": e.get("url"), "steps": list(e.get("steps") or []),
+                 "requires": list(e.get("requires") or []), "links": [{"label": l["label"], "url": l["url"]} for l in e.get("links") or []]}
+            if e.get("only_state"):
+                n["states"] = [e["only_state"]]
+            nationwide.append(n)
+        notes = [OPTOUT_SENDS_NOTE]
+        if not ready:
+            notes.append("Add your full name, your state and an email for replies (Opt me out → Your details) so Guardian can write the letters.")
+        if law:
+            notes.append(f"Your letters mention the {law['law_name']}: it asks businesses to reply within {law['response_days']} days.")
+        elif prof["state"]:
+            notes.append("Your state has no general consumer privacy law in Guardian's table, so the letters ask politely, "
+                         "pointing to each site's own opt-out policy. Guardian waits 45 days before suggesting a follow-up.")
+        return {"state": prof["state"] or "", "ready": ready,
+                "missing": [k for k, v in (("full_name", prof["full_name"]), ("state", prof["state"]), ("email_for_replies", prof["email"])) if not v],
+                "law": ({"name": law["law_name"], "short": law["short"], "citation": law["citation"], "response_days": law["response_days"],
+                         "source_url": law["source_url"]} if law else None),
+                "deadline_days": deadline_days(prof["state"]), "brokers": brokers, "nationwide": nationwide,
+                "confirmations": confirmations, "progress": counts, "notes": notes}
+
+    def set_optout_status(self, member: str, bid: str, status: str) -> dict:
+        e = self._broker(bid)
+        if status not in OPTOUT_STATUSES:
+            raise HTTPException(400, "status is sent, awaiting_confirmation, confirmed, gone, refused or no_reply")
+        now = int(time.time())
+        rq = self._requests(member).get(bid) or {}
+        days = deadline_days(self.optout_profile_plain(member)["state"])
+        sent_ts, due, sends, told = rq.get("sent_ts"), rq.get("due"), int(rq.get("sends") or 0), int(rq.get("told") or 0)
+        if status == "sent" or (status in ("awaiting_confirmation", "no_reply") and not sent_ts):
+            sent_ts, due, told = now, now + days * DAY, 0          # sending again (the follow-up) restarts the clock
+            sends += status == "sent"
+        self.store.x("INSERT OR REPLACE INTO exposure_optout(member,broker,status,status_ts,sent_ts,due,sends,told) VALUES(?,?,?,?,?,?,?,?)",
+                     (member, bid, status, now, sent_ts, due, sends, told))
+        if status in OPTOUT_DONE + ("refused",):
+            self.store.x("DELETE FROM exposure_optout_confirm WHERE member=? AND broker=?", (member, bid))
+        # keep the people-search checklist in step (it also brings the 90-day "check again")
+        if status in ("sent", "awaiting_confirmation"):
+            self.set_broker(member, bid, "requested")
+        elif status in OPTOUT_DONE:
+            self.set_broker(member, bid, "gone")
+        msgs = {"sent": f"Thank you. {e['name']} has until {_date(due)} ({days} days) to reply. Guardian will tell you if they "
+                        "have not by then." if due else "Thank you.",
+                "awaiting_confirmation": f"Open the email from {e['name']} and tap its confirmation link.",
+                "confirmed": f"Well done. {e['name']} confirmed the removal.",
+                "gone": f"Well done. Your listing on {e['name']} is gone. Guardian will remind you to check again in 90 days.",
+                "refused": f"Noted. If {e['name']} said no, you can still use its opt-out form, or report it to your state attorney general.",
+                "no_reply": f"Noted. A polite follow-up letter to {e['name']} is ready."}
+        return {"ok": True, "id": bid, "status": status, "sent_ts": sent_ts, "due": due, "message": msgs[status]}
+
+    def optout_followup(self, member: str, bid: str) -> dict:
+        e = self._broker(bid)
+        rq = self._requests(member).get(bid) or {}
+        if not rq.get("sent_ts"):
+            raise HTTPException(409, f"Nothing has been sent to {e['name']} yet, so there is nothing to follow up. Send the first letter first.")
+        if not e.get("privacy_email"):
+            raise HTTPException(409, f"{e['name']} takes requests through its own form only. Open the form again to send a new request.")
+        prof = self.optout_profile_plain(member)
+        if not (prof["full_name"] and prof["email"]):
+            raise HTTPException(409, "Add your full name and an email for replies first (Opt me out → Your details).")
+        law = law_for(prof["state"])
+        letter = followup_letter(e, prof, self._listings(member).get(bid, []), law, int(rq["sent_ts"]))
+        drafts = mailto_drafts(letter["to"], letter["subject"], letter["body"])
+        now = int(time.time())
+        return {**letter, "broker": bid, "name": e["name"], "drafts": drafts,
+                "mailto": drafts[0]["mailto"] if len(drafts) == 1 else [d["mailto"] for d in drafts],
+                "sent_ts": rq["sent_ts"], "due": rq.get("due"), "overdue": bool(rq.get("due") and now > int(rq["due"])),
+                "message": "After you send it, tap 'Sent' again: Guardian gives them another "
+                           f"{deadline_days(prof['state'])} days."}
+
+    async def optout_overdue(self, now: int | None = None) -> int:
+        """No reply by the due date: the follow-up letter appears in the plan and the member is told once."""
+        now = int(now or time.time())
+        per: dict[str, list[str]] = {}
+        names = {e["id"]: e["name"] for e in catalog(self.store, include_hidden=True)}
+        for r in self.store.q("SELECT * FROM exposure_optout WHERE status IN ('sent','awaiting_confirmation','no_reply') AND told=0 "
+                              "AND due IS NOT NULL AND due<=?", (now,)):
+            self.store.x("UPDATE exposure_optout SET told=1 WHERE member=? AND broker=?", (r["member"], r["broker"]))
+            per.setdefault(r["member"], []).append(names.get(r["broker"], r["broker"]))
+        for member, sites in per.items():
+            listed = ", ".join(sites[:3]) + (f" and {len(sites) - 3} more" if len(sites) > 3 else "")
+            await self._notify(member, "exposure_optout", f"No reply yet from {listed} about removing your information. A polite "
+                                                          "follow-up letter is ready: open Guardian → My exposure → Opt me out.")
+        self.store.x("DELETE FROM exposure_optout_confirm WHERE ts<?", (now - CONFIRM_KEEP_S,))
+        return sum(len(v) for v in per.values())
+
+    # ---------------- the confirmation catcher (mailbox.py hands over messages in memory; only broker id + time is kept)
+    def _pending(self, member: str, now: int) -> list[dict]:
+        ids = [r["broker"] for r in self.store.q("SELECT broker FROM exposure_optout WHERE member=? AND status IN ('sent','awaiting_confirmation') "
+                                                 "AND status_ts>=?", (member, now - OPTOUT_WATCH_S))]
+        cat = _by_id(self.store)
+        return [cat[i] for i in ids if i in cat]
+
+    async def catch_confirmations(self, member: str, msgs: list[dict], now: int | None = None) -> int:
+        """Messages from a pending broker's own domain whose subject or preview asks to confirm an opt-out: a
+        'Confirm your <broker> removal' item, status → awaiting_confirmation. Only when the connected mailbox is the
+        address the member gave for replies. Nothing of the message is kept."""
+        now = int(now or time.time())
+        pending = self._pending(member, now)
+        if not pending or not msgs:
+            return 0
+        reply_to = self.optout_profile_plain(member)["email"]
+        mb = self.deps.get("mailbox")
+        if not reply_to or mb is None or not hasattr(mb, "account_address"):
+            return 0
+        try:
+            addr = await call(mb.account_address, member)
+        except Exception:  # noqa: BLE001
+            return 0
+        if not addr or not hmac.compare_digest(str(addr).strip().lower(), reply_to):
+            return 0
+        hits = 0
+        for m in msgs:
+            sender = str(m.get("from") or "")
+            mm = re.search(r"@([A-Za-z0-9.-]+)", sender)
+            host = (mm.group(1) if mm else "").lower()
+            text = f"{m.get('subject') or ''}\n{m.get('snippet') or ''}"
+            e = next((x for x in pending if host and _domain_match(host, broker_domains(x))), None)
+            if not e or not CONFIRM_RX.search(text):
+                continue
+            first = not self.store.q("SELECT 1 FROM exposure_optout_confirm WHERE member=? AND broker=?", (member, e["id"]))
+            self.store.x("INSERT OR REPLACE INTO exposure_optout_confirm(member,broker,ts) VALUES(?,?,?)", (member, e["id"], now))
+            self.store.x("UPDATE exposure_optout SET status='awaiting_confirmation', status_ts=? WHERE member=? AND broker=? AND status='sent'",
+                         (now, member, e["id"]))
+            hits += 1
+            if first:
+                await self._notify(member, "exposure_optout", f"{e['name']} sent you an email to confirm your removal. Open it and tap "
+                                                              "its confirmation link (Guardian → My exposure → Opt me out has a shortcut).")
+        return hits
 
     # ---------------- playbooks
     def playbooks(self) -> dict:
@@ -1444,8 +2038,9 @@ class Exposure:
             await self.run_scan(sid, m, ids, alert=True)
             rescanned += 1
         rechecked = await self.recheck_brokers(now)
+        overdue = await self.optout_overdue(now)
         self.purge(now)
-        return {"rescanned": rescanned, "brokers_rechecked": rechecked}
+        return {"rescanned": rescanned, "brokers_rechecked": rechecked, "optout_overdue": overdue}
 
     def purge(self, now: int | None = None):
         now = int(now or time.time())
@@ -1455,6 +2050,30 @@ class Exposure:
         self.store.x("DELETE FROM exposure_findings WHERE status IN ('fixed','ignored') AND kind<>'broker' AND status_ts<?",
                      (now - CLOSED_KEEP_S,))
         self.store.x("DELETE FROM exposure_last WHERE identifier_id NOT IN (SELECT id FROM exposure_identifiers)")
+
+
+class OptoutWatcher:
+    """Registered with the mailbox worker: while a member has removal requests waiting, the worker also looks (read-only,
+    headers and preview only) for mail from those brokers' own domains and hands it here in memory."""
+    name = "optout"
+
+    def __init__(self, ex: Exposure):
+        self.ex = ex
+
+    def _domains(self, device: str) -> list[str]:
+        return sorted({d for e in self.ex._pending(device, int(time.time())) for d in broker_domains(e)})
+
+    def wants(self, device: str) -> bool:
+        return bool(self._domains(device))
+
+    def gmail_query(self, device: str) -> str:
+        return "newer_than:1d from:(" + " OR ".join(self._domains(device)) + ")"
+
+    def graph_search(self, device: str) -> str:
+        return " OR ".join(f"from:{d}" for d in self._domains(device))
+
+    async def handle(self, device: str, provider: str, msgs: list[dict], now: int) -> int:
+        return await self.ex.catch_confirmations(device, msgs, now)
 
 
 # ====================================================================== family dashboard (counts only) + assurance
@@ -1484,6 +2103,23 @@ def summary(store, household: str) -> dict:
         t = store.q("SELECT MAX(ts) t FROM exposure_scans WHERE member=?", (m,))[0]["t"]
         if t and (out["last_scan"] is None or t > out["last_scan"]):
             out["last_scan"] = t
+    out["optout"] = optout_counts(store, deps, household)
+    return out
+
+
+def optout_counts(store, deps: dict, household: str, now: int | None = None) -> dict:
+    """Opt me out for the family page: counts only (never a site, a name or a letter)."""
+    now = int(now or time.time())
+    out = {"sent": 0, "confirmed": 0, "overdue": 0, "gone": 0, "refused": 0, "waiting": 0}
+    for r in _q(store, "SELECT member, status, sent_ts, due FROM exposure_optout"):
+        if household_for(deps, r["member"]) != household:
+            continue
+        out["sent"] += bool(r["sent_ts"])
+        if r["status"] in ("confirmed", "gone", "refused"):
+            out[r["status"]] += 1
+        if r["status"] in OPTOUT_WAITING:
+            out["waiting"] += 1
+            out["overdue"] += r["status"] == "no_reply" or bool(r["due"] and now > int(r["due"]))
     return out
 
 
@@ -1494,6 +2130,9 @@ def mount(r, deps: dict) -> Exposure:
     _mounted["deps"] = deps
     ex = Exposure(store, deps)
     deps.setdefault("exposure", ex)
+    mb = deps.get("mailbox")                     # mailbox.py is mounted first; it hands the catcher messages in memory
+    if mb is not None and hasattr(mb, "add_watcher"):
+        mb.add_watcher(OptoutWatcher(ex))
     either = device_or_admin(device_auth, require_auth)
     no_store = {"Cache-Control": "no-store"}
 
@@ -1544,7 +2183,41 @@ def mount(r, deps: dict) -> Exposure:
 
     @r.post("/api/f/exposure/brokers/{bid}")
     async def exposure_broker_set(bid: str, body: dict = Body(...), device: str = Depends(device_auth)):
-        return ex.set_broker(device, bid, str(body.get("status", "")))
+        return ex.set_broker(device, bid, str(body.get("status", "")), body.get("listing_url") or body.get("profile_url"))
+
+    # ---------------- Part 7B: Opt me out (own data only; letters are built in the reply and never stored)
+    def own(device: str, member: str | None) -> str:
+        if member not in (None, "", device):
+            raise HTTPException(403, "Removal requests are only for your own details, from your own phone.")
+        return device
+
+    @r.get("/api/f/exposure/optout/profile")
+    async def optout_profile_get(member: str | None = None, device: str = Depends(device_auth)):
+        return JSONResponse(ex.optout_profile(own(device, member)), headers=no_store)
+
+    @r.post("/api/f/exposure/optout/profile")
+    async def optout_profile_set(body: dict = Body(default={}), device: str = Depends(device_auth)):
+        store.touch_device(device)
+        return JSONResponse(ex.set_optout_profile(own(device, (body or {}).get("member")), body or {}), headers=no_store)
+
+    @r.delete("/api/f/exposure/optout/profile")
+    async def optout_profile_del(device: str = Depends(device_auth)):
+        return ex.delete_optout_profile(device)
+
+    @r.post("/api/f/exposure/optout/plan")
+    async def optout_plan(body: dict = Body(default={}), device: str = Depends(device_auth)):
+        body = body or {}
+        only = body.get("brokers")
+        only = [str(x) for x in only][:100] if isinstance(only, list) and only else None
+        return JSONResponse(ex.optout_plan(own(device, body.get("member")), only), headers=no_store)
+
+    @r.get("/api/f/exposure/optout/followup/{bid}")
+    async def optout_followup(bid: str, device: str = Depends(device_auth)):
+        return JSONResponse(ex.optout_followup(device, bid), headers=no_store)
+
+    @r.post("/api/f/exposure/optout/{bid}/status")
+    async def optout_status(bid: str, body: dict = Body(...), device: str = Depends(device_auth)):
+        return ex.set_optout_status(own(device, (body or {}).get("member")), bid, str((body or {}).get("status", "")))
 
     @r.get("/api/f/exposure/consent")
     async def exposure_consent_get(device: str = Depends(device_auth)):

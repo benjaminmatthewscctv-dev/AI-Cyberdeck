@@ -520,6 +520,11 @@ RETENTION = [
                                     "password or what a leak contained. Pre-filled search links are built when you open them and never stored.",
      "kept_for": "until you remove an item (its findings go with it); fixed or ignored findings 1 year; check results 6 months; "
                  "email codes 30 minutes"},
+    {"store": "Opt me out", "what": "The name, state, town and reply email you gave for your removal letters, and the links to "
+                                    "your own listings, encrypted on the home PC. For each site: what you marked (sent, confirmed...) "
+                                    "and the reply date. Letters are written when you open them and never stored or sent by Guardian. "
+                                    "From a connected mailbox: only which site asked you to confirm, and when — never the email.",
+     "kept_for": "until you remove your details; confirmation reminders 14 days"},
     {"store": "Safe word", "what": "A salted hash. The word itself is never stored.", "kept_for": "until changed"},
     {"store": "Caller numbers", "what": "Arrive already hashed; a reputation score per hash.", "kept_for": "with the reputation"},
     # Guardian 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here

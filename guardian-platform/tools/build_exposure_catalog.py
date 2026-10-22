@@ -8,6 +8,10 @@ owner can see it and add it back through POST /api/admin/exposure/catalog if the
 (people-search sites often block anything that is not a browser; Guardian never works around that).
 
     E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py          (needs the network)
+    E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py --privacy
+        Part 7B only: keep the Part 7 entries as bundled, and (re)read each broker's privacy page for privacy_email,
+        add form_fields / requires / typical_days, drop brokers whose domain now shows a court-transfer notice, and
+        check the statewide / national opt-outs (kind "optout", California DROP verified on cppa.ca.gov).
 
 Sources: each tool's own site; entries marked "ariacodez.ai guide" follow the owner's OSINT tutorial
 (ariacodez.ai/resources) for which sites to list, in which order, and the steps.
@@ -344,6 +348,238 @@ def _same_page(a: str, b: str) -> bool:
     return ua.host.removeprefix("www.") == ub.host.removeprefix("www.") and ua.path.rstrip("/") == ub.path.rstrip("/")
 
 
+# Opt-out pages that block scripts but open for a person; re-checked by hand in a real browser.
+BROWSER_VERIFIED = {
+    "whitepages": {"url": "https://www.whitepages.com/suppression-requests", "date": "2026-10-21"},
+    "beenverified": {"url": "https://www.beenverified.com/app/optout/search", "date": "2026-10-21"},
+    "truepeoplesearch": {"url": "https://www.truepeoplesearch.com/removal", "date": "2026-10-21"},
+    "fastpeoplesearch": {"url": "https://www.fastpeoplesearch.com/optout", "date": "2026-10-21"},
+    "peoplefinders": {"url": "https://www.peoplefinders.com/opt-out", "date": "2026-10-21"},
+    "transunion_freeze": {"url": "https://www.transunion.com/credit-freeze", "date": "2026-10-21"},
+    "mylife": {"url": "https://www.mylife.com/privacyrequest", "date": "2026-10-21"},
+}
+
+# ====================================================================== Part 7B: removal requests ("Opt me out")
+# For each people-search site: its own privacy-policy page(s), read here, and the email domains that count as its own.
+# Only an address actually printed on that page (in the page text, or in Cloudflare's standard email-protection
+# encoding of it) is used, and only when it is printed next to words about requests / deletion / opting out. The page
+# URL it was read from is recorded as privacy_email_source. A page behind a bot wall leaves privacy_email empty unless
+# it is in PRIVACY_BROWSER_VERIFIED (read by hand in a real browser on that date).
+PRIVACY_PAGES = {
+    "whitepages": (["https://www.whitepages.com/privacy"], ["whitepages.com"]),
+    "spokeo": (["https://www.spokeo.com/privacy-policy"], ["spokeo.com"]),
+    "beenverified": (["https://www.beenverified.com/faq/privacy/"], ["beenverified.com"]),
+    # Intelius is a PeopleConnect brand; PeopleConnect's own privacy policy lists each brand's privacy address
+    "intelius": (["https://www.intelius.com/privacy-policy/", "https://peopleconnect.us/privacy-policy/"], ["intelius.com"]),
+    "mylife": (["https://www.mylife.com/privacy-policy"], ["mylife.com"]),
+    "truepeoplesearch": (["https://www.truepeoplesearch.com/privacy"], ["truepeoplesearch.com"]),
+    "fastpeoplesearch": (["https://www.fastpeoplesearch.com/privacy"], ["fastpeoplesearch.com"]),
+    "thatsthem": ([], ["thatsthem.com"]),                     # the site links no privacy policy (only its opt-out page)
+    "peoplefinders": (["https://www.peoplefinders.com/about/privacy"], ["peoplefinders.com"]),
+    "peopleconnect": (["https://peopleconnect.us/privacy-policy/"], ["peopleconnect.us"]),
+    "usphonebook": (["https://www.usphonebook.com/privacy"], ["usphonebook.com"]),
+    "smartbackgroundchecks": (["https://www.smartbackgroundchecks.com/privacy"], ["smartbackgroundchecks.com"]),
+    "zabasearch": (["https://www.intelius.com/privacy-policy/"], ["intelius.com"]),   # its own Privacy link opens this page
+    "anywho": (["https://www.anywho.com/privacy"], ["anywho.com"]),
+    "infotracer": (["https://infotracer.com/privacy/"], ["infotracer.com"]),
+    "radaris": (["https://radaris.com/page/privacy"], ["radaris.com"]),
+    "peekyou": (["https://www.peekyou.com/about/privacy/"], ["peekyou.com"]),
+}
+# Privacy pages that block scripts, read by hand in a real browser. Only addresses seen on the broker's own page.
+PRIVACY_BROWSER_VERIFIED: dict[str, dict] = {
+    # "You may also opt-out by emailing support@whitepages.com" (State-specific rights section)
+    "whitepages": {"email": "support@whitepages.com", "page": "https://www.whitepages.com/privacy", "date": "2026-10-21"},
+    # "To exercise your rights, you may contact us by email at membersupport@mylife.com"
+    "mylife": {"email": "membersupport@mylife.com", "page": "https://www.mylife.com/privacy-policy", "date": "2026-10-22"},
+    # "would like to exercise available rights, you can visit our Privacy Center here or email us at privacy@intelius.com"
+    "intelius": {"email": "privacy@intelius.com", "page": "https://www.intelius.com/privacy-policy/", "date": "2026-10-22"},
+    # ZabaSearch's own "Privacy" link opens the Intelius privacy policy above (same operator), which prints this address
+    "zabasearch": {"email": "privacy@intelius.com", "page": "https://www.intelius.com/privacy-policy/", "date": "2026-10-22",
+                   "domains": ["intelius.com"]},
+    # "Request to Correct ... emailing us at customercare@peoplefinders.com" (its privacy notice moved to /about/privacy)
+    "peoplefinders": {"email": "customercare@peoplefinders.com", "page": "https://www.peoplefinders.com/about/privacy", "date": "2026-10-22"},
+}
+# Read by hand and left WITHOUT an address (2026-10-22): truepeoplesearch.com/privacy prints support@ only as an
+# accessibility contact (same wording as FastPeopleSearch / SmartBackgroundChecks, which scripts can read); thatsthem.com
+# links no privacy policy at all (only its opt-out page).
+
+# What each opt-out form asks for and what the site makes a person do. Read from the opt-out page where scripts can
+# read it (input fields, CAPTCHA widgets); otherwise from the site's own published opt-out steps. typical_days is how
+# long the site says (or usually takes) to remove a listing after the request is confirmed.
+FORM_FIELDS = ("listing_url", "name", "city", "state", "email", "phone", "address", "zip", "age")
+REQUIRES = ("captcha", "email_confirm", "id_upload", "phone_confirm")
+FORM_INFO = {
+    "whitepages": {"form_fields": ["listing_url", "phone"], "requires": ["captcha", "phone_confirm"], "typical_days": 1},
+    "spokeo": {"form_fields": ["listing_url", "email"], "requires": ["captcha", "email_confirm"], "typical_days": 3},
+    "beenverified": {"form_fields": ["name", "state", "email"], "requires": ["email_confirm"], "typical_days": 2},
+    "intelius": {"form_fields": ["email", "name", "state"], "requires": ["email_confirm"], "typical_days": 7},
+    "mylife": {"form_fields": ["name", "email", "address", "city", "state", "zip"], "requires": ["email_confirm"], "typical_days": 10},
+    "truepeoplesearch": {"form_fields": ["name", "city", "state", "email"], "requires": ["captcha", "email_confirm"], "typical_days": 3},
+    "fastpeoplesearch": {"form_fields": ["email", "name", "city", "state"], "requires": ["captcha", "email_confirm"], "typical_days": 3},
+    "thatsthem": {"form_fields": ["name", "address", "city", "state", "zip", "phone", "email"], "requires": ["captcha"], "typical_days": 7},
+    "peoplefinders": {"form_fields": ["name", "state", "email"], "requires": ["email_confirm"], "typical_days": 3},
+    "peopleconnect": {"form_fields": ["email", "name", "state"], "requires": ["email_confirm"], "typical_days": 7},
+    "usphonebook": {"form_fields": ["name", "city", "state", "email"], "requires": ["captcha", "email_confirm"], "typical_days": 2},
+    "smartbackgroundchecks": {"form_fields": ["email", "name", "city", "state"], "requires": ["captcha", "email_confirm"], "typical_days": 3},
+    "zabasearch": {"form_fields": ["email", "name", "state"], "requires": ["email_confirm"], "typical_days": 7},
+    "anywho": {"form_fields": ["listing_url", "email"], "requires": ["captcha", "email_confirm"], "typical_days": 3},
+    "infotracer": {"form_fields": ["name", "address", "city", "state", "zip", "email"], "requires": ["captcha"], "typical_days": 7},
+}
+CAPTCHA_RX = re.compile(r"g-recaptcha|recaptcha/api|hcaptcha|challenges\.cloudflare\.com/turnstile|cf-turnstile", re.I)
+EMAIL_TEXT_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+RIGHTS_RX = re.compile(r"delet|opt[- ]?out|do not sell|sell or share|right to|your rights|privacy request|request|erasure|exercise|"
+                       r"remov|information practices|privacy practices", re.I)
+WALL_RX = re.compile(r"just a moment|attention required|security challenge|checking your browser|captcha challenge|access denied", re.I)
+GONE_RX = re.compile(r"domain (name )?has been transferred|domain name [\w.-]+ is now controlled by|this domain (is|has been) (seized|for sale)", re.I)
+
+# Statewide and national opt-outs (catalog kind "optout"): a link and the steps; nothing is filled in by Guardian.
+# California DROP (Delete Act, SB 362) is run by the California Privacy Protection Agency; its address is checked
+# on cppa.ca.gov at build time: the agency's data broker registry page must link its consumer site privacy.ca.gov/drop/,
+# and that page must link the platform itself (verify_drop).
+CA_DROP_REGISTRY = "https://cppa.ca.gov/data_broker_registry/"
+CA_DROP_INFO = "https://privacy.ca.gov/drop/"
+OPTOUTS = [
+    page("optout_ca_drop", "California: Delete Request and Opt-out Platform (DROP)", "optout", "https://consumer.drop.privacy.ca.gov/",
+         ["For California residents only. It is free: one request goes to every data broker registered with the state.",
+          "Open the DROP site and confirm that you live in California (it uses the state's California Identity Gateway; "
+          "you can type your details or use an existing Login.gov account).",
+          "Add the basic details brokers need to find you — you choose how much — and submit once.",
+          "Brokers must check DROP at least every 45 days. It can take up to 90 days before the status shows on the DROP site."],
+         source=CA_DROP_REGISTRY, only_state="CA", requires=[], links=[("How DROP works", CA_DROP_INFO)]),
+    page("optout_prescreen", "Stop pre-approved credit and insurance offers", "optout", "https://www.optoutprescreen.com/",
+         ["This is the official site run by the credit bureaus.", "Choose 'Opt out for 5 years' online, or print the form to opt out for good.",
+          "It may ask for your Social Security number and date of birth: type those yourself on that site only."], requires=[]),
+    page("optout_dmachoice", "DMAchoice: less marketing mail", "optout", "https://www.dmachoice.org/",
+         ["Register (a small fee, valid for 10 years) and choose which kinds of marketing mail to stop."], requires=["email_confirm"]),
+    page("optout_nai", "NAI: limit ad tracking", "optout", "https://thenai.org/how-to-opt-out/",
+         ["Add the NAI's Global Privacy Control extension to Chrome, or turn on Global Privacy Control in your browser: "
+          "it asks every site you visit not to sell or share your information.",
+          "Follow the NAI's guides for the ad settings on your phone and your TV."],
+         alt=["https://optout.networkadvertising.org/"], requires=[]),
+    page("optout_daa", "DAA WebChoices: opt out of interest-based ads", "optout", "https://optout.aboutads.info/",
+         ["Open the page on each browser you use, tick the companies (or all of them) and tap 'Submit your choices'.",
+          "Clearing cookies undoes it; the page offers a 'Protect My Choices' extension that keeps it.",
+          "On a phone, use the AppChoices app from the same group."],
+         links=[("AppChoices for phones", "https://youradchoices.com/appchoices")], requires=[]),
+    page("optout_google_ads", "Google: turn off personalised ads", "optout", "https://myadcenter.google.com/",
+         ["Sign in to Google and open My Ad Center (if the link opens Google's help page, tap its link to My Ad Center).",
+          "Switch 'Personalised ads' off."],
+         alt=["https://adssettings.google.com/"], requires=[]),
+]
+# Opt-out pages that block scripts but open for a person (checked by hand in a real browser).
+OPTOUT_BROWSER_VERIFIED = {
+    "optout_daa": {"url": "https://optout.aboutads.info/", "date": "2026-10-22"},     # answers scripts with 429; the WebChoices tool loads
+    "optout_nai": {"url": "https://thenai.org/how-to-opt-out/", "date": "2026-10-22"},  # optout.networkadvertising.org now lands here
+}
+
+
+def cf_decode(hexstr: str) -> str:
+    """Cloudflare's standard email-protection encoding: the first byte is the key, every later byte XOR key."""
+    try:
+        key = int(hexstr[:2], 16)
+        return "".join(chr(int(hexstr[i:i + 2], 16) ^ key) for i in range(2, len(hexstr), 2))
+    except ValueError:
+        return ""
+
+
+def page_text(html_src: str) -> str:
+    """Visible text with Cloudflare-protected addresses put back; scripts and styles (incl. JSON-LD) left out."""
+    s = re.sub(r'<a[^>]*href="/cdn-cgi/l/email-protection#([0-9a-fA-F]+)"[^>]*>.*?</a>', lambda m: " " + cf_decode(m.group(1)) + " ",
+               html_src, flags=re.S | re.I)
+    s = re.sub(r'<[^>]*data-cfemail="([0-9a-fA-F]+)"[^>]*>.*?</[^>]+>', lambda m: " " + cf_decode(m.group(1)) + " ", s, flags=re.S | re.I)
+    s = re.sub(r"<script.*?</script>|<style.*?</style>|<noscript.*?</noscript>", " ", s, flags=re.S | re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    import html as _html
+    return re.sub(r"\s+", " ", _html.unescape(s))
+
+
+def pick_privacy_email(text: str, domains: list[str]) -> tuple[str | None, str]:
+    """(address, why). Only the broker's own domains; only addresses printed next to words about requests, deletion
+    or opting out; the address mentioned most in that context wins, a privacy@ style address breaks a tie."""
+    scores: dict[str, int] = {}
+    for m in EMAIL_TEXT_RX.finditer(text):
+        addr = m.group(0).strip(".").lower()
+        dom = addr.rsplit("@", 1)[1]
+        if not any(dom == d or dom.endswith("." + d) for d in domains):
+            continue
+        window = text[max(0, m.start() - 250):m.end() + 120]
+        scores.setdefault(addr, 0)
+        if RIGHTS_RX.search(window):
+            scores[addr] += 1
+    best = sorted((a for a, n in scores.items() if n > 0), key=lambda a: (-scores[a], "privacy" not in a.split("@")[0], a))
+    if not best:
+        return None, ("no address of the site's own printed next to request / deletion words" if scores else
+                      "no email address printed on the page")
+    return best[0], f"printed {scores[best[0]]} time(s) next to request / deletion / opt-out words"
+
+
+def privacy_pass(c: httpx.Client, entries: list[dict], dropped: list[dict], today: str) -> None:
+    """Part 7B fields for every broker entry, read from the broker's own pages. Mutates entries / dropped."""
+    for e in list(entries):
+        if e["kind"] != "broker":
+            continue
+        pages, domains = PRIVACY_PAGES.get(e["id"], ([], []))
+        info = FORM_INFO.get(e["id"], {})
+        e["form_fields"] = list(info.get("form_fields", ["name", "city", "state", "email"]))
+        e["requires"] = list(info.get("requires", []))
+        e["typical_days"] = int(info.get("typical_days", 7))
+        e["form_info_how"] = "the site's published opt-out steps"
+        e["privacy_email"] = ""
+        for k in ("privacy_email_source", "privacy_email_note", "privacy_email_checked", "privacy_email_how"):
+            e.pop(k, None)
+        gone = None
+        # the opt-out page itself: still the site's page? which fields and CAPTCHA does a script see?
+        for u in [e.get("optout_url")] + list(pages):
+            if not u:
+                continue
+            try:
+                r = c.get(u)
+            except httpx.HTTPError as err:
+                print(f"  priv {e['id']:24s} {u} -> {type(err).__name__}", flush=True)
+                continue
+            text = page_text(r.text)
+            if GONE_RX.search(text[:3000]):
+                gone = f"{httpx.URL(u).host} now shows a notice that the domain was transferred away from the site (checked {today})"
+                break
+            if u == e.get("optout_url") and r.status_code == 200 and not WALL_RX.search(text[:400]):
+                if CAPTCHA_RX.search(r.text) and "captcha" not in e["requires"]:
+                    e["requires"].append("captcha")
+                if re.search(r"<(form|input)\b", r.text, re.I):
+                    e["form_info_how"] = f"read from the opt-out page on {today}, plus the site's published steps"
+        if gone:
+            entries.remove(e)
+            dropped.append({"id": e["id"], "name": e["name"], "kind": e["kind"], "tried": [e.get("optout_url")], "reason": gone,
+                            "status": None, "checked": today, "entry": e})
+            print(f"DROP {e['id']}: {gone}", flush=True)
+            continue
+        found_how = ""
+        for u in pages:
+            try:
+                r = c.get(u)
+            except httpx.HTTPError as err:
+                found_how = f"{u}: {type(err).__name__}"
+                continue
+            text = page_text(r.text)
+            if r.status_code >= 400 or WALL_RX.search(text[:400]):
+                found_how = f"{u}: a bot wall answered (HTTP {r.status_code})"
+                continue
+            addr, why = pick_privacy_email(text, domains)
+            print(f"  priv {e['id']:24s} {u} -> {r.status_code} {addr} ({why})", flush=True)
+            if addr:
+                e["privacy_email"], e["privacy_email_source"] = addr, str(r.url)
+                e["privacy_email_checked"], e["privacy_email_how"] = today, f"read from the page by script: {why}"
+                break
+            found_how = f"{u}: {why}"
+        if not e["privacy_email"] and PRIVACY_BROWSER_VERIFIED.get(e["id"]):
+            v = PRIVACY_BROWSER_VERIFIED[e["id"]]
+            e["privacy_email"], e["privacy_email_source"] = v["email"], v["page"]
+            e["privacy_email_checked"], e["privacy_email_how"] = v["date"], f"read by hand in a browser on {v['date']} (bot wall for scripts)"
+            domains = list(domains) + list(v.get("domains", []))
+        if not e["privacy_email"]:
+            e["privacy_email_note"] = found_how or "no privacy-policy page known"
+        e["email_domains"] = sorted(set(domains) | {httpx.URL(u).host.removeprefix("www.") for u in (e.get("url"), e.get("optout_url")) if u})
+
+
 def check(c: httpx.Client, url: str, relevant=None) -> tuple[bool, int | None, str, str]:
     """(ok, status, final_url, reason). HEAD first, then GET when HEAD is not 2xx/3xx; one retry on a network error.
     relevant=True: a redirect elsewhere must land on a page whose URL or title still says opt-out / delete."""
@@ -370,10 +606,113 @@ def check(c: httpx.Client, url: str, relevant=None) -> tuple[bool, int | None, s
     return False, last_status, final, reason or "no answer"
 
 
+def verify_drop(c: httpx.Client, entry: dict, today: str) -> str | None:
+    """The California DROP address must be the one the California Privacy Protection Agency links to from cppa.ca.gov.
+    Returns a reason when it cannot be confirmed (the entry is then dropped)."""
+    def links_of(url: str) -> tuple[int, str, set[str]]:
+        r = c.get(url)
+        return r.status_code, str(r.url), {str(r.url.join(h)) for h in re.findall(r'href=["\']([^"\']+)["\']', r.text)}
+    try:
+        st, final, reg = links_of(CA_DROP_REGISTRY)
+        if st != 200 or httpx.URL(final).host.removeprefix("www.") != "cppa.ca.gov":
+            return f"the cppa.ca.gov data broker registry page answered HTTP {st}"
+        info_host, info_path = httpx.URL(CA_DROP_INFO).host, httpx.URL(CA_DROP_INFO).path.rstrip("/")
+        if not any(httpx.URL(l).host == info_host and httpx.URL(l).path.rstrip("/").startswith(info_path) for l in reg):
+            return f"cppa.ca.gov does not link to {CA_DROP_INFO}"
+        want = httpx.URL(entry["url"]).host
+        st, final2, info = links_of(CA_DROP_INFO)
+        if st == 200 and any(httpx.URL(l).host == want for l in info):
+            how = f"checked {today}"
+        elif st in (403, 429) and DROP_BROWSER_VERIFIED.get("links") == entry["url"]:
+            how = f"the second page blocks scripts; its 'Get started with DROP' link was read in a browser on {DROP_BROWSER_VERIFIED['date']}"
+        else:
+            return f"{CA_DROP_INFO} does not link to {want} (HTTP {st})"
+    except httpx.HTTPError as err:
+        return f"the DROP pages did not answer ({type(err).__name__})"
+    entry["source"] = final
+    entry["verified_on"] = f"{final} links {CA_DROP_INFO}, which links {entry['url']} ({how})"
+    return None
+
+
+# privacy.ca.gov answers scripts with 403; its "Get started with DROP" button, read in a browser:
+DROP_BROWSER_VERIFIED = {"links": "https://consumer.drop.privacy.ca.gov/", "date": "2026-10-22"}
+# An optout entry whose page is the same as a Part 7 entry already checked (scripts here cannot reach Google's ad pages
+# through the house resolver's ad filter): reuse that entry's check, and say so.
+SAME_PAGE_AS = {"optout_google_ads": "google_ad_center"}
+
+
+def privacy_only(c: httpx.Client, today: str) -> int:
+    """--privacy: add the Part 7B fields and the optout entries to the bundled catalog without re-checking Part 7."""
+    data = json.loads(OUT.read_text(encoding="utf-8"))
+    kept, dropped = data["entries"], data.get("dropped", [])
+    kept[:] = [e for e in kept if e["kind"] != "optout"]
+    dropped[:] = [d for d in dropped if d.get("kind") != "optout"]
+    add_optouts(c, kept, dropped, today)
+    privacy_pass(c, kept, dropped, today)
+    return write(kept, dropped, today, data.get("built", today))
+
+
+def add_optouts(c: httpx.Client, kept: list[dict], dropped: list[dict], today: str) -> None:
+    for cand in OPTOUTS:
+        e = {k: v for k, v in cand.items() if v not in (None, [], ()) or k in ("needs", "steps", "requires")}
+        alts = e.pop("alt", []) or []
+        hit = None
+        for u in [e["url"]] + list(alts):
+            ok, status, final, reason = check(c, u)
+            print(f"{'OK  ' if ok else 'DROP'} {status} {e['id']:30s} {u} -> {final if ok else reason}", flush=True)
+            if ok:
+                hit = (u, status, final)
+                break
+        if not hit and OPTOUT_BROWSER_VERIFIED.get(e["id"]):
+            v = OPTOUT_BROWSER_VERIFIED[e["id"]]
+            e["url"] = v["url"]
+            hit = (v["url"], None, v["url"])
+            e["checked_how"] = f"in a browser on {v['date']} (bot wall for scripts)"
+        twin = next((k for k in kept if k["id"] == SAME_PAGE_AS.get(e["id"])), None)
+        if not hit and twin:
+            e["url"] = twin["url"]
+            hit = (twin["url"], twin.get("http_status"), twin.get("final_url") or twin["url"])
+            e["checked_how"] = f"same page as {twin['id']} ({twin.get('checked_how') or 'checked ' + str(twin.get('checked'))})"
+        if hit and e["id"] == "optout_ca_drop":
+            why = verify_drop(c, e, today)
+            if why:
+                hit, reason = None, why
+        if not hit:
+            dropped.append({"id": e["id"], "name": e["name"], "kind": e["kind"], "tried": [e["url"]] + list(alts),
+                            "reason": reason, "status": None, "checked": today, "entry": e})
+            continue
+        e["url"], e["final_url"], e["http_status"], e["checked"] = hit[0], hit[2], hit[1], today
+        good_links = []
+        for l in e.get("links", []):
+            ok, status, final, reason = check(c, l["url"])
+            if ok:
+                good_links.append({**l, "final_url": final, "checked": today})
+        if "links" in e:
+            e["links"] = good_links
+        kept.append(e)
+
+
+def write(kept: list[dict], dropped: list[dict], today: str, built: str | None = None) -> int:
+    counts: dict[str, int] = {}
+    for e in kept:
+        counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+    out = {"version": 2, "built": built or today, "privacy_checked": today, "user_agent": UA,
+           "note": "Remediation pages checked at build time (HEAD/GET, redirects followed, 10 s); only 2xx/3xx kept. "
+                   "Entries citing 'ariacodez.ai guide' follow the owner's OSINT tutorial; every entry cites the tool's own site. "
+                   "Broker privacy_email addresses were read from each broker's own privacy page (privacy_email_source).",
+           "counts": counts, "entries": kept, "dropped": dropped}
+    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("kept", len(kept), counts, "dropped", len(dropped), [d["id"] for d in dropped])
+    print("privacy emails:", {e["id"]: e.get("privacy_email") for e in kept if e["kind"] == "broker"})
+    return 0
+
+
 def main() -> int:
     today = dt.date.today().isoformat()
     kept, dropped = [], []
     with httpx.Client(follow_redirects=True, timeout=10, headers=HEADERS) as c:
+        if "--privacy" in sys.argv[1:]:
+            return privacy_only(c, today)
         for cand in CANDIDATES:
             e = {k: v for k, v in cand.items() if v not in (None, [], ()) or k in ("needs", "steps")}
             alts = e.pop("optout_alternatives", []) or []
@@ -388,6 +727,10 @@ def main() -> int:
                 if ok:
                     hit = (u, status, final)
                     break
+            if not hit and BROWSER_VERIFIED.get(e["id"]):
+                # a bot wall (403 / challenge) answers scripts but a person gets the real page: checked by hand
+                hit = (BROWSER_VERIFIED[e["id"]]["url"], None, BROWSER_VERIFIED[e["id"]]["url"])
+                e["checked_how"] = f"in a browser on {BROWSER_VERIFIED[e['id']]['date']} (bot wall for scripts)"
             if not hit:
                 dropped.append({"id": e["id"], "name": e["name"], "kind": e["kind"], "tried": tried,
                                 "reason": reason, "status": status, "checked": today,
@@ -406,16 +749,9 @@ def main() -> int:
             if "links" in e:
                 e["links"] = good_links
             kept.append(e)
-    counts: dict[str, int] = {}
-    for e in kept:
-        counts[e["kind"]] = counts.get(e["kind"], 0) + 1
-    out = {"version": 1, "built": today, "user_agent": UA,
-           "note": "Remediation pages checked at build time (HEAD/GET, redirects followed, 10 s); only 2xx/3xx kept. "
-                   "Entries citing 'ariacodez.ai guide' follow the owner's OSINT tutorial; every entry cites the tool's own site.",
-           "counts": counts, "entries": kept, "dropped": dropped}
-    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print("kept", len(kept), counts, "dropped", len(dropped), [d["id"] for d in dropped])
-    return 0
+        add_optouts(c, kept, dropped, today)
+        privacy_pass(c, kept, dropped, today)
+    return write(kept, dropped, today)
 
 
 if __name__ == "__main__":

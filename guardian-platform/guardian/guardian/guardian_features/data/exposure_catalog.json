@@ -1,0 +1,2625 @@
+{
+ "version": 2,
+ "built": "2026-10-21",
+ "privacy_checked": "2026-10-22",
+ "user_agent": "GuardianExposureCheck/1.0 (personal self-check; catalog link check)",
+ "note": "Remediation pages checked at build time (HEAD/GET, redirects followed, 10 s); only 2xx/3xx kept. Entries citing 'ariacodez.ai guide' follow the owner's OSINT tutorial; every entry cites the tool's own site. Broker privacy_email addresses were read from each broker's own privacy page (privacy_email_source).",
+ "counts": {
+  "broker": 15,
+  "breach": 1,
+  "paste": 1,
+  "profile": 12,
+  "service": 2,
+  "search": 7,
+  "credit": 7,
+  "gov": 5,
+  "google": 11,
+  "account": 3,
+  "phone": 1,
+  "optout": 6
+ },
+ "entries": [
+  {
+   "id": "whitepages",
+   "name": "Whitepages",
+   "kind": "broker",
+   "url": "https://www.whitepages.com/",
+   "search_url_template": "https://www.whitepages.com/name/{first_dash}-{last_dash}/{city_dash}-{state}",
+   "optout_url": "https://www.whitepages.com/suppression-requests",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Whitepages checks by phone: it calls the number you give with a code.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.whitepages.com/",
+   "final_url": "https://www.whitepages.com/suppression-requests",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)",
+   "form_fields": [
+    "listing_url",
+    "phone"
+   ],
+   "requires": [
+    "captcha",
+    "phone_confirm"
+   ],
+   "typical_days": 1,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "support@whitepages.com",
+   "email_domains": [
+    "whitepages.com"
+   ],
+   "privacy_email_source": "https://www.whitepages.com/privacy",
+   "privacy_email_checked": "2026-10-21",
+   "privacy_email_how": "read by hand in a browser on 2026-10-21 (bot wall for scripts)"
+  },
+  {
+   "id": "spokeo",
+   "name": "Spokeo",
+   "kind": "broker",
+   "url": "https://www.spokeo.com/",
+   "search_url_template": "https://www.spokeo.com/{first_dash}-{last_dash}/{state_name_dash}/{city_dash}",
+   "optout_url": "https://www.spokeo.com/optout",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "state",
+    "city"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.spokeo.com/",
+   "final_url": "https://www.spokeo.com/optout",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "listing_url",
+    "email"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "read from the opt-out page on 2026-10-22, plus the site's published steps",
+   "privacy_email": "customercare@spokeo.com",
+   "email_domains": [
+    "spokeo.com"
+   ],
+   "privacy_email_source": "https://www.spokeo.com/privacy-policy",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read from the page by script: printed 6 time(s) next to request / deletion / opt-out words"
+  },
+  {
+   "id": "beenverified",
+   "name": "BeenVerified",
+   "kind": "broker",
+   "url": "https://www.beenverified.com/",
+   "search_url_template": "https://www.beenverified.com/people/{first_dash}-{last_dash}/",
+   "optout_url": "https://www.beenverified.com/app/optout/search",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.beenverified.com/",
+   "final_url": "https://www.beenverified.com/app/optout/search",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)",
+   "form_fields": [
+    "name",
+    "state",
+    "email"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 2,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "privacy@beenverified.com",
+   "email_domains": [
+    "beenverified.com"
+   ],
+   "privacy_email_source": "https://www.beenverified.com/faq/privacy/",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read from the page by script: printed 8 time(s) next to request / deletion / opt-out words"
+  },
+  {
+   "id": "intelius",
+   "name": "Intelius",
+   "kind": "broker",
+   "url": "https://www.intelius.com/",
+   "search_url_template": "https://www.intelius.com/people-search/{first_dash}-{last_dash}/",
+   "optout_url": "https://suppression.peopleconnect.us/login",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.intelius.com/",
+   "final_url": "https://suppression.peopleconnect.us/login",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "email",
+    "name",
+    "state"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 7,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "privacy@intelius.com",
+   "email_domains": [
+    "intelius.com",
+    "suppression.peopleconnect.us"
+   ],
+   "privacy_email_source": "https://www.intelius.com/privacy-policy/",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read by hand in a browser on 2026-10-22 (bot wall for scripts)"
+  },
+  {
+   "id": "mylife",
+   "name": "MyLife",
+   "kind": "broker",
+   "url": "https://www.mylife.com/",
+   "optout_url": "https://www.mylife.com/privacyrequest",
+   "steps": [
+    "Search your name on mylife.com and check the city and middle initial.",
+    "Copy the link to your listing (right-click or long-press it; do not open it).",
+    "Open the opt-out form, enter your name, location, email and the listing link, and complete the check.",
+    "Open the email MyLife sends and click its link: the request only starts after that.",
+    "Removal takes about 10 to 15 days. Guardian reminds you to check again in 90 days."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.mylife.com/",
+   "final_url": "https://www.mylife.com/privacyrequest",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (the old /ccpa page is gone; current form per Incogni and Redact guides)",
+   "form_fields": [
+    "name",
+    "email",
+    "address",
+    "city",
+    "state",
+    "zip"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 10,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "membersupport@mylife.com",
+   "email_domains": [
+    "mylife.com"
+   ],
+   "privacy_email_source": "https://www.mylife.com/privacy-policy",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read by hand in a browser on 2026-10-22 (bot wall for scripts)"
+  },
+  {
+   "id": "truepeoplesearch",
+   "name": "TruePeopleSearch",
+   "kind": "broker",
+   "url": "https://www.truepeoplesearch.com/",
+   "search_url_template": "https://www.truepeoplesearch.com/results?name={first}%20{last}&citystatezip={city}%2C%20{state}",
+   "optout_url": "https://www.truepeoplesearch.com/removal",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.truepeoplesearch.com/",
+   "final_url": "https://www.truepeoplesearch.com/removal",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)",
+   "form_fields": [
+    "name",
+    "city",
+    "state",
+    "email"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "",
+   "email_domains": [
+    "truepeoplesearch.com"
+   ],
+   "privacy_email_note": "https://www.truepeoplesearch.com/privacy: a bot wall answered (HTTP 403)"
+  },
+  {
+   "id": "fastpeoplesearch",
+   "name": "FastPeopleSearch",
+   "kind": "broker",
+   "url": "https://www.fastpeoplesearch.com/",
+   "search_url_template": "https://www.fastpeoplesearch.com/name/{first_dash}-{last_dash}_{city_dash}-{state}",
+   "optout_url": "https://www.fastpeoplesearch.com/optout",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.fastpeoplesearch.com/",
+   "final_url": "https://www.fastpeoplesearch.com/optout",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)",
+   "form_fields": [
+    "email",
+    "name",
+    "city",
+    "state"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "read from the opt-out page on 2026-10-22, plus the site's published steps",
+   "privacy_email": "",
+   "email_domains": [
+    "fastpeoplesearch.com"
+   ],
+   "privacy_email_note": "https://www.fastpeoplesearch.com/privacy: no address of the site's own printed next to request / deletion words"
+  },
+  {
+   "id": "thatsthem",
+   "name": "ThatsThem",
+   "kind": "broker",
+   "url": "https://thatsthem.com/",
+   "search_url_template": "https://thatsthem.com/name/{first_dash}-{last_dash}/{city_dash}-{state}",
+   "optout_url": "https://thatsthem.com/optout",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://thatsthem.com/",
+   "final_url": "https://thatsthem.com/optout",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "name",
+    "address",
+    "city",
+    "state",
+    "zip",
+    "phone",
+    "email"
+   ],
+   "requires": [
+    "captcha"
+   ],
+   "typical_days": 7,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "",
+   "email_domains": [
+    "thatsthem.com"
+   ],
+   "privacy_email_note": "no privacy-policy page known"
+  },
+  {
+   "id": "peoplefinders",
+   "name": "PeopleFinders",
+   "kind": "broker",
+   "url": "https://www.peoplefinders.com/",
+   "search_url_template": "https://www.peoplefinders.com/name/{first_dash}-{last_dash}",
+   "optout_url": "https://www.peoplefinders.com/opt-out",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.peoplefinders.com/",
+   "final_url": "https://www.peoplefinders.com/opt-out",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)",
+   "form_fields": [
+    "name",
+    "state",
+    "email"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "customercare@peoplefinders.com",
+   "email_domains": [
+    "peoplefinders.com"
+   ],
+   "privacy_email_source": "https://www.peoplefinders.com/about/privacy",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read by hand in a browser on 2026-10-22 (bot wall for scripts)"
+  },
+  {
+   "id": "peopleconnect",
+   "name": "PeopleConnect (TruthFinder, Instant Checkmate, US Search, Intelius)",
+   "kind": "broker",
+   "url": "https://www.peopleconnect.us/",
+   "optout_url": "https://suppression.peopleconnect.us/login",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "One PeopleConnect request covers TruthFinder, Instant Checkmate, US Search and Intelius.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "email"
+   ],
+   "automated": false,
+   "source": "https://www.peopleconnect.us/",
+   "final_url": "https://suppression.peopleconnect.us/login",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "email",
+    "name",
+    "state"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 7,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "privacy@peopleconnect.us",
+   "email_domains": [
+    "peopleconnect.us",
+    "suppression.peopleconnect.us"
+   ],
+   "privacy_email_source": "https://peopleconnect.us/privacy-policy/",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read from the page by script: printed 3 time(s) next to request / deletion / opt-out words"
+  },
+  {
+   "id": "usphonebook",
+   "name": "USPhoneBook",
+   "kind": "broker",
+   "url": "https://www.usphonebook.com/",
+   "search_url_template": "https://www.usphonebook.com/{phone_dashed}",
+   "optout_url": "https://www.usphonebook.com/opt-out",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "phone"
+   ],
+   "automated": false,
+   "source": "https://www.usphonebook.com/",
+   "final_url": "https://www.usphonebook.com/removal",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "name",
+    "city",
+    "state",
+    "email"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 2,
+   "form_info_how": "read from the opt-out page on 2026-10-22, plus the site's published steps",
+   "privacy_email": "support@usphonebook.com",
+   "email_domains": [
+    "usphonebook.com"
+   ],
+   "privacy_email_source": "https://www.usphonebook.com/privacy",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read from the page by script: printed 1 time(s) next to request / deletion / opt-out words"
+  },
+  {
+   "id": "smartbackgroundchecks",
+   "name": "SmartBackgroundChecks",
+   "kind": "broker",
+   "url": "https://www.smartbackgroundchecks.com/",
+   "search_url_template": "https://www.smartbackgroundchecks.com/people/{first_dash}-{last_dash}/{city_dash}/{state}",
+   "optout_url": "https://www.smartbackgroundchecks.com/optout",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "https://www.smartbackgroundchecks.com/",
+   "final_url": "https://www.smartbackgroundchecks.com/remove",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "email",
+    "name",
+    "city",
+    "state"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "read from the opt-out page on 2026-10-22, plus the site's published steps",
+   "privacy_email": "",
+   "email_domains": [
+    "smartbackgroundchecks.com"
+   ],
+   "privacy_email_note": "https://www.smartbackgroundchecks.com/privacy: no address of the site's own printed next to request / deletion words"
+  },
+  {
+   "id": "zabasearch",
+   "name": "Zabasearch",
+   "kind": "broker",
+   "url": "https://www.zabasearch.com/",
+   "search_url_template": "https://www.zabasearch.com/people/{first}+{last}/{state}/",
+   "optout_url": "https://suppression.peopleconnect.us/login",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "state"
+   ],
+   "automated": false,
+   "source": "https://www.zabasearch.com/",
+   "final_url": "https://suppression.peopleconnect.us/login",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "email",
+    "name",
+    "state"
+   ],
+   "requires": [
+    "email_confirm"
+   ],
+   "typical_days": 7,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "privacy@intelius.com",
+   "email_domains": [
+    "intelius.com",
+    "suppression.peopleconnect.us",
+    "zabasearch.com"
+   ],
+   "privacy_email_source": "https://www.intelius.com/privacy-policy/",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read by hand in a browser on 2026-10-22 (bot wall for scripts)"
+  },
+  {
+   "id": "anywho",
+   "name": "AnyWho",
+   "kind": "broker",
+   "url": "https://www.anywho.com/",
+   "search_url_template": "https://www.anywho.com/people/{first}+{last}/{state_name}/{city}",
+   "optout_url": "https://www.anywho.com/optout",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "state",
+    "city"
+   ],
+   "automated": false,
+   "source": "https://www.anywho.com/",
+   "final_url": "https://www.spokeo.com/optout",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "listing_url",
+    "email"
+   ],
+   "requires": [
+    "captcha",
+    "email_confirm"
+   ],
+   "typical_days": 3,
+   "form_info_how": "read from the opt-out page on 2026-10-22, plus the site's published steps",
+   "privacy_email": "",
+   "email_domains": [
+    "anywho.com"
+   ],
+   "privacy_email_note": "https://www.anywho.com/privacy: no email address printed on the page"
+  },
+  {
+   "id": "infotracer",
+   "name": "InfoTracer",
+   "kind": "broker",
+   "url": "https://infotracer.com/",
+   "optout_url": "https://infotracer.com/optout/",
+   "steps": [
+    "Open the search link and look for your name.",
+    "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+    "Open the site's opt-out page.",
+    "Have your email ready: most sites send a confirmation link you must click.",
+    "Paste the web address of your listing into the opt-out form and send it.",
+    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+   ],
+   "needs": [
+    "name",
+    "city",
+    "state"
+   ],
+   "automated": false,
+   "source": "https://infotracer.com/",
+   "final_url": "https://infotracer.com/optout/",
+   "http_status": 200,
+   "checked": "2026-10-21",
+   "form_fields": [
+    "name",
+    "address",
+    "city",
+    "state",
+    "zip",
+    "email"
+   ],
+   "requires": [
+    "captcha"
+   ],
+   "typical_days": 7,
+   "form_info_how": "the site's published opt-out steps",
+   "privacy_email": "privacy@infotracer.com",
+   "email_domains": [
+    "infotracer.com"
+   ],
+   "privacy_email_source": "https://infotracer.com/privacy/",
+   "privacy_email_checked": "2026-10-22",
+   "privacy_email_how": "read from the page by script: printed 1 time(s) next to request / deletion / opt-out words"
+  },
+  {
+   "id": "hibp_breaches",
+   "name": "Have I Been Pwned — data breaches",
+   "kind": "breach",
+   "url": "https://haveibeenpwned.com/",
+   "steps": [
+    "Change the password for that site.",
+    "Turn on 2-step sign-in for that site.",
+    "If you used the same password anywhere else, change it there too."
+   ],
+   "needs": [
+    "email"
+   ],
+   "automated": true,
+   "api": {
+    "endpoint": "https://haveibeenpwned.com/api/v3/breachedaccount/{email}",
+    "key_env": "HIBP_API_KEY",
+    "client": "breach.py"
+   },
+   "source": "https://haveibeenpwned.com/API/v3",
+   "final_url": "https://haveibeenpwned.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "hibp_pastes",
+   "name": "Have I Been Pwned — pastes",
+   "kind": "paste",
+   "url": "https://haveibeenpwned.com/Pastes",
+   "steps": [
+    "Change your email password now, then the passwords of any account that used the same one.",
+    "Turn on 2-step sign-in for your email.",
+    "Watch for emails pretending to be a company you use."
+   ],
+   "needs": [
+    "email"
+   ],
+   "automated": true,
+   "api": {
+    "endpoint": "https://haveibeenpwned.com/api/v3/pasteaccount/{email}",
+    "key_env": "HIBP_API_KEY",
+    "client": "breach.py"
+   },
+   "source": "https://haveibeenpwned.com/API/v3",
+   "final_url": "https://haveibeenpwned.com/FAQs#Pastes",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "gravatar",
+   "name": "Gravatar public profile",
+   "kind": "profile",
+   "url": "https://gravatar.com/",
+   "optout_url": "https://gravatar.com/profile",
+   "steps": [
+    "Sign in to Gravatar with that email.",
+    "Remove anything you do not want public (name, location, links), or hide the profile.",
+    "If you do not use it, close the account."
+   ],
+   "needs": [
+    "email"
+   ],
+   "automated": true,
+   "api": {
+    "endpoint": "https://gravatar.com/{sha256}.json",
+    "hash": "sha256 of the trimmed, lower-case email"
+   },
+   "source": "https://docs.gravatar.com/",
+   "final_url": "https://wordpress.com/log-in/link?client_id=1854&redirect_to=https%3A%2F%2Fpublic-api.wordpress.com%2Foauth2%2Fauthorize%3Fclient_id%3D1854%26response_type%3Dcode%26blog_id%3D0%26state%3D6504bc84563d71ca1bf5cb9c033fd7db9420b4f5687840bdd2638420fb4356c5%26redirect_uri%3Dhttps%253A%252F%252Fgravatar.com%252Fconnect%252F%253Fredirect_to%253D%25252Fprofile%2526action%253Drequest_access_token%26from-calypso%3D1",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "whatsmyname",
+   "name": "WhatsMyName username check",
+   "kind": "profile",
+   "url": "https://github.com/WebBreacher/WhatsMyName",
+   "steps": [
+    "Look at each account found with your username.",
+    "If it is yours and you no longer use it, delete it.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": true,
+   "api": {
+    "dataset": "wmn-data.json",
+    "license": "CC BY-SA 4.0",
+    "rules": "e_code/e_string/m_code/m_string"
+   },
+   "source": "ariacodez.ai guide; https://github.com/WebBreacher/WhatsMyName",
+   "final_url": "https://github.com/WebBreacher/WhatsMyName",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "incogni",
+   "name": "Incogni (paid removal service)",
+   "kind": "service",
+   "url": "https://incogni.com/",
+   "steps": [
+    "An optional paid service that sends removal requests to many people-search sites for you.",
+    "Guardian does not endorse it. Doing the opt-outs yourself (the list above) is free."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://incogni.com/",
+   "paid": true,
+   "final_url": "https://incogni.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "optery",
+   "name": "Optery (removal service, free tier)",
+   "kind": "service",
+   "url": "https://www.optery.com/",
+   "steps": [
+    "An optional removal service. Its free tier shows which people-search sites list you; removal is paid.",
+    "Guardian does not endorse it. Doing the opt-outs yourself (the list above) is free."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.optery.com/",
+   "paid": true,
+   "final_url": "https://www.optery.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_results_about_you",
+   "name": "Google — Results about you",
+   "kind": "search",
+   "url": "https://myactivity.google.com/results-about-you",
+   "steps": [
+    "Sign in to your Google account.",
+    "Add your name, phone, email and home address so Google can watch for them.",
+    "When Google shows a result with your contact details, ask for it to be removed from Google Search.",
+    "This removes it from Google, not from the website itself — use the people-search opt-outs too."
+   ],
+   "needs": [
+    "name"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://support.google.com/websearch/answer/12719076",
+   "links": [
+    {
+     "label": "How it works",
+     "url": "https://support.google.com/websearch/answer/12719076",
+     "final_url": "https://support.google.com/websearch/answer/12719076",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://myactivity.google.com/results-about-you",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_removal_request",
+   "name": "Google — remove personal information from Search",
+   "kind": "search",
+   "url": "https://support.google.com/websearch/troubleshooter/9685456",
+   "steps": [
+    "Answer the questions about what you want removed (contact details, ID numbers, images).",
+    "Paste the web address of the page and of the Google search that shows it.",
+    "Keep the confirmation email."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://support.google.com/websearch/troubleshooter/9685456",
+   "final_url": "https://support.google.com/websearch/contact/content_removal_form?visit_id=639281731316485454-1597447933&rd=1",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "bing_removal",
+   "name": "Bing — content removal",
+   "kind": "search",
+   "url": "https://www.bing.com/webmaster/tools/contentremoval",
+   "steps": [
+    "Use this when a page has already been removed or changed but Bing still shows the old version.",
+    "Paste the page's web address and send the request."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.bing.com/webmaster/tools/contentremoval",
+   "links": [
+    {
+     "label": "Report a concern to Bing",
+     "url": "https://www.microsoft.com/en-us/concern/bing",
+     "final_url": "https://www.microsoft.com/digitalsafety/report-a-concern",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://www.bing.com/webmasters/about?from=contentremoval",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "search_name_city",
+   "name": "Google search: \"your name\" + your town",
+   "kind": "search",
+   "url": "https://www.google.com/",
+   "steps": [
+    "Open the search and look through the first two pages.",
+    "Note any page that shows your address, phone or family.",
+    "Ask each site to remove it, and use Google's 'Results about you' for what Google shows."
+   ],
+   "needs": [
+    "name",
+    "city"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.google.com/",
+   "search_url_template": "https://www.google.com/search?q=%22{full}%22+%22{city}%22",
+   "final_url": "https://www.google.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "search_name_phone",
+   "name": "Google search: \"your name\" + your phone",
+   "kind": "search",
+   "url": "https://www.google.com/",
+   "steps": [
+    "Open the search and look for pages that pair your name with your number.",
+    "Ask each site to remove it."
+   ],
+   "needs": [
+    "name",
+    "phone"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.google.com/",
+   "search_url_template": "https://www.google.com/search?q=%22{full}%22+%22{phone_dashed}%22",
+   "final_url": "https://www.google.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "search_email",
+   "name": "Google search: \"your email\"",
+   "kind": "search",
+   "url": "https://www.google.com/",
+   "steps": [
+    "Open the search and look for pages that show your email address.",
+    "If it is on a forum or an old profile you own, edit or delete it."
+   ],
+   "needs": [
+    "email"
+   ],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.google.com/",
+   "search_url_template": "https://www.google.com/search?q=%22{email}%22",
+   "final_url": "https://www.google.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "reverse_image",
+   "name": "Reverse image search (your own photo)",
+   "kind": "search",
+   "url": "https://images.google.com/",
+   "steps": [
+    "Open Google Images or Google Lens and tap the camera icon.",
+    "Upload a photo of yourself that you use online.",
+    "Look for copies of your photo on accounts that are not yours — that can be a fake profile. Report it to that site."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://images.google.com/",
+   "links": [
+    {
+     "label": "Google Lens",
+     "url": "https://lens.google.com/",
+     "final_url": "https://search.google/ways-to-search/lens/",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://images.google.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "equifax_freeze",
+   "name": "Equifax credit freeze",
+   "kind": "credit",
+   "url": "https://www.equifax.com/personal/credit-report-services/credit-freeze/",
+   "steps": [
+    "Freezing your credit is free and does not hurt your score.",
+    "Create or sign in to a myEquifax account and place the freeze.",
+    "Keep the PIN or account details safe — you need them to lift the freeze when you apply for credit."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.equifax.com/personal/credit-report-services/credit-freeze/",
+   "final_url": "https://www.equifax.com/personal/credit-report-services/credit-freeze/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "experian_freeze",
+   "name": "Experian credit freeze",
+   "kind": "credit",
+   "url": "https://www.experian.com/freeze/center.html",
+   "steps": [
+    "Freezing your credit is free.",
+    "Place the freeze online, or call 888-397-3742.",
+    "Keep the PIN safe."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.experian.com/freeze/center.html",
+   "final_url": "https://www.experian.com/help/credit-freeze/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "innovis_freeze",
+   "name": "Innovis security freeze",
+   "kind": "credit",
+   "url": "https://www.innovis.com/personal/securityFreeze",
+   "steps": [
+    "Innovis is a smaller credit bureau; a free freeze there closes one more door."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.innovis.com/personal/securityFreeze",
+   "final_url": "https://www.innovis.com/personal/securityFreeze",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "nctue_freeze",
+   "name": "NCTUE (utility and phone accounts) freeze",
+   "kind": "credit",
+   "url": "https://www.nctue.com/consumers",
+   "steps": [
+    "NCTUE holds records used when someone opens phone, TV or utility accounts.",
+    "Place a free security freeze."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.nctue.com/consumers",
+   "final_url": "https://nctue.com/consumer/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "chexsystems_freeze",
+   "name": "ChexSystems security freeze",
+   "kind": "credit",
+   "url": "https://www.chexsystems.com/security-freeze/place-freeze",
+   "steps": [
+    "ChexSystems is used when someone opens a bank account in your name.",
+    "Place a free security freeze."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.chexsystems.com/security-freeze/place-freeze",
+   "final_url": "https://www.chexsystems.com/security-freeze/place-freeze",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "optoutprescreen",
+   "name": "Stop pre-approved credit offers (OptOutPrescreen)",
+   "kind": "credit",
+   "url": "https://www.optoutprescreen.com/",
+   "steps": [
+    "This is the official site run by the credit bureaus.",
+    "Opt out for 5 years online, or permanently by mail.",
+    "Fewer offers in the mailbox means fewer to steal."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.optoutprescreen.com/",
+   "final_url": "https://www.optoutprescreen.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "identitytheft_gov",
+   "name": "IdentityTheft.gov (FTC)",
+   "kind": "gov",
+   "url": "https://www.identitytheft.gov/",
+   "steps": [
+    "If someone used your information, report it here.",
+    "You get a personal recovery plan and letters to send."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.identitytheft.gov/",
+   "final_url": "https://www.identitytheft.gov/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "irs_ip_pin",
+   "name": "IRS Identity Protection PIN",
+   "kind": "gov",
+   "url": "https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin",
+   "steps": [
+    "An IP PIN stops anyone else filing a tax return with your Social Security number.",
+    "Get one online; it changes each year."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin",
+   "final_url": "https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "ssa_my_account",
+   "name": "Social Security — my Social Security",
+   "kind": "gov",
+   "url": "https://www.ssa.gov/myaccount/",
+   "steps": [
+    "Create your own account before someone else does it in your name.",
+    "Check your earnings record once a year."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.ssa.gov/myaccount/",
+   "final_url": "https://www.ssa.gov/myaccount/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "usps_informed_delivery",
+   "name": "USPS Informed Delivery",
+   "kind": "gov",
+   "url": "https://informeddelivery.usps.com/",
+   "steps": [
+    "Sign up so you see your mail before it arrives, and so nobody else can sign up for your address."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://informeddelivery.usps.com/",
+   "final_url": "https://informeddelivery.usps.com/portal/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "dmachoice",
+   "name": "DMAchoice (junk mail opt-out)",
+   "kind": "gov",
+   "url": "https://www.dmachoice.org/",
+   "steps": [
+    "Register to get less marketing mail. It costs a small fee and lasts 10 years."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.dmachoice.org/",
+   "final_url": "https://www.dmachoice.org/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_my_activity",
+   "name": "Google — My Activity",
+   "kind": "google",
+   "url": "https://myactivity.google.com/",
+   "steps": [
+    "Look through what Google saved (searches, YouTube, places).",
+    "Delete what you do not want kept."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myactivity.google.com/",
+   "final_url": "https://myactivity.google.com/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_ad_center",
+   "name": "Google — My Ad Center",
+   "kind": "google",
+   "url": "https://support.google.com/My-Ad-Center-Help/answer/12155656",
+   "steps": [
+    "Turn off personalised ads, or remove the topics you do not want used."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myadcenter.google.com/",
+   "final_url": "https://support.google.com/My-Ad-Center-Help/answer/12155656",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_assistant_activity",
+   "name": "Google — Assistant activity",
+   "kind": "google",
+   "url": "https://myactivity.google.com/product/assistant",
+   "steps": [
+    "Review and delete voice recordings and Assistant history."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myactivity.google.com/product/assistant",
+   "final_url": "https://myactivity.google.com/?continue=https://myactivity.google.com/product/assistant",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_takeout",
+   "name": "Google Takeout (download your data)",
+   "kind": "google",
+   "url": "https://takeout.google.com/",
+   "steps": [
+    "Download a copy of your data before you delete anything you may want later."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://takeout.google.com/",
+   "final_url": "https://accounts.google.com/v3/signin/identifier?continue=https://takeout.google.com/&followup=https://takeout.google.com/&osid=1&passive=1209600&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-718303765:1792576343784339",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_dashboard",
+   "name": "Google — account dashboard",
+   "kind": "google",
+   "url": "https://myaccount.google.com/dashboard",
+   "steps": [
+    "See every Google service that holds your data and how much."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myaccount.google.com/dashboard",
+   "final_url": "https://accounts.google.com/v3/signin/identifier?continue=https://myaccount.google.com/general-light&followup=https://myaccount.google.com/general-light&osid=1&passive=1209600&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S1427494132:1792576344077606",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_auto_delete",
+   "name": "Google — auto-delete after 3 months",
+   "kind": "google",
+   "url": "https://myactivity.google.com/activitycontrols",
+   "steps": [
+    "Open Web & App Activity, then Auto-delete, and choose 'older than 3 months'.",
+    "Do the same for YouTube history and Location history / Timeline."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myactivity.google.com/activitycontrols",
+   "final_url": "https://myactivity.google.com/?continue=https://myactivity.google.com/activitycontrols",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_purchases",
+   "name": "Google — purchases Google found in your email",
+   "kind": "google",
+   "url": "https://myaccount.google.com/purchases",
+   "steps": [
+    "Review the purchases and reservations Google collected from Gmail receipts; delete what you do not want kept."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myaccount.google.com/purchases",
+   "final_url": "https://accounts.google.com/v3/signin/identifier?continue=https://myaccount.google.com/general-light&followup=https://myaccount.google.com/general-light&osid=1&passive=1209600&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-1892460814:1792576344510749",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_results_about_you_review",
+   "name": "Google — Results about you (review)",
+   "kind": "google",
+   "url": "https://myactivity.google.com/results-about-you",
+   "steps": [
+    "Check this every few months: it lists search results that show your contact details."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myactivity.google.com/results-about-you",
+   "final_url": "https://myactivity.google.com/results-about-you",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_maps_timeline",
+   "name": "Google Maps Timeline",
+   "kind": "google",
+   "url": "https://support.google.com/maps/answer/6258979",
+   "steps": [
+    "Timeline now lives on your phone: open Google Maps, tap your picture, then 'Your Timeline'.",
+    "Delete the history you do not want, or turn Timeline off."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://support.google.com/maps/answer/6258979",
+   "final_url": "https://support.google.com/maps/answer/6258979",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_connections",
+   "name": "Google — third-party connections",
+   "kind": "google",
+   "url": "https://myaccount.google.com/connections",
+   "steps": [
+    "Remove apps and sites you no longer use that can sign in with Google or see your data."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myaccount.google.com/connections",
+   "final_url": "https://accounts.google.com/v3/signin/identifier?continue=https://myaccount.google.com/general-light&followup=https://myaccount.google.com/general-light&osid=1&passive=1209600&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-2042940730:1792576345111472",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "google_device_activity",
+   "name": "Google — devices signed in",
+   "kind": "google",
+   "url": "https://myaccount.google.com/device-activity",
+   "steps": [
+    "Sign out any phone or computer you do not recognise, then change your Google password."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://myaccount.google.com/device-activity",
+   "final_url": "https://accounts.google.com/v3/signin/identifier?continue=https://myaccount.google.com/general-light&followup=https://myaccount.google.com/general-light&osid=1&passive=1209600&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S1645403452:1792576345312145",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "apple_sign_in_review",
+   "name": "Sign in with Apple / Apple Account review",
+   "kind": "account",
+   "url": "https://support.apple.com/en-us/102571",
+   "steps": [
+    "On iPhone: Settings → your name → Sign-In & Security → Sign in with Apple.",
+    "Stop using Apple sign-in for apps you no longer use.",
+    "Settings → your name → check the devices list at the bottom; remove any you do not own."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://support.apple.com/en-us/102571",
+   "final_url": "https://support.apple.com/en-us/102571",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "iphone_access_check",
+   "name": "Is someone else in your iPhone? (six checks)",
+   "kind": "account",
+   "url": "https://support.apple.com/guide/personal-safety/welcome/web",
+   "steps": [
+    "Settings → Messages → Send & Receive, and Settings → FaceTime: only your own numbers and emails should be listed.",
+    "Find My → People: stop sharing your location with anyone you did not choose.",
+    "Settings → your name: scroll to the devices on your Apple Account and remove any you do not own.",
+    "Open the Phone app and dial *#21# to see if your calls are being forwarded; dial ##002# to cancel all forwarding.",
+    "Settings → Face ID & Passcode: if 'Set Up an Alternate Appearance' is already used and it is not you, reset Face ID.",
+    "Settings → General → VPN & Device Management: remove any profile you did not install (a work or school phone may have one)."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://support.apple.com/guide/personal-safety/welcome/web",
+   "links": [
+    {
+     "label": "Apple Safety Check",
+     "url": "https://support.apple.com/guide/personal-safety/use-safety-check-ips2aad835e1/web",
+     "final_url": "https://support.apple.com/guide/personal-safety/safety-check-iphone-ios-16-ips2aad835e1/web",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://support.apple.com/guide/personal-safety/welcome/web",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "password_lockdown",
+   "name": "Password lockdown, in the right order",
+   "kind": "account",
+   "url": "https://haveibeenpwned.com/Passwords",
+   "steps": [
+    "First change any leaked password you still use.",
+    "Change your email password next — whoever has your email can reset everything else.",
+    "In your email settings, check forwarding rules and recent sign-in activity; remove anything you did not set up.",
+    "Start using a password manager so every site gets its own password.",
+    "Turn on 2-step sign-in with an authenticator app rather than text-message codes.",
+    "Where a site offers passkeys, switch to them."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://haveibeenpwned.com/Passwords",
+   "links": [
+    {
+     "label": "Check a password safely (Pwned Passwords)",
+     "url": "https://haveibeenpwned.com/Passwords",
+     "final_url": "https://haveibeenpwned.com/Passwords",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://haveibeenpwned.com/Passwords",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "phone_hijack_codes",
+   "name": "Is your phone being forwarded? (check codes)",
+   "kind": "phone",
+   "url": "https://www.fcc.gov/consumers/guides/protect-yourself-sim-swapping-schemes-and-port-out-fraud",
+   "steps": [
+    "Dial these in the Phone app and press call. Each one only shows a status, except the cancel codes.",
+    "*#21# — shows whether all your calls are being forwarded somewhere.",
+    "*#61# — shows where unanswered calls go.",
+    "*#62# — shows where calls go when your phone is off or out of signal.",
+    "*#67# — shows where calls go when you are busy.",
+    "*#33# — shows whether call barring is on.",
+    "*#06# — shows your phone's IMEI number (write it down in case the phone is stolen).",
+    "##002# — cancels all call forwarding (GSM carriers such as AT&T and T-Mobile).",
+    "On Verizon, dial *73 to cancel forwarding that was set with *72.",
+    "If forwarding was on and you did not set it, call your carrier from another phone and ask for a port-out / SIM PIN."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "ariacodez.ai guide; https://www.fcc.gov/consumers/guides/cell-phone-fraud",
+   "links": [
+    {
+     "label": "Verizon call forwarding help",
+     "url": "https://www.verizon.com/support/call-forwarding-faqs/",
+     "final_url": "https://www.verizon.com/support/call-forwarding-faqs/",
+     "checked": "2026-10-21"
+    }
+   ],
+   "final_url": "https://www.fcc.gov/page-not-found",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_facebook",
+   "name": "Facebook — delete your account",
+   "kind": "profile",
+   "url": "https://www.facebook.com/help/224562897555674",
+   "steps": [
+    "If this Facebook account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://www.facebook.com/help/224562897555674",
+   "aliases": [
+    "Facebook"
+   ],
+   "final_url": "https://www.facebook.com/help/224562897555674",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_instagram",
+   "name": "Instagram — delete your account",
+   "kind": "profile",
+   "url": "https://help.instagram.com/139886812848894",
+   "steps": [
+    "If this Instagram account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://help.instagram.com/139886812848894",
+   "aliases": [
+    "Instagram"
+   ],
+   "final_url": "https://help.instagram.com/139886812848894",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_github",
+   "name": "GitHub — delete your account",
+   "kind": "profile",
+   "url": "https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-your-personal-account/deleting-your-personal-account",
+   "steps": [
+    "If this GitHub account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-your-personal-account/deleting-your-personal-account",
+   "aliases": [
+    "GitHub (User)",
+    "GitHub (Gists)"
+   ],
+   "final_url": "https://docs.github.com/en/account-and-profile/how-tos/account-management/deleting-your-personal-account",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_pinterest",
+   "name": "Pinterest — delete your account",
+   "kind": "profile",
+   "url": "https://help.pinterest.com/en/article/deactivate-or-close-your-account",
+   "steps": [
+    "If this Pinterest account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://help.pinterest.com/en/article/deactivate-or-close-your-account",
+   "aliases": [
+    "Pinterest"
+   ],
+   "final_url": "https://help.pinterest.com/en/article/deactivate-or-close-your-account",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_youtube",
+   "name": "YouTube — delete your account",
+   "kind": "profile",
+   "url": "https://support.google.com/youtube/answer/55759",
+   "steps": [
+    "If this YouTube account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://support.google.com/youtube/answer/55759",
+   "aliases": [
+    "YouTube Channel",
+    "YouTube User",
+    "YouTube User2"
+   ],
+   "final_url": "https://support.google.com/youtube/answer/55759",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_spotify",
+   "name": "Spotify — delete your account",
+   "kind": "profile",
+   "url": "https://support.spotify.com/us/article/close-account/",
+   "steps": [
+    "If this Spotify account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://support.spotify.com/us/article/close-account/",
+   "aliases": [
+    "Spotify"
+   ],
+   "final_url": "https://support.spotify.com/us/article/how-can-i-close-my-spotify-account/",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_steam",
+   "name": "Steam — delete your account",
+   "kind": "profile",
+   "url": "https://help.steampowered.com/en/faqs/view/71AB-D31D-1D0B-E4E9",
+   "steps": [
+    "If this Steam account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://help.steampowered.com/en/faqs/view/71AB-D31D-1D0B-E4E9",
+   "aliases": [
+    "Steam"
+   ],
+   "final_url": "https://help.steampowered.com/en/faqs/view/71AB-D31D-1D0B-E4E9",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_telegram",
+   "name": "Telegram — delete your account",
+   "kind": "profile",
+   "url": "https://my.telegram.org/auth?to=delete",
+   "steps": [
+    "If this Telegram account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://my.telegram.org/auth?to=delete",
+   "aliases": [
+    "Telegram"
+   ],
+   "final_url": "https://my.telegram.org/auth?to=delete",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_vk",
+   "name": "VK — delete your account",
+   "kind": "profile",
+   "url": "https://vk.com/faq18072",
+   "steps": [
+    "If this VK account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://vk.com/faq18072",
+   "aliases": [
+    "VK"
+   ],
+   "final_url": "https://vk.com/faq18072",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "delete_threads",
+   "name": "Threads — delete your account",
+   "kind": "profile",
+   "url": "https://help.instagram.com/1150427962437064",
+   "steps": [
+    "If this Threads account is yours and you no longer use it, delete it.",
+    "Download anything you want to keep first.",
+    "If it is not yours, nothing to do — someone else uses the same name."
+   ],
+   "needs": [
+    "username"
+   ],
+   "automated": false,
+   "source": "https://help.instagram.com/1150427962437064",
+   "aliases": [
+    "Threads"
+   ],
+   "final_url": "https://help.instagram.com/1150427962437064",
+   "http_status": 200,
+   "checked": "2026-10-21"
+  },
+  {
+   "id": "transunion_freeze",
+   "name": "TransUnion credit freeze",
+   "kind": "credit",
+   "url": "https://www.transunion.com/credit-freeze",
+   "steps": [
+    "Freezing your credit is free.",
+    "Create a TransUnion account and place the freeze.",
+    "Keep your sign-in safe."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.transunion.com/credit-freeze",
+   "final_url": "https://www.transunion.com/credit-freeze",
+   "checked": "2026-10-21",
+   "checked_how": "in a browser (bot wall for scripts)"
+  },
+  {
+   "id": "optout_ca_drop",
+   "name": "California: Delete Request and Opt-out Platform (DROP)",
+   "kind": "optout",
+   "url": "https://consumer.drop.privacy.ca.gov/",
+   "steps": [
+    "For California residents only. It is free: one request goes to every data broker registered with the state.",
+    "Open the DROP site and confirm that you live in California (it uses the state's California Identity Gateway; you can type your details or use an existing Login.gov account).",
+    "Add the basic details brokers need to find you — you choose how much — and submit once.",
+    "Brokers must check DROP at least every 45 days. It can take up to 90 days before the status shows on the DROP site."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://cppa.ca.gov/data_broker_registry/",
+   "links": [],
+   "only_state": "CA",
+   "requires": [],
+   "verified_on": "https://cppa.ca.gov/data_broker_registry/ links https://privacy.ca.gov/drop/, which links https://consumer.drop.privacy.ca.gov/ (the second page blocks scripts; its 'Get started with DROP' link was read in a browser on 2026-10-22)",
+   "final_url": "https://consumer.drop.privacy.ca.gov/",
+   "http_status": 200,
+   "checked": "2026-10-22"
+  },
+  {
+   "id": "optout_prescreen",
+   "name": "Stop pre-approved credit and insurance offers",
+   "kind": "optout",
+   "url": "https://www.optoutprescreen.com/",
+   "steps": [
+    "This is the official site run by the credit bureaus.",
+    "Choose 'Opt out for 5 years' online, or print the form to opt out for good.",
+    "It may ask for your Social Security number and date of birth: type those yourself on that site only."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.optoutprescreen.com/",
+   "requires": [],
+   "final_url": "https://www.optoutprescreen.com/",
+   "http_status": 200,
+   "checked": "2026-10-22"
+  },
+  {
+   "id": "optout_dmachoice",
+   "name": "DMAchoice: less marketing mail",
+   "kind": "optout",
+   "url": "https://www.dmachoice.org/",
+   "steps": [
+    "Register (a small fee, valid for 10 years) and choose which kinds of marketing mail to stop."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://www.dmachoice.org/",
+   "requires": [
+    "email_confirm"
+   ],
+   "final_url": "https://www.dmachoice.org/",
+   "http_status": 200,
+   "checked": "2026-10-22"
+  },
+  {
+   "id": "optout_nai",
+   "name": "NAI: limit ad tracking",
+   "kind": "optout",
+   "url": "https://thenai.org/how-to-opt-out/",
+   "steps": [
+    "Add the NAI's Global Privacy Control extension to Chrome, or turn on Global Privacy Control in your browser: it asks every site you visit not to sell or share your information.",
+    "Follow the NAI's guides for the ad settings on your phone and your TV."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://thenai.org/how-to-opt-out/",
+   "requires": [],
+   "checked_how": "in a browser on 2026-10-22 (bot wall for scripts)",
+   "final_url": "https://thenai.org/how-to-opt-out/",
+   "http_status": null,
+   "checked": "2026-10-22"
+  },
+  {
+   "id": "optout_daa",
+   "name": "DAA WebChoices: opt out of interest-based ads",
+   "kind": "optout",
+   "url": "https://optout.aboutads.info/",
+   "steps": [
+    "Open the page on each browser you use, tick the companies (or all of them) and tap 'Submit your choices'.",
+    "Clearing cookies undoes it; the page offers a 'Protect My Choices' extension that keeps it.",
+    "On a phone, use the AppChoices app from the same group."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://optout.aboutads.info/",
+   "links": [
+    {
+     "label": "AppChoices for phones",
+     "url": "https://youradchoices.com/appchoices",
+     "final_url": "https://youradchoices.com/appchoices",
+     "checked": "2026-10-22"
+    }
+   ],
+   "requires": [],
+   "checked_how": "in a browser on 2026-10-22 (bot wall for scripts)",
+   "final_url": "https://optout.aboutads.info/",
+   "http_status": null,
+   "checked": "2026-10-22"
+  },
+  {
+   "id": "optout_google_ads",
+   "name": "Google: turn off personalised ads",
+   "kind": "optout",
+   "url": "https://support.google.com/My-Ad-Center-Help/answer/12155656",
+   "steps": [
+    "Sign in to Google and open My Ad Center (if the link opens Google's help page, tap its link to My Ad Center).",
+    "Switch 'Personalised ads' off."
+   ],
+   "needs": [],
+   "automated": false,
+   "source": "https://myadcenter.google.com/",
+   "requires": [],
+   "checked_how": "same page as google_ad_center (checked 2026-10-21)",
+   "final_url": "https://support.google.com/My-Ad-Center-Help/answer/12155656",
+   "http_status": 200,
+   "checked": "2026-10-22"
+  }
+ ],
+ "dropped": [
+  {
+   "id": "nuwber",
+   "name": "Nuwber",
+   "kind": "broker",
+   "tried": [
+    "https://nuwber.com/removal/link"
+   ],
+   "reason": "ConnectError",
+   "status": null,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "nuwber",
+    "name": "Nuwber",
+    "kind": "broker",
+    "url": "https://nuwber.com/",
+    "search_url_template": "https://nuwber.com/search?name={first}%20{last}&city={city}&state={state}",
+    "optout_url": "https://nuwber.com/removal/link",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name",
+     "city",
+     "state"
+    ],
+    "automated": false,
+    "source": "https://nuwber.com/"
+   }
+  },
+  {
+   "id": "clustrmaps",
+   "name": "ClustrMaps",
+   "kind": "broker",
+   "tried": [
+    "https://clustrmaps.com/bl/opt-out"
+   ],
+   "reason": "ConnectError",
+   "status": null,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "clustrmaps",
+    "name": "ClustrMaps",
+    "kind": "broker",
+    "url": "https://clustrmaps.com/",
+    "search_url_template": "https://clustrmaps.com/persons/{first_dash}-{last_dash}",
+    "optout_url": "https://clustrmaps.com/bl/opt-out",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name"
+    ],
+    "automated": false,
+    "source": "https://clustrmaps.com/"
+   }
+  },
+  {
+   "id": "cyberbackgroundchecks",
+   "name": "CyberBackgroundChecks",
+   "kind": "broker",
+   "tried": [
+    "https://www.cyberbackgroundchecks.com/removal"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "cyberbackgroundchecks",
+    "name": "CyberBackgroundChecks",
+    "kind": "broker",
+    "url": "https://www.cyberbackgroundchecks.com/",
+    "search_url_template": "https://www.cyberbackgroundchecks.com/people/{first_dash}-{last_dash}/{state}/{city_dash}",
+    "optout_url": "https://www.cyberbackgroundchecks.com/removal",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name",
+     "city",
+     "state"
+    ],
+    "automated": false,
+    "source": "https://www.cyberbackgroundchecks.com/"
+   }
+  },
+  {
+   "id": "familytreenow",
+   "name": "FamilyTreeNow",
+   "kind": "broker",
+   "tried": [
+    "https://www.familytreenow.com/optout"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "familytreenow",
+    "name": "FamilyTreeNow",
+    "kind": "broker",
+    "url": "https://www.familytreenow.com/",
+    "search_url_template": "https://www.familytreenow.com/search/genealogy/results?first={first}&last={last}&citystatezip={city}%2C%20{state}",
+    "optout_url": "https://www.familytreenow.com/optout",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name",
+     "city",
+     "state"
+    ],
+    "automated": false,
+    "source": "https://www.familytreenow.com/"
+   }
+  },
+  {
+   "id": "addresses",
+   "name": "Addresses.com",
+   "kind": "broker",
+   "tried": [
+    "https://www.addresses.com/optout.php"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "addresses",
+    "name": "Addresses.com",
+    "kind": "broker",
+    "url": "https://www.addresses.com/",
+    "search_url_template": "https://www.addresses.com/people/{first}+{last}/{city}+{state}",
+    "optout_url": "https://www.addresses.com/optout.php",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name",
+     "city",
+     "state"
+    ],
+    "automated": false,
+    "source": "https://www.addresses.com/"
+   }
+  },
+  {
+   "id": "delete_reddit",
+   "name": "Reddit — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://support.reddithelp.com/hc/en-us/articles/115015694572"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_reddit",
+    "name": "Reddit — delete your account",
+    "kind": "profile",
+    "url": "https://support.reddithelp.com/hc/en-us/articles/115015694572",
+    "steps": [
+     "If this Reddit account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://support.reddithelp.com/hc/en-us/articles/115015694572",
+    "aliases": [
+     "Reddit"
+    ]
+   }
+  },
+  {
+   "id": "delete_tiktok",
+   "name": "TikTok — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://support.tiktok.com/en/account-and-privacy/deleting-an-account/deleting-an-account"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_tiktok",
+    "name": "TikTok — delete your account",
+    "kind": "profile",
+    "url": "https://support.tiktok.com/en/account-and-privacy/deleting-an-account/deleting-an-account",
+    "steps": [
+     "If this TikTok account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://support.tiktok.com/en/account-and-privacy/deleting-an-account/deleting-an-account",
+    "aliases": [
+     "TikTok"
+    ]
+   }
+  },
+  {
+   "id": "delete_tumblr",
+   "name": "Tumblr — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.tumblr.com/hc/en-us/articles/226270148-Deleting-your-account"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_tumblr",
+    "name": "Tumblr — delete your account",
+    "kind": "profile",
+    "url": "https://help.tumblr.com/hc/en-us/articles/226270148-Deleting-your-account",
+    "steps": [
+     "If this Tumblr account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.tumblr.com/hc/en-us/articles/226270148-Deleting-your-account",
+    "aliases": [
+     "tumblr"
+    ]
+   }
+  },
+  {
+   "id": "delete_twitch",
+   "name": "Twitch — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.twitch.tv/s/article/how-to-delete-your-account"
+   ],
+   "reason": "HTTP 404",
+   "status": 404,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_twitch",
+    "name": "Twitch — delete your account",
+    "kind": "profile",
+    "url": "https://help.twitch.tv/s/article/how-to-delete-your-account",
+    "steps": [
+     "If this Twitch account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.twitch.tv/s/article/how-to-delete-your-account",
+    "aliases": [
+     "Twitch"
+    ]
+   }
+  },
+  {
+   "id": "delete_snapchat",
+   "name": "Snapchat — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.snapchat.com/hc/en-us/articles/7012304746644"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_snapchat",
+    "name": "Snapchat — delete your account",
+    "kind": "profile",
+    "url": "https://help.snapchat.com/hc/en-us/articles/7012304746644",
+    "steps": [
+     "If this Snapchat account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.snapchat.com/hc/en-us/articles/7012304746644",
+    "aliases": [
+     "Snapchat"
+    ]
+   }
+  },
+  {
+   "id": "delete_soundcloud",
+   "name": "SoundCloud — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.soundcloud.com/hc/en-us/articles/115003449627"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_soundcloud",
+    "name": "SoundCloud — delete your account",
+    "kind": "profile",
+    "url": "https://help.soundcloud.com/hc/en-us/articles/115003449627",
+    "steps": [
+     "If this SoundCloud account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.soundcloud.com/hc/en-us/articles/115003449627",
+    "aliases": [
+     "SoundCloud"
+    ]
+   }
+  },
+  {
+   "id": "delete_flickr",
+   "name": "Flickr — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.flickr.com/delete-your-flickr-account-SkGWS5KL"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_flickr",
+    "name": "Flickr — delete your account",
+    "kind": "profile",
+    "url": "https://help.flickr.com/delete-your-flickr-account-SkGWS5KL",
+    "steps": [
+     "If this Flickr account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.flickr.com/delete-your-flickr-account-SkGWS5KL",
+    "aliases": [
+     "Flickr"
+    ]
+   }
+  },
+  {
+   "id": "delete_vimeo",
+   "name": "Vimeo — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.vimeo.com/hc/en-us/articles/12426079530769"
+   ],
+   "reason": "HTTP 404",
+   "status": 404,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_vimeo",
+    "name": "Vimeo — delete your account",
+    "kind": "profile",
+    "url": "https://help.vimeo.com/hc/en-us/articles/12426079530769",
+    "steps": [
+     "If this Vimeo account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.vimeo.com/hc/en-us/articles/12426079530769",
+    "aliases": [
+     "Vimeo"
+    ]
+   }
+  },
+  {
+   "id": "delete_medium",
+   "name": "Medium — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.medium.com/hc/en-us/articles/214895807"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_medium",
+    "name": "Medium — delete your account",
+    "kind": "profile",
+    "url": "https://help.medium.com/hc/en-us/articles/214895807",
+    "steps": [
+     "If this Medium account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.medium.com/hc/en-us/articles/214895807",
+    "aliases": [
+     "Medium"
+    ]
+   }
+  },
+  {
+   "id": "delete_quora",
+   "name": "Quora — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.quora.com/hc/en-us/articles/360000703786"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_quora",
+    "name": "Quora — delete your account",
+    "kind": "profile",
+    "url": "https://help.quora.com/hc/en-us/articles/360000703786",
+    "steps": [
+     "If this Quora account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.quora.com/hc/en-us/articles/360000703786",
+    "aliases": [
+     "Quora"
+    ]
+   }
+  },
+  {
+   "id": "delete_etsy",
+   "name": "Etsy — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.etsy.com/hc/en-us/articles/115015601587"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_etsy",
+    "name": "Etsy — delete your account",
+    "kind": "profile",
+    "url": "https://help.etsy.com/hc/en-us/articles/115015601587",
+    "steps": [
+     "If this Etsy account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.etsy.com/hc/en-us/articles/115015601587",
+    "aliases": [
+     "Etsy"
+    ]
+   }
+  },
+  {
+   "id": "delete_ebay",
+   "name": "eBay — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://www.ebay.com/help/account/changing-account-settings/closing-account?id=4213"
+   ],
+   "reason": "a bot check answered instead of the page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_ebay",
+    "name": "eBay — delete your account",
+    "kind": "profile",
+    "url": "https://www.ebay.com/help/account/changing-account-settings/closing-account?id=4213",
+    "steps": [
+     "If this eBay account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://www.ebay.com/help/account/changing-account-settings/closing-account?id=4213",
+    "aliases": [
+     "eBay"
+    ]
+   }
+  },
+  {
+   "id": "delete_roblox",
+   "name": "Roblox — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://en.help.roblox.com/hc/en-us/articles/203314310"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_roblox",
+    "name": "Roblox — delete your account",
+    "kind": "profile",
+    "url": "https://en.help.roblox.com/hc/en-us/articles/203314310",
+    "steps": [
+     "If this Roblox account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://en.help.roblox.com/hc/en-us/articles/203314310",
+    "aliases": [
+     "Roblox"
+    ]
+   }
+  },
+  {
+   "id": "delete_patreon",
+   "name": "Patreon — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://support.patreon.com/hc/en-us/articles/203912739"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_patreon",
+    "name": "Patreon — delete your account",
+    "kind": "profile",
+    "url": "https://support.patreon.com/hc/en-us/articles/203912739",
+    "steps": [
+     "If this Patreon account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://support.patreon.com/hc/en-us/articles/203912739",
+    "aliases": [
+     "Patreon"
+    ]
+   }
+  },
+  {
+   "id": "delete_duolingo",
+   "name": "Duolingo — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://support.duolingo.com/hc/en-us/articles/204070970"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_duolingo",
+    "name": "Duolingo — delete your account",
+    "kind": "profile",
+    "url": "https://support.duolingo.com/hc/en-us/articles/204070970",
+    "steps": [
+     "If this Duolingo account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://support.duolingo.com/hc/en-us/articles/204070970",
+    "aliases": [
+     "Duolingo"
+    ]
+   }
+  },
+  {
+   "id": "delete_venmo",
+   "name": "Venmo — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.venmo.com/hc/en-us/articles/210413717"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_venmo",
+    "name": "Venmo — delete your account",
+    "kind": "profile",
+    "url": "https://help.venmo.com/hc/en-us/articles/210413717",
+    "steps": [
+     "If this Venmo account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.venmo.com/hc/en-us/articles/210413717",
+    "aliases": [
+     "Venmo"
+    ]
+   }
+  },
+  {
+   "id": "delete_strava",
+   "name": "Strava — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://support.strava.com/hc/en-us/articles/216919047"
+   ],
+   "reason": "redirected to an unrelated page",
+   "status": 200,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_strava",
+    "name": "Strava — delete your account",
+    "kind": "profile",
+    "url": "https://support.strava.com/hc/en-us/articles/216919047",
+    "steps": [
+     "If this Strava account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://support.strava.com/hc/en-us/articles/216919047",
+    "aliases": [
+     "Strava"
+    ]
+   }
+  },
+  {
+   "id": "delete_imgur",
+   "name": "Imgur — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://help.imgur.com/hc/en-us/articles/210076633"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_imgur",
+    "name": "Imgur — delete your account",
+    "kind": "profile",
+    "url": "https://help.imgur.com/hc/en-us/articles/210076633",
+    "steps": [
+     "If this Imgur account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://help.imgur.com/hc/en-us/articles/210076633",
+    "aliases": [
+     "Imgur"
+    ]
+   }
+  },
+  {
+   "id": "delete_deviantart",
+   "name": "DeviantArt — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://www.deviantartsupport.com/en/article/how-do-i-deactivate-my-account"
+   ],
+   "reason": "HTTP 404",
+   "status": 404,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_deviantart",
+    "name": "DeviantArt — delete your account",
+    "kind": "profile",
+    "url": "https://www.deviantartsupport.com/en/article/how-do-i-deactivate-my-account",
+    "steps": [
+     "If this DeviantArt account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://www.deviantartsupport.com/en/article/how-do-i-deactivate-my-account",
+    "aliases": [
+     "DeviantArt"
+    ]
+   }
+  },
+  {
+   "id": "delete_letterboxd",
+   "name": "Letterboxd — delete your account",
+   "kind": "profile",
+   "tried": [
+    "https://letterboxd.com/settings/"
+   ],
+   "reason": "HTTP 403",
+   "status": 403,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "delete_letterboxd",
+    "name": "Letterboxd — delete your account",
+    "kind": "profile",
+    "url": "https://letterboxd.com/settings/",
+    "steps": [
+     "If this Letterboxd account is yours and you no longer use it, delete it.",
+     "Download anything you want to keep first.",
+     "If it is not yours, nothing to do — someone else uses the same name."
+    ],
+    "needs": [
+     "username"
+    ],
+    "automated": false,
+    "source": "https://letterboxd.com/settings/",
+    "aliases": [
+     "Letterboxd"
+    ]
+   }
+  },
+  {
+   "id": "radaris",
+   "name": "Radaris",
+   "kind": "broker",
+   "tried": [
+    "https://radaris.com/control/privacy"
+   ],
+   "reason": "radaris.com now shows a notice that the domain was transferred away from the site (checked 2026-10-21)",
+   "status": null,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "radaris",
+    "name": "Radaris",
+    "kind": "broker",
+    "url": "https://radaris.com/",
+    "search_url_template": "https://radaris.com/p/{first}/{last}/",
+    "optout_url": "https://radaris.com/control/privacy",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name"
+    ],
+    "automated": false,
+    "source": "ariacodez.ai guide; https://radaris.com/",
+    "final_url": "https://radaris.com/control/privacy",
+    "http_status": 200,
+    "checked": "2026-10-21",
+    "form_fields": [
+     "name",
+     "city",
+     "state",
+     "email"
+    ],
+    "requires": [],
+    "typical_days": 7,
+    "form_info_how": "the site's published opt-out steps",
+    "privacy_email": ""
+   }
+  },
+  {
+   "id": "peekyou",
+   "name": "PeekYou",
+   "kind": "broker",
+   "tried": [
+    "https://www.peekyou.com/about/contact/optout/"
+   ],
+   "reason": "www.peekyou.com now shows a notice that the domain was transferred away from the site (checked 2026-10-21)",
+   "status": null,
+   "checked": "2026-10-21",
+   "entry": {
+    "id": "peekyou",
+    "name": "PeekYou",
+    "kind": "broker",
+    "url": "https://www.peekyou.com/",
+    "search_url_template": "https://www.peekyou.com/{first}_{last}",
+    "optout_url": "https://www.peekyou.com/about/contact/optout/",
+    "steps": [
+     "Open the search link and look for your name.",
+     "Find your own listing (check the age, the town and the relatives to be sure it is you).",
+     "Open the site's opt-out page.",
+     "Have your email ready: most sites send a confirmation link you must click.",
+     "Paste the web address of your listing into the opt-out form and send it.",
+     "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back."
+    ],
+    "needs": [
+     "name"
+    ],
+    "automated": false,
+    "source": "https://www.peekyou.com/",
+    "final_url": "https://www.peekyou.com/about/contact/optout/",
+    "http_status": 200,
+    "checked": "2026-10-21",
+    "form_fields": [
+     "name",
+     "city",
+     "state",
+     "email"
+    ],
+    "requires": [],
+    "typical_days": 7,
+    "form_info_how": "the site's published opt-out steps",
+    "privacy_email": ""
+   }
+  }
+ ]
+}

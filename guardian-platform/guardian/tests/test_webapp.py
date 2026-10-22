@@ -84,6 +84,9 @@ AREA_ROUTES = [
     ("POST", "/api/f/exposure/scan"), ("GET", "/api/f/exposure/scan/{id}"), ("POST", "/api/f/exposure/findings/{id}"),
     ("GET", "/api/f/exposure/brokers"), ("POST", "/api/f/exposure/brokers/{id}"), ("POST", "/api/f/exposure/consent"),
     ("GET", "/api/f/exposure/catalog"),
+    # Part 7B: "Opt me out" (removal requests for the member's own data). Fixed paths before the {broker} ones.
+    ("GET", "/api/f/exposure/optout/profile"), ("POST", "/api/f/exposure/optout/profile"), ("POST", "/api/f/exposure/optout/plan"),
+    ("GET", "/api/f/exposure/optout/followup/{broker}"), ("POST", "/api/f/exposure/optout/{broker}/status"),
 ]
 
 
@@ -244,6 +247,11 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/exposure/brokers/": ("POST", "/api/f/exposure/brokers/spokeo"),    # {status: found|requested|gone|not_listed}
     "/api/f/exposure/consent": ("POST", "/api/f/exposure/consent"),            # {circle_ok}
     "/api/f/exposure/catalog": ("GET", "/api/f/exposure/catalog"),             # lock-down guides (account, google, phone, credit, gov, search)
+    # Part 7B: Protect -> My exposure -> Opt me out (letters the member sends from their own mail app; counts only on family.html)
+    "/api/f/exposure/optout/profile": ("GET", "/api/f/exposure/optout/profile"),          # masked; POST {full_name?, state, city?, email_for_replies?}
+    "/api/f/exposure/optout/plan": ("POST", "/api/f/exposure/optout/plan"),              # {brokers: [...], nationwide: [...]}
+    "/api/f/exposure/optout/": ("POST", "/api/f/exposure/optout/spokeo/status"),         # {status: sent|awaiting_confirmation|confirmed|gone|refused|no_reply}
+    "/api/f/exposure/optout/followup/": ("GET", "/api/f/exposure/optout/followup/spokeo"),   # the follow-up letter once overdue
 }
 
 
@@ -396,3 +404,60 @@ def test_exposure_fields_the_page_reads(client):
     if fam is not None:                                                         # counts only, never an identifier
         text = str(fam)
         assert "Mary" not in text and "marysews" not in text and "Madison" not in text
+
+
+def test_optout_surfaces_in_the_page():
+    """Part 7B: Protect -> My exposure -> Opt me out. Letters are mailto: links the member sends from their own mail app
+    (with copy buttons), forms open in a new tab with a copy-one-item checklist, copies are wiped, DROP is for CA only."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    for el_id in ("optout-card", "optout-progress", "optout-start", "optout-edit", "optout-setup", "optout-name", "optout-state", "optout-city",
+                  "optout-email", "optout-save", "optout-setup-out", "optout-flow", "optout-queue"):
+        assert f'id="{el_id}"' in html, el_id
+    for words in ("Opt me out", "Removed from ", "Send these requests", "Fill these forms", "Confirm these", "Waiting on a reply",
+                  "Nationwide opt-outs", "Send them one by one", "Sent, next", "Skip for now", "I sent the form", "Follow-up letter",
+                  "Copy the letter", "left for their reply", "Reply overdue by "):
+        assert words in html, words
+    js = html[html.index("// Part 7B: \"Opt me out\""):html.index("// Is my password leaked? Pwned Passwords")]
+    assert '"mailto:" + a' in js and "encodeURIComponent(subject)" in js and r'replace(/\n/g, "\r\n")' in js   # RFC 6068 encoding
+    assert 'navigator.clipboard.writeText("")' in js and "setTimeout(optWipe, 60000)" in js        # copies are wiped after a minute
+    assert 'st === "CA"' in js                                                                     # California DROP only for California
+    assert ".submit(" not in js and "fetch(" not in js and "/api/f/mail" not in js                 # never submits a form, never sends mail itself
+    assert "console." not in js
+    assert "onclick=" not in html.split("<script>")[0]                                             # CSP: no inline handlers in the markup
+
+
+def test_family_page_optout_counts_only():
+    """family.html shows Opt me out as counts only (requests sent, confirmed, overdue): never a site, a name or a letter."""
+    page = (Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html").read_text(encoding="utf-8")
+    js = page[page.index("const EXPOSURE_LABELS"):page.index("let lastFamily")]
+    for key in ("optout_sent", "optout_confirmed", "optout_overdue", "optoutCounts"):
+        assert key in js, key
+    assert "countsOnly(o)" in js.split("const optoutCounts = d =>")[1].split("return out;")[0]        # numbers only, through the same filter
+
+
+def test_optout_fields_the_page_reads(client):
+    """Part 7B: the keys the Opt me out script reads, from the real routes (skipped until exposure.py serves them)."""
+    h = phone(client)
+    r = client.post("/api/f/exposure/optout/profile", headers=h,
+                    json={"full_name": "Mary Johnson", "state": "AL", "city": "Madison", "email_for_replies": "mary@example.com"})
+    if r.status_code == 200 and r.json() == {}:
+        pytest.skip("the Opt me out routes are not served yet (stubbed in this test)")
+    assert r.status_code == 200, r.text
+    p = client.get("/api/f/exposure/optout/profile", headers=h)
+    assert p.status_code == 200 and "Mary Johnson" not in p.text and "mary@example.com" not in p.text      # masked
+    plan = client.post("/api/f/exposure/optout/plan", headers=h, json={}).json()
+    assert isinstance(plan.get("brokers"), list) and plan["brokers"] and isinstance(plan.get("nationwide"), list)
+    b = plan["brokers"][0]
+    assert {"id", "name", "method", "requires", "status"} <= b.keys() and b["method"] in ("email", "form", "both")
+    mail = next((x for x in plan["brokers"] if x["method"] in ("email", "both")), None)
+    if mail is not None:
+        assert {"to", "subject", "body"} <= mail.keys() and (mail.get("mailto") or mail.get("drafts"))
+    form = next((x for x in plan["brokers"] if x["method"] == "form"), None)
+    if form is not None:
+        assert form.get("form_url", "").startswith("https://") and isinstance(form.get("checklist"), list)
+    assert not any("drop" in str(n.get("id", "")).lower() for n in plan["nationwide"])            # DROP is for Californians only
+    s = client.post(f"/api/f/exposure/optout/{b['id']}/status", headers=h, json={"status": "sent"})
+    assert s.status_code == 200, s.text
+    fam = client.get("/api/f/family").json().get("exposure")
+    if fam is not None:                                                                            # counts only, never a name or a letter
+        assert "Mary" not in str(fam) and "mary@example.com" not in str(fam)

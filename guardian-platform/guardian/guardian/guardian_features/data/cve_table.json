@@ -1,0 +1,61 @@
+{
+  "_comment": "Small bundled advisory table for home camera/NVR/router gear. vendor + model prefix -> a public advisory id and plain-English fix. Every row cites the public source it was taken from. Matched case-insensitively: a device whose vendor (from the OUI table) matches 'vendor' and whose user-entered firmware string starts with 'firmware_lt' (string-compared) is flagged. Keep this short and sourced; it is a nudge to update, not a scanner.",
+  "entries": [
+    {
+      "vendor": "Hikvision",
+      "model_prefix": "",
+      "advisory": "CVE-2021-36260",
+      "firmware_lt": "V5.5.800",
+      "fix": "A camera command-injection flaw was fixed in firmware V5.5.800 and later. Update the camera's firmware from the Hikvision support site.",
+      "source": "Hikvision Security Advisory HSRC-202109-01 (2021-09-18), NVD CVE-2021-36260"
+    },
+    {
+      "vendor": "Dahua",
+      "model_prefix": "",
+      "advisory": "CVE-2021-33044",
+      "firmware_lt": "2021-09",
+      "fix": "An authentication-bypass flaw was fixed in Dahua firmware baselines from September 2021. Update the camera/NVR firmware from the Dahua support site.",
+      "source": "Dahua Security Advisory DHCC-SA-202109-001 (2021-09-06), NVD CVE-2021-33044"
+    },
+    {
+      "vendor": "Reolink",
+      "model_prefix": "",
+      "advisory": "VENDOR-UPDATE",
+      "firmware_lt": "",
+      "fix": "Keep Reolink camera firmware current from the Reolink app or support site; several info-disclosure issues were addressed in 2022-2023 updates.",
+      "source": "Reolink firmware changelog / support site (reolink.com/download-center)"
+    },
+    {
+      "vendor": "D-Link",
+      "model_prefix": "DIR-",
+      "advisory": "CVE-2023-24762",
+      "firmware_lt": "",
+      "fix": "Several D-Link home routers reached end of support with known remote-code-execution flaws. If yours is on the end-of-life list, replace it.",
+      "source": "D-Link Security Announcement SAP10326 (2023), NVD CVE-2023-24762"
+    },
+    {
+      "vendor": "Netgear",
+      "model_prefix": "",
+      "advisory": "PSV-2020-0211",
+      "firmware_lt": "",
+      "fix": "Install Netgear router firmware updates; a 2020 advisory fixed an admin-page authentication bypass on many home models.",
+      "source": "Netgear Security Advisory PSV-2020-0211 (netgear.com/about/security)"
+    },
+    {
+      "vendor": "TP-Link",
+      "model_prefix": "",
+      "advisory": "CVE-2023-1389",
+      "firmware_lt": "",
+      "fix": "A command-injection flaw in the Archer router line was fixed in 2023 firmware. Update the router firmware from the TP-Link support site.",
+      "source": "TP-Link security advisory (2023-03), NVD CVE-2023-1389, ZDI-23-451"
+    },
+    {
+      "vendor": "Wyze",
+      "model_prefix": "",
+      "advisory": "VENDOR-UPDATE",
+      "firmware_lt": "",
+      "fix": "A 2019-era Wyze Cam v1 flaw (CVE-2019-9564) was never patched on v1; update v2/v3 firmware and retire Wyze Cam v1 cameras.",
+      "source": "Bitdefender report (2022-03-29), NVD CVE-2019-9564"
+    }
+  ]
+}

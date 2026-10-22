@@ -15,6 +15,10 @@ No subject, no body, no sender address, no message id (a short hash is kept for 
 message is not counted twice). The refresh token is encrypted at rest with a key file that lives
 only on the home PC (Fernet; `<DATA_DIR>/mail_token.key`, mode 0600).
 
+Watchers (add_watcher): another module may ask for one more narrow, read-only look per check. "My exposure" (Part 7B)
+does this only while a member has removal requests waiting: it asks for mail from those data brokers' own domains,
+gets the headers + one-line preview in memory, and keeps only "broker id + time" when one asks to confirm an opt-out.
+
 Configuration: env GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET and/or MS_CLIENT_ID / MS_CLIENT_SECRET.
 Unconfigured: GET /api/f/mail/status says {configured: false, how: "..."} and every other mail route
 answers 503 with the same explanation. The OAuth redirect URI must be registered with the provider:
@@ -174,6 +178,7 @@ class Mailbox:
         self.notify = deps.get("notify")
         self._task: asyncio.Task | None = None
         self._fernet = None
+        self.watchers: list = []                  # other modules' narrow looks at the same mailbox (add_watcher)
         self.providers = {name: p for name, p in PROVIDERS.items() if self.env.get(p["env_id"]) and self.env.get(p["env_secret"])}
         self.redirect_uri = redirect_uri or self._redirect_uri()
 
@@ -403,6 +408,40 @@ class Mailbox:
         self.store.x("UPDATE mail_accounts SET enc_access=?, access_expires=? WHERE device=?", (f.encrypt(access.encode()), expires, acc["device"]))
         return access
 
+    # ---------------- watchers ----------------
+    def add_watcher(self, w) -> None:
+        """Another module's narrow, read-only look at the same mailbox (e.g. "My exposure" catching opt-out confirmation
+        emails). `w` has: name; wants(device) -> bool; gmail_query(device) -> str; graph_search(device) -> str;
+        async handle(device, provider, msgs, now). Messages ({id, from, subject, snippet, ts}) are handed over in memory
+        and never stored here; only a short seen-hash is kept (two days) so one message is handed over once."""
+        if w not in self.watchers:
+            self.watchers.append(w)
+
+    async def _watch(self, c: httpx.AsyncClient, headers: dict, acc: dict, now: int) -> None:
+        device = acc["device"]
+        for w in self.watchers:
+            try:
+                if not await call(w.wants, device):
+                    continue
+                seen = lambda mid, name=w.name: _msg_hash(device, f"{name}:{mid}")   # noqa: E731
+                if acc["provider"] == "gmail":
+                    msgs = await self._gmail(c, headers, now, device, query=w.gmail_query(device), seen=seen)
+                else:
+                    msgs = await self._graph(c, headers, now, search=w.graph_search(device), lookback=86400)
+                fresh = []
+                for m in msgs:
+                    mh = seen(str(m.get("id", "")))
+                    if self.store.q("SELECT 1 FROM mail_seen WHERE device=? AND msg_hash=?", (device, mh)):
+                        continue
+                    self.store.x("INSERT INTO mail_seen(device,msg_hash,ts) VALUES(?,?,?)", (device, mh, now))
+                    fresh.append(m)
+                if fresh:
+                    await call(w.handle, device, acc["provider"], fresh, now)
+            except httpx.HTTPError:
+                log.warning("mailbox watcher %s fetch failed", getattr(w, "name", "?"))
+            except Exception:  # noqa: BLE001 - one watcher must never stop the account check
+                log.exception("mailbox watcher failed")
+
     async def _check_account(self, acc: dict, now: int) -> list[dict]:
         async with self._client() as c:
             token = await self._access_token(c, acc, now)
@@ -410,6 +449,8 @@ class Mailbox:
                 return []
             headers = {"authorization": f"Bearer {token}"}
             msgs = await (self._gmail(c, headers, now, acc["device"]) if acc["provider"] == "gmail" else self._graph(c, headers, now))
+            if self.watchers:
+                await self._watch(c, headers, acc, now)
         self.store.x("UPDATE mail_accounts SET last_check=? WHERE device=?", (now, acc["device"]))
         alerts: list[dict] = []
         for m in msgs:
@@ -421,13 +462,14 @@ class Mailbox:
             alerts.append(cl)
         return alerts
 
-    async def _gmail(self, c, headers, now, device: str) -> list[dict]:
-        r = await c.get(PROVIDERS["gmail"]["list"], params={"q": GMAIL_QUERY, "maxResults": 50}, headers=headers)
+    async def _gmail(self, c, headers, now, device: str, query: str = GMAIL_QUERY, seen=None) -> list[dict]:
+        seen = seen or (lambda mid: _msg_hash(device, mid))
+        r = await c.get(PROVIDERS["gmail"]["list"], params={"q": query, "maxResults": 50}, headers=headers)
         r.raise_for_status()
         out = []
         for ref in (r.json().get("messages") or [])[:50]:
             mid = ref.get("id")
-            if not mid or self.store.q("SELECT 1 FROM mail_seen WHERE device=? AND msg_hash=?", (device, _msg_hash(device, mid))):
+            if not mid or self.store.q("SELECT 1 FROM mail_seen WHERE device=? AND msg_hash=?", (device, seen(mid))):
                 continue                                   # already counted: do not even fetch its headers again
             d = await c.get(f"{PROVIDERS['gmail']['list']}/{mid}",
                             params=[("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "Subject")], headers=headers)
@@ -439,10 +481,10 @@ class Mailbox:
             out.append({"id": mid, "from": hs.get("from", ""), "subject": hs.get("subject", ""), "snippet": j.get("snippet", ""), "ts": ts})
         return out
 
-    async def _graph(self, c, headers, now) -> list[dict]:
-        since = dt.datetime.fromtimestamp(now - LOOKBACK_S, dt.timezone.utc)
+    async def _graph(self, c, headers, now, search: str = GRAPH_SEARCH, lookback: int = LOOKBACK_S) -> list[dict]:
+        since = dt.datetime.fromtimestamp(now - lookback, dt.timezone.utc)
         r = await c.get(PROVIDERS["outlook"]["list"], headers={**headers, "ConsistencyLevel": "eventual"},
-                        params={"$search": f'"{GRAPH_SEARCH}"', "$top": 50, "$select": "id,from,subject,bodyPreview,receivedDateTime"})
+                        params={"$search": f'"{search}"', "$top": 50, "$select": "id,from,subject,bodyPreview,receivedDateTime"})
         r.raise_for_status()
         out = []
         for m in (r.json().get("value") or [])[:50]:

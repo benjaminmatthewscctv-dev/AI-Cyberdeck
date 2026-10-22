@@ -175,6 +175,11 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
+        <!-- Part 7B "Opt me out": the removal letters open in the member's own mail app (mailto:) -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="mailto"/>
+        </intent>
         <!-- Part 3 #1: bank, payment and retailer apps whose own alerts MoneyWatch.kt turns into money events -->
         <package android:name="com.chase.sig.android"/>
         <package android:name="com.infonow.bofa"/>

@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 # the packaged evaluation corpora are source, not runtime data
 !guardian/guardian_addons/data/
+# the feature pack's bundled lists (catalogs, blocklists, law tables, OUI/CVE tables) are source too
+!guardian/guardian_features/data/

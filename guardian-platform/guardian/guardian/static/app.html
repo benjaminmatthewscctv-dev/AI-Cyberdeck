@@ -550,6 +550,27 @@
     <div id="exp-brokers-progress"></div>
     <ul class="list" id="exp-brokers"></ul>
   </div>
+  <div class="card" id="optout-card">
+    <h2>Opt me out</h2>
+    <p class="muted small">Security Center writes one removal letter for each data broker, using your state's privacy law where there is one. You send each letter from your own email, so replies come straight to you. Some sites only take a web form: Security Center opens it and hands you each detail to paste. It never sends mail for you, never fills in or submits a form, and never needs your mail password.</p>
+    <div id="optout-progress"></div>
+    <div class="row tight"><button id="optout-start">Opt me out</button><button class="ghost hidden" id="optout-edit">Change my details</button></div>
+    <div id="optout-setup" class="hidden">
+      <label for="optout-name">Your full name</label>
+      <input id="optout-name" autocomplete="name" autocapitalize="words">
+      <label for="optout-state">Your state</label>
+      <select id="optout-state"><option value="">Choose your state</option></select>
+      <label for="optout-city">Your city (if you like)</label>
+      <input id="optout-city" autocomplete="address-level2">
+      <label for="optout-email">Email for their replies</label>
+      <input id="optout-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+      <p class="muted small" id="optout-setup-note">These details go into the letters only. Kept encrypted at home; never sent to any site by Security Center.</p>
+      <div class="row tight"><button id="optout-save">Write my letters</button></div>
+      <div id="optout-setup-out" aria-live="polite"></div>
+    </div>
+    <div id="optout-flow" aria-live="polite"></div>
+    <div id="optout-queue"></div>
+  </div>
   <div class="card" id="exp-pw-card">
     <h2>Is my password leaked?</h2>
     <p class="muted small">Your password never leaves this browser and never goes to Security Center. The browser turns it into a scrambled fingerprint and sends only its first 5 characters to Have I Been Pwned, which sends back hundreds of possible matches for the browser to compare.</p>
@@ -1467,6 +1488,7 @@
     loadPayStatus(); loadSeason(); loadAccount(); loadPayees(); loadChecks(); loadComputers(); loadDevices();
     loadMoney(); loadMail(); loadWatch(); loadDrills(); loadCaregiverLog(); loadNetAudit(); loadDownloads();   // Part 3
     loadExposure();                                                    // Part 7: My exposure
+    loadOptout();                                                      // Part 7B: Opt me out
   }
 
   // Area 4: a remote-control session on a family computer arms a 24 h payment pause for the household.
@@ -2181,6 +2203,323 @@
       Object.assign(b, { status, recheck_due: false, due: false, recheck_ts: null, next_check: null, due_ts: null, status_ts: Date.now() / 1000 });
       renderBrokers();
     } catch (e) { toast(e.message); }
+  }
+
+  // Part 7B: "Opt me out" (CONTRACT-PART7B.md) — removal requests for the member's OWN data. Letters open in the member's
+  // own mail app (mailto: links) with copy buttons beside them; guided forms open in a new tab with a checklist that copies
+  // one item at a time; anything copied is wiped from the clipboard after a minute. Nothing is sent or submitted for them.
+  const OPTOUT_REQUIRES = { captcha: "A \"prove you are a person\" puzzle (CAPTCHA)", email_confirm: "A confirmation email: open it and click its link",
+    id_upload: "A photo of your ID", phone_confirm: "A call or text to your phone to confirm" };
+  const OPTOUT_WORDS = { todo: "Not sent yet", sent: "Sent, waiting for a reply", awaiting_confirmation: "Waiting for you to confirm", confirmed: "They confirmed the removal",
+    gone: "Your listing is gone", refused: "They said no", no_reply: "No reply yet" };
+  const US_STATES = [["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
+    ["DC","District of Columbia"],["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],
+    ["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],
+    ["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
+    ["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
+    ["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
+    ["WI","Wisconsin"],["WY","Wyoming"]];
+  function stateCode(v) {
+    const s = str(v), tail = (s.includes(",") ? s.split(",").pop() : s).trim().toLowerCase();
+    const hit = US_STATES.find(([c, n]) => c.toLowerCase() === tail || n.toLowerCase() === tail);
+    return hit ? hit[0] : "";
+  }
+  const stateName = c => (US_STATES.find(s => s[0] === c) || [c, c])[1];
+  for (const [c, n] of US_STATES) $("optout-state").append(el("option", { value: c }, n));
+  function optStatus(v) {
+    const s = str(v).toLowerCase().replace(/[\s-]+/g, "_");
+    if (["", "todo", "to_do", "pending", "new", "ready", "not_sent", "queued", "draft", "open", "not_started"].includes(s)) return "todo";
+    if (s === "requested" || s === "submitted") return "sent";
+    if (["awaiting", "confirm", "needs_confirmation", "to_confirm"].includes(s)) return "awaiting_confirmation";
+    if (["removed", "done", "deleted"].includes(s)) return "gone";
+    return s === "overdue" ? "no_reply" : s;
+  }
+  const mailUrl = u => { const s = str(u); return /^mailto:[^\s"<>]+$/i.test(s) ? s : ""; };
+  function buildMailto(to, subject, body) {
+    const a = str(to);
+    if (!/^[^@\s,;?&/]+@[^@\s,;?&/]+\.[A-Za-z]{2,}$/.test(a)) return "";
+    const b = str(body).replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
+    const q = [subject ? "subject=" + encodeURIComponent(subject) : "", b ? "body=" + encodeURIComponent(b) : ""].filter(Boolean).join("&");
+    return "mailto:" + a + (q ? "?" + q : "");
+  }
+  function mailPart(href, key) {
+    const m = new RegExp("[?&]" + key + "=([^&]*)").exec(href);
+    try { return m ? decodeURIComponent(m[1]).replace(/\r\n/g, "\n") : ""; } catch (e) { return ""; }
+  }
+  // drafts: [{mailto|to, subject, body}], or mailto: "..." | [...] (a long letter split into parts), or to + subject + body
+  function optDrafts(m) {
+    const to = str(m.to || m.privacy_email), subject = str(m.subject), body = str(m.body || m.letter), out = [];
+    const add = (href, t, s, b) => { if (href && !out.some(d => d.href === href)) out.push({ href, to: t || to, subject: s || mailPart(href, "subject") || subject, body: b || mailPart(href, "body") }); };
+    for (const d of maps(m.drafts)) add(mailUrl(d.mailto || d.url) || buildMailto(d.to || to, d.subject || subject, d.body), str(d.to), str(d.subject), str(d.body));
+    if (!out.length) {
+      const raw = m.mailto || m.mailtos, list = Array.isArray(raw) ? raw : [raw];
+      for (const x of list) add(mailUrl(x && typeof x === "object" ? x.mailto || x.url : x), to, "", list.length === 1 ? body : (x && typeof x === "object" ? str(x.body) : ""));
+    }
+    if (!out.length && to) add(buildMailto(to, subject, body), to, subject, body);
+    return out;
+  }
+  function optRequires(v) {
+    if (v && typeof v === "object" && !Array.isArray(v)) return Object.keys(v).filter(k => v[k] === true || v[k] === 1);
+    return (typeof v === "string" ? v.split(/[,\s]+/) : Array.isArray(v) ? v : []).map(x => str(x).toLowerCase()).filter(Boolean);
+  }
+  function optBroker(m) {
+    const drafts = optDrafts(m), form = webUrl(m.form_url || m.optout_url || m.form);
+    let method = str(m.method).toLowerCase();
+    if (!["email", "form", "both"].includes(method)) method = drafts.length && form ? "both" : form ? "form" : "email";
+    const c = m.confirmation && typeof m.confirmation === "object" ? m.confirmation : {};
+    return { id: str(m.id || m.broker || m.broker_id), name: str(m.name) || str(m.id), method, status: optStatus(m.status), to: str(m.to || m.privacy_email), drafts, form,
+      confirm: webUrl(m.confirm_url || m.confirm_link || c.url || c.link), requires: optRequires(m.requires), law: str(m.law || m.law_name || m.legal_basis),
+      checklist: (Array.isArray(m.checklist) ? m.checklist : []).map(x => x && typeof x === "object"
+        ? { label: str(x.label || x.step || x.text || x.title || x.instruction) || "Copy this", value: str(x.value || x.copy || x.clipboard), kind: str(x.kind || x.field || x.type).toLowerCase() }
+        : { label: str(x), value: "", kind: "" }).filter(x => x.label || x.value),
+      steps: expStepList(m.steps), due: m.due != null ? m.due : (m.due_ts != null ? m.due_ts : m.due_date),
+      overdueFlag: m.overdue === true || m.followup === true || m.followup_ready === true || m.follow_up === true };
+  }
+  function optDaysLeft(b) {
+    if (b.due == null || b.due === "") return null;
+    const t = tsOf(b.due);
+    if (!isFinite(t)) return null;
+    const d = new Date(t * 1000), n = new Date();
+    return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
+  }
+  const optWaiting = b => b.status === "sent" || b.status === "no_reply";
+  const optOverdue = b => optWaiting(b) && (b.overdueFlag || b.status === "no_reply" || (optDaysLeft(b) != null && optDaysLeft(b) < 0));
+  const optRemoved = b => b.status === "confirmed" || b.status === "gone";
+  const hasMail = b => b.drafts.length > 0 && b.method !== "form";
+  function nationwideShows(n, st) {
+    const states = [...(Array.isArray(n.states) ? n.states : Array.isArray(n.only_states) ? n.only_states : []), n.state, n.only_state, n.residents].map(stateCode).filter(Boolean);
+    if (states.length) return states.includes(st);
+    return /(^|[_\s-])drop($|[_\s-])|california|delete request and opt-out/i.test(str(n.id) + " " + str(n.name)) ? st === "CA" : true;   // DROP is for Californians only
+  }
+  // Clipboard: copy one thing, then wipe it a minute later (on the next return to this tab when the browser does not let
+  // a background tab write to the clipboard).
+  let optClipTimer = null, optClipPending = false;
+  async function optWipe() {
+    if (!optClipPending) return;
+    try { await navigator.clipboard.writeText(""); optClipPending = false; } catch (e) { window.addEventListener("focus", optWipe, { once: true }); }
+  }
+  async function optCopy(text, what) {
+    if (!text) return false;
+    try { await navigator.clipboard.writeText(text); } catch (e) { toast("Press and hold the text to copy it."); return false; }
+    optClipPending = true; clearTimeout(optClipTimer); optClipTimer = setTimeout(optWipe, 60000);
+    toast(what + " copied. It is wiped from the clipboard in a minute.");
+    return true;
+  }
+  const optCopyBtn = (text, label, what) => el("button", { class: "ghost", style: "padding:6px 10px;font-size:14px", onclick: () => optCopy(text, what) }, label);
+  // a link to the member's own mail app; no target, so it never opens an empty tab
+  const mailBtn = (href, label) => el("a", { class: "btn", href, rel: "noopener noreferrer" }, label);
+  function optPreview(it) {
+    const v = it.value;
+    if (!v) return "";
+    if (webUrl(v)) { try { return new URL(v).host.replace(/^www\./, "") + "/…"; } catch (e) { return "a link"; } }
+    if (it.kind.includes("email") || /^[^@\s]+@[^@\s]+$/.test(v)) return maskId("email", v);
+    if (it.kind.includes("phone")) return maskId("phone", v);
+    if (/city|state|zip/.test(it.kind)) return v;
+    return maskId("name", v);
+  }
+  const optTicks = () => { try { return new Set(JSON.parse(store.get("sc_optout_nationwide") || "[]")); } catch (e) { return new Set(); } };
+
+  let optProfile = null, optPlan = null, optFlow = null;
+  async function loadOptout() {
+    let p = {};
+    try { const r = await api("/api/f/exposure/optout/profile"); p = r && r.profile && typeof r.profile === "object" ? Object.assign({ set: r.set, exists: r.exists }, r.profile) : (r || {}); }
+    catch (e) { $("optout-progress").replaceChildren(el("p", { class: "muted small" }, e.message)); }
+    const st = stateCode(p.state), name = maskId("name", str(p.full_name || p.name)), email = maskId("email", str(p.email_for_replies || p.email));
+    const isSet = p.set === true || p.exists === true || p.configured === true || (p.set == null && p.exists == null && !!st && !!(name || email));
+    optProfile = { isSet, state: st, name, email, city: str(p.city) };
+    optPlan = null;
+    if (isSet) {
+      try {
+        const r = await api("/api/f/exposure/optout/plan", { method: "POST", body: {} });
+        const pst = stateCode(r && (r.state || (r.profile && r.profile.state))) || st;
+        const brokers = listOf(r, "brokers").filter(b => b && typeof b === "object").map(optBroker).filter(b => b.id);
+        for (const c of [...maps(r && r.confirmations), ...maps(r && r.confirm)]) {
+          const b = brokers.find(x => x.id === str(c.broker || c.broker_id || c.id));
+          if (b && !optRemoved(b) && b.status !== "refused") { b.status = "awaiting_confirmation"; b.confirm = webUrl(c.url || c.link) || b.confirm; }
+        }
+        optPlan = { state: pst, brokers, nationwide: maps(r && r.nationwide).filter(n => str(n.name) && nationwideShows(n, pst)) };
+      } catch (e) { $("optout-queue").replaceChildren(el("p", { class: "muted small" }, e.message)); }
+    }
+    renderOptout();
+  }
+  function openOptoutSetup() {
+    const p = optProfile || {}, ids = expView ? maps(expView.identifiers) : [];
+    const cs = str((ids.find(i => str(i.kind) === "city_state") || {}).label);
+    const knownName = p.name || maskId("name", str((ids.find(i => str(i.kind) === "name") || {}).label));
+    const knownEmail = p.email || maskId("email", str((ids.find(i => str(i.kind) === "email" && (i.verified === true || i.verified === 1)) || {}).label));
+    $("optout-name").value = ""; $("optout-email").value = "";
+    $("optout-name").placeholder = knownName ? "Leave blank to use " + knownName : "";
+    $("optout-email").placeholder = knownEmail ? "Leave blank to use " + knownEmail : "";
+    $("optout-name").dataset.known = knownName ? "1" : ""; $("optout-email").dataset.known = knownEmail ? "1" : "";
+    $("optout-state").value = p.state || stateCode(cs);
+    $("optout-city").value = p.city || (cs.includes(",") ? cs.split(",")[0].trim() : "");
+    $("optout-setup-out").replaceChildren();
+    $("optout-setup").classList.remove("hidden");
+    try { $("optout-name").focus(); } catch (e) {}
+  }
+  $("optout-start").addEventListener("click", openOptoutSetup);
+  $("optout-edit").addEventListener("click", openOptoutSetup);
+  $("optout-save").addEventListener("click", async () => {
+    const n = $("optout-name").value.trim(), e = $("optout-email").value.trim(), c = $("optout-city").value.trim(), st = $("optout-state").value;
+    const bad = (!n && !$("optout-name").dataset.known) || (n && (n.length < 2 || !/[A-Za-z]/.test(n))) ? "Type your full name as the sites list it."
+      : !st ? "Pick the state you live in. It decides which privacy law the letters use."
+      : !e && !$("optout-email").dataset.known ? "Type the email address the sites should reply to."
+      : e && expValidate("email", e) ? "That does not look like an email address." : "";
+    if (bad) { $("optout-setup-out").replaceChildren(el("div", { class: "verdict warn" }, bad)); return; }
+    $("optout-save").disabled = true;
+    try {
+      await api("/api/f/exposure/optout/profile", { method: "POST", body: Object.assign({ state: st }, n ? { full_name: n } : {}, c ? { city: c } : {}, e ? { email_for_replies: e } : {}) });
+      $("optout-name").value = ""; $("optout-email").value = "";
+      $("optout-setup").classList.add("hidden");
+      toast("Your letters are ready.");
+      await loadOptout();
+    } catch (x) { $("optout-setup-out").replaceChildren(el("div", { class: "verdict warn" }, x.message)); }
+    $("optout-save").disabled = false;
+  });
+  async function setOptout(b, status, said) {
+    try {
+      await api("/api/f/exposure/optout/" + encodeURIComponent(b.id) + "/status", { method: "POST", body: { status } });
+      b.status = status; b.overdueFlag = false;
+      if (said) toast(said);
+      renderOptout();
+      loadOptout();                                                    // the node works out the reply deadline
+    } catch (e) { toast(e.message); }
+  }
+  function waitingWords(b) {
+    const d = optDaysLeft(b);
+    if (optOverdue(b)) return d != null && d < 0 ? "Reply overdue by " + (-d) + " day" + (d === -1 ? "" : "s") + ". Time for the follow-up letter." : "No reply yet. Time for the follow-up letter.";
+    if (d == null) return "Sent. Waiting for their reply.";
+    return d === 0 ? "Their reply is due today." : d + " day" + (d === 1 ? "" : "s") + " left for their reply.";
+  }
+  function letterBlock(d, title) {
+    return el("details", { class: "small", style: "margin-top:6px" }, el("summary", {}, title || "Read the letter"),
+      d.subject ? el("p", {}, el("b", {}, d.subject)) : null,
+      el("pre", { style: "white-space:pre-wrap;font:inherit;margin:6px 0" }, d.body || ""),
+      el("div", { class: "row tight" }, d.to ? optCopyBtn(d.to, "Copy the address", "The address") : null, d.subject ? optCopyBtn(d.subject, "Copy the subject", "The subject") : null,
+        d.body ? optCopyBtn(d.body, "Copy the letter", "The letter") : null));
+  }
+  function sendItem(b) {
+    return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip" }, "To send")),
+      b.to || b.drafts[0].to ? el("div", { class: "muted small" }, "To " + (b.to || b.drafts[0].to) + (b.law ? " · " + b.law : "")) : null,
+      el("div", { class: "row tight" }, ...b.drafts.map((d, i) => mailBtn(d.href, b.drafts.length === 1 ? "Open the letter" : "Letter " + (i + 1) + " of " + b.drafts.length)),
+        el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Sent. Security Center watches for their reply.") }, "Sent")),
+      letterBlock(b.drafts[0]),
+      b.method === "both" && b.form ? el("div", { class: "small", style: "margin-top:6px" }, "Or use their web form instead: ", linkBtn(b.form, "Open the form", true)) : null);
+  }
+  function formItem(b) {
+    const list = b.checklist.length ? b.checklist : [{ label: "Open the form with the button above.", value: "", kind: "" }, ...b.steps.map(s => ({ label: s, value: "", kind: "" })),
+      { label: "Fill in your details and submit the form yourself.", value: "", kind: "" }];
+    const done = new Set();
+    const ol = el("ol", { class: "steps" });
+    const paint = () => {
+      const next = list.findIndex((it, i) => it.value && !done.has(i));
+      ol.replaceChildren(...list.map((it, i) => el("li", {}, el("span", { style: i === next ? "font-weight:700" : "" }, it.label),
+        it.value ? el("span", { class: "muted small" }, " " + optPreview(it) + " ") : null,
+        it.value ? el("button", { class: i === next ? "" : "ghost", style: "padding:4px 10px;font-size:13px", onclick: async () => { if (await optCopy(it.value, "That detail")) { done.add(i); paint(); } } },
+          done.has(i) ? "Copy again" : "Copy") : null)));
+    };
+    paint();
+    return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip" }, "Web form")),
+      b.requires.length ? el("div", { class: "small" }, el("b", {}, "The site will ask you for: "), b.requires.map(r => OPTOUT_REQUIRES[r] || r.replace(/_/g, " ")).join("; ") + ".") : null,
+      el("div", { class: "row tight" }, b.form ? linkBtn(b.form, "Open the form") : null),
+      ol,
+      el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setOptout(b, b.requires.includes("email_confirm") ? "awaiting_confirmation" : "sent", "Noted. Security Center keeps track.") }, "I sent the form")));
+  }
+  function confirmItem(b) {
+    return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip warn" }, "Confirm")),
+      el("div", { class: "small" }, b.confirm ? b.name + " emailed you a link to confirm the removal. Open it and follow its steps." : "Find the email from " + b.name + " in your inbox and click its confirmation link."),
+      el("div", { class: "row tight" }, b.confirm ? linkBtn(b.confirm, "Open the confirmation") : null,
+        el("button", { class: "ghost", onclick: () => setOptout(b, "confirmed", "Marked as confirmed.") }, "I confirmed it")));
+  }
+  function waitItem(b) {
+    const late = optOverdue(b), box = el("div", {});
+    return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip" + (late ? " warn" : "") }, late ? "Overdue" : "Waiting")),
+      el("div", { class: "small", style: late ? "font-weight:700" : "" }, waitingWords(b)),
+      el("div", { class: "row tight" }, late ? el("button", { onclick: () => showFollowup(b, box) }, "Follow-up letter") : null,
+        ...[["confirmed", "They confirmed"], ["gone", "I checked: it's gone"], ["refused", "They said no"]].map(([s, label]) =>
+          el("button", { class: "ghost", style: "padding:6px 10px;font-size:14px", onclick: () => setOptout(b, s, s === "refused" ? "Noted. You can send the follow-up letter or ask your state attorney general for help." : "Well done.") }, label))),
+      box);
+  }
+  async function showFollowup(b, box) {
+    try {
+      const r = await api("/api/f/exposure/optout/followup/" + encodeURIComponent(b.id));
+      const m = r && r.followup && typeof r.followup === "object" ? r.followup : r && r.letter && typeof r.letter === "object" ? r.letter : (r || {});
+      const drafts = optDrafts(Object.assign({}, m, !str(m.to) && b.to ? { to: b.to } : {}));
+      if (!drafts.length) { toast(str(m.message) || "The follow-up letter is not ready yet."); return; }
+      box.replaceChildren(el("p", { class: "small" }, "Their time to answer has passed. This letter reminds them of your request and asks again. Send it from the same email."),
+        el("div", { class: "row tight" }, ...drafts.map((d, i) => mailBtn(d.href, drafts.length === 1 ? "Open the follow-up" : "Letter " + (i + 1) + " of " + drafts.length)),
+          el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Follow-up sent. Security Center starts a new deadline.") }, "Sent")),
+        letterBlock(drafts[0], "Read the follow-up"));
+    } catch (e) { toast(e.message); }
+  }
+  // "next": one letter at a time — open it, send it in the mail app, then "Sent, next" or "Skip for now"
+  function renderFlow() {
+    const box = $("optout-flow");
+    if (!optFlow || !optPlan) { box.replaceChildren(); return; }
+    const b = optFlow.list[optFlow.i];
+    if (!b) {
+      box.replaceChildren(el("div", { class: "verdict ok" }, el("b", {}, optFlow.sent ? optFlow.sent + " request" + (optFlow.sent === 1 ? "" : "s") + " sent" : "Nothing sent this time"),
+        el("div", { class: "small" }, "Security Center keeps track of the replies and tells you if a site misses its deadline."),
+        el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => { optFlow = null; renderFlow(); } }, "Close"))));
+      return;
+    }
+    const next = () => { optFlow.i++; renderFlow(); };
+    box.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Request " + (optFlow.i + 1) + " of " + optFlow.list.length + ": " + b.name),
+      el("div", { class: "row tight" }, ...b.drafts.map((d, i) => mailBtn(d.href, b.drafts.length === 1 ? "Open it in my mail app" : "Letter " + (i + 1) + " of " + b.drafts.length)),
+        el("button", { onclick: async () => {
+          try { await api("/api/f/exposure/optout/" + encodeURIComponent(b.id) + "/status", { method: "POST", body: { status: "sent" } }); b.status = "sent"; optFlow.sent++; next(); renderOptout(); }
+          catch (e) { toast(e.message); }
+        } }, "Sent, next"),
+        el("button", { class: "ghost", onclick: next }, "Skip for now")),
+      letterBlock(b.drafts[0])));
+  }
+  function renderOptout() {
+    const p = optProfile || {}, x = optPlan, prog = $("optout-progress"), q = $("optout-queue");
+    $("optout-start").classList.toggle("hidden", !!p.isSet);
+    $("optout-edit").classList.toggle("hidden", !p.isSet);
+    const who = [p.name, [p.city, p.state ? stateName(p.state) : ""].filter(Boolean).join(", "), p.email ? "replies to " + p.email : ""].filter(Boolean).join(" · ");
+    if (!p.isSet) { prog.replaceChildren(); q.replaceChildren(); renderFlow(); return; }
+    if (!x) { prog.replaceChildren(el("p", { class: "muted small" }, who)); return; }
+    const bs = x.brokers, total = bs.length, removed = bs.filter(optRemoved).length;
+    const send = bs.filter(b => b.status === "todo" && hasMail(b)), fill = bs.filter(b => b.status === "todo" && !hasMail(b) && b.form);
+    const conf = bs.filter(b => b.status === "awaiting_confirmation");
+    const wait = bs.filter(optWaiting).sort((a, b) => (optDaysLeft(a) == null ? 9999 : optDaysLeft(a)) - (optDaysLeft(b) == null ? 9999 : optDaysLeft(b)));
+    const fin = bs.filter(b => optRemoved(b) || b.status === "refused"), late = wait.filter(optOverdue);
+    const pct = total ? Math.round(100 * removed / total) : 0;
+    prog.replaceChildren(el("b", {}, total ? "Removed from " + removed + " of " + total + " site" + (total === 1 ? "" : "s") : "No sites on the list yet"),
+      total ? el("div", { class: "bar", role: "img", "aria-label": pct + "% removed" }, el("i", { style: "width:" + pct + "%" })) : null,
+      el("p", { class: "muted small" }, [wait.length + conf.length ? (wait.length + conf.length) + " sent" : "", late.length ? late.length + " overdue" : "", send.length + fill.length ? (send.length + fill.length) + " to do" : ""].filter(Boolean).join(" · ")
+        || (total ? "All requests are on their way." : "Security Center at home has not sent its list yet.")),
+      el("p", { class: "muted small" }, "Letters sign as " + (who || "you") + "."));
+    const out = [];
+    const head = (t, n) => el("h2", { style: "font-size:16px;margin-top:14px" }, t + " (" + n + ")");
+    if (conf.length) out.push(head("Confirm these", conf.length), el("ul", { class: "list" }, ...conf.map(confirmItem)));
+    if (send.length) {
+      out.push(head("Send these requests", send.length), el("p", { class: "muted small" }, "Each one opens your mail app with the letter ready. Press send there, then come back and press Sent."));
+      if (send.length > 1) out.push(el("div", { class: "row tight" }, el("button", { onclick: () => { optFlow = { list: send.slice(), i: 0, sent: 0 }; renderFlow(); $("optout-flow").scrollIntoView({ behavior: "smooth", block: "center" }); } }, "Send them one by one (" + send.length + ")")));
+      out.push(el("ul", { class: "list" }, ...send.map(sendItem)));
+    }
+    if (fill.length) out.push(head("Fill these forms", fill.length), el("p", { class: "muted small" }, "These sites only take a web form. Open it, then copy each detail here one at a time and paste it there. You do the puzzles and the clicks."),
+      el("ul", { class: "list" }, ...fill.map(formItem)));
+    if (wait.length) out.push(head("Waiting on a reply", wait.length), el("ul", { class: "list" }, ...wait.map(waitItem)));
+    if (x.nationwide.length) {
+      const ticks = optTicks();
+      out.push(el("h2", { style: "font-size:16px;margin-top:14px" }, "Nationwide opt-outs"), el("p", { class: "muted small" }, "One request each that reaches many companies at once. Tick each when done; the ticks stay in this browser."),
+        el("ul", { class: "list" }, ...x.nationwide.map(n => {
+          const id = str(n.id), box = el("input", { type: "checkbox", "aria-label": "Done: " + str(n.name) });
+          box.checked = ticks.has(id);
+          box.addEventListener("change", () => { const t = optTicks(); if (box.checked) t.add(id); else t.delete(id); store.set("sc_optout_nationwide", JSON.stringify([...t])); });
+          const steps = expStepList(n.steps), url = webUrl(n.url || n.optout_url);
+          return el("li", {}, el("label", { class: "switch" }, box, el("b", {}, str(n.name))),
+            str(n.note || n.description) ? el("div", { class: "muted small" }, str(n.note || n.description)) : null,
+            steps.length ? el("ol", { class: "steps" }, ...steps.map(s => el("li", {}, s))) : null,
+            el("div", { class: "row tight" }, url ? linkBtn(url, "Open the page") : null, ...maps(n.links).filter(l => webUrl(l.url)).map(l => linkBtn(webUrl(l.url), str(l.label) || "Open", true))));
+        })));
+    }
+    if (fin.length) out.push(el("details", { style: "margin-top:12px" }, el("summary", {}, "Finished (" + removed + " removed" + (fin.length > removed ? ", " + (fin.length - removed) + " said no" : "") + ")"),
+      el("ul", { class: "list" }, ...fin.map(b => el("li", {}, el("b", {}, b.name), el("div", { class: "muted small" }, OPTOUT_WORDS[b.status] || b.status))))));
+    q.replaceChildren(...out);
+    renderFlow();
   }
 
   // Is my password leaked? Pwned Passwords range API (k-anonymity): SHA-1 here, only the first 5 hex characters leave the browser.
