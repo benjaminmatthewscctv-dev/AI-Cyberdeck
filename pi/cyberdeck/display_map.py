@@ -34,6 +34,7 @@ W, H = int(CFG.get("w") or 960), int(CFG.get("h") or 640)
 FPS = float(CFG.get("fps") or 2); QUALITY = int(CFG.get("quality") or 74); MAX_KB = int(CFG.get("max_kb") or 150)
 SOI = bytes.fromhex("ffd8ff"); EOI = bytes.fromhex("ffd9")
 WF_CAPTURE = bool(CFG.get("wf_capture", True)); WF_QSCALE = int(CFG.get("wf_qscale") or 4)   # wf-recorder mjpeg: qscale 2 (best) .. 31
+PAUSE_WHILE_STREAMING = bool(CFG.get("pause_while_streaming", True))   # the nav_background / nav_pause programs also yield while the display shows the map, not only while a route guides
 SEND_SCALE = float(CFG.get("send_scale") or 1.0)      # < 1: frames go out smaller (grim -s), the display scales them up to its canvas: more fps for the same decode budget
 PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
 PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
@@ -381,9 +382,13 @@ def nav_background(on):
 def nav_focus(link):
     """while the display shows the map and a route is guiding, the deck's own window leaves its MAP tab: two Cesium globes
     on the Pi starve the one the display needs (cyberdeck.yaml display.nav_focus)"""
-    if not NAV_FOCUS or not link.s: return
+    if not link.s:
+        if nav_focus.bg: nav_focus.bg = False; nav_background(False)
+        return
     d = deck_state()
-    if d["nav"] != nav_focus.bg: nav_focus.bg = d["nav"]; nav_background(d["nav"])
+    if not NAV_FOCUS and not PAUSE_WHILE_STREAMING: return
+    quiet = bool(d["nav"]) or (PAUSE_WHILE_STREAMING and link.s is not None)   # a route guiding, or simply the display showing the map
+    if quiet != nav_focus.bg: nav_focus.bg = quiet; nav_background(quiet)
     if d["nav"] and d["window"] in ("map", "", None) and time.time() - nav_focus.t > 120:   # the window may not report its tab: ask anyway, every 2 min
         nav_focus.t = time.time()
         try:
