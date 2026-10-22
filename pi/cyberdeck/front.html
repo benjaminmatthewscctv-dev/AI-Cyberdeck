@@ -292,7 +292,10 @@ let tabN = null; function reportTab(tab) { fetch('/ui/tab', {method: 'POST', hea
 function followTab(req) {
   if (tabN === null) { tabN = req ? req.n : 0; return; }
   if (!req || req.n === tabN) return; tabN = req.n;
-  if (req.tab) { const t = document.querySelector('.tab[data-tab="' + req.tab + '"]'); if (t) t.click(); }
+  if (req.tab) {   // a remote switch never toggles the MAP tab's fullscreen (a second MAP click hides the tab bar): skip when already there
+    const t = document.querySelector('.tab[data-tab="' + req.tab + '"]');
+    if (t && !t.classList.contains('on')) { window._mapWasOn = false; t.click(); }
+  }
   if (req.page != null && pages.length) { page = req.page === 'next' ? (page + 1) % pages.length : req.page === 'prev' ? (page + pages.length - 1) % pages.length : (parseInt(req.page) || 0) % pages.length; drawStats(); }
 }
 
