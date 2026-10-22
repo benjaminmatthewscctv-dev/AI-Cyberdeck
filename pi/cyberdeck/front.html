@@ -382,7 +382,11 @@ async function pollMap() {
   drawTurn(v); if (v.settings && JSON.stringify(v.settings) !== JSON.stringify(settings)) { settings = v.settings; drawSettings(); }
   if (!mapOn) return;
   const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
-  const gevUrl = gev.url ? (local ? gev.url : gev.url.replace('127.0.0.1', location.hostname)) : '';
+  // the deck window loads the globe from "localhost" while the page itself is 127.0.0.1: a different site for chromium, so the
+  // globe gets its own renderer process and unloading it (leaving MAP) is that process exiting: instant and complete. From
+  // 127.0.0.1 it shares the window's process and tearing down the 3D tiles blocks the window for a minute or more.
+  // The kiosk renderer (BIMO display) keeps the same-process form: it never unloads.
+  const gevUrl = gev.url ? (local ? (KIOSK ? gev.url : gev.url.replace('127.0.0.1', 'localhost')) : gev.url.replace('127.0.0.1', location.hostname)) : '';
   if (!gev.ok) { $('gevwait').style.display = 'flex'; if (!window._gevWoken) { window._gevWoken = Date.now(); startProgram('godseye'); } return; }
   $('gevwait').style.display = 'none';
   if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1' + (KIOSK ? '&fps=' + (QS.get('fps') || 8) : ''); globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
