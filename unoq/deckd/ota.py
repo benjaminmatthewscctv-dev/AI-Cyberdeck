@@ -97,7 +97,11 @@ class Ota:
             p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             for line in p.stdout:
                 if line.strip(): self.log(line.rstrip()[:200])
-            return p.wait() == 0
+            ok = p.wait() == 0
+            if ok:                      # the new sketch only starts after an MCU reset (the upload alone leaves the old one running)
+                rst = self.cfg["ota"].get("mcu_reset_cmd", "/opt/openocd/bin/arduino-reset.sh")
+                if rst: self.log("$ " + rst); subprocess.call(rst, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            return ok
         finally:
             shutil.rmtree(work, ignore_errors=True)
             if sketch_root: shutil.rmtree(sketch_root, ignore_errors=True)

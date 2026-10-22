@@ -54,7 +54,13 @@ class Sensors(threading.Thread):
         """the heavier remedy: rebuild and upload the sketch. Takes about a minute and always works when a reset does not."""
         if not REFLASH_CMD or not self.op.acquire(blocking=False): return False
         self.last_reflash = time.time(); self.reflashes += 1; self.busy = "reflashing (%s)" % reason
-        try: return self._run(REFLASH_CMD, 480)
+        try:
+            ok = self._run(REFLASH_CMD, 480)
+            # the upload writes the sketch to flash but the running one keeps going until the MCU is reset (seen 2026-10-22:
+            # three "successful" uploads of 1.0, the board still answering 0.8 until arduino-reset.sh ran); reset, and forget
+            # the cached version string so the next poll reads the new sketch's
+            if ok and RESET_CMD: self.busy = "reset after reflash"; self._run(RESET_CMD, 40); self.mcu_version = None
+            return ok
         finally: self.busy = ""; self.op.release()
 
     @staticmethod
