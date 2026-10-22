@@ -287,7 +287,12 @@ async function poll() {
   drawStats(); drawRadar();
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 1800); }
-document.querySelectorAll('.tab').forEach(t => t.onclick = () => { document.querySelectorAll('.tab,.page').forEach(x => x.classList.remove('on')); t.classList.add('on'); $(t.dataset.tab).classList.add('on'); if (!KIOSK) reportTab(t.dataset.tab); });
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => { document.querySelectorAll('.tab,.page').forEach(x => x.classList.remove('on')); t.classList.add('on'); $(t.dataset.tab).classList.add('on'); if (!KIOSK) reportTab(t.dataset.tab); globeTabChanged(t.dataset.tab); });
+// the globe (a Cesium page, ~800 MB resident) only lives while the MAP tab is open: leaving MAP unloads it after a short grace
+// (a quick flip back keeps it), opening MAP again loads it afresh (pollMap). The kiosk renderer for the BIMO display never unloads.
+let globeUnloadT = null;
+function unloadGlobe() { globeUnloadT = null; if (!gevSrc) return; globe.src = 'about:blank'; gevSrc = ''; gevReady = false; window._gevRetries = 0; lastCam = null; lastSeq = -1; $('gevst').textContent = 'globe unloaded (opens with the MAP tab)'; }
+function globeTabChanged(tab) { if (KIOSK) return; clearTimeout(globeUnloadT); globeUnloadT = null; if (tab !== 'map') globeUnloadT = setTimeout(unloadGlobe, 8000); }
 // the BIMO display (and anything with the deck token) can switch this window's tab or stats page: POST /ui/tab -> /state.ui_tab
 let tabN = null; function reportTab(tab) { fetch('/ui/tab', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({report: tab})}).catch(() => {}); }
 function followTab(req) {
