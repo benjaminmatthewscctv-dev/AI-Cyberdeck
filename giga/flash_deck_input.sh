@@ -17,7 +17,22 @@ if [ -n "$PORT" ]; then stty -F "$PORT" 1200; sleep 4; fi
 GP=$(arduino-cli board list | awk '/Giga/ && /dfu/ {print $1; exit}'); echo "dfu path: ${GP:-none}"
 [ -n "$GP" ] || { systemctl --user start cyberdeck.service; echo "GIGA did not enter DFU; deck app restarted"; exit 4; }
 echo "== backup"; "$DFU" -p "$GP" -a 0 -s 0x08040000:0x1C0000 -U "$BK/cyberbuff_$TS.bin" 2>&1 | tail -1; ls -l "$BK/cyberbuff_$TS.bin" | awk '{print $5" bytes"}'
-echo "== flash"; "$DFU" -p "$GP" -a 0 -s 0x08040000:leave -D "$B/deck_input.ino.bin" 2>&1 | tail -2
-sleep 6; arduino-cli board list | grep -i giga
+# the bootloader's control transfers fail intermittently on the Pi 5 (LANGID / get_status errors) until the device is reset:
+# a USBDEVFS_RESET on the DFU device makes the download reliable
+python3 - <<'PY'
+import fcntl, glob, os
+for p in glob.glob("/dev/bus/usb/*/*"):
+    try:
+        d = open(p, "rb+"); desc = os.pread(d.fileno(), 18, 0)
+        if desc[8:10] == b"A#" and desc[10:12] == b"f": fcntl.ioctl(d, 21780, 0); print("usb reset:", p)
+    except Exception: pass
+PY
+sleep 4
+for t in 1 2 3; do
+  echo "== flash (attempt $t)"; OUT=$("$DFU" -p "$GP" -a 0 -s 0x08040000:leave -D "$B/deck_input.ino.bin" 2>&1)
+  echo "$OUT" | grep -q "File downloaded successfully" && { echo "FLASHED"; break; }
+  echo "$OUT" | grep -i "error\|Failed" | tail -2; sleep 4
+done
+sleep 8; arduino-cli board list | grep -i giga
 echo "== deck app back"; systemctl --user start cyberdeck.service; sleep 25
 curl -s -m 4 http://127.0.0.1:8130/state | python3 -c "import sys,json; d=json.load(sys.stdin); print('giga link:', d.get('links',{}).get('giga'), 'version:', d.get('links',{}).get('giga_version'))"
