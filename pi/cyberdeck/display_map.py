@@ -55,6 +55,25 @@ def log(msg):
 
 
 # ---------------------------------------------------------------- the nested compositor + the page
+def blank_cursor_theme():
+    """~/.icons/blank: an Xcursor theme whose every cursor is one transparent pixel. The nested labwc uses it (its environment
+    file), so the pointer of the headless seat, which nothing ever moves, no longer shows at the top-left of the map."""
+    import struct
+    base = os.path.join(HOME, ".icons", "blank"); cur = os.path.join(base, "cursors")
+    try:
+        if os.path.exists(os.path.join(cur, "left_ptr")): return
+        os.makedirs(cur, exist_ok=True)
+        with open(os.path.join(base, "index.theme"), "w") as f: f.write("[Icon Theme]" + chr(10) + "Name=blank" + chr(10) + "Comment=invisible cursor for the headless map renderer" + chr(10))
+        img = struct.pack("<IIIIIIIII", 36, 0xfffd0002, 24, 1, 1, 1, 0, 0, 0) + bytes(4)
+        data = struct.pack("<4sIII", b"Xcur", 16, 0x10000, 1) + struct.pack("<III", 0xfffd0002, 24, 28) + img
+        for n in ("left_ptr default arrow pointer hand1 hand2 text xterm ibeam crosshair grabbing grab move wait watch progress not-allowed "
+                  "col-resize row-resize n-resize s-resize e-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize "
+                  "nesw-resize nwse-resize top_left_corner top_right_corner bottom_left_corner bottom_right_corner left_side right_side "
+                  "top_side bottom_side sb_h_double_arrow sb_v_double_arrow fleur question_arrow context-menu help copy alias no-drop "
+                  "dnd-move dnd-copy zoom-in zoom-out cell vertical-text all-scroll pencil X_cursor plus").split():
+            with open(os.path.join(cur, n), "wb") as f: f.write(data)
+    except OSError as e: log("blank cursor theme: %s" % e)
+
 class Renderer:
     def __init__(self):
         self.labwc = None; self.chrome = None; self.display = None; self.env = None
@@ -70,8 +89,9 @@ class Renderer:
         # single-instance on-screen keyboard then lives there instead of on the touchscreen
         cfg = os.path.join(HOME, ".config", "deck-display-map", "labwc")
         os.makedirs(cfg, exist_ok=True)
+        blank_cursor_theme()
         files = {"autostart": "# intentionally empty: nothing but chromium runs on the headless output" + chr(10),
-                 "environment": "",
+                 "environment": "XCURSOR_THEME=blank" + chr(10) + "XCURSOR_SIZE=24" + chr(10),   # the headless seat's pointer sat at 0,0 and the grabber copied it into every frame
                  "rc.xml": '<?xml version="1.0"?>' + chr(10) + "<labwc_config><core><decoration>none</decoration></core></labwc_config>" + chr(10)}
         for name, body in files.items():
             try:
