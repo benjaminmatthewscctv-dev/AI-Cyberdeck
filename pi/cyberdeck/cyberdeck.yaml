@@ -160,10 +160,10 @@ display:
   nav_pause: [csi_dataset.py]   # these are stopped (SIGSTOP) while a route guides and continued when it ends: a dataset build can wait
   host: ""              # blank = find the display by its UDP beacon (port 5832, ~/bimo/bimohub.py); or e.g. 192.168.1.78
   port: 5833
-  w: 960
-  h: 640                # the display's map canvas, blitted 1:1 (multiples of 16)
-  fps: 6                # capture rate; the page itself renders at <= 8 fps (page ... &fps=8). The display decodes 1448x720 in ~115 ms, so
+  w: 1136              # the display's full-screen map canvas (1600 - rail 152 - column 312), blitted 1:1
+  h: 720                # multiples of 16 (JPEG MCUs); the display announces its canvas at boot and the renderer follows
+  fps: 15               # capture rate; the display decodes + blits a frame in ~8 ms (video engine + G2D), the Pi's globe is the limit
   send_scale: 1.0       # 1.0 = frames at the canvas size (the display blits 1:1; smaller frames cost it MORE, the up-scaling blit dominates)
   quality: 74
   max_kb: 150
-  page: "http://127.0.0.1:8130/?kiosk=map&fps=8"
+  page: "http://127.0.0.1:8130/?kiosk=map&fps=15"
