@@ -128,7 +128,7 @@
     <div class="card recent"><div class="lab" id="rlab">Recent</div><ul id="recent"><li>nothing yet</li></ul></div>
   </div>
   <div class="btns">
-    <div class="btn" data-act="VOLDN">VOL -</div><div class="btn" data-act="VOLUP">VOL +</div><div class="btn" id="mute" data-act="MUTE">MUTE</div>
+    <div class="btn" data-act="VOLDN">VOL -</div><div class="btn" data-act="VOLUP">VOL +</div><div class="btn" id="mute" data-act="MUTE">MUTE</div><div class="btn" id="aout" data-act="audio:next" title="where the Pi's sound goes: the Codec Zero speaker, its AUX out, or both">OUT: BOTH</div>
     <div class="btn" data-act="TEST">TEST</div><div class="btn" data-act="FALSE">FALSE</div><div class="btn" data-act="CLEAR">CLEAR</div>
   </div>
 </div>
@@ -278,6 +278,7 @@ function drawRadar() {
 async function poll() {
   try {
     const r = await fetch('/state', {cache: 'no-store'}); const s = await r.json();
+    if ($('aout') && s.voice) $('aout').textContent = 'OUT: ' + ({speaker: 'SPEAKER', aux: 'AUX', both: 'BOTH'}[s.voice.output] || 'BOTH');
     pages = s.pages || []; radar = s.radar || {}; stale = !s.ok; gev = s.gev || {}; $('dot').className = 'dot' + (s.ok ? ' ok' : '');
     if (!KIOSK) followTab(s.ui_tab);
     $('st').textContent = s.ok ? ((s.links||{}).giga ? 'cyberbuff usb' : 'cyberbuff off') : (s.error || 'no app'); $('net').textContent = s.deck_net ? `deck-net ${s.deck_net}` : '';

@@ -14,6 +14,7 @@ pc:                                                       # the PC over Tailscal
 
 voice:
   tts_voice: bm_george
+  output: both          # the Codec Zero: speaker | aux | both (the window's OUT button and `audio:<mode>` change it live)
   play_cmd: "~/cyberdeck/play_out.sh {wav}"               # this Pi's Codec Zero + the BIMO display / car stereo (display_audio.py); the radar bridge's /volume moves the Codec Zero mixer
 
 window:

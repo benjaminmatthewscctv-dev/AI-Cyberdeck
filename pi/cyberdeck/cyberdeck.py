@@ -462,6 +462,7 @@ class Deck:
         self.cfg = load_config(); self.state = State(); self.state.set("names", NAMES); self.state.set("version", VERSION)
         self.giga = Giga(self.cfg, self.state, self.on_event, self.on_audio)
         self.voice = Voice(self.cfg, self.state, self.giga)
+        self.audio_out(str((self.cfg.get("voice") or {}).get("output") or "both"))
         self.stats = StatsFeed(self.cfg, self.state, self.giga)
         self.sources = Sources(self.cfg, self.state)
         self.gev = GevClient(str((self.cfg.get("godseye") or {}).get("url") or "http://127.0.0.1:4173"))
@@ -582,6 +583,11 @@ class Deck:
         if verb == "say": return threading.Thread(target=self.voice.say, args=(arg,), daemon=True).start()
         if verb == "ask": return threading.Thread(target=self.voice.ask, args=(arg,), daemon=True).start()
         if verb == "stats": return self.state.set("ui.stats_page", arg)
+        if verb == "audio":                                                  # audio:speaker | aux | both | next  -> the Codec Zero's outputs
+            cur = str(self.state.get("voice.output") or "both"); order = ["both", "speaker", "aux"]
+            mode = order[(order.index(cur) + 1) % 3] if arg == "next" else arg
+            if mode not in order: return self.toast("audio: speaker | aux | both | next")
+            return self.toast(self.audio_out(mode))
         if verb == "tts" and arg == "mute": m = not self.state.get("voice.muted"); self.state.set("voice.muted", m); self.voice.stop(); return self.toast("voice muted" if m else "voice on")
         if verb == "nav":                                                    # nav:stop | nav:home | nav:<place or address> | nav:repeat
             if arg == "stop": return self.toast(self.nav.stop())
@@ -595,6 +601,23 @@ class Deck:
             return self.toast("sniff: on|off|stat|clear|pins|pinid|baud=<n>")
         if verb == "sh":
             out = subprocess.run(arg, shell=True, capture_output=True, text=True, timeout=60).stdout.strip()[-300:]; return self.toast(out or "done")
+
+    def audio_out(self, mode):
+        """the Codec Zero's two outputs: 'Lineout' drives the speaker terminals (mono amp), 'Headphone' is the AUX OUT jack"""
+        mode = mode if mode in ("speaker", "aux", "both") else "both"
+        card = "Zero"
+        try:
+            for line in subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=5).stdout.splitlines():
+                if "Zero" in line and line.startswith("card "): card = line.split()[1].rstrip(":"); break
+        except Exception: pass
+        spk = "on" if mode in ("speaker", "both") else "off"; aux = "on" if mode in ("aux", "both") else "off"
+        try:
+            subprocess.run(["amixer", "-q", "-c", card, "sset", "Lineout", "playback", spk], capture_output=True, timeout=5)
+            subprocess.run(["amixer", "-q", "-c", card, "sset", "Headphone", "playback", aux], capture_output=True, timeout=5)
+            subprocess.run(["sudo", "-n", "alsactl", "store"], capture_output=True, timeout=5)      # best effort: persists across reboots when sudo allows it
+        except Exception as e: return "audio: %s" % str(e)[:60]
+        self.state.set("voice.output", mode)
+        return {"speaker": "audio: speaker only", "aux": "audio: AUX out only", "both": "audio: speaker + AUX"}[mode]
 
     def toast(self, text):
         if text: self.state.set("ui.toast", (text, time.time())); self.giga.status(str(text)[:60])
@@ -623,7 +646,7 @@ class Deck:
     def view(self):
         s = self.state.snapshot() if hasattr(self.state, "snapshot") else {}
         return {"ok": True, "names": NAMES, "version": VERSION, "pages": (s.get("stats") or {}).get("pages") or [], "radar": s.get("radar_view") or {},
-                "links": s.get("links") or {}, "ai": s.get("ai") or {}, "voice": {k: (s.get("voice") or {}).get(k) for k in ("status", "muted", "error")},
+                "links": s.get("links") or {}, "ai": s.get("ai") or {}, "voice": {k: (s.get("voice") or {}).get(k) for k in ("status", "muted", "error", "output")},
                 "chat": (s.get("chat") or [])[-6:], "toast": (s.get("ui") or {}).get("toast"), "deck_net": self.deck_net(), "nav": s.get("nav") or {}, "gev": s.get("gev") or {},
                 "programs": self.programs.snapshot(), "phone": {"linked": bool((s.get("links") or {}).get("phone")), "t": (s.get("gps_phone") or {}).get("t")},
                 "receivers": {"hub": {k: (s.get("gps") or {}).get(k) for k in ("fix", "sats", "fixes_per_s", "baud", "rate_set")}, "giga": {k: (s.get("gps_giga") or {}).get(k) for k in ("fix", "sats", "visible", "fixes_per_s")},
