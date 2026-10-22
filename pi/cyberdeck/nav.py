@@ -170,6 +170,8 @@ class Nav(threading.Thread):
         return [{"type": "pin", "latitude": round(float(c["lat"]), 6), "longitude": round(float(c["lon"]), 6), "label": ("ALPR " + str(c.get("operator") or c.get("manufacturer") or "reader"))[:40], "color": "red"} for c in self._cams]
 
     # ---- position: the deck hub's u-blox first (cyberdeck.py keeps gps.* on it while it has a fix), cyberbuff's GPS otherwise
+    HOLD_S = 5.0                 # seconds a lost fix is carried forward (see position)
+
     def position(self):
         """who places the deck: the deck hub's u-blox when it has a fix (5 Hz), else cyberbuff's receiver when it has a fresh fix with
         4+ satellites (the Road Scout board often has the better sky view), else the phone (DeckD, fresh within 10 s), else any fix left"""
@@ -181,7 +183,14 @@ class Nav(threading.Thread):
         elif fresh(ph, 10): g = ph
         elif fresh(giga, 30): g = giga
         else: g = {}
-        if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None: return None
+        # hold-over: the hub's u-blox drops its fix for 2-3 s a few times a minute when the sky view is marginal (every
+        # satellite near 30 dB-Hz); carrying the last good position through gaps up to HOLD_S keeps the globe, the route and the
+        # display from blinking "no fix" on each one (the receivers' own fix flags are still reported as they are)
+        held = None
+        if not isinstance(g, dict) or not g.get("fix") or g.get("lat") is None:
+            last = getattr(self, "_last_pos", None)
+            if last and now - last[1] < self.HOLD_S: held = dict(last[0]); held["held"] = round(now - last[1], 1)
+            return held
         try:
             lat, lon = float(g["lat"]), float(g["lon"])
             if abs(lat) < 0.01 and abs(lon) < 0.01: return None
@@ -189,7 +198,9 @@ class Nav(threading.Thread):
             if sp < 2:                                                       # stopped: the phone's compass is the only heading there is
                 ph = self.state.get("gps_phone") or {}
                 if isinstance(ph, dict) and ph.get("heading") is not None and time.time() - float(ph.get("rx") or ph.get("t") or 0) < 10: hd = ph["heading"]
-            return {"lat": lat, "lon": lon, "mph": sp, "heading": float(hd) if hd is not None else None, "source": g.get("source") or self.state.get("gps.source") or "gps"}
+            out = {"lat": lat, "lon": lon, "mph": sp, "heading": float(hd) if hd is not None else None, "source": g.get("source") or self.state.get("gps.source") or "gps"}
+            self._last_pos = (out, now)
+            return out
         except (TypeError, ValueError): return None
 
     def pos(self):
