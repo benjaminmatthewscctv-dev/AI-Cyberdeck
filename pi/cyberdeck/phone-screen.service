@@ -1,0 +1,11 @@
+[Unit]
+Description=The phone as the Nav display's computer: an Android virtual screen (scrcpy server over adb) streamed to the display (phone_screen.py)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/cyberdeck/phone_screen.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

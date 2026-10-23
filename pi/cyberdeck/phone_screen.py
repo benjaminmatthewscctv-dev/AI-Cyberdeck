@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""phone_screen.py - the phone as the Nav display's computer (owner 2026-10-23: "a second screen to my phone").
+
+The phone draws a SEPARATE landscape screen at exactly the display's canvas size (an Android virtual display, created through
+the scrcpy server over adb), apps run on it in their landscape layout while the phone itself stays in portrait / locked, and
+this Pi only forwards: H.264 from the phone -> MJPEG -> the display's mirror port as a "phone" source (the display then takes
+over full screen beside its rail). Taps on the display go back to the phone and land on that screen; the display's key
+buttons are back / home / recent / volume.
+
+  phone link  adb over WiFi. Android allows Wireless debugging only while the phone is a Wi-Fi CLIENT; when the phone is the
+              hotspot (the car), it is reached through the legacy listener (adb tcpip 5555), which survives until the
+              phone reboots. This program switches the phone into that mode whenever it sees it through Wireless debugging
+              (home WiFi), and in the car connects to <hotspot gateway>:5555.
+  server      scrcpy-server v4.1 (~/phone-screen/scrcpy-server-v4.1, Apache-2.0, checksum-verified), pushed to the phone.
+  display     found by its UDP beacon (5832) or phone_screen.display in cyberdeck.yaml.
+
+Runs as the user unit phone-screen.service; log ~/cyberdeck/logs/phone_screen.log. The display's END button stops the
+session for STOP_AFTER_END_S; it comes back by itself after that (or at once with `systemctl --user restart phone-screen`).
+"""
+import json, os, random, re, socket, struct, subprocess, sys, threading, time
+
+HOME = os.path.expanduser("~")
+LOG = os.path.join(HOME, "cyberdeck", "logs", "phone_screen.log")
+SERVER_JAR = os.path.join(HOME, "phone-screen", "scrcpy-server-v4.1")
+SERVER_VERSION = "4.1"
+DEVICE_JAR = "/data/local/tmp/bimo-scrcpy-server.jar"
+CFG = {}
+try:
+    import yaml
+    with open(os.path.join(HOME, "cyberdeck", "cyberdeck.yaml")) as f: CFG = (yaml.safe_load(f) or {}).get("phone_screen") or {}
+except Exception: pass
+ENABLED = bool(CFG.get("enabled", True))
+TCPIP_PORT = int(CFG.get("tcpip_port") or 5555)
+PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to try (the hotspot gateway is always tried)
+DISPLAY_HOST = str(CFG.get("display") or "")
+FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 6000000); QSCALE = int(CFG.get("qscale") or 5)
+DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
+START_APP = str(CFG.get("start_app") if CFG.get("start_app") is not None else "com.google.android.apps.maps")
+STOP_AFTER_END_S = int(CFG.get("stop_after_end_s") or 600)
+MIRROR_PORT, BEACON_PORT = 5833, 5832
+MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_TOUCH, T_KEY, T_ACK, T_BYE = 1, 2, 3, 4, 5, 6, 8
+
+def log(msg):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    line = "%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line, flush=True)
+    with open(LOG, "a") as f: f.write(line + "\n")
+
+def adb(*args, serial=None, timeout=20):
+    cmd = ["adb"] + (["-s", serial] if serial else []) + list(args)
+    try: r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout); return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired: return 124, "timeout"
+
+# ---------------------------------------------------------------- the phone
+def gateway():
+    """the default route's gateway: on the car's hotspot that is the phone itself"""
+    try:
+        out = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out); return m.group(1) if m else ""
+    except Exception: return ""
+
+def adb_devices():
+    _, out = adb("devices")
+    return [l.split()[0] for l in out.splitlines()[1:] if l.strip().endswith("device")]
+
+def is_usb(serial): return not re.match(r"^[\d.]+:\d+$", serial) and "adb-" not in serial and "_adb-tls" not in serial
+
+def enable_tcpip():
+    """a phone seen through Wireless debugging (adb-tls mDNS name or ip:port other than TCPIP_PORT): switch it to the legacy
+    listener so it stays reachable when it becomes the hotspot"""
+    ips = []
+    for s in adb_devices():
+        if is_usb(s): continue
+        if s.endswith(":%d" % TCPIP_PORT): continue
+        _, a = adb("shell", "ip -4 addr show wlan0", serial=s, timeout=10)
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", a)
+        rc, out = adb("tcpip", str(TCPIP_PORT), serial=s, timeout=15)
+        log("phone %s (%s): adb tcpip %d -> %s" % (s, m.group(1) if m else "?", TCPIP_PORT, out[:80] or rc))
+        if m: ips.append(m.group(1)); time.sleep(3)
+    return ips
+
+def find_phone():
+    """an adb serial for the phone (never the UNO Q on USB): an existing tcp connection, else connect to the hotspot gateway
+    or a configured address on TCPIP_PORT"""
+    for s in adb_devices():
+        if re.match(r"^[\d.]+:%d$" % TCPIP_PORT, s): return s
+    ips = enable_tcpip()
+    for h in ips + [gateway()] + PHONE_HOSTS:
+        if not h: continue
+        target = h if ":" in h else "%s:%d" % (h, TCPIP_PORT)
+        rc, out = adb("connect", target, timeout=10)
+        if "connected to" in out and "unable" not in out and "failed" not in out:
+            time.sleep(1)
+            if target in adb_devices(): return target
+    return None
+
+# ---------------------------------------------------------------- the display
+def find_display():
+    if DISPLAY_HOST: return DISPLAY_HOST
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("", BEACON_PORT)); s.settimeout(6)
+        d, a = s.recvfrom(512); j = json.loads(d.decode(errors="replace"))
+        return j.get("ip") or a[0]
+    except Exception: return ""
+    finally: s.close()
+
+class Display:
+    def __init__(self, host):
+        self.s = socket.create_connection((host, MIRROR_PORT), timeout=6); self.s.settimeout(None)
+        self.lock = threading.Lock(); self.ack = None; self.closed = False; self.ended = False
+    def send(self, t, payload=b""):
+        with self.lock: self.s.sendall(MAGIC + struct.pack("<BBHI", t, 0, 0, len(payload)) + payload)
+    def recv_loop(self, on_touch, on_key, on_ack):
+        buf = b""
+        try:
+            while True:
+                c = self.s.recv(65536)
+                if not c: break
+                buf += c
+                while len(buf) >= 12:
+                    if buf[:4] != MAGIC: buf = b""; break
+                    t = buf[4]; n = struct.unpack("<I", buf[8:12])[0]
+                    if len(buf) < 12 + n: break
+                    p = buf[12:12 + n]; buf = buf[12 + n:]
+                    try: j = json.loads(p.decode(errors="replace") or "{}")
+                    except ValueError: j = {}
+                    if t == T_TOUCH: on_touch(j)
+                    elif t == T_KEY: on_key(j.get("k", ""))
+                    elif t == T_ACK: self.ack = (int(j.get("w") or 0), int(j.get("h") or 0)); on_ack(self.ack)
+                    elif t == T_BYE: self.ended = True; break
+        except OSError: pass
+        self.closed = True
+    def close(self):
+        try: self.s.close()
+        except OSError: pass
+
+# ---------------------------------------------------------------- one session
+class Session:
+    def __init__(self, serial, disp):
+        self.serial, self.disp = serial, disp; self.procs = []; self.ctl = None; self.ctl_lock = threading.Lock()
+        self.w, self.h = 1448, 720;                         # the display's full-screen mirror canvas (1600 - rail); a later ACK resizes it
+        self.port = 27183 + random.randint(0, 900); self.scid = random.randint(1, 0x7fffffff)
+
+    def ctl_send(self, b):
+        with self.ctl_lock:
+            if self.ctl:
+                try: self.ctl.sendall(b)
+                except OSError: pass
+
+    def touch(self, j):
+        st = int(j.get("s", -1)); action = {1: 0, 0: 1, 2: 2}.get(st)
+        if action is None: return
+        x = max(0, min(self.w - 1, int(float(j.get("x", 0)) * self.w))); y = max(0, min(self.h - 1, int(float(j.get("y", 0)) * self.h)))
+        pressure = 0 if action == 1 else 0xFFFF
+        # TYPE_INJECT_TOUCH_EVENT: action u8, pointer id i64 (-2 = generic finger), x i32, y i32, w u16, h u16, pressure u16, action button i32, buttons i32
+        self.ctl_send(struct.pack(">BBqiiHHHii", 2, action, -2, x, y, self.w, self.h, pressure, 0, 0))
+
+    def key(self, k):
+        if k == "back":
+            for a in (0, 1): self.ctl_send(struct.pack(">BB", 4, a))           # TYPE_BACK_OR_SCREEN_ON
+            return
+        code = {"home": 3, "recent": 187, "volup": 24, "voldown": 25}.get(k)
+        if code is None: return
+        for a in (0, 1): self.ctl_send(struct.pack(">BBiii", 0, a, code, 0, 0))   # TYPE_INJECT_KEYCODE: action, keycode, repeat, meta
+
+    def resize(self, ack):
+        w, h = ack
+        if w >= 320 and h >= 240 and (w, h) != (self.w, self.h):
+            self.w, self.h = w, h; self.ctl_send(struct.pack(">BHH", 21, w, h))     # TYPE_RESIZE_DISPLAY
+            log("display canvas %dx%d: virtual screen resized" % (w, h))
+
+    def run(self):
+        s = self.serial
+        rc, out = adb("push", SERVER_JAR, DEVICE_JAR, serial=s, timeout=60)
+        if rc != 0: log("push failed: %s" % out[:120]); return
+        name = "localabstract:scrcpy_%08x" % self.scid
+        adb("forward", "tcp:%d" % self.port, name, serial=s)
+        args = ["CLASSPATH=" + DEVICE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", SERVER_VERSION,
+                "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
+                "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
+                "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true",
+                "raw_stream=true", "send_dummy_byte=true", "stay_awake=false", "cleanup=true"]
+        srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.procs.append(srv)
+        threading.Thread(target=lambda: [log("phone: " + l.rstrip()[:160]) for l in srv.stdout if l.strip()], daemon=True).start()
+        vid = None
+        for _ in range(40):                                   # the forward accepts at once; the dummy byte says the server is there
+            time.sleep(0.25)
+            try:
+                v = socket.create_connection(("127.0.0.1", self.port), timeout=3)
+                if v.recv(1) == b"\x00": vid = v; break
+                v.close()
+            except OSError: pass
+        if not vid: log("the phone's screen server never answered"); return
+        try: self.ctl = socket.create_connection(("127.0.0.1", self.port), timeout=5); self.ctl.settimeout(None)
+        except OSError as e: log("control socket: %s" % e)
+        vid.settimeout(None)
+        log("second screen %dx%d @%d dpi on %s" % (self.w, self.h, DPI, s))
+        if START_APP:
+            n = START_APP.encode()[:255]; self.ctl_send(struct.pack(">BB", 16, len(n)) + n)          # TYPE_START_APP
+        ff = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
+                               "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "mjpeg", "-q:v", str(QSCALE), "-pix_fmt", "yuvj420p",
+                               "-f", "mjpeg", "pipe:1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.procs.append(ff)
+        def pump():
+            try:
+                while True:
+                    b = vid.recv(65536)
+                    if not b: break
+                    ff.stdin.write(b); ff.stdin.flush()
+            except (OSError, ValueError): pass
+            try: ff.stdin.close()
+            except OSError: pass
+        threading.Thread(target=pump, daemon=True).start()
+        threading.Thread(target=self.disp.recv_loop, args=(self.touch, self.key, self.resize), daemon=True).start()
+        buf = bytearray(); n = 0; t0 = time.time()
+        while not self.disp.closed:
+            c = ff.stdout.read1(65536) if hasattr(ff.stdout, "read1") else os.read(ff.stdout.fileno(), 65536)
+            if not c: break
+            buf += c
+            while True:
+                a = buf.find(b"\xff\xd8"); e = buf.find(b"\xff\xd9", a + 2) if a >= 0 else -1
+                if a < 0 or e < 0: break
+                frame = bytes(buf[a:e + 2]); del buf[:e + 2]
+                try: self.disp.send(T_JPEG, frame); n += 1
+                except OSError: self.disp.closed = True; break
+            if time.time() - t0 >= 30: log("sent %d frames in 30 s (%.1f/s), %.0f KB/frame" % (n, n / 30.0, len(frame) / 1024.0 if n else 0)); n = 0; t0 = time.time()
+        log("session over (%s)" % ("ended on the display" if self.disp.ended else "link closed"))
+
+    def stop(self):
+        for p in self.procs:
+            try: p.terminate()
+            except Exception: pass
+        try: adb("forward", "--remove", "tcp:%d" % self.port, serial=self.serial)
+        except Exception: pass
+        if self.ctl:
+            try: self.ctl.close()
+            except OSError: pass
+
+def main():
+    if not ENABLED: log("phone_screen disabled in cyberdeck.yaml"); return
+    if not os.path.exists(SERVER_JAR): log("missing %s" % SERVER_JAR); return
+    log("phone_screen starting")
+    pause_until = 0.0; last_note = ""
+    while True:
+        if time.time() < pause_until: time.sleep(5); continue
+        serial = find_phone()
+        if not serial:
+            note = "no phone on adb (home: Wireless debugging on; car: phone restarted? needs adb tcpip once at home)"
+            if note != last_note: log(note); last_note = note
+            time.sleep(15); continue
+        host = find_display()
+        if not host:
+            if last_note != "no display": log("no display beacon"); last_note = "no display"
+            time.sleep(10); continue
+        last_note = ""
+        try:
+            disp = Display(host)
+            disp.send(T_HELLO, json.dumps({"name": "phone screen", "role": "phone", "w": 1448, "h": 720, "touch": True}).encode())
+            for _ in range(20):                               # the display answers the hello with its canvas size
+                if disp.ack: break
+                try:
+                    disp.s.settimeout(0.3); h = disp.s.recv(12)
+                    if h[:4] == MAGIC and h[4] == T_ACK:
+                        n = struct.unpack("<I", h[8:12])[0]; p = b""
+                        while len(p) < n: p += disp.s.recv(n - len(p))
+                        j = json.loads(p.decode() or "{}"); disp.ack = (int(j.get("w") or 1448), int(j.get("h") or 720))
+                except (OSError, ValueError): pass
+            disp.s.settimeout(None)
+        except OSError as e:
+            log("display %s: %s" % (host, e)); time.sleep(10); continue
+        sess = Session(serial, disp)
+        try: sess.run()
+        except Exception as e: log("session error: %s" % e)
+        finally: sess.stop(); disp.close()
+        if disp.ended: pause_until = time.time() + STOP_AFTER_END_S; log("ended on the display: paused %d s" % STOP_AFTER_END_S)
+        else: time.sleep(5)
+
+if __name__ == "__main__":
+    main()
