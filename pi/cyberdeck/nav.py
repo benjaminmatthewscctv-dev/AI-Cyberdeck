@@ -83,13 +83,33 @@ class GevClient:
         return self.ok
 
     def geocode(self, text):
-        """a place name or address -> {lat, lon, label} (upstream's keyless /api/geocode, Google-shaped results), or None"""
-        d = self._get("/api/geocode?" + urllib.parse.urlencode({"q": text[:200]}))
-        for r in d.get("results") or []:
-            loc = ((r.get("geometry") or {}).get("location")) or {}
-            if isinstance(loc.get("lat"), (int, float)) and isinstance(loc.get("lng"), (int, float)):
-                return {"lat": float(loc["lat"]), "lon": float(loc["lng"]), "label": str(r.get("formatted_address") or r.get("name") or text)[:120]}
-        return None
+        """a place name or address -> {lat, lon, label}, or None when nothing matches. The globe server's keyless /api/geocode
+        (public Nominatim, Google-shaped results) is tried twice; it answers 503 whenever Nominatim or the deck's internet
+        hiccups (the hotspot drops for seconds at a time), so Photon (komoot, also keyless) is the fallback before giving up"""
+        q = text[:200]; errs = []
+        for attempt in range(2):
+            try:
+                d = self._get("/api/geocode?" + urllib.parse.urlencode({"q": q}))
+                for r in d.get("results") or []:
+                    loc = ((r.get("geometry") or {}).get("location")) or {}
+                    if isinstance(loc.get("lat"), (int, float)) and isinstance(loc.get("lng"), (int, float)):
+                        return {"lat": float(loc["lat"]), "lon": float(loc["lng"]), "label": str(r.get("formatted_address") or r.get("name") or text)[:120]}
+                if d.get("status") in ("OK", "ZERO_RESULTS"): return None          # answered: the place is simply unknown
+            except Exception as e: errs.append(str(e)[:40])
+            time.sleep(1.0)
+        try:                                                                     # fallback: Photon
+            url = "https://photon.komoot.io/api/?" + urllib.parse.urlencode({"q": q, "limit": 1, "lang": "en"})
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "cyberdeck-nav/1.0", "Accept": "application/json"}), timeout=12) as r:
+                d = json.loads(r.read() or b"{}")
+            for f in d.get("features") or []:
+                co = (f.get("geometry") or {}).get("coordinates") or []; pr = f.get("properties") or {}
+                if len(co) >= 2 and all(isinstance(x, (int, float)) for x in co[:2]):
+                    parts = [pr.get(k) for k in ("name", "housenumber", "street", "city", "state", "postcode") if pr.get(k)]
+                    return {"lat": float(co[1]), "lon": float(co[0]), "label": (", ".join(str(x) for x in parts) or text)[:120]}
+            return None
+        except Exception as e:
+            errs.append("photon: " + str(e)[:40])
+            raise RuntimeError("place lookup unreachable - the deck has no internet right now? (%s)" % "; ".join(errs))
 
     def route(self, points, profile="car"):
         """[(lat, lon), ...] -> upstream's /api/route payload with steps: ok, distanceM, durationS, geometry [[lon, lat]...], steps"""
