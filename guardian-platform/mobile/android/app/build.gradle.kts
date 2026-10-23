@@ -60,4 +60,6 @@ dependencies {
     // Part 6: Home protection when away — the official WireGuard tunnel library (GoBackend / wireguard-go, Apache-2.0).
     // R8 keep rules for it are in proguard-rules.pro (its native code binds to GoBackend by name).
     implementation("com.wireguard.android:tunnel:1.0.20260102")
+    // JVM unit tests (src/test): TunnelRoutesTest checks the "Keep local devices direct" AllowedIPs math
+    testImplementation("junit:junit:4.13.2")
 }

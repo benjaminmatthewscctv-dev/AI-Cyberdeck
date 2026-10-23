@@ -21,11 +21,16 @@ Files (DATA_DIR/tunnel)
 Routes
     POST   /api/f/tunnel/enroll            device   {public_key, name?}
            -> {address, dns, endpoint, server_public_key, preshared_key, allowed_ips, keepalive,
-               home_networks: {lan_subnet, guardian_lan_ip, gateway_hint}, api_urls, name, ready, reason?}
+               home_networks: {lan_subnet, guardian_lan_ip, gateway_hint}, api_urls, local_endpoint, lan_ok,
+               lan_ok_checked, name, ready, reason?}
+           local_endpoint = "<guardian_lan_ip>:51820": at home the phone's "Local network mode" talks to the PC straight
+           over the Wi-Fi with the same keys. lan_ok = the PC's firewall rule lets UDP 51820 in from the home network
+           (read from Windows; lan_ok_checked false when it could not be read and lan_ok is assumed true).
            name defaults to the linked phone's token name + " (away)"; api_urls = [http://10.66.66.1:8080,
            http://<guardian_lan_ip>:8080] (Tailscale is off on the phone while the tunnel is up).
     GET    /api/f/tunnel/status            device or admin
-           -> {ready, reason?, endpoint, endpoint_is_dns, port, service_installed, listening,
+           -> {ready, reason?, endpoint, endpoint_is_dns, port, service_installed, listening, local_endpoint, lan_ok,
+               lan_ok_checked,
                me: {...} | null (device)  /  peers: [{id, name, address, last_handshake, rx, tx}] (admin)}
     DELETE /api/f/tunnel/me                device   -> {removed}
     DELETE /api/admin/tunnel/peers/{id}    admin    -> {removed: true}
@@ -73,6 +78,8 @@ IPIFY = "https://api.ipify.org"
 DUCKDNS_UPDATE = "https://www.duckdns.org/update"
 DUCKDNS_EVERY_S = 300
 IP_CACHE_S = 600
+FW_RULE = "guardian-tunnel-udp"           # the inbound UDP 51820 rule setup-tunnel.ps1 creates ("Guardian tunnel")
+FW_CACHE_S = 600
 IP_FAIL_CACHE_S = 60
 NAME_MAX = 60
 SETUP_SCRIPT = r"deploy\windows\setup-tunnel.ps1"
@@ -184,6 +191,57 @@ def default_service_probe() -> tuple[bool, bool]:
     return True, "RUNNING" in (p.stdout or "")
 
 
+def default_firewall_probe() -> str | None:
+    """Read (never change) the "Guardian tunnel" firewall rule: "missing", or "<enabled>|<action>|<remote,addresses>".
+    None when it can't be read (not Windows, PowerShell failed)."""
+    if os.name != "nt":
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    script = (f"$r = Get-NetFirewallRule -Name '{FW_RULE}' -ErrorAction SilentlyContinue; "
+              "if (-not $r) { 'missing' } else { $r = @($r)[0]; "
+              "\"$($r.Enabled)|$($r.Action)|\" + ((($r | Get-NetFirewallAddressFilter).RemoteAddress) -join ',') }")
+    try:
+        p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, text=True, timeout=15, creationflags=flags)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = (p.stdout or "").strip()
+    return out if p.returncode == 0 and out else None
+
+
+def firewall_allows_lan(info: str | None, lan_subnet: str) -> bool | None:
+    """Does the firewall rule's text (default_firewall_probe) let UDP 51820 in from the home network? None = unknown."""
+    if info is None:
+        return None
+    if info.strip().lower() == "missing":
+        return False
+    parts = info.strip().split("|", 2)
+    if len(parts) != 3:
+        return None
+    enabled, action, remote = (x.strip() for x in parts)
+    if enabled.lower() != "true" or action.lower() != "allow":
+        return False
+    try:
+        lan = ipaddress.ip_network(lan_subnet, strict=False)
+    except ValueError:
+        return None
+    for item in (x.strip() for x in remote.split(",")):
+        if item.lower() in ("any", "localsubnet", "localsubnet4"):
+            return True
+        try:
+            if "-" in item:
+                lo, hi = (ipaddress.ip_address(x.strip()) for x in item.split("-", 1))
+                if lo.version == lan.version and lo <= lan.network_address and lan.broadcast_address <= hi:
+                    return True
+            elif item:
+                net = ipaddress.ip_network(item, strict=False)
+                if net.version == lan.version and lan.subnet_of(net):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
 async def default_ip_lookup() -> str | None:
     import httpx
     try:
@@ -228,6 +286,8 @@ class Tunnel:
         self.wg: Callable[[list[str]], tuple[int, str]] = default_wg_runner
         self.service_probe: Callable[[], tuple[bool, bool]] = default_service_probe
         self.ip_lookup: Callable[[], Any] = default_ip_lookup
+        self.firewall_probe: Callable[[], str | None] = default_firewall_probe
+        self._fw_cache: tuple[float, bool | None] | None = None
         self.env: Callable[[str], str] = lambda k: os.environ.get(k, "")
         self.now: Callable[[], float] = time.time
         self._ip_cache: tuple[float, str | None] | None = None
@@ -436,6 +496,32 @@ class Tunnel:
             urls.append(f"http://{nets['guardian_lan_ip']}:{port}")
         return urls
 
+    def local_endpoint(self, nets: dict | None = None) -> str | None:
+        """Where the phone reaches the tunnel straight over the home Wi-Fi ("Local network mode")."""
+        ip = (nets or self.home_networks()).get("guardian_lan_ip")
+        return f"{ip}:{PORT}" if ip else None
+
+    async def lan_check(self, nets: dict | None = None) -> tuple[bool, bool]:
+        """(lan_ok, checked): does the PC's firewall let UDP 51820 in from the home network? Read from Windows, cached
+        10 minutes; when it can't be read (not Windows, PowerShell failed) it is assumed true and checked is False."""
+        nets = nets or self.home_networks()
+        if not nets.get("guardian_lan_ip"):
+            return False, True
+        now = self.now()
+        if self._fw_cache and now < self._fw_cache[0]:
+            found = self._fw_cache[1]
+        else:
+            try:
+                info = await asyncio.wait_for(asyncio.to_thread(self.firewall_probe), 20)
+            except Exception:  # noqa: BLE001
+                info = None
+            found = firewall_allows_lan(info, nets["lan_subnet"])
+            self._fw_cache = (now + FW_CACHE_S, found)
+        return (True, False) if found is None else (found, True)
+
+    def _local_view(self, nets: dict, lan: tuple[bool, bool]) -> dict:
+        return {"local_endpoint": self.local_endpoint(nets), "lan_ok": lan[0], "lan_ok_checked": lan[1]}
+
     async def endpoint(self) -> tuple[str | None, str]:
         """(host, source) where source is "setting", "detected" or "none"."""
         raw = (self.env("TUNNEL_ENDPOINT") or "").strip().strip('"')
@@ -595,7 +681,7 @@ class Tunnel:
         out = {"address": f"{ip}/32", "dns": SERVER_IP, "endpoint": _endpoint_text(r["endpoint"]),
                "server_public_key": self.server_public(), "preshared_key": psk, "allowed_ips": list(ALLOWED_IPS),
                "keepalive": KEEPALIVE, "home_networks": nets, "api_urls": self.api_urls(nets), "name": label,
-               "ready": r["step"] is None}
+               "ready": r["step"] is None, **self._local_view(nets, await self.lan_check(nets))}
         if r["reason"]:
             out["reason"] = r["reason"]
         return out
@@ -631,6 +717,8 @@ class Tunnel:
         out: dict[str, Any] = {"ready": r["step"] is None, "endpoint": _endpoint_text(host),
                                "endpoint_is_dns": bool(host) and not _is_ip(host), "port": PORT,
                                "service_installed": r["service_installed"], "listening": r["listening"]}
+        nets = self.home_networks()
+        out.update(self._local_view(nets, await self.lan_check(nets)))
         if r["reason"]:
             out["reason"] = r["reason"]
         peers = self.peers()

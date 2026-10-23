@@ -27,7 +27,7 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <application
         android:label="Security Center"
-        android:name="${applicationName}"
+        android:name=".GuardianApp"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="${cleartextTraffic}">
         <!-- [TESTING-PHASE] cleartextTraffic comes from build.gradle.kts (gradle property TESTING_PHASE): plain HTTP to

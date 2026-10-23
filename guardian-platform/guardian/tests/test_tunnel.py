@@ -48,7 +48,7 @@ class FakeWG:
         return 1, "unknown"
 
 
-def _fakes(t, wg=None, installed=True, service=(True, True), ip="81.2.69.142"):
+def _fakes(t, wg=None, installed=True, service=(True, True), ip="81.2.69.142", fw="True|Allow|Any"):
     wg = wg or FakeWG()
     lookups = []
 
@@ -56,8 +56,10 @@ def _fakes(t, wg=None, installed=True, service=(True, True), ip="81.2.69.142"):
         lookups.append(1)
         return ip
     t.wg, t.wg_exists, t.service_probe, t.ip_lookup = wg, (lambda: installed), (lambda: service), lookup
+    t.firewall_probe = lambda: fw                    # never runs PowerShell in tests
     t.env = lambda k: ""
     t._ip_cache = None
+    t._fw_cache = None
     return wg, lookups
 
 
@@ -134,6 +136,7 @@ def test_enroll_shape_device_registry_conf_and_live_apply(tun):
                                   "gateway_hint": "192.168.1.1"}
     assert d["name"] == "Mom's Pixel (away)" and d["ready"] is True and "reason" not in d
     assert d["api_urls"] == ["http://10.66.66.1:8080", "http://192.168.1.32:8080"]
+    assert d["local_endpoint"] == "192.168.1.32:51820" and d["lan_ok"] is True and d["lan_ok_checked"] is True
     priv = (tun.dir / "server.key").read_text().strip()
     assert d["server_public_key"] == public_from_private(priv)
     assert len(base64.b64decode(d["preshared_key"])) == 32
@@ -433,3 +436,41 @@ def test_duckdns_domain_validation():
             raise AssertionError(bad)
         except ValueError:
             pass
+
+
+# ---------------------------------------------------------------- local network mode (straight over the home Wi-Fi)
+@pytest.mark.parametrize("info,ok", [
+    ("True|Allow|Any", True), ("True|Allow|LocalSubnet", True), ("True|Allow|192.168.1.0/24", True),
+    ("True|Allow|192.168.0.0/16,10.66.66.0/24", True), ("True|Allow|192.168.1.1-192.168.1.254", False),
+    ("True|Allow|192.168.1.0-192.168.1.255", True), ("True|Allow|10.66.66.0/24", False),
+    ("False|Allow|Any", False), ("True|Block|Any", False), ("missing", False), (None, None), ("garbage", None),
+])
+def test_firewall_rule_reading(info, ok):
+    assert tmod.firewall_allows_lan(info, "192.168.1.0/24") is ok
+
+
+def test_status_carries_local_endpoint_and_lan_check(tun):
+    calls = []
+    tun.t.firewall_probe = lambda: calls.append(1) or "True|Allow|10.66.66.0/24"     # the LAN is not allowed in
+    s = tun.c.get("/api/f/tunnel/status", headers=DEV).json()
+    assert s["local_endpoint"] == "192.168.1.32:51820" and s["lan_ok"] is False and s["lan_ok_checked"] is True
+    tun.c.get("/api/f/tunnel/status", headers=DEV)
+    assert calls == [1]                                                     # read once, cached 10 minutes
+
+
+def test_lan_check_unknown_is_assumed_ok_and_says_so(tun):
+    tun.t.firewall_probe = lambda: None                                     # not Windows / PowerShell failed
+    d = tun.c.post("/api/f/tunnel/enroll", headers=DEV, json={"public_key": _pub()}).json()
+    assert d["lan_ok"] is True and d["lan_ok_checked"] is False and d["local_endpoint"] == "192.168.1.32:51820"
+
+    def boom():
+        raise OSError("no powershell")
+    tun.t.firewall_probe, tun.t._fw_cache = boom, None
+    s = tun.c.get("/api/f/tunnel/status", headers=DEV).json()
+    assert s["lan_ok"] is True and s["lan_ok_checked"] is False
+
+
+def test_no_lan_address_means_no_local_endpoint(tun):
+    tun.t.settings.dns_binds, tun.t.settings.dns_bind = ["127.0.0.1"], "127.0.0.1"
+    s = tun.c.get("/api/f/tunnel/status", headers=DEV).json()
+    assert s["local_endpoint"] is None and s["lan_ok"] is False

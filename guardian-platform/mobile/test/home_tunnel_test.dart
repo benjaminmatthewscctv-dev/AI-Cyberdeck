@@ -18,7 +18,8 @@ class FakeApi extends Api {
   final log = <String>[];
   @override Future<Map<String, dynamic>> tunnelStatus() async {
     if (statusError != null) throw ApiError(statusError!);
-    return status ?? {'ready': true, 'endpoint': 'home.example.ui.com', 'endpoint_is_dns': true, 'port': 51820, 'me': null, 'service_installed': true, 'listening': true};
+    return status ?? {'ready': true, 'endpoint': 'home.example.ui.com', 'endpoint_is_dns': true, 'port': 51820, 'me': null, 'service_installed': true, 'listening': true,
+        'local_endpoint': '192.168.1.32:51820', 'lan_ok': true, 'lan_ok_checked': true};
   }
   @override Future<void> tunnelRemove() async { log.add('remove'); if (removeFails) throw ApiError('Security Center did not answer.'); }
 }
@@ -33,8 +34,22 @@ class FakeUnlock implements Unlock {
 class FakeTunnel {
   final calls = <String>[];
   Map<String, dynamic> state = {'available': true, 'enrolled': false, 'enabled': false, 'auto': true, 'up': false, 'home': null, 'paused': null,
-      'consent': true, 'handshake_ms': 0, 'rx': 0, 'tx': 0, 'up_since_ms': 0, 'address': '', 'endpoint': ''};
+      'consent': true, 'handshake_ms': 0, 'rx': 0, 'tx': 0, 'up_since_ms': 0, 'address': '', 'endpoint': '',
+      'home_off': false, 'direct': true, 'direct_now': false, 'mode': null, 'lan_ok': true, 'local_fallback': false,
+      'always_on': null, 'lockdown': null, 'always_on_live': false, 'always_on_seen_ms': 0, 'hotspot': <Map>[]};
   String? enrollError; bool consentGiven = true; bool atHome = false;
+  final args = <String, dynamic>{};
+
+  /// What HomeTunnel.evaluate would run: away → Away; home → Local network mode, or resting with "Turn off at home".
+  void decide() {
+    if (state['enabled'] != true) { state = {...state, 'up': false, 'mode': null, 'direct_now': false}; return; }
+    final rest = atHome && state['auto'] == true && state['home_off'] == true && state['always_on'] != true;
+    final mode = rest ? null : atHome && state['auto'] == true ? 'local' : 'away';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    state = {...state, 'up': mode != null, 'mode': mode, 'home': atHome, 'direct_now': mode != null && state['direct'] == true,
+        'handshake_ms': mode == null ? 0 : now - 12000, 'rx': mode == null ? 0 : 3355443, 'tx': mode == null ? 0 : 1153433,
+        'up_since_ms': mode == null ? 0 : now - 60000};
+  }
 
   void install() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(HomeTunnel.channel, (call) async {
@@ -47,12 +62,14 @@ class FakeTunnel {
           return {'ok': true};
         case 'enable':
           if (!consentGiven) return {'ok': false, 'error': 'consent'};
-          final now = DateTime.now().millisecondsSinceEpoch;
-          state = {...state, 'enabled': true, 'up': !atHome, 'home': atHome, 'handshake_ms': atHome ? 0 : now - 12000,
-              'rx': atHome ? 0 : 3355443, 'tx': atHome ? 0 : 1153433, 'up_since_ms': atHome ? 0 : now - 60000};
+          state = {...state, 'enabled': true};
+          decide();
           return {...state, 'ok': true};
-        case 'disable': state = {...state, 'enabled': false, 'up': false}; return state;
-        case 'setAuto': state = {...state, 'auto': (call.arguments as Map)['on']}; return state;
+        case 'disable': state = {...state, 'enabled': false, 'up': false, 'mode': null}; return state;
+        case 'setAuto': state = {...state, 'auto': (call.arguments as Map)['on']}; decide(); return state;
+        case 'setHomeOff': state = {...state, 'home_off': (call.arguments as Map)['on']}; decide(); return state;
+        case 'setDirect': state = {...state, 'direct': (call.arguments as Map)['on']}; decide(); return state;
+        case 'serverInfo': args['serverInfo'] = Map.of(call.arguments as Map); state = {...state, 'lan_ok': (call.arguments as Map)['lan_ok'] ?? true}; return null;
         case 'forget': state = {...state, 'enrolled': false, 'enabled': false, 'up': false, 'address': '', 'endpoint': ''}; return {'ok': true};
         case 'openVpnSettings': return null;
       }
@@ -96,18 +113,101 @@ void main() {
     await _tap(t, find.byKey(const ValueKey('tunnel-switch')));
     expect(fake.calls, containsAllInOrder(['enroll', 'enable']));
     expect(find.text('Connected through home'), findsOneWidget);
+    expect(find.text('Away · through home'), findsOneWidget);                      // the mode line
+    expect(find.text('Local devices: direct'), findsOneWidget);                    // on by default
     expect(find.textContaining('Last handshake: 12 s ago'), findsOneWidget);
     expect(find.textContaining('3.2 MB in'), findsOneWidget);
     await _reveal(t, find.text('Remove this phone'));
     expect(find.text('Remove this phone'), findsOneWidget);
   });
 
-  testWidgets('at home in auto mode the tunnel rests and says so', (t) async {
+  testWidgets('at home in auto mode: Local network mode, straight to the home PC over Wi-Fi (the tunnel stays up)', (t) async {
     final fake = FakeTunnel()..atHome = true..install();
     await _show(t, HomeTunnelScreen(api: FakeApi()));
     await _tap(t, find.byKey(const ValueKey('tunnel-switch')));
-    expect(fake.calls.last, 'status');
+    expect(fake.state['up'], true);
+    expect(find.text('Local network mode · straight to the home PC over Wi-Fi'), findsOneWidget);
+    expect(find.text('Local network mode'), findsOneWidget);                      // the status card title
+    expect(find.text('Straight to the home PC over the Wi-Fi'), findsOneWidget);
+  });
+
+  testWidgets('"Turn off at home" rests the tunnel at home and the mode line says Off', (t) async {
+    final fake = FakeTunnel()..atHome = true..install();
+    fake.state = {...fake.state, 'enrolled': true, 'enabled': true};
+    fake.decide();
+    await _show(t, HomeTunnelScreen(api: FakeApi()));
+    await _tap(t, find.byKey(const ValueKey('tunnel-home-off')));
+    expect(fake.calls, contains('setHomeOff'));
+    expect(fake.state['up'], false);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('tunnel-mode')), -200, scrollable: find.byType(Scrollable).first);   // back up top
+    expect((t.widget(find.byKey(const ValueKey('tunnel-mode'))) as Text).data, 'Off');
+    await _reveal(t, find.text('At home'));
     expect(find.text('At home'), findsOneWidget);
+  });
+
+  testWidgets('with Always-on VPN seen, "Turn off at home" still keeps Local network mode and says why', (t) async {
+    final fake = FakeTunnel()..atHome = true..install();
+    fake.state = {...fake.state, 'enrolled': true, 'enabled': true, 'home_off': true, 'always_on': true, 'lockdown': false, 'always_on_live': true};
+    fake.decide();
+    await _show(t, HomeTunnelScreen(api: FakeApi()));
+    expect(fake.state['mode'], 'local');
+    await _reveal(t, find.textContaining('so Local network mode is used at home instead'));
+    expect(find.textContaining('so Local network mode is used at home instead'), findsOneWidget);
+  });
+
+  testWidgets('"Keep local devices direct" is on by default and goes to the phone; hotspot subnets are listed', (t) async {
+    final fake = FakeTunnel()..install();
+    fake.state = {...fake.state, 'enrolled': true, 'enabled': true, 'hotspot': [{'subnet': '192.168.43.0/24', 'direct': true}]};
+    fake.decide();
+    await _show(t, HomeTunnelScreen(api: FakeApi()));
+    await _reveal(t, find.text('Hotspot devices: direct (192.168.43.0/24)'));
+    expect(find.text('Hotspot devices: direct (192.168.43.0/24)'), findsOneWidget);
+    expect(find.text('Local devices: direct'), findsOneWidget);
+    final sw = find.descendant(of: find.byKey(const ValueKey('tunnel-direct')), matching: find.byType(Switch));
+    await _reveal(t, sw);
+    expect(t.widget<Switch>(sw).value, true);
+    await _tap(t, find.byKey(const ValueKey('tunnel-direct')));
+    expect(fake.calls, contains('setDirect'));
+    expect(fake.state['direct'], false);
+    expect(find.text('Local devices: direct', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('Always-on VPN card: the exact steps, and what Android said', (t) async {
+    final fake = FakeTunnel()..install();
+    fake.state = {...fake.state, 'enrolled': true, 'enabled': true};
+    fake.decide();
+    await _show(t, HomeTunnelScreen(api: FakeApi()));
+    await _reveal(t, find.byKey(const ValueKey('tunnel-always-on')));
+    expect(find.textContaining('Settings → Connections → More connection settings → VPN → Security Center ⚙ → Always-on VPN'), findsOneWidget);
+    expect(find.textContaining('Always-on VPN, and Block connections without VPN.'), findsOneWidget);
+    expect(find.textContaining('Not detected yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tunnel-lockdown-note'), skipOffstage: false), findsNothing);
+
+    fake.state = {...fake.state, 'always_on': true, 'lockdown': true, 'always_on_live': true};
+    await _show(t, HomeTunnelScreen(key: UniqueKey(), api: FakeApi()));
+    await _reveal(t, find.byKey(const ValueKey('tunnel-always-on-state')));
+    expect(find.text('Detected: Always-on VPN is on · Block connections without VPN is on'), findsOneWidget);
+    await _reveal(t, find.byKey(const ValueKey('tunnel-lockdown-note')));
+    expect(find.textContaining('Android (10 and newer) blocks apps from reaching anything outside the tunnel'), findsOneWidget);
+  });
+
+  testWidgets('the home PC\'s word on Local network mode is passed to the phone', (t) async {
+    final fake = FakeTunnel()..install();
+    fake.state = {...fake.state, 'enrolled': true};
+    await _show(t, HomeTunnelScreen(api: FakeApi(status: {'ready': true, 'endpoint': 'home.example.ui.com', 'endpoint_is_dns': true,
+        'local_endpoint': '192.168.1.32:51820', 'lan_ok': false, 'lan_ok_checked': true})));
+    expect(fake.args['serverInfo'], {'local_endpoint': '192.168.1.32:51820', 'lan_ok': false});
+  });
+
+  testWidgets('turning it off while Always-on VPN is set says Android may switch it back on', (t) async {
+    final fake = FakeTunnel()..install();
+    fake.state = {...fake.state, 'enrolled': true, 'enabled': true, 'always_on': true, 'lockdown': false};
+    fake.decide();
+    Unlock.instance = FakeUnlock();
+    await _show(t, HomeTunnelScreen(api: FakeApi()));
+    await _tap(t, find.byKey(const ValueKey('tunnel-switch')));
+    expect(fake.calls, contains('disable'));
+    expect(find.textContaining('Android may switch it back on'), findsOneWidget);
   });
 
   testWidgets('an enrol error from the home PC is shown in its own words and nothing switches on', (t) async {
@@ -209,13 +309,17 @@ void main() {
     fake.state = {...fake.state, 'enrolled': true, 'enabled': true, 'up': true, 'handshake_ms': DateTime.now().millisecondsSinceEpoch - 3000};
     var opened = 0;
     await _show(t, Scaffold(body: HomeTunnelChip(key: UniqueKey(), onOpen: () => opened++)));
-    expect(find.text('Home protection when away · Connected through home'), findsOneWidget);
+    expect(find.text('Home protection · Away · through home'), findsOneWidget);
     await _tap(t, find.byKey(const ValueKey('tunnel-chip')));
     expect(opened, 1);
+    fake..atHome = true..decide();
+    await _show(t, Scaffold(body: HomeTunnelChip(key: UniqueKey(), onOpen: () {})));
+    expect(find.text('Home protection · Local network mode · Local devices: direct'), findsOneWidget);
     for (final b in Brightness.values) {
       await _show(t, Scaffold(body: ProtectGrid(api: FakeApi(), messages: MessageStore(), open: (_) {}, status: ProtectStatus()..tunnel = TunnelState.fromMap(fake.state))), b: b);
       expect(find.text('Away from home'), findsOneWidget);
       await _show(t, HomeTunnelScreen(key: UniqueKey(), api: FakeApi(status: {'ready': true, 'endpoint': '203.0.113.7', 'endpoint_is_dns': false})), b: b);
+      await _reveal(t, find.textContaining('it can change'));
       expect(find.textContaining('it can change'), findsOneWidget);
     }
   });

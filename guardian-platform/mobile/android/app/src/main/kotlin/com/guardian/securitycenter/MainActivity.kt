@@ -104,6 +104,9 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "disable" -> HomeTunnel.async({ HomeTunnel.setEnabled(this, false); HomeTunnel.status(this) }, reply)
                 "setAuto" -> HomeTunnel.async({ HomeTunnel.setAuto(this, call.argument<Boolean>("on") ?: true); HomeTunnel.status(this) }, reply)
+                "setHomeOff" -> HomeTunnel.async({ HomeTunnel.setHomeOff(this, call.argument<Boolean>("on") ?: false); HomeTunnel.status(this) }, reply)
+                "setDirect" -> HomeTunnel.async({ HomeTunnel.setDirect(this, call.argument<Boolean>("on") ?: true); HomeTunnel.status(this) }, reply)
+                "serverInfo" -> HomeTunnel.async({ HomeTunnel.serverInfo(this, call.argument<String>("local_endpoint"), call.argument<Boolean>("lan_ok")); null }, reply)
                 "forget" -> HomeTunnel.async({ HomeTunnel.forget(this); mapOf("ok" to true) }, reply)
                 "openVpnSettings" -> { try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { }; result.success(null) }
                 else -> result.notImplemented()
