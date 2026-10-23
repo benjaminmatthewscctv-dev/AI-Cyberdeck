@@ -71,8 +71,20 @@ class Api {
         return r;
       } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
     }
+    // Last resort: the home PC's address inside Guardian's own tunnel. While "Home protection when away" is on,
+    // Tailscale is off (Android runs one VPN at a time) and the home Wi-Fi address may be unreachable, but the PC
+    // always answers on its tunnel address (WireGuard-encrypted end to end). Not reachable elsewhere: fails fast.
+    if (!servers.contains(tunnelServer)) {
+      try {
+        final r = await f(tunnelServer).timeout(timeout);
+        if (!_gatewayDown.contains(r.statusCode)) return r;
+      } on SocketException { /* not on the tunnel */ } on TimeoutException { /* not on the tunnel */ } on http.ClientException { /* not on the tunnel */ }
+    }
     throw ApiError(servers.length > 1 ? 'Neither Security Center node answered.' : 'Security Center did not answer.');
   }
+
+  /// Guardian's address inside its own WireGuard tunnel (10.66.66.1 is the PC; see tunnel.py).
+  static const tunnelServer = 'http://10.66.66.1:8080';
 
   Map<String, dynamic> _decode(http.Response r) {
     if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');

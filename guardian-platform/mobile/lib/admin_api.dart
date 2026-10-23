@@ -43,6 +43,7 @@ class AdminApi {
         if (first != null && first.isNotEmpty) first,
         if (api.server.isNotEmpty) api.server,
         ...api.servers,
+        Api.tunnelServer,                 // the PC inside Guardian's own tunnel, when away with it on
       }.toList();
 
   /// Sign in to [node] (default: whichever address of the home PC answers). Throws [ApiError] with a plain message.

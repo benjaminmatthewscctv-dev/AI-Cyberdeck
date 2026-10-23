@@ -269,10 +269,15 @@ object HomeTunnel {
         cleanLocalEndpoint(cfg.optString("local_endpoint")) ?: cleanLocalEndpoint(cfg.optString("guardian_lan_ip"))
 
     /** AllowedIPs for a profile. Direct: the complement of the local ranges, keeping the tunnel's own subnet and DNS inside. */
-    private fun allowedFor(cfg: JSONObject, direct: Boolean): String {
+    private fun allowedFor(cfg: JSONObject, direct: Boolean, profile: String = AWAY): String {
         if (!direct) return cfg.optString("allowed_ips").ifBlank { TunnelRoutes.FULL }
+        // Away, the home PC's own home-network address must stay in the tunnel too: it is a private address, so the
+        // "local devices direct" ranges would otherwise send it to the hotspot / hotel Wi-Fi, where it isn't, and the
+        // app's backup address (http://<it>:8080) would stop answering (build 9's "nodes are not answering").
+        val lanIp = cfg.optString("guardian_lan_ip").trim().takeIf { profile != LOCAL && IPV4.matches(it) }
         val keep = listOfNotNull(TunnelRoutes.subnet24(cfg.optString("address")) ?: TunnelRoutes.TUNNEL_SUBNET,
-            cfg.optString("dns").split(',').map { it.trim() }.firstOrNull { IPV4.matches(it) }?.let { "$it/32" })
+            cfg.optString("dns").split(',').map { it.trim() }.firstOrNull { IPV4.matches(it) }?.let { "$it/32" },
+            lanIp?.let { "$it/32" })
         return TunnelRoutes.allowedIps(true, keep)
     }
 
@@ -280,7 +285,7 @@ object HomeTunnel {
     private fun build(kp: KeyPair, cfg: JSONObject, psk: String, profile: String, direct: Boolean): Pair<Config, String>? = try {
         val endpoint = if (profile == LOCAL) localEndpoint(cfg) ?: throw IllegalStateException("no local endpoint")
                        else endpointWithPort(cfg.optString("endpoint"))
-        val allowed = allowedFor(cfg, direct)
+        val allowed = allowedFor(cfg, direct, profile)
         val iface = Interface.Builder().setKeyPair(kp).parseAddresses(cfg.optString("address"))
         cfg.optString("dns").takeIf { it.isNotBlank() }?.let { iface.parseDnsServers(it) }
         val peer = Peer.Builder().parsePublicKey(cfg.optString("server_public_key"))
@@ -517,7 +522,7 @@ object HomeTunnel {
         val seen = p.contains("ao")
         val running = if (up) mode else null
         val directNow = running != null && effectiveDirect(ctx, running)
-        val allowed = if (running != null) allowedFor(cfg, directNow) else ""
+        val allowed = if (running != null) allowedFor(cfg, directNow, running) else ""
         val hotspot = hotspotSubnets(ctx).map { mapOf("subnet" to it, "direct" to (running == null || TunnelRoutes.direct(allowed, it))) }
         return mapOf(
             "available" to true,

@@ -54,4 +54,13 @@ class TunnelRoutesTest {
         assertFalse(TunnelRoutes.covers(other, "10.66.66.1"))
         assertEquals(direct, TunnelRoutes.allowedIps(true, listOf("10.66.66.0/24", "not-an-ip", "example.com")))
     }
+
+    /** Away, the home PC's own home-network address is kept in the tunnel (the app's backup address), while the rest
+     *  of the private ranges (a hotspot display) stays direct. */
+    @Test fun homePcAddressStaysInTheTunnelAway() {
+        val away = TunnelRoutes.allowedIps(true, listOf("10.66.66.0/24", "10.66.66.1/32", "192.168.1.32/32"))
+        assertEquals(false, TunnelRoutes.direct(away, "192.168.1.32/32"))
+        assertEquals(true, TunnelRoutes.direct(away, "192.168.43.0/24"))
+        assertEquals(true, TunnelRoutes.direct(away, "192.168.1.33/32"))
+    }
 }
