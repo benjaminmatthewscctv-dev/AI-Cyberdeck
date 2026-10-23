@@ -4,11 +4,10 @@ Description=cyberdeck window on the 7-inch screen
 After=graphical-session.target cyberdeck.service
 
 [Service]
-# --password-store=basic: no GNOME keyring unlock prompt after the autologin (the keyring stays locked, chromium does not need it)
+# front-launch.sh picks the compositor that drives the panel (never a fixed socket name) and starts chromium with its flags
 Environment=XDG_RUNTIME_DIR=/run/user/1000
-Environment=WAYLAND_DISPLAY=wayland-0
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:8130/state >/dev/null && exit 0; sleep 2; done; exit 1'
-ExecStart=/usr/bin/chromium --password-store=basic --noerrdialogs --disable-infobars --no-first-run --ozone-platform=wayland --window-size=440,280 --window-position=350,190 --app=http://127.0.0.1:8130/
+ExecStart=%h/cyberdeck/front-launch.sh
 Restart=on-failure
 RestartSec=5
 

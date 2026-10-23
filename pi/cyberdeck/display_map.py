@@ -74,6 +74,17 @@ def blank_cursor_theme():
             with open(os.path.join(cur, n), "wb") as f: f.write(data)
     except OSError as e: log("blank cursor theme: %s" % e)
 
+def socket_outputs(name):
+    """the output names a wayland compositor socket exposes (wlr-randr), [] when it does not answer"""
+    try:
+        out = subprocess.run(["wlr-randr"], env=dict(os.environ, XDG_RUNTIME_DIR=RUNTIME, WAYLAND_DISPLAY=name), capture_output=True, text=True, timeout=4).stdout
+        return [l.split()[0] for l in out.splitlines() if l and not l[0].isspace()]
+    except Exception: return []
+
+def socket_is_headless(name):
+    outs = socket_outputs(name)
+    return bool(outs) and all(o.startswith("HEADLESS") for o in outs)
+
 class Renderer:
     def __init__(self):
         self.labwc = None; self.chrome = None; self.display = None; self.env = None
@@ -98,11 +109,16 @@ class Renderer:
                 with open(os.path.join(cfg, name), "w") as f: f.write(body)
             except OSError: pass
         self.labwc = subprocess.Popen(["labwc", "-C", cfg], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(40):
+        # Which socket is ours? Not "the newest": at boot the desktop's labwc and this one come up together and the names
+        # (wayland-0 / wayland-1) land in either order; picking by name once put the map page on the 7-inch screen and the deck
+        # window on the hidden output. Ours is the compositor whose only output is the headless one.
+        for _ in range(60):
             time.sleep(0.25)
-            new = [n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n and n not in before]
-            if new: self.display = sorted(new)[-1]; break
-        if not self.display: raise RuntimeError("the nested labwc made no wayland socket")
+            cands = [n for n in os.listdir(RUNTIME) if n.startswith("wayland-") and "." not in n and n not in before]
+            for n in sorted(cands, reverse=True):
+                if socket_is_headless(n): self.display = n; break
+            if self.display: break
+        if not self.display: raise RuntimeError("the nested labwc made no wayland socket (none of %s is headless-only)" % sorted(os.listdir(RUNTIME)))
         self.env = dict(env); self.env["WAYLAND_DISPLAY"] = self.display
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         prof = os.path.join(HOME, ".config", "deck-display-map")
