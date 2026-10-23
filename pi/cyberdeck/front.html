@@ -164,6 +164,7 @@
   <div class="sect"><div class="lab">Drive <span id="navnote" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></div>
     <div class="row"><input id="dest" placeholder="destination: address, place, or lat,lon"><div class="btn" id="go">GO</div><div class="btn" id="navstop2">STOP</div></div>
     <div class="chips" style="margin-top:6px" id="camchips"><span class="chip" data-k="camera" data-v="chase">chase camera</span><span class="chip" data-k="camera" data-v="top">straight down</span><span class="chip" data-k="camera" data-v="free">free camera</span><span class="chip" data-k="units" data-v="us">miles</span><span class="chip" data-k="units" data-v="metric">km</span><span class="chip" id="chip-readers">deck readers (roadwatch)</span></div>
+    <div class="chips" style="margin-top:6px" id="corrchips"><span class="chip" data-k="corridor" data-v="auto">corridor auto</span><span class="chip" data-k="corridor" data-v="on">corridor on</span><span class="chip" data-k="corridor" data-v="off">corridor off</span><span class="chip" data-k="corridor_m" data-v="250">250 m</span><span class="chip" data-k="corridor_m" data-v="350">350 m</span><span class="chip" data-k="corridor_m" data-v="500">500 m</span><span class="chip" data-k="far_m" data-v="1500">see 1.5 km</span><span class="chip" data-k="far_m" data-v="2500">see 2.5 km</span><span class="chip" data-k="far_m" data-v="4000">see 4 km</span><span class="chip" data-k="detail" data-v="lean">lean detail</span><span class="chip" data-k="detail" data-v="full">full detail</span></div>
   </div>
   <div class="sect"><div class="lab">Layers <span id="keynote" style="text-transform:none;letter-spacing:0"></span></div><div class="chips" id="layerchips">loading...</div></div>
   <div class="sect"><div class="lab">Look</div><div class="chips" id="stylechips"></div><div class="chips" style="margin-top:5px" id="mapchips"></div></div>
@@ -447,14 +448,14 @@ function drawSettings() {
   }
   const S = $('stylechips'); S.innerHTML = ''; for (const st of catalog.styles) S.appendChild(chip('style ' + st, settings.style === st, '', () => saveSettings({style: st})));
   const M = $('mapchips'); M.innerHTML = ''; M.appendChild(chip('map default', !settings.map, '', () => saveSettings({map: ''}))); for (const m of catalog.maps) M.appendChild(chip('map ' + m + (m === 'photoreal' && catalog.keys.GOOGLE_MAPS_API_KEY === false ? ' (key)' : ''), settings.map === m, m === 'photoreal' && catalog.keys.GOOGLE_MAPS_API_KEY === false ? 'needkey' : '', () => saveSettings({map: m})));
-  document.querySelectorAll('#camchips .chip[data-k]').forEach(c => c.classList.toggle('on', settings[c.dataset.k] === c.dataset.v));
+  document.querySelectorAll('#camchips .chip[data-k], #corrchips .chip[data-k]').forEach(c => c.classList.toggle('on', String(settings[c.dataset.k]) === c.dataset.v));
   $('chip-readers').classList.toggle('on', !!settings.deck_readers);
   const K = $('keychips'); K.innerHTML = ''; for (const [k, set] of Object.entries(catalog.keys || {})) K.appendChild(chip(k.replace(/_API_KEY|_MAP_KEY|_TOKEN/, '').toLowerCase() + (set ? ' set' : ' missing'), set, set ? '' : 'needkey', () => {}));
   const missing = catalog.layers.filter(l => l.needs && l.key_set === false && (settings.layers || []).includes(l.id)).map(l => l.label);
   $('keynote').textContent = missing.length ? '(' + missing.join(', ') + ': on, but the globe has no key for it yet)' : '';
 }
 async function loadCatalog() { try { catalog = await (await fetch('/gev/layers', {cache: 'no-store'})).json(); const r = await (await fetch('/gev/settings', {cache: 'no-store'})).json(); settings = r.settings || {}; drawSettings(); } catch (e) { $('layerchips').textContent = 'deck app not answering'; } }
-document.querySelectorAll('#camchips .chip[data-k]').forEach(c => c.onclick = () => saveSettings({[c.dataset.k]: c.dataset.v}));
+document.querySelectorAll('#camchips .chip[data-k], #corrchips .chip[data-k]').forEach(c => c.onclick = () => saveSettings({[c.dataset.k]: c.dataset.v}));
 $('chip-readers').onclick = () => saveSettings({deck_readers: !settings.deck_readers});
 $('go').onclick = async () => {
   const q = $('dest').value.trim(); if (!q) return; const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);

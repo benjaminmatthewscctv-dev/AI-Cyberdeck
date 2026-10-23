@@ -156,7 +156,9 @@ class Nav(threading.Thread):
         # the MAP SET tab's choices: persisted on this Pi, defaults from cyberdeck.yaml (godseye.layers / style / map / camera)
         g = cfg.get("godseye") or {}
         self.settings = {"layers": list(g.get("layers") or []), "style": g.get("style") or "normal", "map": g.get("map") or "", "camera": g.get("camera") or "chase",
-                         "deck_readers": bool(g.get("deck_readers", True)), "readers_km": float(g.get("readers_km", 3)), "units": self.units}
+                         "deck_readers": bool(g.get("deck_readers", True)), "readers_km": float(g.get("readers_km", 3)), "units": self.units,
+                         # corridor mode (deck/follow.js): with a route guiding, the globe renders only a corridor around the route ahead
+                         "corridor": str(g.get("corridor") or "auto"), "corridor_m": int(g.get("corridor_m") or 350), "far_m": int(g.get("far_m") or 2500), "detail": str(g.get("detail") or "lean")}
         try: self.settings.update({k: v for k, v in (json.load(open(SETTINGS_FILE)) or {}).items() if k in self.settings})
         except (OSError, ValueError): pass
         self.units = str(self.settings.get("units") or self.units); self.roadwatch = str(g.get("roadwatch_url") or "http://127.0.0.1:8096").rstrip("/")
@@ -171,6 +173,12 @@ class Nav(threading.Thread):
         if new.get("camera") in ("chase", "top", "free"): s["camera"] = new["camera"]
         if "deck_readers" in new: s["deck_readers"] = bool(new["deck_readers"])
         if new.get("units") in ("us", "metric"): s["units"] = new["units"]; self.units = new["units"]
+        if new.get("corridor") in ("auto", "on", "off"): s["corridor"] = new["corridor"]
+        if new.get("detail") in ("lean", "full"): s["detail"] = new["detail"]
+        for k, lo, hi in (("corridor_m", 80, 2000), ("far_m", 500, 20000)):
+            try:
+                if k in new: s[k] = max(lo, min(hi, int(float(new[k]))))
+            except (TypeError, ValueError): pass
         try: os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True); json.dump(s, open(SETTINGS_FILE, "w"))
         except OSError: pass
         self._view_seq += 1; return s
@@ -230,6 +238,7 @@ class Nav(threading.Thread):
         out = {"ok": True, "fix": bool(p), "t": g.get("t") or (time.time() if p else None), "camera": self.settings.get("camera", "chase"), "nav_active": bool(n.get("active")),
                "fixes_per_s": g.get("fixes_per_s"), "sats": g.get("sats"), "source": p["source"] if p else None}
         if p: out.update({"lat": p["lat"], "lon": p["lon"], "mph": p["mph"], "heading": p["heading"]})
+        out["corridor"] = {k: self.settings.get(k) for k in ("corridor", "corridor_m", "far_m", "detail")}
         if p and g.get("alt") is not None:
             try: out["alt_msl"] = float(g["alt"])                          # GPS altitude above sea level: the follow script's ground fallback
             except (TypeError, ValueError): pass
