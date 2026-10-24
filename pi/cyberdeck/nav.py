@@ -206,11 +206,24 @@ class Nav(threading.Thread):
         now = time.time()
         def fresh(d, s): return isinstance(d, dict) and d.get("fix") and d.get("lat") is not None and (not d.get("rx") or now - float(d["rx"]) < s)
         hub = self.state.get("gps") or {}; giga = self.state.get("gps_giga") or {}; ph = self.state.get("gps_phone") or {}
-        if isinstance(hub, dict) and hub.get("source") in (None, "uno-q") and hub.get("fix") and hub.get("lat") is not None and (not hub.get("t") or now - float(hub["t"]) < 10): g = hub
-        elif fresh(giga, 5) and int(giga.get("sats") or 0) >= 4: g = giga
-        elif fresh(ph, 10): g = ph
-        elif fresh(giga, 30): g = giga
-        else: g = {}
+        def phone_ok(d): return fresh(d, 10) and d.get("t") is not None and now - float(d["t"]) < 10   # the phone's FIX time, not its arrival
+        cands = []
+        if isinstance(hub, dict) and hub.get("source") in (None, "uno-q") and hub.get("fix") and hub.get("lat") is not None and (not hub.get("t") or now - float(hub["t"]) < 10): cands.append(hub)
+        if fresh(giga, 5) and int(giga.get("sats") or 0) >= 4: cands.append(giga)
+        if phone_ok(ph): cands.append(ph)
+        if fresh(giga, 30) and giga not in cands: cands.append(giga)
+        # sanity: a source whose position is farther from the last good one than the deck could have travelled (150 mph + 150 m)
+        # is skipped for the next one - one receiver's stale or wild fix no longer moves the map (seen: two points 25 km apart)
+        g = {}
+        last = getattr(self, "_last_pos", None)
+        for c in cands:
+            if last and now - last[1] < 120:
+                try:
+                    dlat = (float(c["lat"]) - last[0]["lat"]) * 111320.0; dlon = (float(c["lon"]) - last[0]["lon"]) * 111320.0 * math.cos(math.radians(last[0]["lat"]))
+                    if math.hypot(dlat, dlon) > 67.0 * (now - last[1]) + 150:
+                        self._rejected = getattr(self, "_rejected", 0) + 1; continue
+                except (TypeError, ValueError, KeyError): continue
+            g = c; break
         # hold-over: the hub's u-blox drops its fix for 2-3 s a few times a minute when the sky view is marginal (every
         # satellite near 30 dB-Hz); carrying the last good position through gaps up to HOLD_S keeps the globe, the route and the
         # display from blinking "no fix" on each one (the receivers' own fix flags are still reported as they are)

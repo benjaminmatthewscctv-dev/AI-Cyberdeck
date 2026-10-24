@@ -491,8 +491,15 @@ class Deck:
         g = {"fix": 1 if body.get("fix", True) else 0, "lat": lat, "lon": lon, "alt": float(body.get("alt") or 0), "mph": float(body.get("speed_mps") or 0) * 2.23694,
              "knots": float(body.get("speed_mps") or 0) * 1.94384, "course": float(body["bearing"]) if body.get("bearing") is not None else None, "heading": body.get("heading"),
              "acc_m": body.get("acc"), "pressure_hpa": body.get("pressure_hpa"), "sats": None, "rx": time.time(), "from": ip, "source": "phone"}
-        try: t = float(body.get("t")); g["t"] = t if abs(time.time() - t) < 60 else time.time()   # the fix's own time when the clocks agree
-        except (TypeError, ValueError): g["t"] = time.time()
+        # the fix's own time. A fix stamped in the past is OLD, not a clock error: before 2026-10-24 anything over 60 s was re-stamped
+        # "now", so the phone's last-known location (its GPS idle, the app still posting) counted as fresh and the map jumped to it.
+        # Only a time in the future (the phone's clock ahead) is replaced; a fix older than 15 s is kept but marked without a fix.
+        now = time.time()
+        try: t = float(body.get("t"))
+        except (TypeError, ValueError): t = now
+        if t > now + 5: t = now
+        g["t"] = t; g["fix_age_s"] = round(now - t, 1)
+        if now - t > 15: g["fix"] = 0
         prev = self.state.get("gps_phone") or {}
         if prev.get("t") == g["t"] and prev.get("lat") == lat and prev.get("lon") == lon: self.state.set("gps_phone.rx", g["rx"]); return {"ok": True, "dup": True}
         self.state.update("gps_phone", g); self.state.set("links.phone", True); return {"ok": True}
