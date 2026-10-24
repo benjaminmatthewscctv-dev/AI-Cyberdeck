@@ -1,0 +1,11 @@
+[Unit]
+Description=display link: DHCP for the display access point and the Pi USB link
+After=network.target adbd.service
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq -k --conf-file=/etc/displaylink/dnsmasq.conf
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

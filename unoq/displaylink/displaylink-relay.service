@@ -1,0 +1,12 @@
+[Unit]
+Description=display link: forward the display's discovery beacon to the Pi
+After=network.target
+
+[Service]
+User=arduino
+ExecStart=/usr/bin/python3 /usr/local/lib/displaylink/beacon_relay.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
