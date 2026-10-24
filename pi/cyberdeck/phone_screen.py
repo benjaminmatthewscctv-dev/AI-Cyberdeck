@@ -259,7 +259,7 @@ class Session:
 
     def keyframe(self):
         now = time.time()
-        if now - getattr(self, "_kf_t", 0) > 1.0:
+        if now - getattr(self, "_kf_t", 0) > 3.0:              # each one restarts the phone's encoder: a stall, then blocky frames
             self._kf_t = now
             cfg = getattr(self, "_config", None)
             log("display asked for a key frame (config cached: %s)" % (len(cfg) if cfg else 'none'))
@@ -303,7 +303,7 @@ class Session:
             return bytes(b)
         n = kb = 0; t0 = time.time(); dropped = 0; skip_to_key = False; tst = 0.0
         import fcntl, termios
-        try: self.disp.s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 96 * 1024)
+        try: self.disp.s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 320 * 1024)   # the kernel doubles it: room for the 450 KB limit below
         except OSError: pass
         def outq():
             try: return struct.unpack("i", fcntl.ioctl(self.disp.s.fileno(), termios.TIOCOUTQ, bytes(4)))[0]
@@ -316,10 +316,11 @@ class Session:
                 data = rd(size)
                 flags = (1 if ptsf >> 62 & 1 else 0) | (2 if ptsf >> 61 & 1 else 0)   # scrcpy 4.1: bit 62 config, bit 61 key frame
                 if flags & 1: self._config = data; log("stream config %d bytes: %s" % (len(data), data[:12].hex()))
-                # never let video queue up on a slow link (a tap was answered by minute-old frames): when more than ~150 KB is
-                # still unsent, drop frames up to the next key frame and ask the phone for one
+                # never let video queue up on a slow link (a tap was answered by minute-old frames): when more than ~450 KB is
+                # still unsent (~0.4 s on the UNO Q link), drop frames up to the next key frame and ask the phone for one. The
+                # limit was 150-200 KB: a 150 ms radio hiccup tripped it, and every trip restarts the phone's encoder (blocky)
                 if flags & 2: skip_to_key = False
-                if not (flags & 1) and (skip_to_key or outq() > 200 * 1024):
+                if not (flags & 1) and (skip_to_key or outq() > 450 * 1024):
                     if not skip_to_key: skip_to_key = True; self.keyframe()
                     dropped += 1; continue
                 self.disp.send(T_H264, bytes([flags]) + data); n += 1; kb += size
