@@ -35,7 +35,10 @@ PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to t
 DISPLAY_HOST = str(CFG.get("display") or "")
 FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 4000000)   # 30 fps / 4 Mbps since the display moved to its own link (2 MB/s, 4 ms; was 24 / 2.5 on the hotspot); QSCALE = int(CFG.get("qscale") or 9)
 DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
-CODEC = str(CFG.get("codec") or "h264")                  # h264 = the display decodes the phone's own stream (the Pi only forwards); mjpeg = transcode here
+CODEC = str(CFG.get("codec") or "h264")
+# extra MediaCodec options for the phone's encoder (scrcpy video_codec_options), e.g. "profile:int=1" for Baseline. Default none:
+# Baseline was tried 2026-10-24 and did not change the display decoder's one-frame hold-back, and High compresses better.
+CODEC_OPTS = str(CFG.get("codec_options") or "")                  # h264 = the display decodes the phone's own stream (the Pi only forwards); mjpeg = transcode here
 SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
 START_APP = str(CFG.get("start_app") if CFG.get("start_app") is not None else "com.google.android.apps.maps")
 STOP_AFTER_END_S = int(CFG.get("stop_after_end_s") or 600)
@@ -199,7 +202,7 @@ class Session:
         adb("forward", "tcp:%d" % self.port, name, serial=s)
         args = ["CLASSPATH=" + DEVICE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", SERVER_VERSION,
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
-                "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
+                "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE] + (["video_codec_options=%s" % CODEC_OPTS] if CODEC_OPTS else []) + [
                 "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true", "display_ime_policy=local",   # the keyboard opens on the second screen, not the phone's (switched-off) panel   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
                 "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "screen_off_timeout=86400000", "cleanup=true"] + (["send_frame_meta=true"] if CODEC == "h264" else [])   # screen_off_timeout: the phone's own timeout (it dozed after a few minutes) is lifted for the session and restored after
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
