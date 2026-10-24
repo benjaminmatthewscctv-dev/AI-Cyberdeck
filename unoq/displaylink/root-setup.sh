@@ -31,10 +31,11 @@ echo "[3/4] DHCP + beacon relay"
 mkdir -p /etc/displaylink /usr/local/lib/displaylink
 install -m 644 "$HERE/dnsmasq.conf" /etc/displaylink/dnsmasq.conf
 install -m 755 "$HERE/beacon_relay.py" /usr/local/lib/displaylink/beacon_relay.py
-install -m 644 "$HERE/displaylink-dhcp.service" "$HERE/displaylink-relay.service" /etc/systemd/system/
+install -m 755 "$HERE/forward.sh" /usr/local/sbin/displaylink-forward
+install -m 644 "$HERE/displaylink-dhcp.service" "$HERE/displaylink-relay.service" "$HERE/displaylink-forward.service" /etc/systemd/system/
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/90-displaylink.conf; sysctl -q -p /etc/sysctl.d/90-displaylink.conf
 systemctl daemon-reload
-systemctl enable --now displaylink-dhcp.service displaylink-relay.service
+systemctl enable --now displaylink-dhcp.service displaylink-relay.service displaylink-forward.service
 
 echo "[4/4] alvik-hub off"
 systemctl disable --now alvik-hub.service 2>/dev/null && echo "  disabled" || echo "  not present"

@@ -1,0 +1,12 @@
+[Unit]
+Description=display link: forward between the Pi USB link and the display access point
+After=network.target docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/displaylink-forward add
+ExecStop=/usr/local/sbin/displaylink-forward del
+
+[Install]
+WantedBy=multi-user.target docker.service
