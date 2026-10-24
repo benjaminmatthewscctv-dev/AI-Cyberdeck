@@ -33,7 +33,7 @@ ENABLED = bool(CFG.get("enabled", True))
 TCPIP_PORT = int(CFG.get("tcpip_port") or 5555)
 PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to try (the hotspot gateway is always tried)
 DISPLAY_HOST = str(CFG.get("display") or "")
-FPS = int(CFG.get("fps") or 24); BITRATE = int(CFG.get("bit_rate") or 2500000); QSCALE = int(CFG.get("qscale") or 9)
+FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 4000000)   # 30 fps / 4 Mbps since the display moved to its own link (2 MB/s, 4 ms; was 24 / 2.5 on the hotspot); QSCALE = int(CFG.get("qscale") or 9)
 DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
 CODEC = str(CFG.get("codec") or "h264")                  # h264 = the display decodes the phone's own stream (the Pi only forwards); mjpeg = transcode here
 SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
@@ -319,7 +319,7 @@ class Session:
                 # never let video queue up on a slow link (a tap was answered by minute-old frames): when more than ~150 KB is
                 # still unsent, drop frames up to the next key frame and ask the phone for one
                 if flags & 2: skip_to_key = False
-                if not (flags & 1) and (skip_to_key or outq() > 150 * 1024):
+                if not (flags & 1) and (skip_to_key or outq() > 200 * 1024):
                     if not skip_to_key: skip_to_key = True; self.keyframe()
                     dropped += 1; continue
                 self.disp.send(T_H264, bytes([flags]) + data); n += 1; kb += size

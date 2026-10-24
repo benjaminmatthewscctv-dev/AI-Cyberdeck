@@ -390,7 +390,7 @@ async function pollMap() {
   const gevUrl = gev.url ? (local ? (KIOSK ? gev.url : gev.url.replace('127.0.0.1', 'localhost')) : gev.url.replace('127.0.0.1', location.hostname)) : '';
   if (!gev.ok) { $('gevwait').style.display = 'flex'; if (!window._gevWoken) { window._gevWoken = Date.now(); startProgram('godseye'); } return; }
   $('gevwait').style.display = 'none';
-  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1' + (KIOSK ? '&fps=' + (QS.get('fps') || 8) : ''); globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
+  if (!gevSrc && gevUrl) { gevSrc = gevUrl + '/?embed=1' + (KIOSK ? '&fps=' + (QS.get('fps') || 8) : '') + ['rs', 'cache_mb'].map(k => QS.get(k) ? '&' + k + '=' + encodeURIComponent(QS.get(k)) : '').join(''); globe.src = gevSrc; window._gevLoadAt = Date.now(); $('gevst').textContent = 'loading globe'; }
   // the frame loads once: if the globe was restarting at that moment it keeps an error page forever. Not ready 20 s after a load
   // = load it again (each retry waits a little longer, up to a minute).
   if (!gevReady && gevSrc && Date.now() - (window._gevLoadAt || 0) > Math.min(60000, 20000 * (1 + (window._gevRetries || 0)))) {
