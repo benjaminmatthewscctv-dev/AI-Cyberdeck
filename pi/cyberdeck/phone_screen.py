@@ -35,11 +35,12 @@ PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to t
 DISPLAY_HOST = str(CFG.get("display") or "")
 FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 6000000); QSCALE = int(CFG.get("qscale") or 9)
 DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
+CODEC = str(CFG.get("codec") or "h264")                  # h264 = the display decodes the phone's own stream (the Pi only forwards); mjpeg = transcode here
 SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
 START_APP = str(CFG.get("start_app") if CFG.get("start_app") is not None else "com.google.android.apps.maps")
 STOP_AFTER_END_S = int(CFG.get("stop_after_end_s") or 600)
 MIRROR_PORT, BEACON_PORT = 5833, 5832
-MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_TOUCH, T_KEY, T_ACK, T_BYE = 1, 2, 3, 4, 5, 6, 8
+MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_TOUCH, T_KEY, T_ACK, T_BYE, T_H264 = 1, 2, 3, 4, 5, 6, 8, 9   # 9 both ways: an H.264 unit to the display, a key frame request back
 
 def log(msg):
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
@@ -112,7 +113,7 @@ class Display:
         self.lock = threading.Lock(); self.ack = None; self.closed = False; self.ended = False
     def send(self, t, payload=b""):
         with self.lock: self.s.sendall(MAGIC + struct.pack("<BBHI", t, 0, 0, len(payload)) + payload)
-    def recv_loop(self, on_touch, on_key, on_ack):
+    def recv_loop(self, on_touch, on_key, on_ack, on_keyframe=lambda: None):
         buf = b""
         try:
             while True:
@@ -129,6 +130,7 @@ class Display:
                     if t == T_TOUCH: on_touch(j)
                     elif t == T_KEY: on_key(j.get("k", ""))
                     elif t == T_ACK: self.ack = (int(j.get("w") or 0), int(j.get("h") or 0)); on_ack(self.ack)
+                    elif t == T_H264: on_keyframe()
                     elif t == T_BYE: self.ended = True; break
         except OSError: pass
         self.closed = True
@@ -184,7 +186,7 @@ class Session:
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
                 "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true",   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
-                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "cleanup=true"]
+                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "cleanup=true"] + (["send_frame_meta=true"] if CODEC == "h264" else [])
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.procs.append(srv)
         threading.Thread(target=lambda: [log("phone: " + l.rstrip()[:160]) for l in srv.stdout if l.strip()], daemon=True).start()
@@ -207,6 +209,7 @@ class Session:
             def panel_off():
                 time.sleep(3); self.ctl_send(struct.pack(">BB", 10, 0)); log("phone panel off (the second screen keeps running)")   # TYPE_SET_DISPLAY_POWER
             threading.Thread(target=panel_off, daemon=True).start()
+        if CODEC == "h264": return self.forward_h264(vid)
         ff = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "warning", "-probesize", "32768", "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "mjpeg", "-q:v", str(QSCALE), "-pix_fmt", "yuvj420p",
                                "-f", "mjpeg", "pipe:1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.procs.append(ff)
@@ -237,6 +240,42 @@ class Session:
                 try: self.disp.send(T_JPEG, frame); n += 1
                 except OSError: self.disp.closed = True; break
             if time.time() - t0 >= 30: log("sent %d frames in 30 s (%.1f/s), %.0f KB/frame" % (n, n / 30.0, len(frame) / 1024.0 if n else 0)); n = 0; t0 = time.time()
+        log("session over (%s)" % ("ended on the display" if self.disp.ended else "link closed"))
+
+    def keyframe(self):
+        now = time.time()
+        if now - getattr(self, "_kf_t", 0) > 1.0:
+            self._kf_t = now
+            cfg = getattr(self, "_config", None)
+            log("display asked for a key frame (config cached: %s)" % (len(cfg) if cfg else 'none'))
+            if cfg:                                            # the display gets the stream config at once, the key frame follows
+                try: self.disp.send(T_H264, bytes([1]) + cfg)
+                except OSError: pass
+            self.ctl_send(struct.pack(">B", 17))               # TYPE_RESET_VIDEO: config + key frame again
+
+    def forward_h264(self, vid):
+        """the phone's packets as they are: 12-byte frame meta (pts with bit63 = config, bit62 = key frame; size) + data ->
+        BMR1 type 9 (flag byte: bit0 config, bit1 key frame); scrcpy's own bits: 63 session, 62 config, 61 key frame to the display, which decodes them with its video engine"""
+        threading.Thread(target=self.disp.recv_loop, args=(self.touch, self.key, self.resize, self.keyframe), daemon=True).start()
+        def rd(n):
+            b = bytearray()
+            while len(b) < n:
+                c = vid.recv(n - len(b))
+                if not c: raise EOFError
+                b += c
+            return bytes(b)
+        n = kb = 0; t0 = time.time()
+        try:
+            while not self.disp.closed:
+                ptsf, size = struct.unpack(">QI", rd(12))
+                if ptsf >> 63 & 1: continue                 # session header (bit 63, 12 bytes, no payload): only with stream meta on
+                data = rd(size)
+                flags = (1 if ptsf >> 62 & 1 else 0) | (2 if ptsf >> 61 & 1 else 0)   # scrcpy 4.1: bit 62 config, bit 61 key frame
+                if flags & 1: self._config = data; log("stream config %d bytes: %s" % (len(data), data[:12].hex()))
+                self.disp.send(T_H264, bytes([flags]) + data); n += 1; kb += size
+                if time.time() - t0 >= 30: log("forwarded %d H.264 frames in 30 s (%.1f/s), %.0f KB/frame" % (n, n / 30.0, kb / 1024.0 / max(n, 1))); n = kb = 0; t0 = time.time()
+        except (EOFError, OSError) as e:
+            log("h264 forward stopped: %s" % (e or "phone closed the stream"))
         log("session over (%s)" % ("ended on the display" if self.disp.ended else "link closed"))
 
     def stop(self):
