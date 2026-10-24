@@ -179,7 +179,7 @@ class Session:
         args = ["CLASSPATH=" + DEVICE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", SERVER_VERSION,
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
-                "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true",
+                "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true",   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
                 "raw_stream=true", "send_dummy_byte=true", "stay_awake=false", "cleanup=true"]
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.procs.append(srv)
