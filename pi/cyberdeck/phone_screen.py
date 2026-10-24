@@ -185,8 +185,8 @@ class Session:
         args = ["CLASSPATH=" + DEVICE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", SERVER_VERSION,
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
-                "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true",   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
-                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "cleanup=true"] + (["send_frame_meta=true"] if CODEC == "h264" else [])
+                "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true", "display_ime_policy=local",   # the keyboard opens on the second screen, not the phone's (switched-off) panel   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
+                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "screen_off_timeout=86400000", "cleanup=true"]   # the phone's own timeout (seen: dozing after a few minutes) is lifted for the session and restored after + (["send_frame_meta=true"] if CODEC == "h264" else [])
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.procs.append(srv)
         threading.Thread(target=lambda: [log("phone: " + l.rstrip()[:160]) for l in srv.stdout if l.strip()], daemon=True).start()
