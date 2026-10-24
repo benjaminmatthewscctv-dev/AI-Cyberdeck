@@ -828,7 +828,14 @@ class Deck:
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/phone_screen"):                     # {on: bool}: the DeckD app's "Second screen" switch -> phone_screen.py
-                    if not self._local_or_token(): return self._json(401, {"error": "X-Deck-Token"})
+                    # the phone itself may switch its own second screen without the deck token: it is the hotspot, i.e. this Pi's
+                    # default gateway (the DeckD app often has no token saved; the request was refused and the switch flipped back)
+                    peer = self.client_address[0]
+                    try: gw = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=3).stdout.split()[2]
+                    except Exception: gw = ""
+                    if not (self._local_or_token() or peer == gw):
+                        print("phone_screen: refused %s (no deck token, not the hotspot gateway %s)" % (peer, gw), flush=True); return self._json(401, {"error": "X-Deck-Token"})
+                    print("phone_screen: %s from %s" % ("on" if body.get("on") else "off", peer), flush=True)
                     pth = os.path.expanduser("~/.config/cyberdeck/phone_screen.json"); os.makedirs(os.path.dirname(pth), exist_ok=True)
                     with open(pth, "w") as f: json.dump({"on": bool(body.get("on"))}, f)
                     return self._json(200, {"ok": True, "on": bool(body.get("on"))})
