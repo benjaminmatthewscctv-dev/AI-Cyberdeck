@@ -201,7 +201,7 @@ class Session:
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
                 "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true", "display_ime_policy=local",   # the keyboard opens on the second screen, not the phone's (switched-off) panel   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
-                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "screen_off_timeout=86400000", "cleanup=true"]   # the phone's own timeout (seen: dozing after a few minutes) is lifted for the session and restored after + (["send_frame_meta=true"] if CODEC == "h264" else [])
+                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "screen_off_timeout=86400000", "cleanup=true"] + (["send_frame_meta=true"] if CODEC == "h264" else [])   # screen_off_timeout: the phone's own timeout (it dozed after a few minutes) is lifted for the session and restored after
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.procs.append(srv)
         threading.Thread(target=lambda: [log("phone: " + l.rstrip()[:160]) for l in srv.stdout if l.strip()], daemon=True).start()
@@ -269,8 +269,17 @@ class Session:
             self.ctl_send(struct.pack(">B", 17))               # TYPE_RESET_VIDEO: config + key frame again
 
     def watch_switch(self, vid):
-        while not self.disp.closed:
+        t0 = time.time()
+        while True:
             time.sleep(1)
+            stalled = not getattr(self, "_got_video", False) and time.time() - t0 > 12
+            if self.disp.closed or stalled:                  # the display gave up (it drops a source that sends nothing for 15 s), or no video at all
+                if stalled: log("no video from the phone in 12 s: restarting the session")
+                self.disp.closed = True
+                for so in (vid, self.disp.s):
+                    try: so.shutdown(socket.SHUT_RDWR)
+                    except OSError: pass
+                return
             if not wanted():
                 log("switched off in the app: ending the second screen")
                 self.disp.closed = True
@@ -296,6 +305,7 @@ class Session:
         try:
             while not self.disp.closed:
                 ptsf, size = struct.unpack(">QI", rd(12))
+                if not getattr(self, "_got_video", False): self._got_video = True; log("video: first packet from the phone (%d bytes)" % size)
                 if ptsf >> 63 & 1: continue                 # session header (bit 63, 12 bytes, no payload): only with stream meta on
                 data = rd(size)
                 flags = (1 if ptsf >> 62 & 1 else 0) | (2 if ptsf >> 61 & 1 else 0)   # scrcpy 4.1: bit 62 config, bit 61 key frame

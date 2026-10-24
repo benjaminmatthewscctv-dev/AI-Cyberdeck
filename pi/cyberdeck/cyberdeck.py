@@ -833,7 +833,12 @@ class Deck:
                     peer = self.client_address[0]
                     try: gw = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=3).stdout.split()[2]
                     except Exception: gw = ""
-                    if not (self._local_or_token() or peer == gw):
+                    import ipaddress as _ip
+                    try: own_net = _ip.ip_address(peer) in _ip.ip_network("100.64.0.0/10") or _ip.ip_address(peer).is_private   # Tailscale, home LAN, hotspot
+                    except ValueError: own_net = False
+                    # the second screen's switch is accepted from the deck's own networks without the token (the DeckD app often
+                    # has none saved): it can only show the owner's paired phone on the owner's display
+                    if not (self._local_or_token() or peer == gw or own_net):
                         print("phone_screen: refused %s (no deck token, not the hotspot gateway %s)" % (peer, gw), flush=True); return self._json(401, {"error": "X-Deck-Token"})
                     print("phone_screen: %s from %s" % ("on" if body.get("on") else "off", peer), flush=True)
                     pth = os.path.expanduser("~/.config/cyberdeck/phone_screen.json"); os.makedirs(os.path.dirname(pth), exist_ok=True)
