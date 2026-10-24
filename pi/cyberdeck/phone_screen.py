@@ -103,16 +103,31 @@ def find_phone():
     """an adb serial for the phone (never the UNO Q on USB): an existing tcp connection, else connect to the hotspot gateway
     or a configured address on TCPIP_PORT"""
     for s in adb_devices():
-        if re.match(r"^[\d.]+:%d$" % TCPIP_PORT, s): return s
+        if re.match(r"^[\d.]+:%d$" % TCPIP_PORT, s):
+            # a listed connection can be dead: the phone moved networks (car hotspot -> home WiFi) and kept adb's old address,
+            # and every push then timed out once a minute. Keep it only if it answers.
+            rc, _ = adb("shell", "true", serial=s, timeout=6)
+            if rc == 0: remember_phone(s.split(":")[0]); return s
+            log("phone at %s does not answer: dropping that connection" % s); adb("disconnect", s, timeout=6)
     ips = enable_tcpip()
-    for h in ips + [gateway()] + PHONE_HOSTS:
+    for h in ips + [gateway()] + PHONE_HOSTS + known_phones():
         if not h: continue
         target = h if ":" in h else "%s:%d" % (h, TCPIP_PORT)
         rc, out = adb("connect", target, timeout=10)
         if "connected to" in out and "unable" not in out and "failed" not in out:
             time.sleep(1)
-            if target in adb_devices(): return target
+            if target in adb_devices(): remember_phone(h.split(":")[0]); return target
     return None
+
+KNOWN_PHONES = os.path.join(HOME, ".cache", "phone_screen.hosts.json")   # every address the phone answered on (hotspot, home WiFi, ...)
+def known_phones():
+    try: return [str(h) for h in json.load(open(KNOWN_PHONES))][:6]
+    except (OSError, ValueError): return []
+def remember_phone(ip):
+    hs = [ip] + [h for h in known_phones() if h != ip]
+    try:
+        with open(KNOWN_PHONES, "w") as f: json.dump(hs[:6], f)
+    except OSError: pass
 
 # ---------------------------------------------------------------- the display
 def find_display():
