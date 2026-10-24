@@ -704,6 +704,13 @@ class Deck:
                     return self._json(200, {"ok": True, **h})
                 if self.path.startswith("/screen"): return self._json(200, screen.state())   # the 7" backlight (MAP SET > Screen)
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.settings})
+                if self.path.startswith("/phone_screen"):                     # the second screen's switch and state (phone_screen.py writes the state)
+                    st = {}
+                    try: st = json.load(open(os.path.expanduser("~/.cache/phone_screen.status.json")))
+                    except (OSError, ValueError): st = {"state": "service not running"}
+                    try: on = bool(json.load(open(os.path.expanduser("~/.config/cyberdeck/phone_screen.json"))).get("on"))
+                    except (OSError, ValueError): on = False
+                    return self._json(200, dict(st, ok=True, on=on, age_s=round(time.time() - float(st.get("t") or 0), 1) if st.get("t") else None))
                 if self.path.startswith("/gev/layers"):                      # the catalog for the MAP SET tab, with which keys the globe has
                     keys = {}
                     try:
@@ -820,6 +827,11 @@ class Deck:
                     return self._json(404, {"error": "POST /bimo/converse | /bimo/chat | /bimo/say | /bimo/act"})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
+                if self.path.startswith("/phone_screen"):                     # {on: bool}: the DeckD app's "Second screen" switch -> phone_screen.py
+                    if not self._local_or_token(): return self._json(401, {"error": "X-Deck-Token"})
+                    pth = os.path.expanduser("~/.config/cyberdeck/phone_screen.json"); os.makedirs(os.path.dirname(pth), exist_ok=True)
+                    with open(pth, "w") as f: json.dump({"on": bool(body.get("on"))}, f)
+                    return self._json(200, {"ok": True, "on": bool(body.get("on"))})
                 if self.path.startswith("/programs/"):                         # /programs/<name>/start | stop
                     parts = self.path.split("?")[0].strip("/").split("/")
                     if len(parts) == 3 and parts[2] in ("start", "stop"):

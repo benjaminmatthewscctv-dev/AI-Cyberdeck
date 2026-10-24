@@ -56,6 +56,23 @@ class BimoActivity : ComponentActivity() {
     private val displayHost = mutableStateOf("")
     private val displayOut = mutableIntStateOf(-1)
     private val displayOutMsg = mutableStateOf("")
+    // the second screen (owner 2026-10-23): the cyberdeck has the phone draw a separate landscape screen at the display's size
+    // (phone_screen.py on the Pi, over Wireless debugging) - the phone stays in portrait, the display gets a full-size screen
+    private val ssOn = mutableStateOf(false)
+    private val ssState = mutableStateOf("")
+    private fun ssPoll() = Thread {
+        val r = runCatching { DeckApi.get(this, "/phone_screen", 3000) }.getOrNull()
+        if (r != null && r.code == 200) {
+            val j = r.json; ssOn.value = j.optBoolean("on")
+            val st = j.optString("state"); val note = j.optString("note"); val fps = j.optDouble("fps", -1.0)
+            ssState.value = st + (if (fps >= 0) "  ·  %.0f fps".format(fps) else "") + (if (note.isNotBlank()) "\n" + note else "")
+        } else ssState.value = "the cyberdeck at ${DeckApi.host(this)} is not answering"
+    }.start()
+    private fun ssSet(on: Boolean) {
+        ssOn.value = on; ssState.value = if (on) "starting..." else "stopping..."
+        if (on && BimoLink.want(this, "mirror")) { BimoLink.setWant(this, "mirror", false); apply() }   // one screen source at a time
+        Thread { runCatching { DeckApi.post(this, "/phone_screen", org.json.JSONObject().put("on", on)) }; Thread.sleep(1500); ssPoll() }.start()
+    }
 
     private fun setDisplayOut(mode: Int) {
         displayOut.intValue = mode
@@ -128,6 +145,11 @@ class BimoActivity : ComponentActivity() {
                 else Text("the Pi at ${DeckApi.host(this@BimoActivity)} relays mirror, sensors and audio to the display and mixes the audio with its voice",
                           color = Deck.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 if (BimoLink.resolvedHost.isNotBlank()) Text("linked: ${BimoLink.resolvedHost}", color = Deck.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+
+            LaunchedEffect(Unit) { while (true) { ssPoll(); delay(3000) } }
+            DeckCard("Second screen (via cyberdeck)", "Your phone draws a separate landscape screen sized to the display; the phone itself stays in portrait or locked. Needs the cyberdeck on and the phone paired with it (Wireless debugging). Turns plain mirroring off.") {
+                Toggle("Second screen on the display", ssState.value, ssOn.value) { ssSet(it) }
             }
 
             DeckCard("What", "") {

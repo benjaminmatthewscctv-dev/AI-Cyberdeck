@@ -39,6 +39,9 @@ CODEC = str(CFG.get("codec") or "h264")                  # h264 = the display de
 SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
 START_APP = str(CFG.get("start_app") if CFG.get("start_app") is not None else "com.google.android.apps.maps")
 STOP_AFTER_END_S = int(CFG.get("stop_after_end_s") or 600)
+CONTROL = os.path.join(HOME, ".config", "cyberdeck", "phone_screen.json")   # {"on": true|false}: the DeckD app's switch (deck app /phone_screen)
+STATUS = os.path.join(HOME, ".cache", "phone_screen.status.json")           # what the app shows under the switch
+AUTO = bool(CFG.get("auto", False))                                         # true = run whenever the phone is reachable, without the switch
 MIRROR_PORT, BEACON_PORT = 5833, 5832
 MAGIC = b"BMR1"; T_JPEG, T_HELLO, T_PING, T_TOUCH, T_KEY, T_ACK, T_BYE, T_H264 = 1, 2, 3, 4, 5, 6, 8, 9   # 9 both ways: an H.264 unit to the display, a key frame request back
 
@@ -47,6 +50,18 @@ def log(msg):
     line = "%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg)
     print(line, flush=True)
     with open(LOG, "a") as f: f.write(line + "\n")
+
+def wanted():
+    try:
+        with open(CONTROL) as f: return bool(json.load(f).get("on"))
+    except (OSError, ValueError): return AUTO
+
+def status(state, **kw):
+    try:
+        os.makedirs(os.path.dirname(STATUS), exist_ok=True)
+        with open(STATUS + ".tmp", "w") as f: json.dump(dict(kw, state=state, t=time.time()), f)
+        os.replace(STATUS + ".tmp", STATUS)
+    except OSError: pass
 
 def adb(*args, serial=None, timeout=20):
     cmd = ["adb"] + (["-s", serial] if serial else []) + list(args)
@@ -253,7 +268,20 @@ class Session:
                 except OSError: pass
             self.ctl_send(struct.pack(">B", 17))               # TYPE_RESET_VIDEO: config + key frame again
 
+    def watch_switch(self, vid):
+        while not self.disp.closed:
+            time.sleep(1)
+            if not wanted():
+                log("switched off in the app: ending the second screen")
+                self.disp.closed = True
+                for so in (vid, self.disp.s):
+                    try: so.shutdown(socket.SHUT_RDWR)
+                    except OSError: pass
+                return
+
     def forward_h264(self, vid):
+        threading.Thread(target=self.watch_switch, args=(vid,), daemon=True).start()
+        status("running", phone=self.serial, size="%dx%d" % (self.w, self.h))
         """the phone's packets as they are: 12-byte frame meta (pts with bit63 = config, bit62 = key frame; size) + data ->
         BMR1 type 9 (flag byte: bit0 config, bit1 key frame); scrcpy's own bits: 63 session, 62 config, 61 key frame to the display, which decodes them with its video engine"""
         threading.Thread(target=self.disp.recv_loop, args=(self.touch, self.key, self.resize, self.keyframe), daemon=True).start()
@@ -273,6 +301,7 @@ class Session:
                 flags = (1 if ptsf >> 62 & 1 else 0) | (2 if ptsf >> 61 & 1 else 0)   # scrcpy 4.1: bit 62 config, bit 61 key frame
                 if flags & 1: self._config = data; log("stream config %d bytes: %s" % (len(data), data[:12].hex()))
                 self.disp.send(T_H264, bytes([flags]) + data); n += 1; kb += size
+                if time.time() - t0 >= 30: status("running", phone=self.serial, size="%dx%d" % (self.w, self.h), fps=round(n / 30.0, 1))
                 if time.time() - t0 >= 30: log("forwarded %d H.264 frames in 30 s (%.1f/s), %.0f KB/frame" % (n, n / 30.0, kb / 1024.0 / max(n, 1))); n = kb = 0; t0 = time.time()
         except (EOFError, OSError) as e:
             log("h264 forward stopped: %s" % (e or "phone closed the stream"))
@@ -291,18 +320,23 @@ class Session:
 def main():
     if not ENABLED: log("phone_screen disabled in cyberdeck.yaml"); return
     if not os.path.exists(SERVER_JAR): log("missing %s" % SERVER_JAR); return
-    log("phone_screen starting")
+    log("phone_screen starting (%s)" % ("auto" if AUTO else "waits for the DeckD app's switch"))
     pause_until = 0.0; last_note = ""
     while True:
-        if time.time() < pause_until: time.sleep(5); continue
+        if not wanted():
+            if last_note != "off": status("off"); last_note = "off"
+            pause_until = 0.0; time.sleep(2); continue
+        if time.time() < pause_until: status("paused", note="ended on the display; back in %d s" % (pause_until - time.time())); time.sleep(5); continue
         serial = find_phone()
         if not serial:
             note = "no phone on adb (home: Wireless debugging on; car: phone restarted? needs adb tcpip once at home)"
+            status("waiting for the phone", note="phone not reachable over debugging: after a phone restart open Wireless debugging once on home WiFi")
             if note != last_note: log(note); last_note = note
             time.sleep(15); continue
         host = find_display()
         if not host:
             if last_note != "no display": log("no display beacon"); last_note = "no display"
+            status("waiting for the display", note="no display beacon on this network")
             time.sleep(10); continue
         last_note = ""
         try:
