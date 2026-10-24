@@ -1,0 +1,22 @@
+#!/bin/bash
+# /usr/local/sbin/displaylink-admin - the display-link root actions the arduino user may run without a password
+# (sudoers: /etc/sudoers.d/displaylink). Root-owned and takes only the fixed actions below, so the rule cannot be
+# widened by editing anything in /home/arduino. Changing this file itself still needs the real sudo password.
+set -uo pipefail
+units="displaylink-dhcp displaylink-relay displaylink-forward"
+case "${1:-}" in
+  status)          systemctl --no-pager --lines=0 status $units adbd 2>&1 | grep -E "●|Active:" ;;
+  restart)         case "${2:-}" in
+                     dhcp|relay|forward) systemctl restart "displaylink-$2.service" ;;
+                     all) systemctl restart $units ;;
+                     adbd) systemd-run --quiet --on-active=3 --unit="displaylink-adbd-$(date +%s)" systemctl restart adbd.service; echo "adb restarts in 3 s" ;;
+                     *) echo "restart dhcp|relay|forward|all|adbd"; exit 2 ;;
+                   esac ;;
+  forward)         case "${2:-}" in add|del) /usr/local/sbin/displaylink-forward "$2" ;; *) echo "forward add|del"; exit 2 ;; esac ;;
+  country)         c="${2:-US}"; [[ "$c" =~ ^[A-Z]{2}$ ]] || { echo "country XX"; exit 2; }
+                   obj=$(busctl --system call fi.w1.wpa_supplicant1 /fi/w1/wpa_supplicant1 fi.w1.wpa_supplicant1 GetInterface s wlan0 | awk '{print $2}' | tr -d '"')
+                   busctl --system set-property fi.w1.wpa_supplicant1 "$obj" fi.w1.wpa_supplicant1.Interface Country s "$c" && echo "country $c" ;;
+  firewall)        iptables -S DOCKER-USER 2>/dev/null || iptables -S FORWARD ;;
+  leases)          cat /run/displaylink-dnsmasq.leases 2>/dev/null ;;
+  *) echo "usage: sudo displaylink-admin status | restart dhcp|relay|forward|all|adbd | forward add|del | country XX | firewall | leases"; exit 2 ;;
+esac
