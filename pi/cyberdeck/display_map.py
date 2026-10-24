@@ -35,6 +35,7 @@ FPS = float(CFG.get("fps") or 2); QUALITY = int(CFG.get("quality") or 74); MAX_K
 SOI = bytes.fromhex("ffd8ff"); EOI = bytes.fromhex("ffd9")
 WF_CAPTURE = bool(CFG.get("wf_capture", True)); WF_QSCALE = int(CFG.get("wf_qscale") or 4)   # wf-recorder mjpeg: qscale 2 (best) .. 31
 PAUSE_WHILE_STREAMING = bool(CFG.get("pause_while_streaming", True))   # the nav_background / nav_pause programs also yield while the display shows the map, not only while a route guides
+TILE_CACHE_GB = int(CFG.get("tile_cache_gb") or 4)      # the map browser's HTTP disk cache on the SSD: Google's 3D tiles are kept as long as their cache headers allow (no bulk prefetch: their terms forbid it)
 SEND_SCALE = float(CFG.get("send_scale") or 1.0)      # < 1: frames go out smaller (grim -s), the display scales them up to its canvas: more fps for the same decode budget
 PORT = int(CFG.get("port") or 5833); HOST_CFG = str(CFG.get("host") or "")
 PAGE = str(CFG.get("page") or "http://127.0.0.1:8130/?kiosk=map&fps=8")
@@ -123,7 +124,7 @@ class Renderer:
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--custom-mode", "%dx%d" % (W, H)], env=self.env, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         prof = os.path.join(HOME, ".config", "deck-display-map")
         self.chrome = subprocess.Popen(["chromium", "--ozone-platform=wayland", "--password-store=basic", "--remote-debugging-port=9229", "--app=" + PAGE, "--window-size=%d,%d" % (W, H), "--start-fullscreen",
-                                        "--user-data-dir=" + prof, "--no-first-run", "--noerrdialogs", "--disable-infobars", "--autoplay-policy=no-user-gesture-required"],
+                                        "--user-data-dir=" + prof, "--disk-cache-dir=" + os.path.join(HOME, ".cache", "godseye-tiles"), "--disk-cache-size=%d" % (TILE_CACHE_GB * 1024 ** 3), "--no-first-run", "--noerrdialogs", "--disable-infobars", "--autoplay-policy=no-user-gesture-required"],
                                        env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.cap_run = True; self.cap_thread = threading.Thread(target=self.capture_loop, daemon=True); self.cap_thread.start()
         log("renderer up: %s, %dx%d, %s" % (self.display, W, H, PAGE))
@@ -389,6 +390,13 @@ def deck_poll_thread(link):
 
 NAV_BACKGROUND = list(CFG.get("nav_background") or ["csi_dataset.py", "scrapwired", "editor.py", "pi_camera.py", "roadwatch"])
 NAV_PAUSE = list(CFG.get("nav_pause") or ["csi_dataset.py"])      # these are STOPPED (SIGSTOP) while a route guides and continued after
+def phone_screen_running():
+    """phone_screen.py (the phone's second screen) is streaming to the display: its status file says running, fresh"""
+    try:
+        st = json.load(open(os.path.join(HOME, ".cache", "phone_screen.status.json")))
+        return st.get("state") == "running" and time.time() - float(st.get("t") or 0) < 45
+    except (OSError, ValueError): return False
+
 def nav_background(on):
     """while a route guides, the Pi's background jobs (dataset builds, the studio, the camera recorder) get the lowest CPU and
     I/O priority so the map renderer and the deck app are never starved; they come back to normal when the route ends"""
@@ -460,6 +468,8 @@ def main():
             if (link.want_w, link.want_h) != (W, H): r.resize(link.want_w, link.want_h); last_hash = None; time.sleep(1.5)
             now = time.time()
             if True:
+                if phone_screen_running():                  # the phone's second screen has the display: send nothing, keep the link
+                    r.grab_jpeg(); time.sleep(0.2); continue
                 t_g = time.time(); data = r.grab_jpeg(); prof["grab"] += time.time() - t_g; prof["iters"] += 1
                 if data is None: prof["empty"] += 1
                 if data is not None:

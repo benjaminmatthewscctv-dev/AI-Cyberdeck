@@ -33,7 +33,7 @@ ENABLED = bool(CFG.get("enabled", True))
 TCPIP_PORT = int(CFG.get("tcpip_port") or 5555)
 PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to try (the hotspot gateway is always tried)
 DISPLAY_HOST = str(CFG.get("display") or "")
-FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 6000000); QSCALE = int(CFG.get("qscale") or 9)
+FPS = int(CFG.get("fps") or 24); BITRATE = int(CFG.get("bit_rate") or 2500000); QSCALE = int(CFG.get("qscale") or 9)
 DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
 CODEC = str(CFG.get("codec") or "h264")                  # h264 = the display decodes the phone's own stream (the Pi only forwards); mjpeg = transcode here
 SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
@@ -301,7 +301,13 @@ class Session:
                 if not c: raise EOFError
                 b += c
             return bytes(b)
-        n = kb = 0; t0 = time.time()
+        n = kb = 0; t0 = time.time(); dropped = 0; skip_to_key = False; tst = 0.0
+        import fcntl, termios
+        try: self.disp.s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 96 * 1024)
+        except OSError: pass
+        def outq():
+            try: return struct.unpack("i", fcntl.ioctl(self.disp.s.fileno(), termios.TIOCOUTQ, bytes(4)))[0]
+            except OSError: return 0
         try:
             while not self.disp.closed:
                 ptsf, size = struct.unpack(">QI", rd(12))
@@ -310,9 +316,16 @@ class Session:
                 data = rd(size)
                 flags = (1 if ptsf >> 62 & 1 else 0) | (2 if ptsf >> 61 & 1 else 0)   # scrcpy 4.1: bit 62 config, bit 61 key frame
                 if flags & 1: self._config = data; log("stream config %d bytes: %s" % (len(data), data[:12].hex()))
+                # never let video queue up on a slow link (a tap was answered by minute-old frames): when more than ~150 KB is
+                # still unsent, drop frames up to the next key frame and ask the phone for one
+                if flags & 2: skip_to_key = False
+                if not (flags & 1) and (skip_to_key or outq() > 150 * 1024):
+                    if not skip_to_key: skip_to_key = True; self.keyframe()
+                    dropped += 1; continue
                 self.disp.send(T_H264, bytes([flags]) + data); n += 1; kb += size
+                if time.time() - tst > 10: tst = time.time(); status("running", phone=self.serial, size="%dx%d" % (self.w, self.h), fps=round(n / max(1.0, time.time() - t0), 1))
                 if time.time() - t0 >= 30: status("running", phone=self.serial, size="%dx%d" % (self.w, self.h), fps=round(n / 30.0, 1))
-                if time.time() - t0 >= 30: log("forwarded %d H.264 frames in 30 s (%.1f/s), %.0f KB/frame" % (n, n / 30.0, kb / 1024.0 / max(n, 1))); n = kb = 0; t0 = time.time()
+                if time.time() - t0 >= 30: log("forwarded %d H.264 frames in 30 s (%.1f/s), %.0f KB/frame, %d dropped (link backed up)" % (n, n / 30.0, kb / 1024.0 / max(n, 1), dropped)); n = kb = dropped = 0; t0 = time.time()
         except (EOFError, OSError) as e:
             log("h264 forward stopped: %s" % (e or "phone closed the stream"))
         log("session over (%s)" % ("ended on the display" if self.disp.ended else "link closed"))
