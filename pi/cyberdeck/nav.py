@@ -216,13 +216,24 @@ class Nav(threading.Thread):
         # is skipped for the next one - one receiver's stale or wild fix no longer moves the map (seen: two points 25 km apart)
         g = {}
         last = getattr(self, "_last_pos", None)
-        for c in cands:
+        # ... but the check must not latch: if the FIRST candidate (the best receiver, 4+ satellites) has been rejected for 10 s
+        # straight, the remembered point is the wrong one (seen 2026-10-24: the map sat on a stale phone point at 0 mph while
+        # cyberbuff's receiver had 9 satellites), so the best receiver is believed again and becomes the new reference
+        rej_since = getattr(self, "_rej_since", None)
+        for i, c in enumerate(cands):
             if last and now - last[1] < 120:
                 try:
                     dlat = (float(c["lat"]) - last[0]["lat"]) * 111320.0; dlon = (float(c["lon"]) - last[0]["lon"]) * 111320.0 * math.cos(math.radians(last[0]["lat"]))
                     if math.hypot(dlat, dlon) > 67.0 * (now - last[1]) + 150:
-                        self._rejected = getattr(self, "_rejected", 0) + 1; continue
+                        self._rejected = getattr(self, "_rejected", 0) + 1
+                        if i == 0:
+                            if rej_since is None: self._rej_since = rej_since = now
+                            if now - rej_since > 10 and int(c.get("sats") or 4) >= 4:
+                                self._rej_since = None; self._relatched = getattr(self, "_relatched", 0) + 1
+                                g = c; break
+                        continue
                 except (TypeError, ValueError, KeyError): continue
+            if i == 0: self._rej_since = None
             g = c; break
         # hold-over: the hub's u-blox drops its fix for 2-3 s a few times a minute when the sky view is marginal (every
         # satellite near 30 dB-Hz); carrying the last good position through gaps up to HOLD_S keeps the globe, the route and the
