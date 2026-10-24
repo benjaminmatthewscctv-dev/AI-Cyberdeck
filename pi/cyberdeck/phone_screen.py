@@ -33,8 +33,9 @@ ENABLED = bool(CFG.get("enabled", True))
 TCPIP_PORT = int(CFG.get("tcpip_port") or 5555)
 PHONE_HOSTS = list(CFG.get("phone_hosts") or [])          # extra addresses to try (the hotspot gateway is always tried)
 DISPLAY_HOST = str(CFG.get("display") or "")
-FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 6000000); QSCALE = int(CFG.get("qscale") or 5)
+FPS = int(CFG.get("fps") or 30); BITRATE = int(CFG.get("bit_rate") or 6000000); QSCALE = int(CFG.get("qscale") or 9)
 DPI = int(CFG.get("dpi") or 200)                          # the virtual screen's density: lower = more on screen, smaller text
+SCREEN_OFF = bool(CFG.get("phone_screen_off", True))           # the phone's own panel off while the second screen runs
 START_APP = str(CFG.get("start_app") if CFG.get("start_app") is not None else "com.google.android.apps.maps")
 STOP_AFTER_END_S = int(CFG.get("stop_after_end_s") or 600)
 MIRROR_PORT, BEACON_PORT = 5833, 5832
@@ -166,12 +167,15 @@ class Session:
 
     def resize(self, ack):
         w, h = ack
-        if w >= 320 and h >= 240 and (w, h) != (self.w, self.h):
-            self.w, self.h = w, h; self.ctl_send(struct.pack(">BHH", 21, w, h))     # TYPE_RESIZE_DISPLAY
-            log("display canvas %dx%d: virtual screen resized" % (w, h))
+        # the virtual screen keeps its size: the display scales to its canvas (resizing it while the encoder starts crashed the
+        # server: VideoConstraints null), and the canvas flips between views as the takeover runs
+        if (w, h) != (self.w, self.h): log("display canvas %dx%d (virtual screen stays %dx%d)" % (w, h, self.w, self.h))
 
     def run(self):
         s = self.serial
+        # Android stops drawing its extra screens while the phone sleeps (seen: 0 bytes with the screen off, 5 MB / 10 s awake):
+        # wake it, and the server's keep_active keeps it from sleeping again; its own panel is switched off below
+        adb("shell", "input keyevent KEYCODE_WAKEUP", serial=s, timeout=10)
         rc, out = adb("push", SERVER_JAR, DEVICE_JAR, serial=s, timeout=60)
         if rc != 0: log("push failed: %s" % out[:120]); return
         name = "localabstract:scrcpy_%08x" % self.scid
@@ -180,7 +184,7 @@ class Session:
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_fps=%d" % FPS, "video_bit_rate=%d" % BITRATE,
                 "new_display=%dx%d/%d" % (self.w, self.h, DPI), "vd_system_decorations=true", "flex_display=true",   # flex: the display may ask for another size (RESIZE_DISPLAY); a fixed one crashed the server
-                "raw_stream=true", "send_dummy_byte=true", "stay_awake=false", "cleanup=true"]
+                "raw_stream=true", "send_dummy_byte=true", "keep_active=true", "cleanup=true"]
         srv = subprocess.Popen(["adb", "-s", s, "shell", " ".join(args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.procs.append(srv)
         threading.Thread(target=lambda: [log("phone: " + l.rstrip()[:160]) for l in srv.stdout if l.strip()], daemon=True).start()
@@ -199,15 +203,22 @@ class Session:
         log("second screen %dx%d @%d dpi on %s" % (self.w, self.h, DPI, s))
         if START_APP:
             n = START_APP.encode()[:255]; self.ctl_send(struct.pack(">BB", 16, len(n)) + n)          # TYPE_START_APP
-        ff = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
-                               "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "mjpeg", "-q:v", str(QSCALE), "-pix_fmt", "yuvj420p",
+        if SCREEN_OFF:
+            def panel_off():
+                time.sleep(3); self.ctl_send(struct.pack(">BB", 10, 0)); log("phone panel off (the second screen keeps running)")   # TYPE_SET_DISPLAY_POWER
+            threading.Thread(target=panel_off, daemon=True).start()
+        ff = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "warning", "-probesize", "32768", "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "mjpeg", "-q:v", str(QSCALE), "-pix_fmt", "yuvj420p",
                                "-f", "mjpeg", "pipe:1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.procs.append(ff)
         def pump():
+            tot = 0; t = time.time(); first = True
             try:
                 while True:
                     b = vid.recv(65536)
                     if not b: break
+                    if first: log("video: first %d bytes from the phone: %s" % (len(b), b[:8].hex())); first = False
+                    tot += len(b)
+                    if time.time() - t >= 10: log("video: %d KB in 10 s from the phone" % (tot // 1024)); tot = 0; t = time.time()
                     ff.stdin.write(b); ff.stdin.flush()
             except (OSError, ValueError): pass
             try: ff.stdin.close()
