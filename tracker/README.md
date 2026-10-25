@@ -19,3 +19,13 @@ LoRa starts configured but idle (US 915.0 MHz, 125 kHz, SF9) and only transmits 
 
 Back to Meshtastic: double-tap reset, copy Meshtastic's `firmware-seeed_wio_tracker_L1-*.uf2` onto the TRACKER drive. The
 bootloader is never overwritten by this firmware or `flash-tracker.sh`.
+
+## 2026-10-25: the deck's L1 now runs DeckLink
+
+The cyberdeck's L1 (node 6B06, role deck) and the mobile L1 (A373) run **DeckLink 1.0.1** (`decklink/tracker_l1`, built from
+the project's own source): a private, encrypted, acknowledged LoRa link, network 76A5, key id 5F47. On the Pi:
+`python3 ~/cyberdeck/decklink.py peers | ping | msg "text" | monitor`. The key file `include/secrets.h` and the release
+images (which carry the key) are kept off git, in `E:\salavage\decklink-src` and `E:\salavage\decklink-private`.
+1.0.1 fixes 1.0's AES routine: without memory barriers around the ECB block the two nodes produced different CTR keystreams,
+so every payload decrypted to garbage while the tags still passed. `AESTEST` checks a node against FIPS-197.
+deck-tracker (`firmware/`) stays here for a single-node, full-sensor build.

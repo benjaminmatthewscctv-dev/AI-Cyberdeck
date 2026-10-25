@@ -50,3 +50,7 @@ data/bimo/
 
 # DeckNet passphrase (tools/deck-net-psk.py): the deck's own WiFi, never in git
 pi/deck-net/psk.local
+
+# DeckLink images carry the private LoRa key
+*.uf2.private
+tracker/decklink/*.uf2
