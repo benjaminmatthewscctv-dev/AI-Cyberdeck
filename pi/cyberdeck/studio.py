@@ -117,6 +117,17 @@ class Studio:
         dest = os.path.join(d, time.strftime("%Y%m%d-%H%M%S_") + "".join(c for c in name if c.isalnum() or c in "._- ")[:80])
         shutil.move(body_path, dest); return {"saved": dest, "episode": ep}
 
+    def broll_log(self, status, label="bimo-broll"):
+        """BIMO's b-roll beat log (his panel's GET /broll: every beat's id, start and end as epoch seconds) -> <episode>/director/,
+        so the editor can line the takes up with what he was doing"""
+        beats = (status or {}).get("beats") or []
+        if not beats: return {"saved": None, "note": "no beats to file"}
+        row = {"kind": "bimo-broll", "channel": status.get("chan"), "scripted": status.get("scripted"), "started": status.get("started"),
+               "stopped": status.get("stopped"), "beats": beats, "log": status.get("log") or []}
+        fd, tmp = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w") as f: json.dump(row, f, indent=1)
+        return self.drop(label + ".json", tmp)
+
     # ---- REC MAP: a command for deck/follow.js (it polls /gev/clipcmd), the clip comes back through /studio/upload
     def map_record(self, action):
         with self.lock:
