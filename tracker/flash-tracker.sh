@@ -10,8 +10,9 @@ VENV="$HOME/tracker/venv"
 [ -x "$VENV/bin/adafruit-nrfutil" ] || { python3 -m venv "$VENV" && "$VENV/bin/pip" -q install adafruit-nrfutil; }
 port() { for d in /dev/serial/by-id/*; do [ -e "$d" ] || continue; case "$(readlink -f "$d")" in /dev/ttyACM*) ;; *) continue ;; esac
          v=$(udevadm info -q property -n "$d" | sed -n 's/^ID_VENDOR_ID=//p'); [ "$v" = 2886 ] && { readlink -f "$d"; return; }; done; }
-P=$(port || true)
+P=""; for i in $(seq 1 15); do P=$(port || true); [ -n "$P" ] && break; sleep 1; done   # it drops off USB for ~1 s after power-up
 [ -n "$P" ] || { echo "no Wio Tracker L1 on USB (Seeed 2886:*)"; exit 1; }
+sleep 2
 echo "tracker on $P, package $PKG"
 "$VENV/bin/adafruit-nrfutil" dfu serial --package "$PKG" -p "$P" -b 115200 --singlebank --touch 1200
 echo "flashed; waiting for it to come back"

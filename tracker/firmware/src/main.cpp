@@ -15,7 +15,7 @@
 #include <U8g2lib.h>
 
 #define FW_NAME "deck-tracker"
-#define FW_VER "1.0.0"
+#define FW_VER "1.0.2"
 
 static const char HELP[] =
   "status | help | reboot | dfu (UF2 bootloader) | dfu serial\n"
@@ -171,18 +171,23 @@ static void loraSend(const uint8_t *data, size_t n)
 }
 
 // ---------------------------------------------------------------- OLED
+static uint8_t oledAddr = 0;
 static void oledDetect()
 {
+  static const uint8_t addrs[2] = { 0x3C, 0x3D };
+  for (uint8_t a : addrs) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { oledAddr = a; break; } }
+  if (!oledAddr) return;                                           // this L1 answers on 0x3D
   uint8_t r = 0, prev = 0xFF;
   for (int i = 0; i < 4; i++) {                                    // Meshtastic's probe: status register low nibble
-    Wire.beginTransmission(0x3C); if (Wire.endTransmission() != 0) return;
-    Wire.beginTransmission(0x3C); Wire.write((uint8_t)0x00); Wire.endTransmission();
-    Wire.requestFrom((uint8_t)0x3C, (uint8_t)1); r = Wire.available() ? Wire.read() & 0x0F : 0xFF;
+    Wire.beginTransmission(oledAddr); Wire.write((uint8_t)0x00); Wire.endTransmission();
+    Wire.requestFrom(oledAddr, (uint8_t)1); r = Wire.available() ? Wire.read() & 0x0F : 0xFF;
     if (r == prev) break; prev = r;
   }
-  if (r == 0x08 || r == 0x00) { oled = new U8G2_SH1106_128X64_NONAME_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE); oledType = "sh1106"; }
-  else { oled = new U8G2_SSD1306_128X64_NONAME_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE); oledType = "ssd1306"; }
-  oled->begin(); oled->setFont(u8g2_font_6x12_tf);
+  // The L1's 1.3" panel is an SH1106 at 0x3D (Zephyr's board file: sinowealth,sh1106, 128x64, segment offset 2). The status-
+  // register probe read it as an SSD1306, and the SSD1306 driver drew everything 2 columns off, clipping the text.
+  (void)r;
+  oled = new U8G2_SH1106_128X64_NONAME_F_HW_I2C(U8G2_R0, U8X8_PIN_NONE); oledType = "sh1106";
+  oled->setI2CAddress(oledAddr << 1); oled->begin(); oled->setFont(u8g2_font_6x12_tf);
 }
 
 static void oledDraw()
