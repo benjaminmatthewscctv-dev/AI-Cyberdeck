@@ -37,3 +37,14 @@
 -keepattributes *Annotation*
 -dontwarn com.google.mlkit.**
 -dontwarn androidx.camera.**
+
+# Part 8 - Identity Shield: "is it really you?" (PresenceKey.kt). BiometricPrompt runs inside a headless
+# BiometricFragment that the FragmentManager re-creates by class name (and its ViewModel by reflection) after a rotation
+# or process death; the fingerprint dialog fragment likewise. If R8 renames or strips them the prompt crashes or never
+# answers. The Keystore classes are framework classes (never shrunk), but the signature callback path is kept whole too.
+-keep class androidx.biometric.** { *; }
+-keep class * extends androidx.fragment.app.Fragment { <init>(); }
+-keep class * extends androidx.lifecycle.ViewModel { <init>(...); }
+-keep class androidx.fragment.app.** { *; }
+-keepclassmembers class * implements android.os.Parcelable { public static final ** CREATOR; }
+-dontwarn androidx.biometric.**

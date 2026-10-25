@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:security_center/api.dart';
 import 'package:security_center/g2/exposure.dart';
 import 'package:security_center/g2/exposure_tools.dart';
+import 'package:security_center/g2/presence.dart';
 import 'package:security_center/g2/protect_grid.dart';
 import 'package:security_center/messages.dart';
 import 'package:security_center/theme.dart';
@@ -54,8 +55,8 @@ class FakeApi extends Api {
   Map<String, dynamic> view; final Map<String, dynamic>? addReply; final int scanSteps; final String? scanError; final bool consentError;
   final log = <String>[];
   int _polls = 0;
-  @override Future<Map<String, dynamic>> exposure() async { log.add('get'); return view; }
-  @override Future<Map<String, dynamic>> exposureBrokers() async => {'brokers': _brokers, 'searches': _searches, 'progress': {'checked': 2, 'total': 3}};
+  @override Future<Map<String, dynamic>> exposure({String? member, String? presence}) async { log.add(member == null ? 'get' : 'get:$member:$presence'); return view; }
+  @override Future<Map<String, dynamic>> exposureBrokers({String? member, String? presence}) async => {'brokers': _brokers, 'searches': _searches, 'progress': {'checked': 2, 'total': 3}};
   @override Future<Map<String, dynamic>> exposureAdd(String kind, String value, {String? label}) async {
     log.add('add:$kind:$value');
     return kind == 'email' ? (addReply ?? {'identifier': {'id': 'e9', 'kind': 'email', 'label': 'm•••@example.com', 'verified': false, 'verified_how': 'pending'},
@@ -69,7 +70,7 @@ class FakeApi extends Api {
     return {'verified': true, 'verified_how': 'code', 'message': 'Thank you — the email is confirmed.'};
   }
   @override Future<void> exposureRemove(Object id) async { log.add('remove:$id'); }
-  @override Future<Map<String, dynamic>> exposureScan() async {
+  @override Future<Map<String, dynamic>> exposureScan({String? member, String? presence}) async {
     log.add('scan');
     if (scanError != null) throw ApiError(scanError!);
     return {'scan_id': 's1', 'status': 'running', 'identifiers': 3, 'skipped': []};
@@ -83,8 +84,8 @@ class FakeApi extends Api {
     log.add('finding:$id:$status${reason == null ? '' : ':$reason'}'); return {'ok': true};
   }
   @override Future<Map<String, dynamic>> exposureBroker(Object id, String status) async { log.add('broker:$id:$status'); return {'ok': true}; }
-  @override Future<Map<String, dynamic>> exposureConsent(bool circleOk) async {
-    log.add('consent:$circleOk');
+  @override Future<Map<String, dynamic>> exposureConsent(bool circleOk, {String? presence}) async {
+    log.add('consent:$circleOk${presence == null ? '' : ':$presence'}');
     if (consentError) throw ApiError('Only you can change this, from your own phone.');
     return {'circle_ok': circleOk};
   }
@@ -137,8 +138,21 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   await _settle(t);
 }
 
+/// The fingerprint step-up, faked (Part 8B: switching the circle consent on needs it).
+class _Presence implements Presence {
+  final asked = <String>[];
+  @override
+  Future<String?> token(BuildContext context, Api api, String action, {String? why}) async { asked.add(action); return 'pt_$action'; }
+  @override
+  Future<bool?> enrolled() async => true;
+  @override
+  Future<String?> enrol(Api api) async => null;
+  @override
+  Future<bool> approve(BuildContext context, Api api, Map<String, dynamic> challenge) async => true;
+}
+
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() { SharedPreferences.setMockInitialValues({}); Presence.instance = _Presence(); });
 
   testWidgets('score ring, findings grouped by kind with a severity, identifiers always masked, and no free-text search', (t) async {
     await _show(t, ExposureScreen(api: FakeApi(), opener: FakeOpener().call));
@@ -258,7 +272,7 @@ void main() {
     final api = FakeApi();
     await _show(t, ExposureScreen(api: api, opener: FakeOpener().call));
     await _tap(t, find.byKey(const ValueKey('exposure-consent')));
-    expect(api.log, contains('consent:true'));
+    expect(api.log, contains('consent:true:pt_covered_consent'));            // switching on asks for the fingerprint
     expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('exposure-consent'))).value, true);
     final no = FakeApi(consentError: true);
     await _show(t, ExposureScreen(key: UniqueKey(), api: no, opener: FakeOpener().call));

@@ -17,7 +17,8 @@ Routes
 
 Security rules
   * Settings are write-only. Neither route ever returns a value: `set` is a yes/no and `hint` is the host name for URL
-    keys and the home tunnel address (TUNNEL_ENDPOINT, itself a host name) only ("" for everything else). Only ALLOWED keys can be written; their values are validated first.
+    keys, the home tunnel address (TUNNEL_ENDPOINT, itself a host name), the Email Trail alias domain and the watch mailbox's
+    domain only ("" for everything else). Only ALLOWED keys can be written; their values are validated first.
   * server.env is rewritten atomically (a temp file in the same folder, then os.replace) with comments, blank lines,
     order, line endings and a UTF-8 byte-order mark kept as they were, after a timestamped copy server.env.bak-<ts>
     (the newest five are kept). launch.py loads the file with os.environ.setdefault, so the FIRST active line for a
@@ -124,6 +125,31 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "CARD_ADAPTER": ("Bank and cards", "Card connection", "\"sandbox\" for testing, \"processor\" for a real card processor.", "choice"),
     "MCP_ALLOWED_ORIGINS": ("Assistants", "Assistant web pages allowed",
                             "Web addresses (origins) of assistant pages that may talk to Guardian, separated by commas.", "urls"),
+    # Part 8 Identity Shield: the owner's own optional keys (shield_tools.py); each one only adds a check
+    "METADEFENDER_KEY": ("Identity Shield", "MetaDefender key",
+                         "Checks downloaded files against many virus scanners by their fingerprint (metadefender.com, free key).", "secret"),
+    "CHECKPHISH_KEY": ("Identity Shield", "CheckPhish key",
+                       "Adds a fake-website scanner to the link checker (checkphish.bolster.ai, free key).", "secret"),
+    "URLSCAN_KEY": ("Identity Shield", "urlscan.io key",
+                    "Lets \"Look at it safely\" open a suspicious link on urlscan.io's computers and show a picture. Scans are always unlisted.", "secret"),
+    "SIMPLELOGIN_KEY": ("Identity Shield", "SimpleLogin key",
+                        "Makes email aliases (stand-in addresses) for sign-ups. From SimpleLogin, Settings, API Keys.", "secret"),
+    "ADDY_KEY": ("Identity Shield", "addy.io key",
+                 "Makes email aliases with addy.io instead of, or as well as, SimpleLogin. From addy.io, Settings, API.", "secret"),
+    "TWILIO_ACCOUNT_SID": ("Identity Shield", "Twilio account SID",
+                           "Optional: tells you if a number that called is an internet (VoIP) line, and the caller name. Starts with AC.", "secret"),
+    "TWILIO_AUTH_TOKEN": ("Identity Shield", "Twilio auth token", "Shown next to the account SID in the Twilio console.", "secret"),
+    # Part 8B Email Trail (trail.py): the alias domain added to Google Workspace and its one watch mailbox user
+    "TRAIL_DOMAIN": ("Email Trail", "Alias domain",
+                     "The domain (or subdomain) added to Google Workspace for sign-up aliases, for example trail.example.com. "
+                     "Every alias Guardian makes ends in it.", "domain"),
+    "TRAIL_MAILBOX": ("Email Trail", "Watch mailbox",
+                      "The Workspace user that the alias domain's catch-all delivers to, for example trail@example.com. "
+                      "Link it in Security Center after saving.", "email"),
+    "TRAIL_GMAIL_CLIENT_ID": ("Email Trail", "Watch mailbox client ID",
+                              "Optional: the Internal OAuth client from the Workspace's own Cloud project. Without it the "
+                              "Gmail client ID above is used.", "secret"),
+    "TRAIL_GMAIL_CLIENT_SECRET": ("Email Trail", "Watch mailbox client secret", "Shown next to the watch mailbox client ID.", "secret"),
 }
 ALLOWED = tuple(SETTINGS)
 CHOICES = {"CARD_ADAPTER": ("sandbox", "processor")}
@@ -138,12 +164,31 @@ INTEGRATIONS: list[tuple[str, str, list[tuple[str, ...]]]] = [
     ("bank", "Bank alerts", [("BANK_PARTNER_KEYS",)]),
     ("cards", "Card alerts", [("CARD_PARTNER_KEYS",)]),
     ("assistants", "Assistant web pages (MCP)", [("MCP_ALLOWED_ORIGINS",)]),
+    ("aliases", "Email aliases (SimpleLogin or addy.io)", [("SIMPLELOGIN_KEY",), ("ADDY_KEY",)]),
+    ("phone_lookup", "Caller line check (Twilio Lookup)", [("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN")]),
+    ("metadefender", "File checks (MetaDefender)", [("METADEFENDER_KEY",)]),
+    ("checkphish", "Fake-website scanner (CheckPhish)", [("CHECKPHISH_KEY",)]),
+    ("urlscan", "Look at a link safely (urlscan.io)", [("URLSCAN_KEY",)]),
+    ("trail", "Email Trail (who has my email)", [("TRAIL_DOMAIN", "TRAIL_MAILBOX")]),
 ]
 
 _MACHINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
 _SECRET = re.compile(r"^[A-Za-z0-9_\-]{16,200}$")         # the sentinel's token_urlsafe secret; the extension accepts only this
 _PARTNER_ID = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 _SITE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
+_DOMAIN = re.compile(r"^(?=.{4,200}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_MAILBOX = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+# Part 8 keys with a known shape: (pattern, plain reason). A wrong paste is caught here, not at the first lookup.
+KEY_SHAPES: dict[str, tuple[re.Pattern, str]] = {
+    "TWILIO_ACCOUNT_SID": (re.compile(r"^AC[0-9a-fA-F]{32}$"), "A Twilio account SID starts with AC and has 32 more letters and numbers."),
+    "TWILIO_AUTH_TOKEN": (re.compile(r"^[0-9a-fA-F]{32}$"), "A Twilio auth token is 32 letters and numbers."),
+    "METADEFENDER_KEY": (re.compile(r"^[0-9a-fA-F]{32}$"), "A MetaDefender key is 32 letters and numbers."),
+    "URLSCAN_KEY": (re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
+                    "A urlscan.io key looks like 8-4-4-4-12 letters and numbers with dashes."),
+    "CHECKPHISH_KEY": (re.compile(r"^[A-Za-z0-9_\-]{16,128}$"), "A CheckPhish key is one long run of letters and numbers."),
+    "SIMPLELOGIN_KEY": (re.compile(r"^[A-Za-z0-9_\-]{16,128}$"), "A SimpleLogin key is one long run of letters and numbers."),
+    "ADDY_KEY": (re.compile(r"^[A-Za-z0-9_\-|.]{16,400}$"), "An addy.io key is one long run of letters and numbers."),
+}
 
 
 # ---------------------------------------------------------------- models
@@ -298,12 +343,23 @@ def validate(key: str, value: str) -> str:
     elif kind == "duckdns":
         from ..guardian_features.tunnel import clean_duckdns_domain
         value = clean_duckdns_domain(value)
+    elif kind == "domain":
+        value = value.lower().rstrip(".").removeprefix("@")
+        if not _DOMAIN.match(value):
+            raise ValueError("Type just the domain name, for example trail.example.com (no https:// and no @).")
+    elif kind == "email":
+        value = value.lower()
+        if not _MAILBOX.match(value):
+            raise ValueError("Type one email address, for example trail@example.com.")
     elif key == "UNIFI_SITE":
         if not _SITE.match(value):
             raise ValueError("A site name uses only letters, numbers, dashes and underscores.")
     else:
         if re.search(r"\s", value):
             raise ValueError("Keys and IDs have no spaces. Copy it again without the spaces.")
+        shape = KEY_SHAPES.get(key)
+        if shape and not shape[0].match(value):
+            raise ValueError(shape[1])
     return value
 
 
@@ -316,6 +372,10 @@ def hint_of(key: str, value: str) -> str:
         return value
     if kind == "duckdns":
         return value + ".duckdns.org"
+    if kind == "domain":                            # the alias domain is public by design (it is in every alias)
+        return value
+    if kind == "email":                             # the watch mailbox: only its domain is shown
+        return value.rpartition("@")[2]
     if kind == "url":
         try:
             return urlsplit(value).hostname or ""

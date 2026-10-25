@@ -9,6 +9,7 @@ import '../phone_guard.dart';
 import '../photo_check.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
+import 'identity.dart';
 import 'levels.dart';
 import 'models.dart';
 import 'ui.dart';
@@ -19,6 +20,10 @@ class ProtectStatus {
   TunnelState? tunnel;
   /// Part 7: My exposure (null = not known).
   ExposureView? exposure;
+  /// Part 8: Identity Shield (null = not known).
+  IdentityView? identity;
+  /// Part 8B: lookalike sites blocked at home, and Email Trail (null = not known).
+  int? lookalikesBlocked; bool? trailConfigured; int? trailAliases;
 }
 
 class ProtectGrid extends StatefulWidget {
@@ -46,6 +51,9 @@ class _ProtectGridState extends State<ProtectGrid> {
       if (api.linked) ...[
         tryIt(() async => n.accounts = str((await api.accountHealth())['status'])),
         tryIt(() async => n.exposure = ExposureView.fromMap(await api.exposure())),
+        tryIt(() async => n.identity = IdentityView.fromMap(await api.identitySummary())),
+        tryIt(() async => n.lookalikesBlocked = maps((await api.scamwatchLookalikes())['lookalikes']).where((l) => str(l['status']) == 'blocked').length),
+        tryIt(() async { final t = await api.trailStatus(); n.trailConfigured = t['configured'] == true; n.trailAliases = numOf(t['aliases'])?.toInt(); }),
         tryIt(() async { final r = await api.payStatus(); n.armed = r['armed_until'] != null; }),
         tryIt(() async => n.safeword = (await api.safewordStatus())['set'] == true),
         tryIt(() async => n.computersAlert = maps((await api.computers())['computers']).where((c) => (numOf(c['score']) ?? 0) >= 70 && c['cleared'] != true).length),
@@ -85,6 +93,13 @@ class _ProtectGridState extends State<ProtectGrid> {
             final v? when v.openCount > 0 => '${v.openCount} to fix', final v? when v.identifiers.isNotEmpty => 'Nothing open', _ => "What's out there about you" },
           switch (s.exposure) { final v? when v.openCount > 0 => v.anyHigh ? act : look, final v? when v.identifiers.isNotEmpty => ok, _ => null },
           () => widget.open('protect.exposure')),
+      _Tile(Icons.verified_user_outlined, 'Identity Shield', switch (s.identity) { final v? when v.score != null => 'Score ${v.score} · ${v.words}', _ => 'Really you, really them' },
+          switch (s.identity) { final v? when v.score != null => v.level.accent, _ => null }, () => widget.open('identity')),
+      _Tile(Icons.content_copy_outlined, 'Lookalikes blocked', switch (s.lookalikesBlocked) { null => 'Fake copies of your sites', 0 => 'None found', final n => '$n blocked at home' },
+          s.lookalikesBlocked == null ? null : ok, () => widget.open('identity.lookalikes')),
+      _Tile(Icons.mark_email_unread_outlined, 'Who has my email', switch (s.trailConfigured) {
+            false => 'Not set up yet', true when (s.trailAliases ?? 0) > 0 => '${s.trailAliases} address${s.trailAliases == 1 ? '' : 'es'} watched', _ => 'One address per site' },
+          s.trailConfigured == null ? null : s.trailConfigured! ? ok : look, () => widget.open('trail')),
       _Tile(Icons.install_mobile_outlined, 'New apps', s.installGuard == false ? 'Not checked' : 'Checked when installed',
           s.installGuard == null ? null : s.installGuard! ? ok : look, () => widget.open('settings')),
       _Tile(Icons.front_hand_outlined, 'Before you pay', s.armed == true ? 'Payments paused' : 'Three quick questions', s.armed == true ? look : ok, () => widget.open('protect.tools')),

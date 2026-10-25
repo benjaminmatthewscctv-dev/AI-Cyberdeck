@@ -15,10 +15,15 @@ web address it never mentioned in its own code, the family is asked "keep it or 
 Privacy: only the file's own facts (name, hash, size, kind, score, findings) and the web addresses found
 inside it / connected to are kept. No file contents.
 
+Optional extra signal (Part 8): when `deps["download_hash_check"]` is set (shield_tools.py registers its
+MetaDefender hash lookup there when the owner added METADEFENDER_KEY), a posted result with a sha256 is checked
+once more on the server, within HASH_CHECK_BUDGET seconds; a hit adds a finding and can only raise the verdict.
+
 Module name for AREA_MODULES: "downloads".
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -39,6 +44,7 @@ CREATE TABLE IF NOT EXISTS downloads (
 """
 
 WATCH_HOURS = 24
+HASH_CHECK_BUDGET = 6.0   # seconds for the optional server-side hash lookup
 MAX_HOSTS = 400
 
 # Android installers that are real app stores: an install from one of these is ordinary.
@@ -272,6 +278,7 @@ def mount(r, deps: dict) -> Downloads:
 
     @r.post("/api/f/downloads/scan")
     async def scan(body: dict = Body(...), device: str = Depends(device_auth)):
+        body = await enrich_with_hash_check(body, deps.get("download_hash_check"))
         res = dl.record(device, body)
         if res["verdict"] == "danger" and deps.get("notify"):
             try:
@@ -301,6 +308,39 @@ def mount(r, deps: dict) -> Downloads:
     dl.routes = ["/api/f/downloads/scan", "/api/f/downloads", "/api/f/downloads/{id}/decision",
                  "/api/f/downloads/{id}/observed", "/api/f/downloads/{id}/final"]
     return dl
+
+
+async def enrich_with_hash_check(body: dict, check) -> dict:
+    """Fold an optional extra hash lookup into a sentinel's analysis. Never lowers a score; skipped for APKs, for
+    a body without a sha256, and when the sentinel's own analysis already used the same source."""
+    sha = str(body.get("sha256") or "")
+    if not check or not sha or body.get("kind") == "apk" or "permissions" in body:
+        return body
+    findings = list(body.get("findings") or [])
+    if any("MetaDefender" in str(f.get("detail", "")) for f in findings if isinstance(f, dict)):
+        return body
+    try:
+        rep = await asyncio.wait_for(call(check, sha), HASH_CHECK_BUDGET)
+    except Exception:  # noqa: BLE001 - an extra lookup is never a reason to fail the scan
+        rep = None
+    if not rep or not (rep.get("known_bad") or rep.get("suspicious")):
+        return body
+    src = ", ".join(rep.get("sources") or ["a virus scanner"])
+    score = int(body.get("score") or 0)
+    if rep.get("known_bad"):
+        findings.append({"what": "Known malware", "weight": 100,
+                         "detail": f"This exact file is on a malware list ({rep.get('family') or 'malware'}, {src})."})
+        score = 100
+    else:
+        findings.append({"what": "Flagged by a few virus scanners", "weight": 30,
+                         "detail": f"{rep.get('detections') or 'Some'} of {rep.get('engines') or 'the'} virus scanners "
+                                   f"that checked this exact file flagged it ({src})."})
+        score = min(100, score + 30)
+    verdict = "danger" if score >= 70 else "caution" if score >= 40 else "safe"
+    out = dict(body, findings=sorted(findings, key=lambda f: -int(f.get("weight") or 0)), score=score, verdict=verdict)
+    if verdict != body.get("verdict"):
+        out["advice"] = _advice(verdict)
+    return out
 
 
 def _keep(body: dict, options: tuple[str, str]) -> bool:

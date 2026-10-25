@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS receipts (
 DAY = 86400
 TYPES = ("elder", "adult", "teen", "child", "caregiver", "guest")
 # The umbrella. Order matters only for display.
-LAYERS = ("network", "phone", "calls", "messages", "browser", "computer", "money", "accounts", "documents",
+LAYERS = ("network", "phone", "calls", "messages", "browser", "computer", "money", "accounts", "identity", "documents",
           "people", "devices", "child_mode")
 APPLIES: dict[str, tuple[str, ...]] = {
     "elder": tuple(l for l in LAYERS if l != "child_mode"),
@@ -260,6 +260,8 @@ def _household_facts(store, deps: dict, household: str, now: int) -> dict:
         "payees": (_q(store, "SELECT COUNT(*) n FROM payees WHERE household=?", (household,)) or [{"n": 0}])[0]["n"],
         "kids": {r["device"] for r in _q(store, "SELECT device FROM kid_profiles WHERE household=?", (household,))},
         "approvals": _approval_facts(store, household),
+        # Part 8: the identity layer applies (elder / adult) once the Identity Shield module is installed here
+        "identity": bool((deps or {}).get("identity_mounted")) and "identity_keys" in _tables(store), "deps": deps, "household": household,
     }
 
 
@@ -374,6 +376,13 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
                                                  (device, now - QUARTER_S)))
     out["documents"] = (docs_seen, None if docs_seen else "No known payee is on file and no letter has been checked this "
                                                         "quarter — add a payee under Guardian app → Protect → Known payees.")
+    if hf.get("identity"):
+        ident = _feature("identity")
+        if ident is not None:
+            try:
+                out["identity"] = ident.layer_fact(store, hf.get("deps") or {"store": store}, device, who, hf.get("household") or "home")
+            except Exception:  # noqa: BLE001 - one layer's fault must not blank the member
+                log.exception("identity layer failed")
     people = hf["verifiers"] > 0
     out["people"] = (people, None if people else f"{who} has no verifier yet — send an invite from Circle.")
     learned = hf["lan_learned"] > 0
@@ -480,6 +489,7 @@ HARD_CATEGORIES = {
     "family_emergency": "The caller did not know the family safe word.",
     "recovery": "The person started the recovery steps themselves.",
     "purchase": "The store receipt shows an amount far over the family limit.",
+    "impersonation": "The person the caller claimed to be answered on their own phone that it was not them.",
 }
 # Hard evidence in the raw text or event: known-bad host, Defender hit, gift-card demand, remote-control tool...
 HARD_TEXT = [

@@ -67,7 +67,17 @@ AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "
                 # Part 6: Guardian's own home WireGuard tunnel for phones away from home
                 "tunnel",
                 # Part 7: "My exposure" self-check (after mailbox, which it asks to confirm an email; before assurance)
-                "exposure", "assurance")
+                "exposure",
+                # Part 8B: household-only lookups (the consent layer for checking another member's exposure)
+                "covered",
+                # Part 8: Identity Shield tools (header forensics, numbers, strings, aliases, link/file enrichers)
+                "shield_tools",
+                # Part 8: Identity Shield (step-up keys, verify-a-contact, vault, ledger; before assurance, which reads it)
+                "identity",
+                # Part 8B: Email Trail - who has my email (after mailbox, exposure, shield_tools and identity it uses)
+                "trail",
+                # Part 8B: Scam watch - lookalike watch + safe-look report (after shield_tools and identity it uses)
+                "scamwatch", "assurance")
 
 
 async def _call(fn, *a, **k):
@@ -292,6 +302,15 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     deps.update({"store": store, "ai": ai, "checker": checker, "habits": habits, "breach": breach, "notify": _notify,
                  "device_auth": device_auth, "require_auth": require_auth, "household_of": household_of,
                  "check_site": check_site, "scanner": scanner, "app": app, **(extra_deps or {})})
+    # Part 8 step-up for modules that mount before identity: deps["require_presence"](action) -> a FastAPI dependency,
+    # deps["identity_ledger"](member=, actor=, action=, target=, status=, presence=, detail=) -> the action ledger
+    try:
+        from . import identity as _identity
+        deps.setdefault("require_presence", lambda action: _identity.require_presence(deps, action))
+        deps.setdefault("identity_ledger", lambda **kw: _identity.record_action(
+            store, household_of(kw["member"]) if kw.get("member") else "home", **kw))
+    except ImportError:
+        pass
     for name in AREA_MODULES:
         try:
             mod = importlib.import_module(f".{name}", __package__)

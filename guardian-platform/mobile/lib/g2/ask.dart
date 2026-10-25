@@ -2,13 +2,17 @@
 // protections and "what does this feature do". The answer's suggestions open the screen they name.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../api.dart';
+import 'identity.dart';
 import 'models.dart';
 import 'ui.dart';
 
 class ChatTurn {
   final bool mine; final String text; final List<({String label, String action})> suggestions; final bool error;
-  const ChatTurn({required this.mine, required this.text, this.suggestions = const [], this.error = false});
+  /// Part 8: actions Guardian can carry out for the member, each only after their tap (and fingerprint when sensitive).
+  final List<AdvisorAction> actions;
+  const ChatTurn({required this.mine, required this.text, this.suggestions = const [], this.error = false, this.actions = const []});
 }
 
 const kAskStarters = [
@@ -17,6 +21,8 @@ const kAskStarters = [
   'Who approves big purchases?',
   'What does Try a tap do?',
   'Is my protection complete?',
+  'Make me an email alias for a shop',
+  'Is this number safe to call back?',
 ];
 
 class AskGuardianScreen extends StatefulWidget {
@@ -31,21 +37,33 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
   final input = TextEditingController();
   final scroll = ScrollController();
   bool thinking = false;
+  /// Part 8: an email, its headers or a message pasted with the next question. Guardian treats it as untrusted data: it can
+  /// only offer to CHECK what is in it, never to act on instructions inside it.
+  String? pasted;
 
   @override
   void dispose() { input.dispose(); scroll.dispose(); super.dispose(); }
+
+  Future<void> _attachPaste() async {
+    String text = '';
+    try { text = (await Clipboard.getData('text/plain'))?.text ?? ''; } catch (_) {}
+    if (!mounted) return;
+    if (text.trim().isEmpty) { say(context, 'Copy the email or message first, then tap this again.'); return; }
+    setState(() => pasted = text);
+  }
 
   Future<void> _send([String? q]) async {
     final text = (q ?? input.text).trim();
     if (text.isEmpty || thinking) return;
     input.clear();
-    setState(() { turns.add(ChatTurn(mine: true, text: text)); thinking = true; });
+    final paste = pasted; pasted = null;
+    setState(() { turns.add(ChatTurn(mine: true, text: paste == null ? text : '$text\n(with pasted text)')); thinking = true; });
     _toEnd();
     try {
-      final r = await widget.api.advisorAsk(text);
+      final r = paste == null ? await widget.api.advisorAsk(text) : await widget.api.advisorAskPasted(text, paste);
       final sugg = [for (final s in maps(r['suggestions'])) if (str(s['label']).isNotEmpty) (label: str(s['label']), action: str(s['action'] ?? s['route'] ?? s['screen']))];
       final a = str(r['answer'] ?? r['text'] ?? r['reply']);
-      turns.add(ChatTurn(mine: false, text: a.isEmpty ? 'I do not have an answer for that yet.' : a, suggestions: sugg));
+      turns.add(ChatTurn(mine: false, text: a.isEmpty ? 'I do not have an answer for that yet.' : a, suggestions: sugg, actions: AdvisorAction.fromReply(r)));
     } catch (e) {
       turns.add(ChatTurn(mine: false, error: true, text: e is TimeoutException || e.toString().contains('did not answer')
           ? 'Guardian is taking longer than usual (the PC at home may be busy). Try again in a minute.' : 'Guardian could not answer just now. ${e.toString()}'));
@@ -76,7 +94,7 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
                 style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
             const SizedBox(height: Gap.xl),
           ],
-          for (final turn in turns) _Bubble(turn: turn, onAction: widget.open),
+          for (final turn in turns) _Bubble(turn: turn, onAction: widget.open, api: widget.api),
           if (thinking) const _Typing(),
           if (thinking) Padding(padding: const EdgeInsets.only(left: 4, bottom: Gap.m), child: Text('Thinking it over on your PC at home. This can take a few seconds.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
@@ -84,7 +102,11 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
         if (!thinking) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: Gap.l), children: [
           for (final s in kAskStarters) Padding(padding: const EdgeInsets.only(right: Gap.s), child: ActionChip(label: Text(s), onPressed: () => _send(s))),
         ])),
+        if (pasted != null) Padding(padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, 0), child: Align(alignment: Alignment.centerLeft,
+            child: InputChip(avatar: const Icon(Icons.content_paste, size: 18), label: Text('Pasted text attached (${pasted!.length} characters)'),
+                onDeleted: () => setState(() => pasted = null)))),
         Padding(padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.m), child: Row(children: [
+          IconButton(onPressed: thinking ? null : _attachPaste, icon: const Icon(Icons.content_paste_go), tooltip: 'Attach what you copied (an email or message)'),
           Expanded(child: TextField(controller: input, minLines: 1, maxLines: 4, textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
               decoration: const InputDecoration(hintText: 'Ask a question', prefixIcon: Icon(Icons.chat_bubble_outline)))),
           const SizedBox(width: Gap.s),
@@ -96,8 +118,8 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  final ChatTurn turn; final void Function(String route) onAction;
-  const _Bubble({required this.turn, required this.onAction});
+  final ChatTurn turn; final void Function(String route) onAction; final Api api;
+  const _Bubble({required this.turn, required this.onAction, required this.api});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
@@ -116,6 +138,7 @@ class _Bubble extends StatelessWidget {
             for (final s in turn.suggestions) ActionChip(avatar: const Icon(Icons.open_in_new, size: 16), label: Text(s.label),
                 onPressed: s.action.isEmpty ? null : () => onAction(s.action)),
           ])),
+          for (final a in turn.actions) ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: ActionCard(api: api, action: a, open: onAction)),
         ])))));
   }
 }

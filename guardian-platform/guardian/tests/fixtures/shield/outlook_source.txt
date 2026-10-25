@@ -1,0 +1,25 @@
+Received: from DM6PR11MB4610.namprd11.prod.outlook.com (2603:10b6:5:2a8::17) by
+ SA1PR11MB8278.namprd11.prod.outlook.com with HTTPS; Fri, 24 Oct 2026 13:05:44
+ +0000
+Received: from BN9PR03CA0812.namprd03.prod.outlook.com (2603:10b6:408:13b::27)
+ by DM6PR11MB4610.namprd11.prod.outlook.com (2603:10b6:5:2a8::17) with
+ Microsoft SMTP Server (version=TLS1_2,
+ cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) id 15.20.8093.20; Fri, 24 Oct
+ 2026 13:05:43 +0000
+Authentication-Results: spf=fail (sender IP is 45.77.142.9)
+ smtp.mailfrom=wellsfargo.com; dkim=none (message not signed)
+ header.d=none;dmarc=fail action=quarantine header.from=wellsfargo.com;compauth=fail
+ reason=000
+Received-SPF: Fail (protection.outlook.com: domain of wellsfargo.com does not
+ designate 45.77.142.9 as permitted sender) receiver=protection.outlook.com;
+ client-ip=45.77.142.9; helo=secure-wf-alerts.com;
+Received: from secure-wf-alerts.com (45.77.142.9) by
+ BN9PR03CA0812.mail.protection.outlook.com (10.167.248.31) with Microsoft SMTP
+ Server id 15.20.8093.20 via Frontend Transport; Fri, 24 Oct 2026 13:05:42 +0000
+From: "Wells Fargo Online <alerts@notify.wellsfargo.com>" <alerts@wellsfargo-secure-alerts.com>
+To: <bob.miller.test@outlook.com>
+Subject: Unusual sign-in activity: confirm your identity
+Date: Fri, 24 Oct 2026 13:05:39 +0000
+Message-ID: <3f9a.20261024130539@secure-wf-alerts.com>
+X-MS-Exchange-Organization-SCL: 5
+MIME-Version: 1.0

@@ -57,6 +57,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")   // CallerBridge / ScreeningService
     implementation("androidx.core:core-ktx:1.13.1")                              // FileProvider for self-update
     implementation("androidx.work:work-runtime-ktx:2.10.0")                      // Guardian 2: PurchaseWatch, the 15-minute pending-purchase check
+    // Part 8: "is it really you?" - BiometricPrompt with a CryptoObject over the Keystore presence key (PresenceKey.kt).
+    // local_auth already brings this version in; it is named here because the app's own Kotlin uses it directly.
+    implementation("androidx.biometric:biometric:1.1.0")
     // Part 6: Home protection when away — the official WireGuard tunnel library (GoBackend / wireguard-go, Apache-2.0).
     // R8 keep rules for it are in proguard-rules.pro (its native code binds to GoBackend by name).
     implementation("com.wireguard.android:tunnel:1.0.20260102")

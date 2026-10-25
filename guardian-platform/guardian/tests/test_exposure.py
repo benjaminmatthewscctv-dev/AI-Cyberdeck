@@ -103,7 +103,7 @@ def resolver(host: str):
 def setup(tmp_path, *, key="test-key", env=None, sender=None, mailbox=None, sites=SITES, roles=ROLES, modules=(exposure,)):
     net = FakeNet()
     transport = httpx.MockTransport(net.handler)
-    extra = {"exposure_env": env if env is not None else {}, "exposure_transport": transport, "exposure_resolver": resolver,
+    extra = {"covered_require_key": False, "exposure_env": env if env is not None else {}, "exposure_transport": transport, "exposure_resolver": resolver,
              "exposure_inline": True, "exposure_rate": 1000, "exposure_hibp_gap_s": 0, "exposure_wmn_sites": sites,
              "settings": SimpleNamespace(data_dir=tmp_path, public_host="home.example.net"), "roles_of": lambda h: dict(roles)}
     if sender is not None:
@@ -168,14 +168,17 @@ def test_nobody_adds_or_touches_someone_elses_identifiers(tmp_path):
 def test_circle_checks_need_the_members_own_consent(tmp_path):
     c, admin, store, sent, deps, ex, net = setup(tmp_path)
     store.touch_device("moms-phone", label="Mom")
-    add(c, "email", EMAIL)
+    add(c, "email", EMAIL)                                     # self-declared (no SMTP): never used for someone else's check
+    add(c, "username", USER)                                   # entered on her own phone: proven
     r = c.get("/api/f/exposure?member=moms-phone", headers=DAD)
     assert r.status_code == 403 and "Let my circle check my exposure" in r.json()["detail"]
-    assert c.post("/api/f/exposure/scan", json={"member": "Mom"}, headers=DAD).status_code == 403
+    assert c.post("/api/f/exposure/scan", json={"member": "moms-phone"}, headers=DAD).status_code == 403
+    # Part 8B: the subject is a circle member id picked from the list — a typed name is not accepted
+    assert c.get("/api/f/exposure?member=Mom", headers=DAD).status_code == 404
     assert c.get("/api/f/exposure/consent", headers=DEV).json() == {"circle_ok": False}
     assert c.post("/api/f/exposure/consent", json={"circle_ok": True}, headers=DEV).json()["circle_ok"] is True
-    seen = c.get("/api/f/exposure?member=Mom", headers=DAD).json()                       # by circle name or device id
-    assert seen["member"] == "moms-phone" and seen["identifiers"][0]["label"].startswith("m•")
+    seen = c.get("/api/f/exposure?member=moms-phone", headers=DAD).json()
+    assert seen["member"] == "moms-phone" and [i["label"] for i in seen["identifiers"]] == ["ma•••"]   # proven only
     s = c.post("/api/f/exposure/scan", json={"member": "moms-phone"}, headers=DAD)
     assert s.status_code == 202
     assert c.get(f"/api/f/exposure/scan/{s.json()['scan_id']}", headers=DAD).status_code == 200

@@ -538,6 +538,14 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
     app.include_router(r)
 
     a = APIRouter(prefix="/api/admin/circle", tags=["admin-panel"], dependencies=[Depends(require_auth)])
+    # Part 8: once the household turns on "Confirm admin changes", a role change needs a fresh presence token
+    # (X-Guardian-Presence: password re-entry or "Approve on your phone"); until then it works as before.
+    try:
+        from ..guardian_features.identity import admin_presence
+        role_presence = admin_presence("circle_role")
+    except ImportError:
+        async def role_presence() -> dict:
+            return {"presence": "unavailable"}
 
     @a.get("")
     def admin_view():
@@ -558,10 +566,15 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
                 "entries": entries, "barred": list(CAREGIVER_BARRED)}
 
     @a.post("/members/{device_id}/role")
-    def admin_role(device_id: int, body: RoleBody):
+    def admin_role(device_id: int, body: RoleBody, pres: dict = Depends(role_presence)):
         if body.role not in ROLES or not any(m["id"] == device_id for m in store.members()) or not store.set_role(device_id, body.role):
             raise HTTPException(400, "No such phone, or unknown role")
-        return {"ok": True}
+        try:
+            from ..guardian_features.identity import record_circle_role
+            record_circle_role(app, pres, f"{store._name_for(device_id)} -> {body.role}")
+        except ImportError:
+            pass
+        return {"ok": True, "presence": pres.get("presence")}
 
     @a.delete("/members/{device_id}")
     def admin_remove(device_id: int):

@@ -1,0 +1,11 @@
+Received: from mail.geeksquad-renewals.top (c-73-45-12-9.hsd1.al.comcast.net [73.45.12.9])
+	by smtp.relaymail.example (Postfix) with ESMTP id 7F1C2A0042
+	for <dad.jones.test@example.net>; Mon, 20 Oct 2026 14:22:31 -0500 (CDT)
+Received: from [192.168.1.23] (unknown [192.168.1.23])
+	by mail.geeksquad-renewals.top with SMTP; Mon, 20 Oct 2026 14:22:29 -0500
+Authentication-Results: smtp.relaymail.example; spf=none smtp.mailfrom=billing@geeksquad-renewals.top; dkim=none; dmarc=none header.from=geeksquad-renewals.top
+From: =?UTF-8?Q?Geek_Squad_Billing?= <billing@geeksquad-renewals.top>
+To: dad.jones.test@example.net
+Subject: Your 3-year protection plan will auto-renew within 24 hours - call to cancel
+Date: Mon, 20 Oct 2026 14:22:28 -0500
+Message-ID: <0001.20261020192228@geeksquad-renewals.top>

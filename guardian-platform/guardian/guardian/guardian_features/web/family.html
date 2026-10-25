@@ -141,6 +141,12 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
   <h2>My exposure</h2>
   <div class="panel" id="exposure-sum"><p class="empty" style="margin:0">Loading…</p></div>
 
+  <h2>Identity Shield</h2>
+  <div class="panel" id="identity-sum"><p class="empty" style="margin:0">Loading…</p></div>
+
+  <h2>Scam watch, family checks and Email Trail</h2>
+  <div class="panel" id="part8b-sum"><p class="empty" style="margin:0">Loading…</p></div>
+
   <h2>Downloads and new apps</h2>
   <div class="panel" id="downloads"><p class="empty" style="margin:0">Loading…</p></div>
 
@@ -569,6 +575,79 @@ function renderExposureSum(f) {
   if (!h) h = `<p class="empty" style="margin:0">Nothing checked yet.</p>`;
   box.innerHTML = h + `<p class="small" style="margin:.5rem 0 0">Counts only. The details themselves stay with each person and are never shown here.</p>`;
 }
+// ---- Identity Shield (Part 8): COUNTS ONLY, through the same countsOnly filter. No vault value, alias address, phone number,
+// bureau account or ledger target ever reaches this page; a member is named only by their own label (never anything that
+// looks like an identifier).
+const IDENTITY_LABELS = {score:"Identity Shield score", avg_score:"average Identity Shield score", min_score:"lowest Identity Shield score",
+  members:"members covered", vault_items:"vault items", vault:"vault items", expiring:"documents expiring soon", expiring_soon:"documents expiring soon",
+  freezes_frozen:"credit bureaus frozen", frozen:"credit bureaus frozen", freezes_total:"credit bureaus", bureaus:"credit bureaus",
+  step_up:"phones with the fingerprint check", step_up_enrolled:"phones with the fingerprint check", keys:"phones with the fingerprint check",
+  verify_contact:"members family can check", verify_contact_enabled:"members family can check", verify_checks:"contact checks", verify_checks_30d:"contact checks in 30 days",
+  verify_yes:"confirmed it was them", verify_no:"said it was not them", impersonation:"impersonation attempts", impersonations:"impersonation attempts",
+  actions:"actions on the record", actions_30d:"actions in 30 days", ai_actions:"done by Guardian's helper", ai_actions_30d:"done by Guardian's helper in 30 days",
+  aliases:"email aliases", aliases_off:"aliases turned off",
+  // identity.py summary(): {members, enrolled, average, verify_contact_30d, impersonation_30d, actions_30d, by_ai_30d, scores: [{label, score}]}
+  enrolled:"phones with the fingerprint check", average:"average Identity Shield score", verify_contact_30d:"contact checks in 30 days",
+  impersonation_30d:"impersonation attempts in 30 days", by_ai_30d:"done by Guardian's helper in 30 days"};
+const identityCounts = d => {
+  const out = {...countsOnly(d), ...countsOnly(d && d.summary)};
+  for (const k of ["freezes", "vault", "verify", "actions", "ledger"]) {
+    const sub = d && d[k];
+    if (!sub || typeof sub !== "object" || Array.isArray(sub)) continue;
+    for (const [kk, v] of Object.entries(countsOnly(sub))) {
+      const key = k === "freezes" ? "freezes_" + kk.replace(/^freezes_/, "") : (kk in out ? k + "_" + kk : kk);
+      out[key] = v;                                                         // {freezes: {frozen, total}} -> freezes_frozen, freezes_total
+    }
+  }
+  return out;
+};
+function renderIdentitySum(f) {
+  const box = document.getElementById("identity-sum");
+  if (!box) return;
+  const d = f && f.identity && typeof f.identity === "object" && !Array.isArray(f.identity) ? f.identity : null;
+  const sh = f && f.shield_tools && typeof f.shield_tools === "object" && !Array.isArray(f.shield_tools) ? countsOnly(f.shield_tools) : {};
+  if (!d && !Object.keys(sh).length) { box.innerHTML = `<p class="empty" style="margin:0">Nobody has set up their Identity Shield yet. Each person starts in the app under Protect → Identity Shield.</p>`; return; }
+  const top = {...identityCounts(d), ...sh};
+  let h = Object.keys(top).length ? `<div class="nums">` + Object.entries(top).slice(0, 12).map(([k, v]) => `<span><b>${esc(v)}</b>${esc(IDENTITY_LABELS[k] || humanKey(k))}</span>`).join("") + `</div>` : "";
+  const members = d && Array.isArray(d.scores) ? d.scores : d && Array.isArray(d.members) ? d.members
+    : d && d.members && typeof d.members === "object" ? Object.entries(d.members).map(([k, v]) => ({label: k, ...(v && typeof v === "object" ? v : {})})) : [];
+  for (const m of members.slice(0, 12)) {
+    if (!m || typeof m !== "object") continue;
+    let who = str(m.label || m.name);
+    if (!who || looksLikeIdentifier(who)) who = "A family member";
+    const ents = Object.entries(identityCounts(m)).slice(0, 10);
+    if (!ents.length) continue;
+    h += `<p class="small" style="margin:.6rem 0 0"><b>${esc(who)}</b></p><div class="kvs">` + ents.map(([k, v]) => `<span>${esc(IDENTITY_LABELS[k] || humanKey(k))}</span><b>${esc(v)}</b>`).join("") + `</div>`;
+  }
+  if (!h) h = `<p class="empty" style="margin:0">Nothing set up yet.</p>`;
+  box.innerHTML = h + `<p class="small" style="margin:.5rem 0 0">Counts only. Vault items, aliases and phone numbers stay with each person and are never shown here.</p>`;
+}
+// ---- Part 8B: scam watch (lookalikes blocked, safe-look reports), family checks (consents, lookups, alarms) and Email
+// Trail (aliases, companies that emailed them). COUNTS ONLY, through the same countsOnly filter: never a domain, an alias
+// address, a company, a person's name or a link reaches this page.
+const PART8B_LABELS = {
+  scamwatch: {lookalikes_blocked:"lookalike sites blocked", lookalikes_unblocked:"lookalikes unblocked by the owner", lookalikes_found:"lookalike sites found",
+    reports_30d:"safe looks in 30 days", reports_scam_likely_30d:"looked like scams", reports_caution_30d:"needed care", household_sites_watched:"family sites watched"},
+  covered: {consents:"permissions to check", covered_people:"people who said yes", minors:"children's phones", poa:"powers of attorney",
+    lookups_7d:"family checks in 7 days", alarms_7d:"check alarms in 7 days"},
+  trail: {aliases:"Email Trail addresses", aliases_leaked:"addresses passed on", companies_shared:"companies it was shared with",
+    companies_sold:"companies it was sold to", phishing:"phishing emails", breach_notices:"breach notices", spam:"junk senders"},
+};
+const PART8B_TITLES = {scamwatch: "Scam watch", covered: "Family checks", trail: "Email Trail"};
+function renderPart8bSum(f) {
+  const box = document.getElementById("part8b-sum");
+  if (!box) return;
+  let h = "";
+  for (const area of ["scamwatch", "covered", "trail"]) {
+    const d = f && f[area] && typeof f[area] === "object" && !Array.isArray(f[area]) ? countsOnly(f[area]) : {};
+    const ents = Object.entries(d).filter(([k]) => k in PART8B_LABELS[area]);
+    if (!ents.length) continue;
+    h += `<p class="small" style="margin:.6rem 0 0"><b>${esc(PART8B_TITLES[area])}</b></p><div class="nums">` +
+      ents.map(([k, v]) => `<span><b>${esc(v)}</b>${esc(PART8B_LABELS[area][k])}</span>`).join("") + `</div>`;
+  }
+  if (!h) { box.innerHTML = `<p class="empty" style="margin:0">Nothing yet. Scam watch looks for fake copies of your family's sites once a day.</p>`; return; }
+  box.innerHTML = h + `<p class="small" style="margin:.5rem 0 0">Counts only. Sites, addresses, companies and who checked whom stay in each person's own app.</p>`;
+}
 let lastFamily = null;
 function renderGuardian2(f) {
   lastFamily = f || {};
@@ -609,6 +688,8 @@ async function load() {
     renderAssurance(f);
     renderPart3(f);
     renderExposureSum(f);
+    renderIdentitySum(f);
+    renderPart8bSum(f);
     renderGuardian2(f);
     renderTransparency();
 
@@ -623,6 +704,8 @@ async function load() {
     renderAssurance(null);                                             // the certificate has its own endpoint
     renderPart3({});
     renderExposureSum({});
+    renderIdentitySum({});
+    renderPart8bSum({});
     renderGuardian2({});
     renderTransparency();
   }

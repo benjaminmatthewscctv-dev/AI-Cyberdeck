@@ -26,6 +26,10 @@ class MainActivity : FlutterFragmentActivity() {
     private var purchases: MethodChannel? = null
     private var launchApprove: String? = null
     private var pendingVpn: MethodChannel.Result? = null
+    private var identity: MethodChannel? = null
+    private var launchEmail: String? = null
+    private var launchVerify: String? = null
+    private var launchContact: List<String>? = null
     private var pendingCallPermission: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -133,6 +137,33 @@ class MainActivity : FlutterFragmentActivity() {
                     if (bytes == null) result.success(false)
                     else Thread { val ok = PhoneChecks.saveImage(this, bytes, name); runOnUiThread { result.success(ok) } }.start()
                 }
+                else -> result.notImplemented()
+            }
+        }
+        // Part 8: Identity Shield. "Is it really you?" signs with a Keystore key behind BiometricPrompt (PresenceKey.kt);
+        // the verify-contact question on the claimed person's phone, and an .eml shared in (IdentityAlerts.kt).
+        MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/presence").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(PresenceKey.status(this))
+                "enroll" -> Thread { val r = try { PresenceKey.enroll(this) } catch (_: Throwable) { mapOf("ok" to false, "error" to "keystore") }; runOnUiThread { result.success(r) } }.start()
+                "sign" -> PresenceKey.sign(this, call.argument<String>("payload") ?: "", call.argument<String>("title") ?: "Is it really you?",
+                    call.argument<String>("subtitle") ?: "") { result.success(it) }
+                "reset" -> { PresenceKey.reset(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        val ic = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/identity")
+        identity = ic
+        launchEmail = IdentityAlerts.sharedEmail(this, intent)
+        launchVerify = intent?.getStringExtra(IdentityAlerts.EXTRA_VERIFY_JSON)
+        launchContact = IdentityAlerts.sharedContactNumbers(this, intent)
+        ic.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "launch" -> { result.success(mapOf("sharedEmail" to launchEmail, "verify" to launchVerify, "sharedContact" to launchContact)); launchEmail = null; launchVerify = null; launchContact = null }
+                "notifyVerify" -> result.success(IdentityAlerts.notifyOnce(this, call.argument<String>("id") ?: "", call.argument<String>("from") ?: "",
+                    call.argument<String>("channel") ?: ""))
+                "cancelVerify" -> { IdentityAlerts.cancel(this, call.argument<String>("id") ?: ""); result.success(null) }
+                "startWatch" -> { try { IdentityWatch.schedule(this) } catch (_: Throwable) { }; result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -250,6 +281,9 @@ class MainActivity : FlutterFragmentActivity() {
             mapOf("kind" to (intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"), "card" to intent.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)))
         intent.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)?.let { watch?.invokeMethod("installCard", it) }
         intent.getStringExtra(PurchaseAlerts.EXTRA_APPROVE)?.let { purchases?.invokeMethod("approve", it) }
+        IdentityAlerts.sharedEmail(this, intent)?.let { identity?.invokeMethod("sharedEmail", it) }
+        intent.getStringExtra(IdentityAlerts.EXTRA_VERIFY_JSON)?.let { identity?.invokeMethod("verify", it) }
+        IdentityAlerts.sharedContactNumbers(this, intent)?.let { identity?.invokeMethod("sharedContact", it) }
     }
 
     private fun hasRole(): Boolean {

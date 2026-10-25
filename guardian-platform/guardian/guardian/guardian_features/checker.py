@@ -9,9 +9,15 @@ never leave the phone. (The AI node can read images too: see vision.py.)
 Links: a QR code or a short link (bit.ly, t.co, qrco.de ...) is followed to where it
 really goes — at most 3 redirects, 4 seconds in all, headers only — and the FINAL
 host is what gets scored. The reply says `expanded` when the link moved.
+
+Extra link signals (Part 8): `Checker.link_signals` is a list of optional async callables `fn(url) -> dict | None`
+({score, reasons, hard?, category?, extra?: {reply_key: value}}) that other modules register — the Identity Shield's
+Wayback first-seen date and the owner's CheckPhish scan (shield_tools.py). They run together, inside one budget of
+SIGNAL_BUDGET seconds per link; a slow or failing signal is simply left out. Each signal does its own caching.
 """
 from __future__ import annotations
 
+import asyncio
 import inspect
 import ipaddress
 import re
@@ -68,6 +74,7 @@ SHORTENERS = {"bit.ly", "t.co", "tinyurl.com", "goo.gl", "cutt.ly", "rb.gy", "is
               "bl.ink", "short.io", "clck.ru", "me-qr.com", "qr-code-generator.com"}
 EXPAND_HOPS = 3
 EXPAND_BUDGET = 4.0  # seconds for all hops together
+SIGNAL_BUDGET = 3.0  # seconds for all extra link signals together (per link)
 
 BRANDS = ["paypal", "amazon", "apple", "icloud", "chase", "wellsfargo", "bankofamerica", "citi",
           "usps", "fedex", "ups", "irs", "netflix", "microsoft", "google", "coinbase", "venmo",
@@ -289,11 +296,13 @@ def is_shortener(url: str) -> bool:
 
 
 class Checker:
-    def __init__(self, ai, check_site=None, lookup_caller=None, fetcher=None):
+    def __init__(self, ai, check_site=None, lookup_caller=None, fetcher=None, link_signals=None):
         self.ai = ai
         self.check_site = check_site
         self.lookup_caller = lookup_caller
         self.fetcher = fetcher  # tests inject one; None = real HEAD/GET requests
+        self.link_signals = list(link_signals or [])   # optional extras: async fn(url) -> dict | None
+        self.signal_budget = SIGNAL_BUDGET
 
     async def check(self, content: str, kind: str | None = None, tags: set | None = None) -> dict:
         """`tags` switches on cue packs for the person the phone belongs to (kids.cue_tags -> {"teen"})."""
@@ -347,11 +356,39 @@ class Checker:
         if follow:
             final = await expand(url, self.fetcher)
         v = await self._url_verdict(final)
+        if self.link_signals:
+            await self._extra_signals(v, final)
         if final != _norm(url) and final != url:
             v["expanded"] = final
             host = urlparse(final).hostname or final
             v["reasons"].insert(0, f"The short link actually goes to {host}")
         return v
+
+    async def _extra_signals(self, v: dict, url: str) -> None:
+        """Run every registered link signal together inside one budget and fold what came back into `v`."""
+        target = _norm(url)
+        if _private_host(target):
+            return
+
+        async def one(fn):
+            try:
+                return await asyncio.wait_for(_maybe_await(fn(target)), self.signal_budget)
+            except Exception:  # noqa: BLE001 - an extra signal is never a reason to fail a check
+                return None
+
+        for s in await asyncio.gather(*(one(fn) for fn in list(self.link_signals))):
+            if not isinstance(s, dict):
+                continue
+            pts = int(s.get("score") or 0)
+            if pts:
+                v["score"] = max(0, min(100, int(v.get("score", 0)) + pts))
+            v.setdefault("reasons", [])
+            v["reasons"] += [r for r in (s.get("reasons") or []) if r not in v["reasons"]]
+            v["hard"] = bool(v.get("hard")) or bool(s.get("hard"))
+            if pts > 0 and s.get("category") and v.get("category") in (None, "none"):
+                v["category"] = s["category"]
+            for k, val in (s.get("extra") or {}).items():
+                v[k] = val
 
     async def _url_verdict(self, url: str) -> dict:
         local = score_link_host(url)

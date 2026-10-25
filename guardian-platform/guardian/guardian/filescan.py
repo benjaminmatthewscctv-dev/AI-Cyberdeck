@@ -143,15 +143,13 @@ def authenticode(path: Path, timeout: int = 60) -> Optional[dict]:
         return None
 
 
-def hash_reputation(sha256: str, timeout: float = 8.0) -> Optional[dict]:
+def malwarebazaar_reputation(sha256: str, timeout: float = 8.0) -> Optional[dict]:
     """MalwareBazaar (abuse.ch): {known_bad, family}. None when offline or unauthorised.
 
     Since 2024 the API requires an auth key; set MALWAREBAZAAR_KEY (free from auth.abuse.ch) and it is sent
     as the Auth-Key header. Without a key the lookup is still attempted but a 401 just fails soft (None), so
     the rest of the analysis is unaffected."""
     try:
-        import os
-
         import httpx
         key = os.environ.get("MALWAREBAZAAR_KEY", "").strip()
         headers = {"Auth-Key": key} if key else {}
@@ -161,10 +159,76 @@ def hash_reputation(sha256: str, timeout: float = 8.0) -> Optional[dict]:
             return None
         d = r.json()
         if d.get("query_status") == "ok" and d.get("data"):
-            return {"known_bad": True, "family": d["data"][0].get("signature") or "malware"}
-        return {"known_bad": False, "family": None}
+            return {"known_bad": True, "family": d["data"][0].get("signature") or "malware", "sources": ["MalwareBazaar"]}
+        return {"known_bad": False, "family": None, "sources": ["MalwareBazaar"]}
     except Exception:  # noqa: BLE001 - reputation is best effort
         return None
+
+
+METADEFENDER_URL = "https://api.metadefender.com/v4/hash/{hash}"
+HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+
+
+def parse_metadefender(status: int, data: Optional[dict]) -> Optional[dict]:
+    """OPSWAT MetaDefender Cloud hash lookup -> {known_bad, suspicious, family, detections, engines, sources}.
+    404 = MetaDefender has never seen the file (not a verdict). None = no usable answer."""
+    if status == 404:
+        return {"known_bad": False, "suspicious": False, "family": None, "detections": 0, "engines": 0,
+                "unknown": True, "sources": ["MetaDefender"]}
+    if status != 200 or not isinstance(data, dict):
+        return None
+    sr = data.get("scan_results") or {}
+    try:
+        detected = int(sr.get("total_detected_avs") or 0)
+        engines = int(sr.get("total_avs") or 0)
+        code = int(sr.get("scan_all_result_i") if sr.get("scan_all_result_i") is not None else -1)
+    except (TypeError, ValueError):
+        return None
+    mf = data.get("malware_family")
+    family = data.get("threat_name") or (mf.get("name") if isinstance(mf, dict) else mf) or None
+    known_bad = code == 1 or detected >= 3
+    return {"known_bad": known_bad, "suspicious": not known_bad and (code == 2 or detected >= 1),
+            "family": (family or "malware") if known_bad else family, "detections": detected, "engines": engines,
+            "sources": ["MetaDefender"]}
+
+
+def metadefender_reputation(sha256: str, timeout: float = 8.0, key: str | None = None, transport=None) -> Optional[dict]:
+    """MetaDefender Cloud hash lookup with the owner's METADEFENDER_KEY. None when no key, offline or refused."""
+    key = (key if key is not None else os.environ.get("METADEFENDER_KEY", "")).strip()
+    if not key or not HASH_RE.match(sha256 or ""):
+        return None
+    try:
+        import httpx
+        with httpx.Client(transport=transport, timeout=timeout) as c:
+            r = c.get(METADEFENDER_URL.format(hash=sha256.lower()), headers={"apikey": key})
+        if r.status_code in (401, 403, 429):
+            return None
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+        return parse_metadefender(r.status_code, data)
+    except Exception:  # noqa: BLE001 - reputation is best effort
+        return None
+
+
+def combine_reputation(*reps: Optional[dict]) -> Optional[dict]:
+    """Several hash lookups -> one {known_bad, suspicious, family, detections, engines, sources}. None if all None."""
+    got = [r for r in reps if r]
+    if not got:
+        return None
+    bad = [r for r in got if r.get("known_bad")]
+    return {"known_bad": bool(bad), "suspicious": not bad and any(r.get("suspicious") for r in got),
+            "family": next((r.get("family") for r in bad if r.get("family")), None) if bad else None,
+            "detections": max((int(r.get("detections") or 0) for r in got), default=0),
+            "engines": max((int(r.get("engines") or 0) for r in got), default=0),
+            "sources": [x for r in got for x in (r.get("sources") or [])]}
+
+
+def hash_reputation(sha256: str, timeout: float = 8.0) -> Optional[dict]:
+    """Every hash lookup Guardian has keys for: MalwareBazaar, plus MetaDefender when METADEFENDER_KEY is set
+    (Part 8, the owner's optional key). {known_bad, suspicious, family, detections, engines, sources} or None."""
+    return combine_reputation(malwarebazaar_reputation(sha256, timeout), metadefender_reputation(sha256, timeout))
 
 
 # ---------------------------------------------------------------- the analysis
@@ -337,6 +401,9 @@ def analyze(path: Path, name: str | None = None, origin_url: str = "", *, site_v
     if rep and rep.get("known_bad"):
         add("Known malware", f"This exact file is on a malware list ({rep.get('family') or 'malware'}).", 100)
         hard = True
+    elif rep and rep.get("suspicious"):
+        add("Flagged by a few virus scanners", f"{rep.get('detections') or 'Some'} of {rep.get('engines') or 'the'} "
+            "virus scanners that checked this exact file flagged it.", 30)
     d = defender(path) if defender else None
     if d is None:
         add("Antivirus", "Windows Defender was not available for this check.", 0)

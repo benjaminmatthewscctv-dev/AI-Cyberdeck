@@ -90,8 +90,15 @@ class Api {
     if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
     if (r.statusCode >= 400) {
       String? detail;
-      try { detail = (jsonDecode(r.body) as Map)['detail']?.toString(); } catch (_) {}
-      throw ApiError(detail ?? 'Server error ${r.statusCode}');
+      Map<String, dynamic>? info;
+      try {
+        final b = jsonDecode(r.body) as Map;
+        final d = b['detail'];
+        if (d is Map) info = d.cast<String, dynamic>();
+        // FastAPI {detail: "..."}, or {detail: {message, ...}} / {message} from the feature modules
+        detail = d is Map && d['message'] != null ? d['message'].toString() : d?.toString() ?? b['message']?.toString();
+      } catch (_) {}
+      throw ApiError(detail ?? 'Server error ${r.statusCode}', status: r.statusCode, info: info);
     }
     if (r.body.trim().isEmpty) return <String, dynamic>{};
     final v = jsonDecode(r.body);
@@ -346,6 +353,11 @@ class Api {
   Future<Map<String, dynamic>> setAdvisorProfile(Map<String, dynamic> profile, {String? member}) => _post('/api/f/advisor/profile${_q({'member': member})}', profile);
   /// "Ask Guardian": {answer, suggestions: [{label, action}]}. The model runs on the home PC's GPU and can take ~13 s when
   /// it reloads, so it gets a 25 s wait. `action` is one of the advisor's route ids (today, money.approvals, money.budget…).
+  /// [pasted] (Part 8): content pasted with the question (an email, its headers, a message). The advisor treats it as untrusted
+  /// data and can only propose CHECKS of what is in it.
+  Future<Map<String, dynamic>> advisorAskPasted(String question, String pasted, {String? member}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b/api/f/advisor/ask'), headers: _h, body: jsonEncode({'question': question, if (member != null) 'member': member,
+          'pasted': pasted.length > 262144 ? pasted.substring(0, 262144) : pasted})), timeout: const Duration(seconds: 25)));
   Future<Map<String, dynamic>> advisorAsk(String question, {String? member}) async =>
       _decode(await _send((b) => http.post(Uri.parse('$b/api/f/advisor/ask'), headers: _h, body: jsonEncode({'question': question, if (member != null) 'member': member})), timeout: const Duration(seconds: 25)));
   Future<Map<String, dynamic>> advisorInsights({String? member}) => _get('/api/f/advisor/insights${_q({'member': member})}');
@@ -365,7 +377,10 @@ class Api {
   // phone are never sent to a third party: the node only builds the links the person opens. Replies are read defensively.
   /// {score 0-100, summary: {breaches, pastes, brokers_open, profiles, fixed}, identifiers: [{id, kind, label (masked), verified,
   /// verified_how}], findings: [...], next_steps, last_scan, circle_ok?}
-  Future<Map<String, dynamic>> exposure() => _get('/api/f/exposure');
+  /// [member] is another circle member's id (Part 8B, covered.py): only with their consent, a fresh presence token for
+  /// "covered_lookup" and this phone's fingerprint key; they are told about every check.
+  Future<Map<String, dynamic>> exposure({String? member, String? presence}) =>
+      member == null ? _get('/api/f/exposure') : _getP('/api/f/exposure${_q({'member': member})}', presence);
   /// [kind] is email | phone | username | name | city_state. An email starts verification (mailbox, a code, or self-declared).
   Future<Map<String, dynamic>> exposureAdd(String kind, String value, {String? label}) =>
       _post('/api/f/exposure/identifiers', {'kind': kind, 'value': value, if (label != null && label.isNotEmpty) 'label': label});
@@ -374,17 +389,20 @@ class Api {
       _post('/api/f/exposure/identifiers/${_id(id)}/verify', {'code': code, if (resend) 'resend': true});
   Future<void> exposureRemove(Object id) => _delete('/api/f/exposure/identifiers/${_id(id)}');
   /// Starts a background scan: 202 {scan_id}. One full scan per identifier per 24 h (the node says so in its own words).
-  Future<Map<String, dynamic>> exposureScan() => _post('/api/f/exposure/scan', {});
+  Future<Map<String, dynamic>> exposureScan({String? member, String? presence}) => member == null
+      ? _post('/api/f/exposure/scan', {}) : _postP('/api/f/exposure/scan', {'member': member}, presence, timeout: const Duration(seconds: 15));
   Future<Map<String, dynamic>> exposureScanStatus(Object id) => _get('/api/f/exposure/scan/${_id(id)}');
   /// [status] is open | fixing | fixed | ignored; "Not me" is ignored with reason "not_me".
   Future<Map<String, dynamic>> exposureFinding(Object id, String status, {String? reason}) =>
       _post('/api/f/exposure/findings/${_id(id)}', {'status': status, if (reason != null) 'reason': reason});
   /// People-search sites: [{id, name, search_url (pre-filled in the reply only), optout_url, steps, status}].
-  Future<Map<String, dynamic>> exposureBrokers() => _get('/api/f/exposure/brokers');
+  Future<Map<String, dynamic>> exposureBrokers({String? member, String? presence}) =>
+      member == null ? _get('/api/f/exposure/brokers') : _getP('/api/f/exposure/brokers${_q({'member': member})}', presence);
   /// [status] is found | requested | gone | not_listed.
   Future<Map<String, dynamic>> exposureBroker(Object id, String status) => _post('/api/f/exposure/brokers/${_id(id)}', {'status': status});
-  /// "Let my circle check my exposure", from this member's own phone only.
-  Future<Map<String, dynamic>> exposureConsent(bool circleOk) => _post('/api/f/exposure/consent', {'circle_ok': circleOk});
+  /// "Let my circle check my exposure", from this member's own phone only. Switching it on needs a presence token for
+  /// "covered_consent" (Part 8B: it then means every verifier in the circle may check you, and you are told each time).
+  Future<Map<String, dynamic>> exposureConsent(bool circleOk, {String? presence}) => _postP('/api/f/exposure/consent', {'circle_ok': circleOk}, presence);
   /// The catalog of tools and playbooks (breach, paste, broker, profile, search, credit, gov, account, phone, google).
   Future<Map<String, dynamic>> exposureCatalog() => _get('/api/f/exposure/catalog');
 
@@ -402,6 +420,170 @@ class Api {
   /// The follow-up letter once a broker's deadline has passed without a confirmation.
   Future<Map<String, dynamic>> optoutFollowup(String broker) => _get('/api/f/exposure/optout/followup/${_id(broker)}');
 
+  // Part 8: Identity Shield (CONTRACT-PART8.md). identity.py proves it is really the member (presence tokens), checks that a
+  // family member is really the one contacting them, keeps the minimum-data vault and the action ledger; shield_tools.py
+  // checks what was SENT to the member (headers, numbers, strings) and runs their email aliases. Routes that change
+  // identity-sensitive things take a single-use presence token in the X-Guardian-Presence header ([presence]).
+  Map<String, String> _hp(String? presence) => {..._h, if (presence != null && presence.isNotEmpty) 'x-guardian-presence': presence};
+  Future<Map<String, dynamic>> _postP(String path, Map<String, dynamic> body, String? presence, {Duration timeout = const Duration(seconds: 5)}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b$path'), headers: _hp(presence), body: jsonEncode(body)), timeout: timeout));
+  Future<Map<String, dynamic>> _deleteP(String path, String? presence) async =>
+      _decode(await _send((b) => http.delete(Uri.parse('$b$path'), headers: _hp(presence))));
+  Future<Map<String, dynamic>> _getP(String path, String? presence, {Duration timeout = const Duration(seconds: 5)}) async =>
+      _decode(await _send((b) => http.get(Uri.parse('$b$path'), headers: _hp(presence)), timeout: timeout));
+  /// Step-up: register this phone's Keystore public key once ({public_key_spki_b64, attestation_chain?}).
+  /// With [recover] (the old key was lost, e.g. a fingerprint was added) the node answers {pending, seconds_left, message}:
+  /// the new key switches on after a wait (24 h by default) unless it is cancelled.
+  Future<Map<String, dynamic>> identityEnrolKey(String spkiB64, {List<String> chain = const [], bool recover = false}) =>
+      _post('/api/f/identity/keys', {'public_key_spki_b64': spkiB64, if (chain.isNotEmpty) 'attestation_chain': chain,
+        if (recover) 'recover': true});
+  Future<Map<String, dynamic>> identityCancelKeyRecovery() => _post('/api/f/identity/keys/recovery/cancel', {});
+  /// Is this phone's key known to the node: {enrolled, device, keys: [...]}.
+  Future<Map<String, dynamic>> identityKeys() => _get('/api/f/identity/keys');
+  /// {challenge_id, nonce, action, device, message: "<nonce>|<action>|<device>", expires_in: 120}; the phone signs `message`
+  /// after the fingerprint. [action] is one of the node's ids (vault_edit, alias_create, alias_delete, identity_settings, ...).
+  Future<Map<String, dynamic>> identityChallenge(String action) => _post('/api/f/identity/challenge', {'action': action});
+  /// {presence_token} (single use, two minutes, bound to the action and this phone), or {approved} for a web approval.
+  Future<Map<String, dynamic>> identityVerify(String challengeId, String signatureB64) =>
+      _post('/api/f/identity/verify', {'challenge_id': challengeId, 'signature_b64': signatureB64});
+  /// {score 0-100, level, parts: [{id, label, points, max, done, next}], next_steps, enrolled, let_family_check, vault_items,
+  /// freezes: {frozen, of}, reminders, ledger_30d, verify_contact_30d}.
+  Future<Map<String, dynamic>> identitySummary() => _get('/api/f/identity/summary');
+  /// {let_family_check, purchase_fingerprint, enrolled}.
+  Future<Map<String, dynamic>> identitySettings() => _get('/api/f/identity/settings');
+  /// Changing a setting needs a presence token for "identity_settings" once the phone has a key.
+  Future<Map<String, dynamic>> setIdentitySettings(Map<String, dynamic> s, {String? presence}) => _postP('/api/f/identity/settings', s, presence);
+  /// Who can be checked: {people: [{member, label, role, can_check}], channels: [{id, label}]}.
+  Future<Map<String, dynamic>> verifyContactPeople() => _get('/api/f/identity/verify-contact/people');
+  /// "Is this really my grandson?" [claimed] is the family member's id from [verifyContactPeople]; [channel] call|text|email|in_person.
+  Future<Map<String, dynamic>> verifyContact(String claimed, String channel, {String? note}) =>
+      _post('/api/f/identity/verify-contact', {'claimed': claimed, 'channel': channel, if (note != null && note.isNotEmpty) 'note': note});
+  /// The asker polls: {id, status: waiting|confirmed|not_them|timeout, message, advice, safe_word: {set, ask}, seconds_left}.
+  Future<Map<String, dynamic>> verifyContactStatus(Object id) => _get('/api/f/identity/verify-contact/${_id(id)}');
+  /// Questions waiting for THIS phone as the claimed person: {requests: [{id, from, channel, question, note, seconds_left}]}.
+  Future<Map<String, dynamic>> verifyContactInbox() => _get('/api/f/identity/verify-contact/inbox');
+  /// [answer] is yes | no | not_me.
+  Future<Map<String, dynamic>> verifyContactAnswer(Object id, String answer) =>
+      _post('/api/f/identity/verify-contact/${_id(id)}/answer', {'answer': answer});
+  /// The official contact directory: {matches: [{id, name, kind, phones: [{number, label, source}], fraud_url, never}]}.
+  Future<Map<String, dynamic>> officialContacts(String q) => _get('/api/f/identity/official${_q({'q': q})}');
+  /// The minimum-data vault: {items: [{id, kind, label, masked, issuer, expires}], reminders, freezes: [{bureau, name, status,
+  /// since, freeze_url, thaw_url, phone}], checklist: {ip_pin: {text, done}, port_out_pin: {...}}, presence_action}.
+  Future<Map<String, dynamic>> vault() => _get('/api/f/identity/vault');
+  /// Add or change an item ({kind, value | last4, state?, country?, issuer?, expires?}); the node keeps only the masked value
+  /// and a keyed hash. Needs a presence token for "vault_edit".
+  Future<Map<String, dynamic>> vaultSave(Map<String, dynamic> item, String presence) => _postP('/api/f/identity/vault', item, presence);
+  Future<Map<String, dynamic>> vaultDelete(Object id, String presence) => _deleteP('/api/f/identity/vault/${_id(id)}', presence);
+  /// [status] is frozen | thawed | unknown | not_needed.
+  Future<Map<String, dynamic>> setFreeze(String bureau, String status) => _post('/api/f/identity/freezes', {'bureau': bureau, 'status': status});
+  /// [item] is ip_pin | port_out_pin.
+  Future<Map<String, dynamic>> identityChecklist(String item, bool done) => _post('/api/f/identity/checklist', {'item': item, 'done': done});
+  /// What Guardian did for the member (human and AI), newest first: {entries: [{id, ts, actor, action, label, target, status, presence}], counts}.
+  Future<Map<String, dynamic>> identityLedger() => _get('/api/f/identity/ledger');
+  /// Web-app changes waiting for this phone's fingerprint ("Approve on your phone"): {approvals: [{challenge_id, action, message, label}]}.
+  /// Approving = signing that challenge's message and posting it to [identityVerify].
+  Future<Map<String, dynamic>> presenceApprovals() => _get('/api/f/identity/approvals');
+  Future<Map<String, dynamic>> presenceApprovalDeny(Object challengeId) => _post('/api/f/identity/approvals/${_id(challengeId)}/deny', {});
+  // shield_tools.py
+  /// Pasted headers or a shared .eml (<= 256 KB), parsed in memory on the node and never kept.
+  Future<Map<String, dynamic>> shieldHeaders(String raw) => _postP('/api/f/shield/headers', {'raw': raw}, null, timeout: const Duration(seconds: 15));
+  /// {valid, e164, region, place, line_type, carrier?, caller_name?, timezone, score, level, reasons, reputation, advice}.
+  /// [claim] is who the caller said they were (bank | agency | government | company | tech_support | family): a VoIP line
+  /// claiming to be a bank or an agency scores higher.
+  Future<Map<String, dynamic>> shieldNumber(String number, {String? claim, String? said}) => _postP('/api/f/shield/number',
+      {'number': number, if (claim != null && claim.isNotEmpty) 'claim': claim, if (said != null && said.isNotEmpty) 'said': said}, null, timeout: const Duration(seconds: 10));
+  /// "What is this?" offline rules: {matches: [{type, label, masked, confidence, advice}], count, top, advice}.
+  Future<Map<String, dynamic>> shieldIdentify(String text) => _post('/api/f/shield/identify', {'text': text});
+  /// {aliases: [{id, alias, site, enabled, provider}], providers: {...}}.
+  Future<Map<String, dynamic>> aliases() => _get('/api/f/shield/aliases');
+  Future<Map<String, dynamic>> aliasCreate(String site, String presence, {String? provider}) =>
+      _postP('/api/f/shield/aliases', {'site': site, if (provider != null) 'provider': provider}, presence, timeout: const Duration(seconds: 15));
+  /// Turn an alias off or back on.
+  Future<Map<String, dynamic>> aliasSet(Object id, bool enabled, {String? presence}) =>
+      _postP('/api/f/shield/aliases/${_id(id)}', {'enabled': enabled}, presence, timeout: const Duration(seconds: 15));
+  Future<Map<String, dynamic>> aliasDelete(Object id, String presence) => _deleteP('/api/f/shield/aliases/${_id(id)}', presence);
+  /// The kept tools (image search, canary tokens, archives...) and the excluded categories with the reason.
+  Future<Map<String, dynamic>> shieldCatalog() => _get('/api/f/shield/catalog');
+  /// "Look at it safely": an unlisted urlscan.io scan (owner's key). 202 {scan_id, status: pending}, or 503 {message} without a key.
+  Future<Map<String, dynamic>> shieldLookat(String url) => _postP('/api/f/shield/lookat', {'url': url}, null, timeout: const Duration(seconds: 20));
+  /// {status: pending|done|failed, verdict, malicious, score, categories, brands, screenshot_url, final_host, advice}.
+  Future<Map<String, dynamic>> shieldLookatResult(Object scanId) => _get('/api/f/shield/lookat/${_id(scanId)}');
+  /// How long a site has been online: {domain, first_seen, days_online, registered_days?, score, reasons, links: {wayback, archive_today}}.
+  Future<Map<String, dynamic>> shieldSiteHistory(String url) => _postP('/api/f/shield/site-history', {'url': url}, null, timeout: const Duration(seconds: 15));
+  // Part 8B (CONTRACT-PART8B.md). scamwatch.py: the safe-look report (urlscan.io's unlisted scan read by rules: what the
+  // page asks for, where it sends it, brand vs domain, age) and the lookalike sites Guardian blocks at home.
+  /// 202 {id, status: pending, poll, message} or 200 a finished report (an official site, a reused household report, or
+  /// a domain-only look when no urlscan key is set). 400 a bad / private link, 429 too many today.
+  Future<Map<String, dynamic>> scamwatchReport(String url) => _postP('/api/f/scamwatch/report', {'url': url}, null, timeout: const Duration(seconds: 20));
+  /// {id, status: pending|done|failed, url, host, official, asks: [{kind, label, strong}], sends_to: [{host, kind, carries}],
+  /// brand_vs_domain, age_days, age_source, first_seen, verdict, level: scam_likely|caution|looks_ok, score, reasons, advice,
+  /// report_links: [{kind, label, url, paste?, note}], screenshot_url, note?}.
+  Future<Map<String, dynamic>> scamwatchReportGet(Object id) => _getP('/api/f/scamwatch/report/${_id(id)}', null, timeout: const Duration(seconds: 15));
+  /// {lookalikes: [{domain, looks_like, source: ct|spelling, reason, found, first_cert, status, expires}], watching, last_run, next_run}.
+  Future<Map<String, dynamic>> scamwatchLookalikes() => _get('/api/f/scamwatch/lookalikes');
+
+  // covered.py: household-only lookups. The subject is always picked from the circle (no names typed anywhere); each
+  // person chooses from their own phone who may check them (presence "covered_consent"; switching off needs none).
+  /// {me: {member, label, role, minor}, people: [{member, label, role, minor, i_may_check, they_may_check_me,
+  /// i_can_agree_for, poa_to_them, poa_from_them}], limits: {lookups_per_day, session_minutes}}.
+  Future<Map<String, dynamic>> coveredPeople() => _get('/api/f/covered/people');
+  /// {member, consents: [{id, requester, label, how, how_words, since}], minor, poa: [...], poa_for: [...], for_others: [...], notice}.
+  Future<Map<String, dynamic>> coveredConsent() => _get('/api/f/covered/consent');
+  /// [requester] is a member id, "verifiers" or "all" (switching off only); [subject] a member this phone speaks for
+  /// (a parent for a child, a caregiver with power of attorney). allow=true needs [presence].
+  Future<Map<String, dynamic>> coveredSetConsent(String requester, bool allow, {String? subject, String? presence}) =>
+      _postP('/api/f/covered/consent', {'requester': requester, 'allow': allow, if (subject != null) 'subject': subject}, presence);
+  /// An owner marks a child (or a child clears their own mark). Presence "covered_consent".
+  Future<Map<String, dynamic>> coveredSetMinor(String member, bool minor, String? presence) =>
+      _postP('/api/f/covered/minor', {'member': member, 'minor': minor}, presence);
+  /// Power of attorney from this phone's member to a caregiver ({caregiver, on}), or given up by the caregiver
+  /// ({elder, on: false}). Presence "covered_consent".
+  Future<Map<String, dynamic>> coveredSetPoa(Map<String, dynamic> body, String? presence) => _postP('/api/f/covered/poa', body, presence);
+  /// {mine: [{id, ts, what, member, label, text, presence}], of_me: [...], days}.
+  Future<Map<String, dynamic>> coveredLookups({int days = 90}) => _get('/api/f/covered/lookups${_q({'days': days})}');
+  /// Reverse image search link-outs ({member, own, links: [{id, name, url, steps}], steps, note}); a lookup when [member]
+  /// is someone else (presence "covered_lookup").
+  Future<Map<String, dynamic>> coveredPhotos({String? member, String? presence}) => _getP('/api/f/covered/photos${_q({'member': member})}', presence);
+
+  // trail.py: Email Trail ("Who has my email"). One alias per site; every company that later emails it shows who the
+  // site shared or sold the address to. Guardian never sends, deletes or opens mail for the member.
+  /// {configured, domain, watch: {linked, address_ok, last_scan, can_link}, aliases, limits, choice}.
+  Future<Map<String, dynamic>> trailStatus() => _get('/api/f/trail/status');
+  /// {configured, presence_required, aliases: [{id, alias, site, site_domain, kind, created, enabled, privacy_url,
+  /// snapshot_url, snapshot_status, other_companies, emails_from_others, leaked}]}.
+  Future<Map<String, dynamic>> trailAliases() => _get('/api/f/trail/aliases');
+  /// 201 {alias: {...}}. Presence "alias_create". 503 while Email Trail is not set up.
+  Future<Map<String, dynamic>> trailCreate(String site, String presence, {String? privacyUrl}) => _postP('/api/f/trail/aliases',
+      {'site': site, if (privacyUrl != null && privacyUrl.isNotEmpty) 'privacy_url': privacyUrl, 'source': 'phone'}, presence, timeout: const Duration(seconds: 20));
+  /// The trail: {alias, given_to: {site, site_domain, date, snapshot_url, privacy_url}, since: [{company, domain, first_seen,
+  /// last_seen, emails, category, category_text, source_found, evidence_label, links, legit}], counts, leaks, scanned_where, note, limits}.
+  Future<Map<String, dynamic>> trailAlias(Object id) => _get('/api/f/trail/aliases/${_id(id)}');
+  /// Presence "alias_delete" -> {deleted, id, kill_switch: {gmail_filter: {where, to, actions, text}, routing_rule: {where, text}}, message}.
+  Future<Map<String, dynamic>> trailDelete(Object id, String presence) => _deleteP('/api/f/trail/aliases/${_id(id)}', presence);
+  /// The opt-out plan (letters built in the reply, never stored): {alias, site, given, policy, send_from, law, deadline_days,
+  /// letters: [{company, domain, kind, to, why, subject, body, drafts: [{subject, body, mailto}], web_form, missing_to}],
+  /// unsubscribe: [{company, url}], dont_unsubscribe: [{company, why}], kill_switch, complaint, gpc_tip, profile_missing, limits}.
+  Future<Map<String, dynamic>> trailOptout(Object id, {bool refresh = false}) =>
+      _getP('/api/f/trail/aliases/${_id(id)}/optout${refresh ? '?refresh=1' : ''}', null, timeout: const Duration(seconds: 30));
+  /// {choice: household|forward, can_forward, forward_to (masked), mailbox_linked, choices: [{id, label, text}], routing, note}.
+  Future<Map<String, dynamic>> trailChoice() => _get('/api/f/trail/choice');
+  /// [choice] household | forward (with [forwardTo], the member's own address). Presence "trail_choice".
+  Future<Map<String, dynamic>> trailSetChoice(String choice, String? presence, {String? forwardTo}) =>
+      _postP('/api/f/trail/choice', {'choice': choice, if (forwardTo != null && forwardTo.isNotEmpty) 'forward_to': forwardTo}, presence);
+
+  // advisor_actions.py: Ask Guardian's action cards. A sensitive card carries a presence token for its presence_action
+  // ("ai_action:<intent>"). The reply comes back with its HTTP status under "_status" instead of being thrown, so a card can
+  // tell "needs your fingerprint" (428), "expired" (404) and "won't do that" (403) apart.
+  Future<Map<String, dynamic>> advisorAct(String actionId, {String? presence}) async {
+    final r = await _send((b) => http.post(Uri.parse('$b/api/f/advisor/act'), headers: _hp(presence),
+        body: jsonEncode({'action_id': actionId, if (presence != null) 'presence_token': presence})), timeout: const Duration(seconds: 30));
+    if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
+    var m = <String, dynamic>{};
+    try { final v = jsonDecode(r.body); if (v is Map) m = v.cast<String, dynamic>(); } catch (_) {}
+    if (r.statusCode >= 400 && m.isEmpty) throw ApiError('Server error ${r.statusCode}');
+    return {...m, '_status': r.statusCode};
+  }
+
   // Self-update
   Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).
@@ -411,4 +593,14 @@ class Api {
   Future<Map<String, dynamic>> ingestSession(Map<String, dynamic> body) => _post('/api/ingest/session', body);
 }
 
-class ApiError implements Exception { final String message; ApiError(this.message); @override String toString() => message; }
+class ApiError implements Exception {
+  final String message;
+  /// The HTTP status when the node answered with an error (null for a local problem).
+  final int? status;
+  /// The node's structured detail ({message, presence, action, enrol, ...}) when it sent one.
+  final Map<String, dynamic>? info;
+  ApiError(this.message, {this.status, this.info});
+  /// The node needs this phone's fingerprint key first (Part 8B: checking someone else always needs one).
+  bool get needsEnrol => status == 403 && info?['enrol'] == true;
+  @override String toString() => message;
+}

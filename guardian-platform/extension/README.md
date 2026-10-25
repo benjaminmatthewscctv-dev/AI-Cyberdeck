@@ -73,3 +73,16 @@ and form submit; "Ask my family" sends the circle a question about it (`/api/cir
 
 Tests: `node extension/test/carthash.test.js` (expected hashes produced by the Python function), and
 `guardian/tests/test_ext_carthash.py`, which compares carts against `purchases.cart_hash()` live.
+
+## Privacy: Global Privacy Control and Email Trail aliases (Part 8B)
+- **Send Global Privacy Control** (options, on by default): every request carries `Sec-GPC: 1` (static
+  declarativeNetRequest ruleset `gpc`, `gpc_rules.json`) and pages see `navigator.globalPrivacyControl === true`
+  (`gpc.js`, registered by the background worker in the page's own world at document_start). Turning the switch off
+  disables the ruleset and unregisters the script. Permissions added: `declarativeNetRequest`, `scripting`.
+- **Offer a Guardian alias on sign-up forms** (options, on by default): `trailalias.js` puts a small "Use a Guardian
+  alias for this site" button under the email field of a sign-up form (not on sign-in forms). Only when it is clicked
+  does the background worker post `{site: <the tab's registered domain>, source: "extension", privacy_url?: <the page's
+  own privacy link, same site, no query>}` to `/api/f/trail/aliases` with the device token; the alias that comes back
+  is filled into that one field. The form is never submitted.
+
+Tests: `node extension/test/trail.test.mjs` and `guardian/tests/test_trail.py::test_extension_sends_gpc_and_offers_aliases`.

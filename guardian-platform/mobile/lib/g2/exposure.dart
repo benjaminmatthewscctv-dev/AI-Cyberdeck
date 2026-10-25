@@ -13,7 +13,9 @@ import '../api.dart';
 import 'exposure_tools.dart';
 import 'levels.dart';
 import 'models.dart';
+import 'covered.dart';
 import 'optout.dart';
+import 'presence.dart';
 import 'ui.dart';
 
 /// Opens a link outside the app. Tests hand in a fake.
@@ -310,8 +312,14 @@ class _ExposureScreenState extends State<ExposureScreen> {
     setState(() { consentBusy = true; v = ExposureView(score: before.score, summary: before.summary, identifiers: before.identifiers, findings: before.findings,
         nextSteps: before.nextSteps, lastScan: before.lastScan, circleOk: on); });
     try {
-      await widget.api.exposureConsent(on);
-      if (mounted) say(context, on ? 'Your circle can now run a check for you and see the counts.' : 'Only you can check your exposure now.');
+      // Part 8B: switching it on means every verifier may check you, so it needs the fingerprint; switching off never does
+      String? tok;
+      if (on) {
+        tok = await Presence.instance.token(context, widget.api, 'covered_consent', why: 'Let every verifier in your circle check your exposure');
+        if (tok == null) { if (mounted) setState(() { v = before; consentBusy = false; }); return; }
+      }
+      await widget.api.exposureConsent(on, presence: tok);
+      if (mounted) say(context, on ? 'Every verifier in your circle can now run a check for you. You are told each time.' : 'Only you can check your exposure now.');
     } catch (e) {
       if (mounted) { setState(() => v = before); say(context, e.toString()); }
     }
@@ -473,8 +481,12 @@ class _ExposureScreenState extends State<ExposureScreen> {
       children.add(G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SwitchListTile(key: const ValueKey('exposure-consent'), contentPadding: EdgeInsets.zero,
           title: Text('Let my circle check my exposure', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          subtitle: const Text('Someone in your trusted circle can run a check for you and see the counts. Nobody can add details for you.'),
+          subtitle: const Text('Every verifier in your trusted circle can run a check for you. You are told each time, and nobody can add details for you.'),
           value: x.circleOk, onChanged: consentBusy ? null : _consent),
+        G2Row(key: const ValueKey('exposure-who-may'), dense: true, leading: Icon(Icons.how_to_reg_outlined, color: cs.primary), title: 'Choose exactly who may check me',
+            trailing: const Icon(Icons.chevron_right), onTap: () async { await push(context, WhoMayCheckMeScreen(api: widget.api)); await _load(); }),
+        G2Row(key: const ValueKey('exposure-check-family'), dense: true, leading: Icon(Icons.person_search_outlined, color: cs.primary), title: 'Check a family member',
+            trailing: const Icon(Icons.chevron_right), onTap: () => push(context, FamilyChecksScreen(api: widget.api, opener: widget.opener))),
       ])));
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.l), child: Text(
           'Your name, city and phone number never leave your home: Guardian only uses them to fill in links that you open yourself. '

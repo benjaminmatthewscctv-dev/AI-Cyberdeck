@@ -11,7 +11,9 @@ final _link = RegExp(r'https?://\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?', case
 /// a link is checked by the node. Nothing is opened.
 class CheckScreen extends StatefulWidget {
   final Api api; final void Function(String text)? onAsk; final String initial;
-  const CheckScreen({super.key, required this.api, this.onAsk, this.initial = ''});
+  /// Part 8B: open the scam-watch report ("Safe look at a link") for the link that was checked.
+  final void Function(String url)? onSafeLook;
+  const CheckScreen({super.key, required this.api, this.onAsk, this.initial = '', this.onSafeLook});
   @override
   State<CheckScreen> createState() => _CheckScreenState();
 }
@@ -21,6 +23,7 @@ class _CheckScreenState extends State<CheckScreen> {
   Map<String, dynamic>? r; String? err; bool busy = false, done = false;
   Map<String, dynamic>? fr;                                               // reply from /api/f/check for a scanned QR code
   CallState? words;
+  String? url;                                                            // the link that was checked, for the safe look
 
   @override
   void initState() { super.initState(); if (widget.initial.trim().isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _go()); }
@@ -31,11 +34,12 @@ class _CheckScreenState extends State<CheckScreen> {
     setState(() { busy = true; err = null; r = null; fr = null; done = false; });
     final isMessage = v.contains(RegExp(r'\s'));
     words = isMessage ? (CallState()..feed(v)) : null;                     // the wording of a message, on the phone
-    final url = _link.firstMatch(v)?.group(0)?.replaceAll(RegExp(r'[.,)!?]+$'), '');
-    if (url != null && widget.api.linked) {
-      try { r = await widget.api.check(url.toLowerCase().startsWith('http') ? url : 'https://$url'); }
+    final found = _link.firstMatch(v)?.group(0)?.replaceAll(RegExp(r'[.,)!?]+$'), '');
+    url = found == null ? null : (found.toLowerCase().startsWith('http') ? found : 'https://$found');
+    if (found != null && widget.api.linked) {
+      try { r = await widget.api.check(url!); }
       catch (e) { err = e.toString(); }
-    } else if (url != null) {
+    } else if (found != null) {
       err = 'Link this phone in Settings to have the link itself checked.';
     }
     if (mounted) setState(() { busy = false; done = true; });
@@ -112,6 +116,9 @@ class _CheckScreenState extends State<CheckScreen> {
           if ((fr?['advice'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(fr!['advice'].toString(), style: t.bodyLarge)),
           if (!bad && !careful) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               'That is not proof it is safe. If it asks for money, codes or a login, ask someone you trust first.', style: t.bodyMedium)),
+          if (widget.onSafeLook != null && r != null && url != null) Padding(padding: const EdgeInsets.only(top: 14), child: OutlinedButton.icon(
+              key: const ValueKey('check-safelook'), icon: const Icon(Icons.preview_outlined), label: const Text('Take a safe look at the page'),
+              onPressed: () => widget.onSafeLook!(url!))),
           if (widget.onAsk != null && (bad || careful)) Padding(padding: const EdgeInsets.only(top: 14), child: OutlinedButton.icon(
               icon: const Icon(Icons.front_hand_outlined), label: const Text('Ask my circle about it'),
               onPressed: () => widget.onAsk!(c.text.trim()))),

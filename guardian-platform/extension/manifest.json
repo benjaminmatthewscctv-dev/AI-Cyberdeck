@@ -4,7 +4,8 @@
   "version": "0.2.0",
   "description": "Stops scam sites before they load, holds suspicious pages for your trusted contact, and checks purchases before you pay.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "tabs", "webNavigation", "alarms", "downloads", "contextMenus", "notifications", "management"],
+  "permissions": ["storage", "tabs", "webNavigation", "alarms", "downloads", "contextMenus", "notifications", "management",
+                  "declarativeNetRequest", "scripting"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [{
@@ -16,6 +17,10 @@
     "js": ["carthash.js", "checkout.js"],
     "run_at": "document_idle"
   }, {
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["trailalias.js"],
+    "run_at": "document_idle"
+  }, {
     "matches": ["http://127.0.0.1:8080/admin*", "http://127.0.0.1:8080/app*",
                 "http://localhost:8080/admin*", "http://localhost:8080/app*",
                 "http://192.168.1.32:8080/admin*", "http://192.168.1.32:8080/app*",
@@ -25,6 +30,7 @@
   }],
   "action": { "default_popup": "popup.html", "default_title": "Security Center",
               "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
+  "declarative_net_request": { "rule_resources": [{ "id": "gpc", "enabled": true, "path": "gpc_rules.json" }] },
   "options_page": "options.html",
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "browser_specific_settings": { "gecko": { "id": "securitycenter@guardian.local", "strict_min_version": "121.0" } }

@@ -87,6 +87,23 @@ AREA_ROUTES = [
     # Part 7B: "Opt me out" (removal requests for the member's own data). Fixed paths before the {broker} ones.
     ("GET", "/api/f/exposure/optout/profile"), ("POST", "/api/f/exposure/optout/profile"), ("POST", "/api/f/exposure/optout/plan"),
     ("GET", "/api/f/exposure/optout/followup/{broker}"), ("POST", "/api/f/exposure/optout/{broker}/status"),
+    # Part 8: Identity Shield (identity.py, shield_tools.py, advisor actions). Fixed paths before the {id} ones.
+    ("GET", "/api/f/identity/summary"), ("POST", "/api/f/identity/verify-contact"), ("GET", "/api/f/identity/verify-contact/{id}"),
+    ("GET", "/api/f/identity/verify-contact/people"), ("GET", "/api/f/identity/official"), ("GET", "/api/f/identity/vault"),
+    ("GET", "/api/f/identity/ledger"), ("POST", "/api/f/identity/presence/request"), ("GET", "/api/f/identity/presence/request/{id}"),
+    ("POST", "/api/f/identity/presence/password"),
+    ("POST", "/api/f/shield/headers"), ("POST", "/api/f/shield/number"), ("POST", "/api/f/shield/identify"), ("POST", "/api/f/shield/site-history"),
+    ("POST", "/api/f/shield/lookat"), ("GET", "/api/f/shield/lookat/{scan_id}"), ("GET", "/api/f/shield/aliases"), ("POST", "/api/f/shield/aliases"),
+    ("POST", "/api/f/shield/aliases/{id}"), ("DELETE", "/api/f/shield/aliases/{id}"), ("GET", "/api/f/shield/catalog"),
+    ("POST", "/api/f/advisor/act"),
+    # Part 8B: scam watch, household-only lookups (covered), Email Trail. Fixed paths before the {id} ones.
+    ("POST", "/api/f/scamwatch/report"), ("GET", "/api/f/scamwatch/report/{id}"), ("GET", "/api/f/scamwatch/lookalikes"),
+    ("POST", "/api/admin/scamwatch/lookalikes/{domain}/unblock"), ("POST", "/api/admin/scamwatch/watch"), ("POST", "/api/admin/scamwatch/run"),
+    ("GET", "/api/f/covered/people"), ("GET", "/api/f/covered/consent"), ("POST", "/api/f/covered/consent"), ("GET", "/api/f/covered/lookups"),
+    ("GET", "/api/f/trail/status"), ("GET", "/api/f/trail/aliases"), ("POST", "/api/f/trail/aliases"), ("GET", "/api/f/trail/aliases/{id}"),
+    ("DELETE", "/api/f/trail/aliases/{id}"), ("GET", "/api/f/trail/aliases/{id}/optout"), ("GET", "/api/f/trail/choice"), ("POST", "/api/f/trail/choice"),
+    ("GET", "/api/f/trail/household"), ("GET", "/api/f/trail/routing"), ("GET", "/api/f/trail/watch/connect"), ("POST", "/api/f/trail/watch/disconnect"),
+    ("POST", "/api/f/trail/scan"),
 ]
 
 
@@ -252,6 +269,46 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/exposure/optout/plan": ("POST", "/api/f/exposure/optout/plan"),              # {brokers: [...], nationwide: [...]}
     "/api/f/exposure/optout/": ("POST", "/api/f/exposure/optout/spokeo/status"),         # {status: sent|awaiting_confirmation|confirmed|gone|refused|no_reply}
     "/api/f/exposure/optout/followup/": ("GET", "/api/f/exposure/optout/followup/spokeo"),   # the follow-up letter once overdue
+    # Part 8: the Identity tab (really you, really them). The regex stops at "-", so "verify-contact" and "site-history" are
+    # listed under their first word. The web step-up routes are the admin's (admin cookie, so 401/403 with a phone token is fine).
+    "/api/f/identity/summary": ("GET", "/api/f/identity/summary"),                # Identity Shield score 0-100 and its parts
+    "/api/f/identity/verify": ("POST", "/api/f/identity/verify-contact"),         # {claimed, channel, note?}; also GET .../people, .../{id}
+    "/api/f/identity/official": ("GET", "/api/f/identity/official?q=irs"),        # official contact directory (hang up and call them)
+    "/api/f/identity/vault": ("GET", "/api/f/identity/vault"),                    # masked items, reminders, freezes (view only on the web)
+    "/api/f/identity/ledger": ("GET", "/api/f/identity/ledger"),                  # what Guardian did for you
+    "/api/f/identity/presence/request": ("POST", "/api/f/identity/presence/request"),      # admin: "Approve on your phone"
+    "/api/f/identity/presence/request/": ("GET", "/api/f/identity/presence/request/x"),    # admin: poll -> presence token once
+    "/api/f/identity/presence/password": ("POST", "/api/f/identity/presence/password"),    # admin: password re-entry -> presence token
+    "/api/f/shield/number": ("POST", "/api/f/shield/number"),                     # {number, claim?}
+    "/api/f/shield/headers": ("POST", "/api/f/shield/headers"),                   # {raw} pasted or a chosen .eml, never stored
+    "/api/f/shield/identify": ("POST", "/api/f/shield/identify"),                 # {text}: what is this string?
+    "/api/f/shield/site": ("POST", "/api/f/shield/site-history"),                 # {url}: Wayback first-seen
+    "/api/f/shield/lookat": ("POST", "/api/f/shield/lookat"),                     # unlisted urlscan.io scan
+    "/api/f/shield/lookat/": ("GET", "/api/f/shield/lookat/x"),                   # poll the scan
+    "/api/f/shield/aliases": ("GET", "/api/f/shield/aliases"),                    # also POST (presence token)
+    "/api/f/shield/aliases/": ("POST", "/api/f/shield/aliases/1"),                # {enabled}; also DELETE (presence token)
+    "/api/f/shield/catalog": ("GET", "/api/f/shield/catalog"),                    # image / canary link-outs, what Guardian won't do
+    "/api/f/advisor/act": ("POST", "/api/f/advisor/act"),                         # Ask Guardian's "Do it"
+    # Part 8B: Identity -> the safe look is the scam-watch report; lookalikes; who may check me; Email Trail. The admin ones use
+    # the admin session cookie (a 401/403 with a phone token is fine here).
+    "/api/f/scamwatch/report": ("POST", "/api/f/scamwatch/report"),               # {url} -> 202 pending | 200 finished
+    "/api/f/scamwatch/report/": ("GET", "/api/f/scamwatch/report/x"),             # poll (the asker only)
+    "/api/f/scamwatch/lookalikes": ("GET", "/api/f/scamwatch/lookalikes"),        # read-only list (also the owner's probe)
+    "/api/admin/scamwatch/lookalikes/": ("POST", "/api/admin/scamwatch/lookalikes/x.example/unblock"),   # admin: unblock one
+    "/api/admin/scamwatch/watch": ("POST", "/api/admin/scamwatch/watch"),         # admin: the household's own sites to watch
+    "/api/admin/scamwatch/run": ("POST", "/api/admin/scamwatch/run"),             # admin: look now
+    "/api/f/covered/people": ("GET", "/api/f/covered/people"),                    # the circle (the only place a subject comes from)
+    "/api/f/covered/consent": ("GET", "/api/f/covered/consent"),                  # also POST {requester, allow} (yes needs presence)
+    "/api/f/covered/lookups": ("GET", "/api/f/covered/lookups"),                  # checks on me / checks I ran
+    "/api/f/trail/status": ("GET", "/api/f/trail/status"),                        # configured? watch mailbox, limits
+    "/api/f/trail/aliases": ("GET", "/api/f/trail/aliases"),                      # also POST {site, privacy_url?} (presence alias_create)
+    "/api/f/trail/aliases/": ("GET", "/api/f/trail/aliases/1"),                   # the trail; also DELETE (presence) and .../optout
+    "/api/f/trail/choice": ("GET", "/api/f/trail/choice"),                        # also POST {choice, forward_to?} (presence trail_choice)
+    "/api/f/trail/routing": ("GET", "/api/f/trail/routing"),                      # admin: Workspace routing text + kill switches
+    "/api/f/trail/household": ("GET", "/api/f/trail/household"),                  # admin: household-mailbox aliases
+    "/api/f/trail/watch/connect": ("GET", "/api/f/trail/watch/connect"),          # admin: link the watch mailbox
+    "/api/f/trail/watch/disconnect": ("POST", "/api/f/trail/watch/disconnect"),   # admin
+    "/api/f/trail/scan": ("POST", "/api/f/trail/scan"),                           # admin: read it now (counts only)
 }
 
 
@@ -461,3 +518,146 @@ def test_optout_fields_the_page_reads(client):
     fam = client.get("/api/f/family").json().get("exposure")
     if fam is not None:                                                                            # counts only, never a name or a letter
         assert "Mary" not in str(fam) and "mary@example.com" not in str(fam)
+
+
+def test_identity_surfaces_in_the_page():
+    """Part 8: the Identity tab sits after Protect; every element its script fills exists, and the guardrails hold in the page."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    nav = re.search(r'<nav id="nav".*?</nav>', html, re.S).group(0)
+    order = re.findall(r'data-v="([a-z]+)"', nav)
+    assert order[:5] == ["home", "money", "check", "protect", "identity"], order
+    for el_id in ("v-identity", "id-score", "id-parts", "id-vc-member", "id-vc-channel", "id-vc-note", "id-vc-go", "id-vc-out", "id-num", "id-num-claim",
+                  "id-num-go", "id-num-out", "id-off-q", "id-off-go", "id-off-out", "id-hdr", "id-hdr-file", "id-hdr-go", "id-hdr-out", "id-what", "id-what-go",
+                  "id-what-out", "id-look", "id-look-go", "id-look-out", "id-aliases", "id-alias-site", "id-alias-go", "id-alias-out", "id-vault", "id-reminders",
+                  "id-freezes", "id-photo-links", "id-canary-links", "id-ledger", "id-presence-card", "id-presence-phone", "id-presence-pw", "id-presence-admin",
+                  "id-presence-cancel", "id-wontdo", "id-wontdo-lead"):
+        assert f'id="{el_id}"' in html, el_id
+    channels = re.search(r'<select id="id-vc-channel">(.*?)</select>', html, re.S).group(1)
+    assert re.findall(r'value="([a-z_]+)"', channels) == ["call", "text", "email", "in_person"]
+    js = html[html.index("// ---------------------------------------------------------------- Identity (Part 8)"):
+              html.index("// ---------------------------------------------------------------- share target")]
+    assert "console." not in js and "store.set" not in js and "localStorage" not in js          # nothing identity-related is kept in the browser
+    assert '"x-guardian-presence": tok' in js                                                   # changes carry the single-use presence token
+    assert 'webPresence("alias_create"' in js and 'webPresence("alias_delete"' in js
+    assert '$("id-presence-pw").value = ""' in js                                               # the admin password is never kept in the page
+    assert "262144" in js                                                                       # headers / .eml cut at 256 KB, read in the browser
+    assert 'target: "_blank", rel: "noopener noreferrer"' in js
+    assert ".submit(" not in js and "innerHTML" not in js                                       # no form submits, no HTML injection
+    assert "What Guardian won't do" in html and "Approve on my phone" in html
+    assert "onclick=" not in html.split("<script>")[0]                                          # CSP: no inline handlers in the markup
+
+
+def test_identity_action_cards_in_ask_guardian():
+    """Part 8: Ask Guardian's answer shows the action cards; a sensitive one asks for the step-up before /act."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    js = html[html.index("// Part 8: Ask Guardian's action cards"):html.index("// ---------------------------------------------------------------- Identity (Part 8)")]
+    assert "actionCards(r)" in html and "if (a.sensitive)" in js and "webPresence(" in js
+    assert js.index("webPresence(") < js.index('"/api/f/advisor/act"')                             # the step-up comes first
+
+
+def test_family_page_identity_counts_only():
+    """family.html shows the Identity Shield as counts only: never a vault value, an alias, a number or a ledger target."""
+    page = (Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html").read_text(encoding="utf-8")
+    assert 'id="identity-sum"' in page and "renderIdentitySum(f)" in page and "f.identity" in page and "f.shield_tools" in page
+    js = page[page.index("const IDENTITY_LABELS"):page.index("let lastFamily")]
+    assert "countsOnly(" in js and "looksLikeIdentifier(who)" in js
+    for leak in ("masked_value", ".alias", ".target", ".number", ".value"):
+        assert leak not in js, leak
+
+
+def test_identity_fields_the_page_reads(client):
+    """Part 8: the keys the Identity tab reads, from the real routes (skipped while shield_tools is not served yet)."""
+    h = phone(client)
+    n = client.post("/api/f/shield/number", headers=h, json={"number": "+1 256 555 0100", "claim": "bank"})
+    if n.status_code == 200 and n.json() == {}:
+        pytest.skip("shield_tools is not served yet (stubbed in this test)")
+    assert n.status_code == 200, n.text
+    assert {"valid", "e164", "line_type", "reasons", "advice"} <= n.json().keys()
+    hd = client.post("/api/f/shield/headers", headers=h, json={"raw": "Received: from mx.example.com\nFrom: PayPal <service@paypa1.example>\n"
+                                                                     "Reply-To: x@gmail.com\nSubject: Account locked\n"})
+    assert hd.status_code == 200, hd.text
+    assert {"verdict", "score", "auth", "mismatches", "reasons", "advice"} <= hd.json().keys()
+    i = client.post("/api/f/shield/identify", headers=h, json={"text": "4111 1111 1111 1111"}).json()
+    assert i["matches"] and "4111 1111 1111 1111" not in str(i)                               # a card number only ever comes back masked
+    a = client.get("/api/f/shield/aliases", headers=h).json()
+    assert {"providers", "aliases"} <= a.keys()
+    c = client.get("/api/f/shield/catalog", headers=h).json()
+    assert {"tools", "excluded"} <= c.keys() and {"image", "canary"} <= {t["kind"] for t in c["tools"]}
+    s = client.get("/api/f/identity/summary", headers=h)
+    if s.status_code == 200 and s.json() != {}:                                              # identity.py is served
+        assert {"score", "parts", "next_steps"} <= s.json().keys()
+        assert {"id", "label", "done"} <= s.json()["parts"][0].keys()
+        v = client.get("/api/f/identity/vault", headers=h).json()
+        assert {"items", "reminders", "freezes", "checklist"} <= v.keys()
+        assert {"bureau", "name", "status", "freeze_url"} <= v["freezes"][0].keys()
+        assert "entries" in client.get("/api/f/identity/ledger", headers=h).json()
+        assert "people" in client.get("/api/f/identity/verify-contact/people", headers=h).json()
+        o = client.get("/api/f/identity/official", headers=h, params={"q": "irs"}).json()
+        assert o["matches"] and {"name", "phones"} <= o["matches"][0].keys()
+
+
+def test_part8b_surfaces_in_the_page():
+    """Part 8B: the safe look is the scam-watch report, lookalikes are read-only, consent is said yes to behind the step-up
+    (switching off never asks), Email Trail lives in the Identity tab, and the owner cards stay hidden until the admin session works."""
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    for el_id in ("id-look", "id-look-go", "id-look-out", "id-lookalikes-card", "sw-lookalikes", "sw-watching", "id-covered-card", "cv-consent",
+                  "cv-all-off", "cv-out", "cv-of-me", "cv-mine", "id-trail-card", "et-status", "et-make-box", "et-site", "et-privacy", "et-make",
+                  "et-make-out", "et-aliases", "et-detail", "et-choice", "et-limits", "et-admin-card", "et-watch-connect", "et-watch-disconnect",
+                  "et-scan", "et-admin-out", "et-routing", "et-household", "sw-admin-card", "sw-admin-list", "sw-watch-domains", "sw-watch-save",
+                  "sw-run", "sw-admin-out"):
+        assert f'id="{el_id}"' in html, el_id
+    for jump in ("id-lookalikes-card", "id-trail-card", "id-covered-card"):
+        assert f'data-jump="{jump}"' in html, jump
+    assert 'class="card hidden" id="et-admin-card"' in html and 'class="card hidden" id="sw-admin-card"' in html
+    assert '<input id="cv-' not in html and '<textarea id="cv-' not in html                  # nobody is looked up by a typed name
+    js = html[html.index("// ---------------------------------------------------------------- Part 8B: scam watch"):
+              html.index("// ---------------------------------------------------------------- share target")]
+    assert "console." not in js and "store.set" not in js and "localStorage" not in js and "innerHTML" not in js and ".submit(" not in js
+    assert '"/api/f/shield/lookat"' not in js and '"/api/f/scamwatch/report"' in js
+    for action in ("covered_consent", "trail_choice", "alias_create", "alias_delete"):
+        assert f'webPresence("{action}"' in js, action
+    cv = js[js.index("async function cvSet("):js.index("async function cvHistory(")]
+    assert cv.index("if (allow)") < cv.index('webPresence("covered_consent"')                   # only saying yes asks for the step-up
+    assert 'adminApi("/api/f/trail/routing")' in js and 'adminApi("/api/admin/scamwatch/run"' in js  # owner views use the admin session
+    assert 'api("/api/admin/' not in js                                                          # never with the phone's token
+    assert "safeLookFor(link)" in html                                                            # reachable from the link check
+    assert "onclick=" not in html.split("<script>")[0]                                            # CSP: no inline handlers in the markup
+
+
+def test_family_page_part8b_counts_only():
+    """family.html shows scam watch, family checks and Email Trail as counts only."""
+    page = (Path(__file__).resolve().parents[1] / "guardian" / "guardian_features" / "web" / "family.html").read_text(encoding="utf-8")
+    assert 'id="part8b-sum"' in page and "renderPart8bSum(f)" in page
+    js = page[page.index("const PART8B_LABELS"):page.index("let lastFamily")]
+    assert "countsOnly(f[area])" in js
+    for leak in (".domain", ".alias", ".company", ".label", ".member", ".url", "looks_like"):
+        assert leak not in js, leak
+
+
+def test_part8b_fields_the_page_reads(client):
+    """Part 8B: the keys the Identity tab reads, from the real routes."""
+    h = phone(client)
+    la = client.get("/api/f/scamwatch/lookalikes", headers=h)
+    if la.status_code == 200 and la.json() == {}:
+        pytest.skip("scamwatch is not served yet (stubbed in this test)")
+    assert la.status_code == 200, la.text
+    assert {"lookalikes", "watching"} <= la.json().keys()
+    p = client.get("/api/f/covered/people", headers=h).json()
+    assert {"me", "people", "limits"} <= p.keys() and {"member", "label", "role", "minor"} <= p["me"].keys()
+    c = client.get("/api/f/covered/consent", headers=h).json()
+    assert {"consents", "minor", "poa", "for_others"} <= c.keys()
+    r = client.post("/api/f/covered/consent", headers=h, json={"requester": "all", "allow": False})
+    assert r.status_code == 200 and "message" in r.json()                                    # switching off needs no step-up
+    lk = client.get("/api/f/covered/lookups", headers=h).json()
+    assert {"mine", "of_me"} <= lk.keys()
+    s = client.get("/api/f/trail/status", headers=h).json()
+    assert {"configured", "watch", "limits"} <= s.keys() and "linked" in s["watch"]
+    a = client.get("/api/f/trail/aliases", headers=h).json()
+    assert {"configured", "aliases"} <= a.keys()
+    ch = client.get("/api/f/trail/choice", headers=h).json()
+    assert {"choice", "can_forward", "choices"} <= ch.keys()
+    if not s["configured"]:
+        assert client.post("/api/f/trail/aliases", headers=h, json={"site": "shop.example"}).status_code in (403, 503)
+    assert client.post("/api/login", json={"password": "correct horse"}).status_code == 200
+    fam = client.get("/api/f/family").json()
+    assert {"scamwatch", "covered", "trail"} <= fam.keys()

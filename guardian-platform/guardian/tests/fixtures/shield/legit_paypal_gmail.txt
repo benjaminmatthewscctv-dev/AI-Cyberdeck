@@ -1,0 +1,44 @@
+Delivered-To: mary.smith.test@gmail.com
+Received: by 2002:a05:6a10:8f0c:b0:5c1:2e4a:91d2 with SMTP id k12csp1883204pxl;
+        Tue, 21 Oct 2026 07:02:13 -0700 (PDT)
+X-Google-Smtp-Source: AGHT+IEp1xQ7n0yWm3cZr0vJ9sJcU2bQkqPz
+X-Received: by 2002:a17:90b:4c4b:b0:2e2:8f4d:1a20 with SMTP id np11-20020a17090b4c4b00b002e28f4d1a20mr2031pjb.3;
+        Tue, 21 Oct 2026 07:02:13 -0700 (PDT)
+ARC-Seal: i=1; a=rsa-sha256; t=1792591333; cv=none;
+        d=google.com; s=arc-20240605;
+        b=Qm9ndXMgc2lnbmF0dXJlIGZvciB0ZXN0aW5nIG9ubHkgLSBub3QgcmVhbA==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20240605;
+        h=to:subject:message-id:date:from:mime-version:dkim-signature;
+        bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=;
+        b=Zm9yIHRlc3Rpbmcgb25seQ==
+ARC-Authentication-Results: i=1; mx.google.com;
+       dkim=pass header.i=@paypal.com header.s=pp-dkim1 header.b=Kx3vQ2aB;
+       spf=pass (google.com: domain of service@paypal.com designates 173.0.84.226 as permitted sender) smtp.mailfrom=service@paypal.com;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=paypal.com
+Return-Path: <service@paypal.com>
+Received: from mx0.slc.paypal.com (mx0.slc.paypal.com. [173.0.84.226])
+        by mx.google.com with ESMTPS id d9443c01a7336-2290a1b1c3asi1928815ad.311.2026.10.21.07.02.12
+        for <mary.smith.test@gmail.com>
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Tue, 21 Oct 2026 07:02:12 -0700 (PDT)
+Received-SPF: pass (google.com: domain of service@paypal.com designates 173.0.84.226 as permitted sender) client-ip=173.0.84.226;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@paypal.com header.s=pp-dkim1 header.b=Kx3vQ2aB;
+       spf=pass (google.com: domain of service@paypal.com designates 173.0.84.226 as permitted sender) smtp.mailfrom=service@paypal.com;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=paypal.com
+DKIM-Signature: v=1; a=rsa-sha256; d=paypal.com; s=pp-dkim1; c=relaxed/relaxed;
+        q=dns/txt; t=1792591332; h=From:To:Subject:Date:Message-ID;
+        bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=;
+        b=VGhpcyBpcyBub3QgYSByZWFsIHNpZ25hdHVyZQ==
+Received: from slc-a-mtax-1.slc.paypal.com (slc-a-mtax-1.slc.paypal.com [10.72.4.18])
+        by mx0.slc.paypal.com (Postfix) with ESMTP id 4cBx1N2zYqz9t1
+        for <mary.smith.test@gmail.com>; Tue, 21 Oct 2026 07:02:11 -0700 (PDT)
+Date: Tue, 21 Oct 2026 07:02:11 -0700
+From: PayPal <service@paypal.com>
+To: Mary Smith <mary.smith.test@gmail.com>
+Subject: You sent a payment of $24.99 USD to Etsy
+Message-ID: <a1b2c3d4e5f6.4cBx1N2zYqz9t1@paypal.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<html><body>Receipt body is not part of the header check. From: someone-else@evil.example</body></html>

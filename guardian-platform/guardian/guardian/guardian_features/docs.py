@@ -511,21 +511,28 @@ def mount(r, deps: dict):
     # a caregiver (#23) may read the payee list but never add to or remove from it
     no_caregiver_add = people_mod.caregiver_guard(deps, "add_payee")
     no_caregiver_remove = people_mod.caregiver_guard(deps, "remove_payee")
+    # Part 8: a phone with a fingerprint key confirms payee changes (X-Guardian-Presence); without one it works as before
+    from . import identity as identity_mod
+    payee_presence = identity_mod.require_presence(deps, "payee_change")
 
     @r.post("/api/f/payees")
-    async def payees_add(body: dict = Body(...), device: str = Depends(device_auth), _g=Depends(no_caregiver_add)):
+    async def payees_add(body: dict = Body(...), device: str = Depends(device_auth), _g=Depends(no_caregiver_add),
+                         pres: dict = Depends(payee_presence)):
         try:
             p = add_payee(store, household_of(device), str(body.get("name", "")), body.get("phone"),
                           body.get("account_last4"), body.get("note"))
         except ValueError as e:
             raise HTTPException(400, str(e))
-        return {"ok": True, "payee": p}
+        identity_mod.record_presence(store, pres, f"payee {p.get('name', '')}", "added")
+        return {"ok": True, "payee": p, "presence": pres["presence"]}
 
     @r.delete("/api/f/payees/{pid}")
-    async def payees_del(pid: int, device: str = Depends(device_auth), _g=Depends(no_caregiver_remove)):
+    async def payees_del(pid: int, device: str = Depends(device_auth), _g=Depends(no_caregiver_remove),
+                         pres: dict = Depends(payee_presence)):
         if not delete_payee(store, household_of(device), pid):
             raise HTTPException(404, "That payee isn't on the list")
-        return {"ok": True}
+        identity_mod.record_presence(store, pres, "a known payee", "removed")
+        return {"ok": True, "presence": pres["presence"]}
 
     @r.post("/api/f/docs/verify_payee")
     async def verify(body: dict = Body(...), device: str = Depends(device_auth)):

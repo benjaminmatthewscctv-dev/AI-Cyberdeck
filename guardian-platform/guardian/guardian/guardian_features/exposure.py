@@ -23,7 +23,8 @@ This is a self-check, never a people-search tool:
     Every request passes an SSRF guard (private, loopback, link-local, CGNAT and metadata addresses refused after DNS
     resolution and on every redirect hop); profile pictures and other media are never loaded.
 
-Routes (bearer device token unless noted; ?member= / {member} only for a verifier with the member's consent):
+Routes (bearer device token unless noted). ?member= / {member}: another member's circle id, only through covered.py
+(Part 8B: that member's consent for this caller, presence "covered_lookup", proven identifiers only, the member told):
     GET    /api/f/exposure[?member=]                 score, summary, masked identifiers, findings, next_steps, last_scan
     POST   /api/f/exposure/identifiers               {kind: email|phone|username|name|city_state, value, label?}
     POST   /api/f/exposure/identifiers/{id}/verify   {code} | {resend: true} | {} (= ask the connected mailbox again)
@@ -31,9 +32,9 @@ Routes (bearer device token unless noted; ?member= / {member} only for a verifie
     POST   /api/f/exposure/scan                      {member?, identifier_id?} -> 202 {scan_id, status, identifiers, skipped}
     GET    /api/f/exposure/scan/{id}
     POST   /api/f/exposure/findings/{id}             {status: open|fixing|fixed|ignored (aliases done, not_me)}
-    GET    /api/f/exposure/brokers                   people-search checklist with pre-filled links (built here, no-store)
+    GET    /api/f/exposure/brokers[?member=]         people-search checklist with pre-filled links (built here, no-store)
     POST   /api/f/exposure/brokers/{id}              {status: found|requested|gone|not_listed|check_again}
-    GET    /api/f/exposure/consent    POST {circle_ok}
+    GET    /api/f/exposure/consent    POST {circle_ok}   legacy switch: on = every verifier (covered.py), off = nobody
     GET    /api/f/exposure/playbooks                 account / phone / google / credit / gov / search steps
     GET    /api/f/exposure/catalog                   device or admin
     POST   /api/admin/exposure/catalog               admin: add or replace an extra entry (validated)
@@ -81,7 +82,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlparse
 
 import httpx
-from fastapi import Body, Depends, HTTPException
+from fastapi import Body, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 
 from .common import call, device_or_admin, household_for
@@ -170,6 +171,8 @@ NOT_SENT_NOTE = ("Names, towns and phone numbers are never sent anywhere by Guar
                  "open each site yourself.")
 CONSENT_NEEDED = ("{who} has not turned on 'Let my circle check my exposure'. They can switch it on from their own phone "
                   "(Protect → My exposure).")
+NOT_PROVEN = ("Nothing of theirs is confirmed yet, so Guardian won't check it for someone else. They can confirm their email "
+              "from their own phone (My exposure → type the code).")
 
 STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
           "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia",
@@ -1051,36 +1054,36 @@ class Exposure:
                 log.exception("exposure notify failed")
 
     # ---------------- consent and who may see what
+    # Part 8B: consent lives in covered.py (per requester, presence-checked, revocable); exposure_consent.circle_ok is the
+    # legacy switch, moved there once (circle_ok=1 -> consent for every verifier). These keep the old shapes.
     def consent(self, member: str) -> bool:
-        r = self.store.q("SELECT circle_ok FROM exposure_consent WHERE member=?", (member,))
-        return bool(r) and bool(r[0]["circle_ok"])
+        from . import covered
+        return covered.has_consent(self.store, self.deps, member)
 
-    def set_consent(self, member: str, on: bool) -> dict:
-        self.store.x("INSERT OR REPLACE INTO exposure_consent(member,circle_ok,ts) VALUES(?,?,?)", (member, int(bool(on)), int(time.time())))
+    async def set_consent(self, member: str, on: bool, presence: str | None = None) -> dict:
+        from . import covered
+        await covered.legacy_switch(self.deps, member, bool(on), presence)
         return {"ok": True, "circle_ok": bool(on),
                 "message": ("Your circle's verifiers can now see your exposure results (never your details themselves) and "
                             "start a check for you. You can switch this off any time." if on else
                             "Only you can see your exposure results now.")}
 
     def target(self, caller: str, member: str | None) -> str:
-        """The member whose results the caller may act on: themselves, or another member only as a verifier with consent."""
+        """The member whose results the caller may act on: themselves, or another member of the caller's household
+        (by circle member id only) who agreed to checks by this caller (covered.py). No count, no presence: for polling."""
         if not member or member == caller:
             return caller
-        from . import people
-        self.store.ensure(people.SCHEMA)          # resolve_member reads the drill-consent table even when people is not mounted
-        household = household_for(self.deps, caller)
-        try:
-            member = people.resolve_member(self.store, self.deps, household, member)
-        except HTTPException:
-            raise HTTPException(404, "Nobody in the circle by that name") from None
-        if member == caller:
+        from . import covered
+        return covered.permitted(self.deps, caller, member)
+
+    async def lookup_target(self, caller: str, member: str | None, what: str, presence: str | None = None,
+                            precheck=None) -> str:
+        """target() plus the Part 8B lookup gate for another member: presence "covered_lookup", the daily limit, the
+        subject told, the ledger for both, the abuse alarms (covered.allowed)."""
+        if not member or member == caller:
             return caller
-        if people.role_of(self.deps, caller, household) != "verifier":
-            raise HTTPException(403, "Only a verifier in the trusted circle can check someone else's exposure, and only "
-                                     "when they have said yes from their own phone.")
-        if not self.consent(member):
-            raise HTTPException(403, CONSENT_NEEDED.format(who=_label(self.store, member)))
-        return member
+        from . import covered
+        return await covered.allowed(self.deps, caller, member, what, presence, precheck=precheck)
 
     # ---------------- identifiers
     def _rows(self, member: str) -> list:
@@ -1092,10 +1095,12 @@ class Exposure:
             raise HTTPException(404, "That item is not on your list")
         return r[0]
 
-    def plain(self, member: str) -> dict[str, list[tuple[int, str, bool]]]:
+    def plain(self, member: str, proven_only: bool = False) -> dict[str, list[tuple[int, str, bool]]]:
         """{kind: [(id, plaintext, verified)]} for the member's own identifiers. Never logged, never stored elsewhere."""
         out: dict[str, list[tuple[int, str, bool]]] = {}
         for r in self._rows(member):
+            if proven_only and not r["verified"]:
+                continue
             try:
                 out.setdefault(r["kind"], []).append((r["id"], self.vault.dec(r["value_enc"]), bool(r["verified"])))
             except Exception:  # noqa: BLE001 - a value encrypted under a lost key: unreadable, skip
@@ -1353,9 +1358,13 @@ class Exposure:
         return {"scan_id": r[0]["id"], "ts": r[0]["ts"], "kind": r[0]["kind"], "status": res.get("status"),
                 "finished": res.get("finished")}
 
-    def overview(self, member: str) -> dict:
-        idents = [self.public_identifier(r) for r in self._rows(member)]
+    def overview(self, member: str, proven_only: bool = False) -> dict:
+        rows = [r for r in self._rows(member) if r["verified"] or not proven_only]
+        idents = [self.public_identifier(r) for r in rows]
         findings = self.findings(member)
+        if proven_only:                           # someone else's view (Part 8B): proven identifiers and broker marks only
+            ok = {r["id"] for r in rows}
+            findings = [f for f in findings if not f["identifier_id"] or f["identifier_id"] in ok]
         live = [f for f in findings if f["status"] in ("open", "fixing")]
         summary = {"breaches": sum(1 for f in live if f["kind"] == "breach"),
                    "pastes": sum(1 for f in live if f["kind"] == "paste"),
@@ -1373,10 +1382,10 @@ class Exposure:
                 "notes": notes}
 
     # ---------------- scans
-    def _due(self, member: str, ident_id: int | None, now: int) -> tuple[list[int], list[dict]]:
+    def _due(self, member: str, ident_id: int | None, now: int, proven_only: bool = False) -> tuple[list[int], list[dict]]:
         due, skipped = [], []
         for r in self._rows(member):
-            if ident_id and r["id"] != ident_id:
+            if (ident_id and r["id"] != ident_id) or (proven_only and not r["verified"]):
                 continue
             last = self.store.q("SELECT last_full FROM exposure_last WHERE identifier_id=?", (r["id"],))
             t = int(last[0]["last_full"]) if last else 0
@@ -1396,15 +1405,32 @@ class Exposure:
     def _save(self, scan_id: int, res: dict):
         self.store.x("UPDATE exposure_scans SET result_json=? WHERE id=?", (json.dumps(res, separators=(",", ":")), scan_id))
 
-    async def start_scan(self, member: str, ident_id: int | None = None, kind: str = "full", alert: bool = False) -> tuple[int, dict]:
-        """(http status, reply). 202 with the scan id; 429 when everything was checked in the last 24 hours."""
+    def scan_precheck(self, member: str, ident_id: int | None = None, proven_only: bool = False) -> None:
+        """The errors start_scan would raise for nothing-to-check, without starting anything (a refused check is never
+        counted as a lookup)."""
+        if ident_id:
+            row = self._own_row(member, ident_id)
+            if proven_only and not row["verified"]:
+                raise HTTPException(409, NOT_PROVEN)
+        if self._running(member):
+            return
+        due, skipped = self._due(member, ident_id, int(time.time()), proven_only)
+        if not due and not skipped:
+            raise HTTPException(409, NOT_PROVEN) if proven_only else HTTPException(400, "Add an email, username, phone or name first.")
+
+    async def start_scan(self, member: str, ident_id: int | None = None, kind: str = "full", alert: bool = False,
+                         proven_only: bool = False) -> tuple[int, dict]:
+        """(http status, reply). 202 with the scan id; 429 when everything was checked in the last 24 hours.
+        proven_only (someone else's check, Part 8B): only identifiers this module marks verified."""
         if ident_id:
             self._own_row(member, ident_id)
+        if proven_only:
+            self.scan_precheck(member, ident_id, True)
         running = self._running(member)
         if running:
             return 202, {"scan_id": running, "status": "running", "message": "A check is already running."}
         now = int(time.time())
-        due, skipped = self._due(member, ident_id, now)
+        due, skipped = self._due(member, ident_id, now, proven_only)
         if not due:
             if not skipped:
                 raise HTTPException(400, "Add an email, username, phone or name first.")
@@ -1574,9 +1600,9 @@ class Exposure:
     def _first(self, plain: dict, kind: str) -> str | None:
         return plain[kind][0][1] if plain.get(kind) else None
 
-    def brokers(self, member: str) -> dict:
+    def brokers(self, member: str, proven_only: bool = False) -> dict:
         """Built fresh for each reply from the member's OWN identifiers; nothing here is stored or fetched."""
-        plain = self.plain(member)
+        plain = self.plain(member, proven_only)
         vals = prefill_values({k: self._first(plain, k) for k in ID_KINDS})
         status_rows = {r["source_id"]: r for r in self.store.q(
             "SELECT * FROM exposure_findings WHERE member=? AND kind='broker'", (member,))}
@@ -2137,9 +2163,11 @@ def mount(r, deps: dict) -> Exposure:
     no_store = {"Cache-Control": "no-store"}
 
     @r.get("/api/f/exposure")
-    async def exposure_get(member: str | None = None, device: str = Depends(device_auth)):
+    async def exposure_get(member: str | None = None, device: str = Depends(device_auth),
+                           x_guardian_presence: str | None = Header(default=None)):
         store.touch_device(device)
-        return JSONResponse(ex.overview(ex.target(device, member)), headers=no_store)
+        who = await ex.lookup_target(device, member, "results", x_guardian_presence)      # Part 8B gate for someone else
+        return JSONResponse(ex.overview(who, proven_only=who != device), headers=no_store)
 
     @r.post("/api/f/exposure/identifiers")
     async def exposure_add(body: dict = Body(...), device: str = Depends(device_auth)):
@@ -2157,10 +2185,13 @@ def mount(r, deps: dict) -> Exposure:
         return ex.delete_identifier(device, ident_id)
 
     @r.post("/api/f/exposure/scan")
-    async def exposure_scan(body: dict = Body(default={}), device: str = Depends(device_auth)):
-        member = ex.target(device, (body or {}).get("member"))
+    async def exposure_scan(body: dict = Body(default={}), device: str = Depends(device_auth),
+                            x_guardian_presence: str | None = Header(default=None)):
         iid = (body or {}).get("identifier_id")
-        code, reply = await ex.start_scan(member, int(iid) if iid else None)
+        iid = int(iid) if iid else None
+        member = await ex.lookup_target(device, (body or {}).get("member"), "scan", x_guardian_presence,
+                                        precheck=lambda who: ex.scan_precheck(who, iid, True))
+        code, reply = await ex.start_scan(member, iid, proven_only=member != device)
         return JSONResponse(reply, status_code=code)
 
     @r.get("/api/f/exposure/scan/{scan_id}")
@@ -2178,8 +2209,10 @@ def mount(r, deps: dict) -> Exposure:
         return ex.set_finding(device, fid, str(body.get("status", "")))
 
     @r.get("/api/f/exposure/brokers")
-    async def exposure_brokers(device: str = Depends(device_auth)):
-        return JSONResponse(ex.brokers(device), headers=no_store)
+    async def exposure_brokers(member: str | None = None, device: str = Depends(device_auth),
+                               x_guardian_presence: str | None = Header(default=None)):
+        who = await ex.lookup_target(device, member, "brokers", x_guardian_presence)      # link-outs only, never fetched
+        return JSONResponse(ex.brokers(who, proven_only=who != device), headers=no_store)
 
     @r.post("/api/f/exposure/brokers/{bid}")
     async def exposure_broker_set(bid: str, body: dict = Body(...), device: str = Depends(device_auth)):
@@ -2195,14 +2228,23 @@ def mount(r, deps: dict) -> Exposure:
     async def optout_profile_get(member: str | None = None, device: str = Depends(device_auth)):
         return JSONResponse(ex.optout_profile(own(device, member)), headers=no_store)
 
+    # Part 8: a phone with a fingerprint key confirms opt-out profile edits (X-Guardian-Presence); without one, as before
+    from . import identity as identity_mod
+    optout_presence = identity_mod.require_presence(deps, "optout_profile")
+
     @r.post("/api/f/exposure/optout/profile")
-    async def optout_profile_set(body: dict = Body(default={}), device: str = Depends(device_auth)):
+    async def optout_profile_set(body: dict = Body(default={}), device: str = Depends(device_auth),
+                                 pres: dict = Depends(optout_presence)):
         store.touch_device(device)
-        return JSONResponse(ex.set_optout_profile(own(device, (body or {}).get("member")), body or {}), headers=no_store)
+        out = ex.set_optout_profile(own(device, (body or {}).get("member")), body or {})
+        identity_mod.record_presence(store, pres, "opt-out details", "changed")
+        return JSONResponse({**out, "presence": pres["presence"]}, headers=no_store)
 
     @r.delete("/api/f/exposure/optout/profile")
-    async def optout_profile_del(device: str = Depends(device_auth)):
-        return ex.delete_optout_profile(device)
+    async def optout_profile_del(device: str = Depends(device_auth), pres: dict = Depends(optout_presence)):
+        out = ex.delete_optout_profile(device)
+        identity_mod.record_presence(store, pres, "opt-out details", "removed")
+        return {**out, "presence": pres["presence"]}
 
     @r.post("/api/f/exposure/optout/plan")
     async def optout_plan(body: dict = Body(default={}), device: str = Depends(device_auth)):
@@ -2224,8 +2266,9 @@ def mount(r, deps: dict) -> Exposure:
         return {"circle_ok": ex.consent(device)}
 
     @r.post("/api/f/exposure/consent")
-    async def exposure_consent_set(body: dict = Body(...), device: str = Depends(device_auth)):
-        return ex.set_consent(device, bool(body.get("circle_ok")))
+    async def exposure_consent_set(body: dict = Body(...), device: str = Depends(device_auth),
+                                   x_guardian_presence: str | None = Header(default=None)):
+        return await ex.set_consent(device, bool(body.get("circle_ok")), x_guardian_presence)   # on: presence "covered_consent"
 
     @r.get("/api/f/exposure/playbooks")
     async def exposure_playbooks(_: str | None = Depends(either)):

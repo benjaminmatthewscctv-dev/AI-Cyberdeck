@@ -1,0 +1,1146 @@
+{
+  "version": 1,
+  "built": "2026-10-25",
+  "note": "Numbers and pages taken from each organisation's own website on the build date (source = the page they were read from). The number on the back of your card or on your bill is always best.",
+  "entries": [
+    {
+      "id": "irs",
+      "name": "IRS (Internal Revenue Service)",
+      "kind": "agency",
+      "aliases": [
+        "irs",
+        "internal revenue service",
+        "tax office",
+        "the tax people",
+        "treasury tax",
+        "irs agent"
+      ],
+      "site": "irs.gov",
+      "phones": [
+        {
+          "number": "800-829-1040",
+          "label": "Tax help for individuals",
+          "source": "https://www.irs.gov/help/let-us-help-you"
+        },
+        {
+          "number": "800-908-4490",
+          "label": "Identity theft: verify your identity and tax return",
+          "source": "https://www.irs.gov/identity-theft-fraud-scams/identity-theft-guide-for-individuals"
+        },
+        {
+          "number": "800-366-4484",
+          "label": "Report a fake IRS call (TIGTA)",
+          "source": "https://www.irs.gov/privacy-disclosure/report-phishing"
+        }
+      ],
+      "fraud_url": "https://www.irs.gov/privacy-disclosure/report-phishing",
+      "never": [
+        "Never emails you without your permission",
+        "Doesn't send text messages without your permission",
+        "Never sends direct messages on social media",
+        "Never calls to demand payment now, threaten arrest, or tell you about a refund"
+      ],
+      "source": "https://www.irs.gov/privacy-disclosure/report-phishing",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "tigta",
+      "name": "TIGTA (Treasury Inspector General for Tax Administration)",
+      "kind": "agency",
+      "aliases": [
+        "tigta",
+        "treasury inspector general",
+        "treasury inspector general for tax administration",
+        "irs inspector general"
+      ],
+      "site": "tigta.gov",
+      "phones": [
+        {
+          "number": "1-800-366-4484",
+          "label": "Report someone pretending to be the IRS",
+          "source": "https://www.tigta.gov/reportcrime-misconduct"
+        }
+      ],
+      "fraud_url": "https://www.tigta.gov/reportcrime-misconduct",
+      "never": [],
+      "source": "https://www.tigta.gov/reportcrime-misconduct",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "ssa",
+      "name": "Social Security Administration",
+      "kind": "agency",
+      "aliases": [
+        "social security",
+        "social security administration",
+        "ssa",
+        "social security office",
+        "social security inspector general",
+        "ssa oig"
+      ],
+      "site": "ssa.gov",
+      "phones": [
+        {
+          "number": "1-800-772-1213",
+          "label": "Social Security (main line)",
+          "source": "https://oig.ssa.gov/scam-alerts/2026-08-31-protect-your-social-security-number/"
+        },
+        {
+          "number": "1-800-269-0271",
+          "label": "Report Social Security fraud (Inspector General, Mon-Fri 10am-2pm ET)",
+          "source": "https://oig.ssa.gov/scam-alerts/2026-10-21-social-security-2027-cola-announced-beneficiaries-are-not-the-only-ones-looking-forward-to-the-cola/"
+        }
+      ],
+      "fraud_url": "https://oig.ssa.gov/report/",
+      "never": [
+        "Never contacts you out of the blue for personal or bank details",
+        "Never threatens to suspend your Social Security number or seize your bank account",
+        "Never tells you to move your money to protect it",
+        "Never demands payment by gift card, gold, prepaid card, payment app, crypto, wire or cash",
+        "Never asks you to keep it a secret"
+      ],
+      "source": "https://oig.ssa.gov/scam-alerts/2026-08-31-protect-your-social-security-number/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "medicare",
+      "name": "Medicare",
+      "kind": "agency",
+      "aliases": [
+        "medicare",
+        "1-800-medicare",
+        "medicare office",
+        "cms",
+        "centers for medicare"
+      ],
+      "site": "medicare.gov",
+      "phones": [
+        {
+          "number": "1-800-633-4227",
+          "label": "Medicare (1-800-MEDICARE), also to report fraud",
+          "source": "https://www.medicare.gov/basics/reporting-medicare-fraud-and-abuse"
+        },
+        {
+          "number": "1-877-772-3379",
+          "label": "Fraud in a Medicare Advantage or drug plan (I-MEDIC)",
+          "source": "https://www.medicare.gov/basics/reporting-medicare-fraud-and-abuse"
+        }
+      ],
+      "fraud_url": "https://www.medicare.gov/basics/reporting-medicare-fraud-and-abuse",
+      "never": [
+        "Never calls to sell you anything",
+        "Never visits you at home"
+      ],
+      "source": "https://www.medicare.gov/basics/reporting-medicare-fraud-and-abuse",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "ftc",
+      "name": "FTC (Federal Trade Commission)",
+      "kind": "agency",
+      "aliases": [
+        "ftc",
+        "federal trade commission",
+        "reportfraud",
+        "consumer protection"
+      ],
+      "site": "ftc.gov",
+      "phones": [
+        {
+          "number": "1-877-382-4357",
+          "label": "FTC consumer help (1-877-FTC-HELP)",
+          "source": "https://www.ftc.gov/contact"
+        }
+      ],
+      "fraud_url": "https://reportfraud.ftc.gov/",
+      "never": [],
+      "source": "https://www.ftc.gov/contact",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "identitytheft_gov",
+      "name": "IdentityTheft.gov (FTC)",
+      "kind": "agency",
+      "aliases": [
+        "identitytheft.gov",
+        "identity theft",
+        "identity theft dot gov",
+        "ftc identity theft"
+      ],
+      "site": "identitytheft.gov",
+      "phones": [],
+      "fraud_url": "https://www.identitytheft.gov/",
+      "never": [],
+      "source": "https://www.ftc.gov/contact",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "fbi_ic3",
+      "name": "FBI Internet Crime Complaint Center (IC3)",
+      "kind": "agency",
+      "aliases": [
+        "fbi",
+        "ic3",
+        "internet crime complaint center",
+        "federal bureau of investigation",
+        "fbi agent"
+      ],
+      "site": "ic3.gov",
+      "phones": [],
+      "fraud_url": "https://www.ic3.gov/",
+      "never": [
+        "IC3 never contacts you directly for information or money"
+      ],
+      "source": "https://www.ic3.gov/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "usps",
+      "name": "USPS (U.S. Postal Service)",
+      "kind": "agency",
+      "aliases": [
+        "usps",
+        "post office",
+        "postal service",
+        "us postal service",
+        "united states postal service",
+        "the mail",
+        "package delivery"
+      ],
+      "site": "usps.com",
+      "phones": [
+        {
+          "number": "1-800-275-8777",
+          "label": "USPS customer service (1-800-ASK-USPS)",
+          "source": "https://www.usps.com/help/contact-us.htm"
+        }
+      ],
+      "fraud_url": "https://www.uspis.gov/news/scam-article/smishing",
+      "never": [
+        "Doesn't text or email you unless you signed up for it first",
+        "Its tracking texts never contain a link",
+        "Doesn't charge for package tracking"
+      ],
+      "source": "https://www.uspis.gov/news/scam-article/smishing",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "uspis",
+      "name": "U.S. Postal Inspection Service",
+      "kind": "agency",
+      "aliases": [
+        "uspis",
+        "postal inspection service",
+        "postal inspector",
+        "postal inspectors",
+        "mail fraud"
+      ],
+      "site": "uspis.gov",
+      "phones": [
+        {
+          "number": "1-877-876-2455",
+          "label": "Report mail theft or mail fraud",
+          "source": "https://www.uspis.gov/report"
+        }
+      ],
+      "fraud_url": "https://www.uspis.gov/report/",
+      "never": [],
+      "source": "https://www.uspis.gov/report",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "federal_student_aid",
+      "name": "Federal Student Aid (U.S. Department of Education)",
+      "kind": "agency",
+      "aliases": [
+        "federal student aid",
+        "student aid",
+        "studentaid.gov",
+        "fafsa",
+        "student loans",
+        "department of education",
+        "student loan forgiveness"
+      ],
+      "site": "studentaid.gov",
+      "phones": [
+        {
+          "number": "1-800-433-3243",
+          "label": "Federal Student Aid Information Center (1-800-4-FED-AID)",
+          "source": "https://fsapartners.ed.gov/help-center/fsa-customer-service-center/service-centers-for-students/federal-student-aid-information-center-fsaic"
+        }
+      ],
+      "never": [],
+      "source": "https://fsapartners.ed.gov/help-center/fsa-customer-service-center/service-centers-for-students/federal-student-aid-information-center-fsaic",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "att",
+      "name": "AT&T",
+      "kind": "carrier",
+      "aliases": [
+        "at&t",
+        "att",
+        "a t and t",
+        "at and t",
+        "at&t wireless",
+        "at&t internet",
+        "at&t fraud department"
+      ],
+      "site": "att.com",
+      "phones": [
+        {
+          "number": "877-844-5584",
+          "label": "Wireless (cell phone) fraud",
+          "source": "https://www.att.com/support/article/my-account/KM1159583/"
+        },
+        {
+          "number": "877-379-2319",
+          "label": "Home internet or home phone fraud",
+          "source": "https://www.att.com/support/article/my-account/KM1159583/"
+        }
+      ],
+      "fraud_url": "https://www.att.com/support/article/my-account/KM1212535",
+      "never": [],
+      "source": "https://www.att.com/support/article/my-account/KM1159583/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "verizon",
+      "name": "Verizon",
+      "kind": "carrier",
+      "aliases": [
+        "verizon",
+        "verizon wireless",
+        "verizon fios",
+        "fios"
+      ],
+      "site": "verizon.com",
+      "phones": [
+        {
+          "number": "1-800-922-0204",
+          "label": "Report a SIM or phone change you didn't ask for",
+          "source": "https://www.verizon.com/about/account-security/overview"
+        },
+        {
+          "number": "888-844-7095",
+          "label": "Report your number moved to another carrier without your OK",
+          "source": "https://www.verizon.com/about/account-security/overview"
+        },
+        {
+          "number": "888-483-7200",
+          "label": "Report an account takeover or charges you didn't make",
+          "source": "https://www.verizon.com/about/account-security/overview"
+        }
+      ],
+      "fraud_url": "https://www.verizon.com/about/account-security/overview",
+      "never": [
+        "Doesn't text you asking for card or payment details",
+        "Doesn't text you asking for your password, PIN or Social Security number"
+      ],
+      "source": "https://www.verizon.com/about/account-security/overview",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "xfinity",
+      "name": "Comcast Xfinity",
+      "kind": "carrier",
+      "aliases": [
+        "xfinity",
+        "comcast",
+        "comcast xfinity",
+        "xfinity mobile",
+        "cable company"
+      ],
+      "site": "xfinity.com",
+      "phones": [
+        {
+          "number": "1-800-934-6489",
+          "label": "Xfinity (1-800-XFINITY) - check if a call or message is real",
+          "source": "https://www.xfinity.com/support/articles/protecting-from-fraud"
+        },
+        {
+          "number": "1-800-266-2278",
+          "label": "Comcast (1-800-COMCAST)",
+          "source": "https://www.xfinity.com/support/articles/phishing-scams"
+        }
+      ],
+      "fraud_url": "https://www.xfinity.com/support/articles/protecting-from-fraud",
+      "never": [
+        "Never asks for your password by phone, text, chat or email",
+        "Never asks for billing or payment details by email",
+        "Doesn't ask you to pay with gift cards, crypto, wire transfer, PayPal, Venmo or Zelle",
+        "Never asks you to prepay several months in exchange for free service"
+      ],
+      "source": "https://www.xfinity.com/support/articles/protecting-from-fraud",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "chase",
+      "name": "JPMorgan Chase",
+      "kind": "bank",
+      "aliases": [
+        "chase",
+        "chase bank",
+        "jpmorgan",
+        "jp morgan",
+        "jpmorgan chase",
+        "chase fraud department"
+      ],
+      "site": "chase.com",
+      "phones": [
+        {
+          "number": "1-800-935-9935",
+          "label": "Fraud on checking, savings or debit card (option 8)",
+          "source": "https://www.chase.com/digital/resources/privacy-security/security/report-fraud"
+        },
+        {
+          "number": "1-800-955-9060",
+          "label": "Credit card fraud (option 2)",
+          "source": "https://www.chase.com/digital/resources/privacy-security/security/report-fraud"
+        }
+      ],
+      "fraud_url": "https://www.chase.com/digital/resources/privacy-security/security/report-fraud",
+      "never": [],
+      "source": "https://www.chase.com/digital/resources/privacy-security/security/report-fraud",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "bank_of_america",
+      "name": "Bank of America",
+      "kind": "bank",
+      "aliases": [
+        "bank of america",
+        "bofa",
+        "boa",
+        "b of a",
+        "bank of america fraud department"
+      ],
+      "site": "bankofamerica.com",
+      "phones": [
+        {
+          "number": "800-432-1000",
+          "label": "Fraud on debit card, checks, Zelle and other accounts",
+          "source": "https://web.bankofamerica.com/en/security/report-suspicious-activity"
+        },
+        {
+          "number": "800-732-9194",
+          "label": "Credit card fraud",
+          "source": "https://web.bankofamerica.com/en/security/report-suspicious-activity"
+        }
+      ],
+      "fraud_url": "https://web.bankofamerica.com/en/security/report-suspicious-activity",
+      "never": [],
+      "source": "https://web.bankofamerica.com/en/security/report-suspicious-activity",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "wells_fargo",
+      "name": "Wells Fargo",
+      "kind": "bank",
+      "aliases": [
+        "wells fargo",
+        "wells",
+        "wells fargo bank",
+        "wells fargo fraud department"
+      ],
+      "site": "wellsfargo.com",
+      "phones": [
+        {
+          "number": "1-800-869-3557",
+          "label": "Fraud on checking, savings or debit card; identity theft",
+          "source": "https://www.wellsfargo.com/privacy-security/fraud/report/"
+        },
+        {
+          "number": "1-866-867-5568",
+          "label": "Fraud on Zelle, bill pay or transfers, or if you clicked a scam link or shared a code",
+          "source": "https://www.wellsfargo.com/privacy-security/fraud/report/"
+        }
+      ],
+      "fraud_url": "https://www.wellsfargo.com/privacy-security/fraud/report/",
+      "never": [],
+      "source": "https://www.wellsfargo.com/privacy-security/fraud/report/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "citi",
+      "name": "Citi",
+      "kind": "bank",
+      "aliases": [
+        "citi",
+        "citibank",
+        "citi bank",
+        "citicards",
+        "citi cards",
+        "citigroup"
+      ],
+      "site": "citi.com",
+      "phones": [
+        {
+          "number": "1-800-950-5114",
+          "label": "Credit card: lost, stolen or fraud",
+          "source": "https://www.citi.com/credit-cards/understanding-credit-cards/what-to-do-when-you-lose-your-credit-card"
+        }
+      ],
+      "fraud_url": "https://www.citi.com/scam-alert",
+      "never": [],
+      "source": "https://www.citi.com/credit-cards/understanding-credit-cards/what-to-do-when-you-lose-your-credit-card",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "capital_one",
+      "name": "Capital One",
+      "kind": "bank",
+      "aliases": [
+        "capital one",
+        "capitalone",
+        "capital 1",
+        "capital one bank"
+      ],
+      "site": "capitalone.com",
+      "phones": [
+        {
+          "number": "1-800-227-4825",
+          "label": "Credit card customer service (1-800-CAPITAL)",
+          "source": "https://www.capitalone.com/contact/"
+        },
+        {
+          "number": "1-877-383-4802",
+          "label": "General questions",
+          "source": "https://www.capitalone.com/contact/"
+        }
+      ],
+      "fraud_url": "https://www.capitalone.com/digital/identity-protection/",
+      "never": [
+        "Never asks for your online banking password over the phone",
+        "Never asks you to confirm personal information in a text you didn't expect"
+      ],
+      "source": "https://www.capitalone.com/digital/identity-protection/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "us_bank",
+      "name": "U.S. Bank",
+      "kind": "bank",
+      "aliases": [
+        "us bank",
+        "u.s. bank",
+        "usbank",
+        "u s bank",
+        "us bancorp"
+      ],
+      "site": "usbank.com",
+      "phones": [
+        {
+          "number": "877-595-6256",
+          "label": "Fraud department",
+          "source": "https://www.usbank.com/customer-service/knowledge-base/KB0069833.html"
+        },
+        {
+          "number": "800-872-2657",
+          "label": "General customer service (800-USBANKS)",
+          "source": "https://www.usbank.com/customer-service/knowledge-base/KB0069833.html"
+        }
+      ],
+      "fraud_url": "https://www.usbank.com/customer-service/knowledge-base/KB0069833.html",
+      "never": [
+        "Never emails or texts asking you to click a link to verify yourself",
+        "Never asks for personal or account information by email or text"
+      ],
+      "source": "https://www.usbank.com/customer-service/knowledge-base/KB0069833.html",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "pnc",
+      "name": "PNC Bank",
+      "kind": "bank",
+      "aliases": [
+        "pnc",
+        "pnc bank"
+      ],
+      "site": "pnc.com",
+      "phones": [
+        {
+          "number": "1-888-762-2265",
+          "label": "Report fraud or identity theft (1-888-PNC-BANK)",
+          "source": "https://www.pnc.com/en/security-privacy/reporting-fraud.html"
+        },
+        {
+          "number": "1-800-762-2035",
+          "label": "If you answered a scam message or gave out your information",
+          "source": "https://www.pnc.com/en/security-privacy/reporting-fraud.html"
+        }
+      ],
+      "fraud_url": "https://www.pnc.com/en/security-privacy/reporting-fraud.html",
+      "never": [
+        "Never asks for your card PIN by phone or text"
+      ],
+      "source": "https://www.pnc.com/en/security-privacy/reporting-fraud.html",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "truist",
+      "name": "Truist",
+      "kind": "bank",
+      "aliases": [
+        "truist",
+        "truist bank",
+        "suntrust",
+        "bb&t"
+      ],
+      "site": "truist.com",
+      "phones": [
+        {
+          "number": "844-487-8478",
+          "label": "Report fraud or check a suspicious message (844-4TRUIST)",
+          "source": "https://www.truist.com/fraud-and-security/report-fraud"
+        }
+      ],
+      "fraud_url": "https://www.truist.com/fraud-and-security/report-fraud",
+      "never": [
+        "Never asks by email, text or social media for passwords, codes, PINs, card numbers or your Social Security number"
+      ],
+      "source": "https://www.truist.com/fraud-and-security/report-fraud",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "discover",
+      "name": "Discover",
+      "kind": "card",
+      "aliases": [
+        "discover",
+        "discover card",
+        "discover bank",
+        "discover credit card"
+      ],
+      "site": "discover.com",
+      "phones": [
+        {
+          "number": "1-800-347-2683",
+          "label": "Customer service, 24/7 (1-800-DISCOVER)",
+          "source": "https://www.discover.com/credit-cards/help-center/faqs/security-fraud.html"
+        }
+      ],
+      "fraud_url": "https://www.discover.com/credit-cards/member-benefits/security/scam-protection/",
+      "never": [],
+      "source": "https://www.discover.com/credit-cards/member-benefits/security/scam-protection/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "kind": "payment_app",
+      "aliases": [
+        "paypal",
+        "pay pal",
+        "paypal support",
+        "paypal billing"
+      ],
+      "site": "paypal.com",
+      "phones": [
+        {
+          "number": "1-888-221-1161",
+          "label": "PayPal customer service",
+          "source": "https://www.paypal.com/us/security/learn-about-fake-messages"
+        }
+      ],
+      "fraud_url": "https://www.paypal.com/us/security/report-suspicious-messages",
+      "never": [
+        "Even its own customer service reps shouldn't ask for your password or codes",
+        "Real PayPal messages use the full name on your account"
+      ],
+      "source": "https://www.paypal.com/us/security/learn-about-fake-messages",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "venmo",
+      "name": "Venmo",
+      "kind": "payment_app",
+      "aliases": [
+        "venmo",
+        "venmo support"
+      ],
+      "site": "venmo.com",
+      "phones": [],
+      "fraud_url": "https://help.venmo.com/cs/articles/common-scams-on-venmo-vhel167",
+      "never": [
+        "Never asks for your six-digit sign-in code",
+        "Never asks to access your device remotely",
+        "Never asks you to install another app",
+        "Never creates an account for you",
+        "Never tells you to send money through a different payment app",
+        "Never asks you to send money to 'verify' your account"
+      ],
+      "source": "https://help.venmo.com/cs/articles/common-scams-on-venmo-vhel167",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "zelle",
+      "name": "Zelle",
+      "kind": "payment_app",
+      "aliases": [
+        "zelle",
+        "zelle pay",
+        "zellepay"
+      ],
+      "site": "zelle.com",
+      "phones": [],
+      "fraud_url": "https://www.zelle.com/safety-education",
+      "never": [],
+      "source": "https://www.zelle.com/contact-us",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "cash_app",
+      "name": "Cash App",
+      "kind": "payment_app",
+      "aliases": [
+        "cash app",
+        "cashapp",
+        "square cash",
+        "cash support"
+      ],
+      "site": "cash.app",
+      "phones": [
+        {
+          "number": "1-800-969-1940",
+          "label": "Cash App support (daily 8am-9:30pm ET)",
+          "source": "https://cash.app/security"
+        }
+      ],
+      "fraud_url": "https://cash.app/security",
+      "never": [
+        "Never asks for your sign-in code or PIN"
+      ],
+      "source": "https://cash.app/security",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "kind": "retailer",
+      "aliases": [
+        "amazon",
+        "amazon.com",
+        "amazon prime",
+        "prime",
+        "amazon customer service",
+        "amazon security"
+      ],
+      "site": "amazon.com",
+      "phones": [],
+      "fraud_url": "https://www.amazon.com/reportascam",
+      "never": [
+        "Never asks for payment over the phone or by email",
+        "Never calls asking you to make a payment or bank transfer on another website"
+      ],
+      "source": "https://www.aboutamazon.com/news/policy-news-views/amazons-latest-actions-to-protect-customers-from-impersonation-scams",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "apple",
+      "name": "Apple",
+      "kind": "tech",
+      "aliases": [
+        "apple",
+        "apple support",
+        "icloud",
+        "apple id",
+        "iphone support",
+        "applecare"
+      ],
+      "site": "apple.com",
+      "phones": [
+        {
+          "number": "1-800-275-2273",
+          "label": "Apple Support (US)",
+          "source": "https://support.apple.com/en-us/106932"
+        }
+      ],
+      "fraud_url": "https://support.apple.com/en-us/102568",
+      "never": [
+        "Never asks you to log in to a website for support",
+        "Never asks you to turn off a security feature on your device or account",
+        "Never asks for your password or verification codes to give support"
+      ],
+      "source": "https://support.apple.com/en-us/102568",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "microsoft",
+      "name": "Microsoft",
+      "kind": "tech",
+      "aliases": [
+        "microsoft",
+        "windows",
+        "windows support",
+        "microsoft support",
+        "microsoft tech support",
+        "outlook",
+        "xbox"
+      ],
+      "site": "microsoft.com",
+      "phones": [],
+      "fraud_url": "https://www.microsoft.com/reportascam",
+      "never": [
+        "Won't call you to offer support unless you asked",
+        "Its error and warning messages never include a phone number",
+        "Never asks you to pay for support with gift cards or crypto"
+      ],
+      "source": "https://support.microsoft.com/en-us/windows/protect-yourself-from-tech-support-scams-2ebf91bd-f94c-2a8a-e541-f5c800d18435",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "kind": "tech",
+      "aliases": [
+        "google",
+        "gmail",
+        "google account",
+        "google security",
+        "google support",
+        "android"
+      ],
+      "site": "google.com",
+      "phones": [],
+      "fraud_url": "https://support.google.com/faqs/answer/2952493",
+      "never": [
+        "Never calls you about your account security",
+        "Never asks for passwords or codes over the phone",
+        "Never sends emails to 'verify' a caller"
+      ],
+      "source": "https://support.google.com/faqs/answer/17170932?hl=en",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "walmart",
+      "name": "Walmart",
+      "kind": "retailer",
+      "aliases": [
+        "walmart",
+        "wal-mart",
+        "walmart gift card",
+        "walmart customer service"
+      ],
+      "site": "walmart.com",
+      "phones": [
+        {
+          "number": "888-537-5503",
+          "label": "Report a Walmart gift card scam",
+          "source": "https://corporate.walmart.com/privacy-security/fraud-alerts"
+        }
+      ],
+      "fraud_url": "https://corporate.walmart.com/privacy-security/fraud-alerts",
+      "never": [
+        "Never mails you a check to deposit and send part of it back",
+        "Doesn't send text messages about product recalls",
+        "Doesn't tell contest winners by text message",
+        "Doesn't accept or send crypto in stores"
+      ],
+      "source": "https://corporate.walmart.com/privacy-security/fraud-alerts",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "best_buy",
+      "name": "Best Buy / Geek Squad",
+      "kind": "retailer",
+      "aliases": [
+        "best buy",
+        "bestbuy",
+        "geek squad",
+        "geeksquad",
+        "geek squad renewal",
+        "best buy membership"
+      ],
+      "site": "bestbuy.com",
+      "phones": [
+        {
+          "number": "1-888-237-8289",
+          "label": "Best Buy (1-888-BEST BUY)",
+          "source": "https://www.bestbuy.com/site/privacy-policy/protect-yourself/pcmcat266100050002.c?id=pcmcat266100050002"
+        }
+      ],
+      "fraud_url": "https://www.bestbuy.com/site/privacy-policy/protect-yourself/pcmcat266100050002.c?id=pcmcat266100050002",
+      "never": [
+        "Generally doesn't make unsolicited calls to customers",
+        "Won't ask for personal information by email",
+        "Best Buy gift cards can't be used to pay bills, bail or taxes"
+      ],
+      "source": "https://www.bestbuy.com/site/privacy-policy/protect-yourself/pcmcat266100050002.c?id=pcmcat266100050002",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "norton",
+      "name": "Norton",
+      "kind": "tech",
+      "aliases": [
+        "norton",
+        "norton 360",
+        "norton antivirus",
+        "norton lifelock",
+        "lifelock",
+        "gen digital"
+      ],
+      "site": "norton.com",
+      "phones": [],
+      "fraud_url": "https://support.norton.com/sp/en/us/home/current/solutions/v105274822",
+      "never": [
+        "Never sends calendar invites about billing or payment"
+      ],
+      "source": "https://support.norton.com/sp/en/us/home/current/solutions/v105274822",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "meta",
+      "name": "Meta / Facebook",
+      "kind": "tech",
+      "aliases": [
+        "facebook",
+        "meta",
+        "instagram",
+        "facebook security",
+        "facebook support",
+        "messenger"
+      ],
+      "site": "facebook.com",
+      "phones": [],
+      "fraud_url": "https://www.facebook.com/help/225602007465207",
+      "never": [
+        "Never asks for your password in an email or sends a password as an attachment"
+      ],
+      "source": "https://www.facebook.com/help/225602007465207",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "kind": "tech",
+      "aliases": [
+        "netflix",
+        "netflix billing",
+        "netflix account"
+      ],
+      "site": "netflix.com",
+      "phones": [],
+      "fraud_url": "https://help.netflix.com/en/node/65674",
+      "never": [
+        "Never asks for personal information (card, bank or password) by text or email",
+        "Never asks for payment through another company or website"
+      ],
+      "source": "https://help.netflix.com/en/node/65674",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "equifax",
+      "name": "Equifax",
+      "kind": "bureau",
+      "aliases": [
+        "equifax",
+        "credit bureau",
+        "equifax credit freeze"
+      ],
+      "site": "equifax.com",
+      "phones": [
+        {
+          "number": "888-298-0045",
+          "label": "Place, lift or remove a credit freeze",
+          "source": "https://www.equifax.com/personal/credit-report-services/credit-freeze/"
+        }
+      ],
+      "freeze_url": "https://www.equifax.com/personal/credit-report-services/credit-freeze/",
+      "thaw_url": "https://my.equifax.com/membercenter/#/login",
+      "never": [],
+      "source": "https://www.equifax.com/personal/credit-report-services/credit-freeze/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "experian",
+      "name": "Experian",
+      "kind": "bureau",
+      "aliases": [
+        "experian",
+        "experian credit freeze"
+      ],
+      "site": "experian.com",
+      "phones": [
+        {
+          "number": "1-888-397-3742",
+          "label": "Place, thaw or remove a credit freeze",
+          "source": "https://www.experian.com/freeze/center.html"
+        }
+      ],
+      "freeze_url": "https://www.experian.com/freeze/center.html",
+      "thaw_url": "https://usa.experian.com/login/index?br=exp&it=frz",
+      "never": [],
+      "source": "https://www.experian.com/freeze/center.html",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "transunion",
+      "name": "TransUnion",
+      "kind": "bureau",
+      "aliases": [
+        "transunion",
+        "trans union",
+        "transunion credit freeze"
+      ],
+      "site": "transunion.com",
+      "phones": [],
+      "freeze_url": "https://www.transunion.com/credit-freeze",
+      "never": [],
+      "source": "https://www.equifax.com/personal/help/article-list/-/h/a/place-lift-remove-security-freeze/",
+      "verified": "2026-10-25",
+      "note": "transunion.com blocked automated checks on the build date: this freeze page is the one Equifax's and Experian's own freeze pages link to. Use transunion.com yourself for the phone number."
+    },
+    {
+      "id": "innovis",
+      "name": "Innovis",
+      "kind": "bureau",
+      "aliases": [
+        "innovis",
+        "innovis credit freeze"
+      ],
+      "site": "innovis.com",
+      "phones": [
+        {
+          "number": "1-866-712-4546",
+          "label": "Request or manage a credit freeze",
+          "source": "https://www.innovis.com/personal/securityFreeze"
+        }
+      ],
+      "freeze_url": "https://www.innovis.com/personal/securityFreeze",
+      "never": [],
+      "source": "https://www.innovis.com/personal/securityFreeze",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "nctue",
+      "name": "NCTUE (National Consumer Telecom & Utilities Exchange)",
+      "kind": "bureau",
+      "aliases": [
+        "nctue",
+        "national consumer telecom and utilities exchange",
+        "utility credit report",
+        "phone and utility credit"
+      ],
+      "site": "nctue.com",
+      "phones": [
+        {
+          "number": "1-866-349-5355",
+          "label": "Place, lift or remove a security freeze",
+          "source": "https://nctue.com/"
+        }
+      ],
+      "freeze_url": "https://nctue.com/",
+      "never": [],
+      "source": "https://nctue.com/",
+      "verified": "2026-10-25"
+    },
+    {
+      "id": "chexsystems",
+      "name": "ChexSystems",
+      "kind": "bureau",
+      "aliases": [
+        "chexsystems",
+        "chex systems",
+        "checksystems",
+        "bank account report"
+      ],
+      "site": "chexsystems.com",
+      "phones": [
+        {
+          "number": "800-887-7652",
+          "label": "Security freeze department",
+          "source": "https://www.chexsystems.com/security-freeze/information"
+        }
+      ],
+      "freeze_url": "https://www.chexsystems.com/security-freeze/place-freeze",
+      "thaw_url": "https://www.chexsystems.com/security-freeze/lookup-your-security-freeze",
+      "never": [],
+      "source": "https://www.chexsystems.com/security-freeze/information",
+      "verified": "2026-10-25"
+    }
+  ],
+  "dropped": [
+    {
+      "name": "T-Mobile",
+      "what": "phone|fraud_url|entry",
+      "reason": "every t-mobile.com page tried (fraud-protection, scams help, contact-us, privacy center, newsroom, business site) returned HTTP 403 to automated fetch; not verified"
+    },
+    {
+      "name": "Spectrum",
+      "what": "phone|fraud_url|entry",
+      "reason": "spectrum.com pages timed out and spectrum.net pages returned only a cookies-required notice; not verified"
+    },
+    {
+      "name": "American Express",
+      "what": "phone|fraud_url|entry",
+      "reason": "americanexpress.com returned header-overflow errors on every security/contact page; not verified"
+    },
+    {
+      "name": "McAfee",
+      "what": "fraud_url|never|entry",
+      "reason": "every mcafee.com page tried timed out; not verified"
+    },
+    {
+      "name": "TransUnion",
+      "what": "phone",
+      "reason": "all transunion.com pages returned HTTP 403; freeze page URL kept only because it is on transunion.com and is listed on Equifax's and Experian's own freeze pages"
+    },
+    {
+      "name": "IdentityTheft.gov",
+      "what": "phone",
+      "reason": "identitytheft.gov page content is script-rendered and ftc.gov contact page lists no identity-theft phone; not verified"
+    },
+    {
+      "name": "Federal Student Aid",
+      "what": "fraud_url",
+      "reason": "studentaid.gov scam and contact pages timed out; not verified"
+    },
+    {
+      "name": "Social Security Administration",
+      "what": "ssa.gov pages",
+      "reason": "ssa.gov returned HTTP 403; numbers taken from oig.ssa.gov (SSA Office of the Inspector General) instead"
+    },
+    {
+      "name": "Amazon",
+      "what": "phone",
+      "reason": "amazon.com help pages returned HTTP 503; no phone verified"
+    },
+    {
+      "name": "Venmo",
+      "what": "phone",
+      "reason": "no phone number appears on Venmo's fetched help pages"
+    },
+    {
+      "name": "Zelle",
+      "what": "phone",
+      "reason": "zelle.com lists no phone; it says to call the number on the back of your debit card for bank-app Zelle issues"
+    },
+    {
+      "name": "Walmart",
+      "what": "phone (customer service)",
+      "reason": "the fetched Walmart fraud page lists no general customer service number"
+    },
+    {
+      "name": "AT&T",
+      "what": "phone (general customer service)",
+      "reason": "att.com contact page loads numbers by script; only the fraud lines were verified"
+    },
+    {
+      "name": "Verizon",
+      "what": "phone (general customer service)",
+      "reason": "verizon.com contact page returned HTTP 418; only the account-security lines were verified"
+    },
+    {
+      "name": "Medicare",
+      "what": "phone (TTY)",
+      "reason": "TTY number not listed on the fetched fraud page"
+    },
+    {
+      "name": "Treasury / TreasuryDirect",
+      "what": "entry",
+      "reason": "optional; skipped"
+    }
+  ]
+}

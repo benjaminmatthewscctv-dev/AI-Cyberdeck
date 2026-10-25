@@ -65,6 +65,19 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="image/*"/>
             </intent-filter>
+            <!-- Part 8: "Share" an email (.eml, or Gmail's "Show original" saved as a file) to check its headers -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="message/rfc822"/>
+            </intent-filter>
+            <!-- Part 8: "Share" a contact (vCard) for "Who's this number?": only its phone numbers are read -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/x-vcard"/>
+                <data android:mimeType="text/vcard"/>
+            </intent-filter>
             <!-- Part 3 #9: "Share" a voicemail recording; it is played out loud for the on-phone recogniser (VoicemailPlayer.kt) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
@@ -96,6 +109,8 @@
         </service>
         <!-- Guardian 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
         <receiver android:name=".PurchaseActionReceiver" android:exported="false"/>
+        <!-- Part 8: Yes / No / Not me on "is it really you contacting them?" (IdentityAlerts.kt); only this app's own PendingIntents reach it -->
+        <receiver android:name=".IdentityAnswerReceiver" android:exported="false"/>
         <!-- Part 6: Home protection when away. The WireGuard library's VPN service (also merged from its own manifest);
              only Android can bind it (BIND_VPN_SERVICE). The android.net.VpnService action lets Always-on VPN find it. -->
         <service android:name="com.wireguard.android.backend.GoBackend$VpnService"

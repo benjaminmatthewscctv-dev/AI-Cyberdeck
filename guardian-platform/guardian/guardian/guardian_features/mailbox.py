@@ -19,6 +19,14 @@ Watchers (add_watcher): another module may ask for one more narrow, read-only lo
 does this only while a member has removal requests waiting: it asks for mail from those data brokers' own domains,
 gets the headers + one-line preview in memory, and keeps only "broker id + time" when one asks to confirm an opt-out.
 
+The "watch" link kind (Part 8B, Email Trail): ONE extra Gmail account per household, the Workspace watch mailbox
+(TRAIL_MAILBOX) that the alias domain's catch-all delivers to. It is linked by the admin from trail.py
+(`connect(..., link_kind="watch")`, stored as provider "gmail_watch", device "trail-watch:<household>") with scope
+`gmail.modify` so Guardian can put its own labels (Guardian/Evidence, ...) on messages. The code never trashes,
+deletes, sends or drafts anything: `GmailAPI` below is the only way trail.py talks to Gmail and it refuses those
+endpoints. The watch mailbox is not part of the account-takeover check. Credentials: TRAIL_GMAIL_CLIENT_ID /
+TRAIL_GMAIL_CLIENT_SECRET (the Workspace's Internal OAuth client), else the GMAIL_CLIENT_* pair.
+
 Configuration: env GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET and/or MS_CLIENT_ID / MS_CLIENT_SECRET.
 Unconfigured: GET /api/f/mail/status says {configured: false, how: "..."} and every other mail route
 answers 503 with the same explanation. The OAuth redirect URI must be registered with the provider:
@@ -109,6 +117,20 @@ PROVIDERS = {
     },
 }
 FORBIDDEN_SCOPES = ("https://mail.google.com/", "gmail.modify", "gmail.compose", "Mail.ReadWrite", "Mail.Send")
+# The watch mailbox (Email Trail): labels only. gmail.modify is the narrowest scope that can add a label to a message;
+# full access, compose, send, insert and settings are never asked for or kept.
+WATCH = "gmail_watch"
+WATCH_DEVICE = "trail-watch:{household}"
+WATCH_PROVIDER = {
+    **PROVIDERS["gmail"], "label": "Gmail (watch mailbox)", "env_id": "TRAIL_GMAIL_CLIENT_ID",
+    "env_secret": "TRAIL_GMAIL_CLIENT_SECRET", "fallback_id": "GMAIL_CLIENT_ID", "fallback_secret": "GMAIL_CLIENT_SECRET",
+    "scope": "https://www.googleapis.com/auth/gmail.modify",
+}
+WATCH_FORBIDDEN_SCOPES = ("https://mail.google.com/", "gmail.compose", "gmail.send", "gmail.insert", "gmail.settings",
+                          "Mail.ReadWrite", "Mail.Send")
+GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
+# Paths GmailAPI refuses to call, whatever the caller asks for (tested: no such request is ever made).
+GMAIL_REFUSED = re.compile(r"/(trash|untrash|delete|batchDelete|batchModify|send|import|insert|drafts|settings)(/|$)", re.I)
 
 KIND_RES = [
     ("wire", re.compile(r"wir(e|ing) instructions|new wire|wire transfer|servicer|closing funds|title company|changed (our|the) bank|updated (bank|payment) (details|instructions)", re.I)),
@@ -167,6 +189,80 @@ def _whose(store, device: str) -> str:
     return f"{label}'s" if label else "a family member's"
 
 
+class GmailAPI:
+    """The only Gmail calls the Email Trail makes, on one connected account: list message ids, read one message in full
+    (in memory), read one attachment's bytes (to hash them — never opened), read the account's own address, list and
+    create labels, and add labels to a message. Adding labels needs the watch link (`can_label`); a read-only account
+    can never be changed. Trash, delete, send, drafts, import, insert, settings and the batch calls are refused here,
+    whatever the caller asks."""
+
+    def __init__(self, client: httpx.AsyncClient, token: str, can_label: bool = False):
+        self.c, self.can_label = client, can_label
+        self.h = {"authorization": f"Bearer {token}"}
+        self.calls = 0
+
+    def _url(self, path: str) -> str:
+        url = f"{GMAIL_API}/{path.lstrip('/')}"
+        if GMAIL_REFUSED.search(httpx.URL(url).path):
+            raise PermissionError("Guardian never trashes, deletes, sends or drafts mail")
+        return url
+
+    async def _get(self, path: str, params=None) -> httpx.Response:
+        self.calls += 1
+        return await self.c.get(self._url(path), params=params, headers=self.h)
+
+    async def _post(self, path: str, body: dict) -> httpx.Response:
+        if not self.can_label:
+            raise PermissionError("this mailbox is linked read-only")
+        self.calls += 1
+        return await self.c.post(self._url(path), json=body, headers=self.h)
+
+    async def address(self) -> str | None:
+        r = await self._get("profile")
+        a = r.json().get("emailAddress") if r.status_code == 200 else None
+        return str(a).strip().lower() if a and "@" in str(a) else None
+
+    async def list_ids(self, query: str, limit: int = 50) -> list[str]:
+        r = await self._get("messages", {"q": query, "maxResults": min(100, max(1, limit))})
+        r.raise_for_status()
+        return [str(m["id"]) for m in (r.json().get("messages") or [])[:limit] if m.get("id")]
+
+    async def message(self, mid: str) -> dict | None:
+        r = await self._get(f"messages/{mid}", {"format": "full"})
+        return r.json() if r.status_code == 200 else None
+
+    async def attachment(self, mid: str, aid: str) -> bytes | None:
+        r = await self._get(f"messages/{mid}/attachments/{aid}")
+        if r.status_code != 200:
+            return None
+        data = str(r.json().get("data") or "")
+        try:
+            return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+        except (ValueError, TypeError):
+            return None
+
+    async def label_ids(self, names: list[str]) -> dict[str, str]:
+        """name -> id for Guardian's own labels, creating the missing ones (watch link only)."""
+        r = await self._get("labels")
+        r.raise_for_status()
+        have = {str(x.get("name")): str(x.get("id")) for x in (r.json().get("labels") or [])}
+        out = {}
+        for n in names:
+            if n in have:
+                out[n] = have[n]
+            elif self.can_label:
+                c = await self._post("labels", {"name": n, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
+                if c.status_code in (200, 201):
+                    out[n] = str(c.json().get("id"))
+        return out
+
+    async def add_labels(self, mid: str, label_ids: list[str]) -> bool:
+        if not label_ids:
+            return False
+        r = await self._post(f"messages/{mid}/modify", {"addLabelIds": list(label_ids)})   # never removeLabelIds
+        return r.status_code == 200
+
+
 class Mailbox:
     """All the logic; `mount` wires it to routes and api.py starts/stops it as a worker."""
 
@@ -180,7 +276,18 @@ class Mailbox:
         self._fernet = None
         self.watchers: list = []                  # other modules' narrow looks at the same mailbox (add_watcher)
         self.providers = {name: p for name, p in PROVIDERS.items() if self.env.get(p["env_id"]) and self.env.get(p["env_secret"])}
+        self.watch = WATCH_PROVIDER if all(self._creds(WATCH_PROVIDER)) else None   # Email Trail watch mailbox
         self.redirect_uri = redirect_uri or self._redirect_uri()
+
+    def _creds(self, p: dict) -> tuple[str, str]:
+        """(client id, client secret) for a provider entry; the watch link falls back to the family Gmail client."""
+        cid, sec = self.env.get(p["env_id"]) or "", self.env.get(p["env_secret"]) or ""
+        if not (cid and sec) and p.get("fallback_id"):
+            cid, sec = self.env.get(p["fallback_id"]) or "", self.env.get(p["fallback_secret"]) or ""
+        return cid, sec
+
+    def _provider(self, name: str) -> dict | None:
+        return self.watch if name == WATCH else self.providers.get(name)
 
     # ---------------- configuration ----------------
     @property
@@ -203,13 +310,19 @@ class Mailbox:
         return httpx.AsyncClient(timeout=15, transport=self.transport, headers={"user-agent": "Guardian-Security-Center"})
 
     # ---------------- OAuth (PKCE) ----------------
-    def connect(self, device: str, household: str, provider: str) -> dict:
-        if not self.configured:
-            raise HTTPException(503, HOW)
-        p = self.providers.get(provider)
-        if not p:
-            raise HTTPException(400, "provider must be " + " or ".join(self.providers) if self.providers else "No mail provider is set up")
-        assert not any(f in p["scope"] for f in FORBIDDEN_SCOPES), "only read-only mail scopes are allowed"
+    def connect(self, device: str, household: str, provider: str, link_kind: str = "read") -> dict:
+        if link_kind == "watch":
+            if not self.watch:
+                raise HTTPException(503, HOW)
+            provider, p = WATCH, self.watch
+            assert not any(f in p["scope"] for f in WATCH_FORBIDDEN_SCOPES), "the watch mailbox gets labels only"
+        else:
+            if not self.configured:
+                raise HTTPException(503, HOW)
+            p = self.providers.get(provider)
+            if not p:
+                raise HTTPException(400, "provider must be " + " or ".join(self.providers) if self.providers else "No mail provider is set up")
+            assert not any(f in p["scope"] for f in FORBIDDEN_SCOPES), "only read-only mail scopes are allowed"
         now = int(time.time())
         self.store.x("DELETE FROM mail_oauth_state WHERE ts<?", (now - STATE_TTL_S,))
         state = secrets.token_urlsafe(24)
@@ -217,14 +330,16 @@ class Mailbox:
         challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
         self.store.x("INSERT INTO mail_oauth_state(state,device,household,provider,verifier,ts) VALUES(?,?,?,?,?,?)",
                      (state, device, household, provider, verifier, now))
-        params = {"client_id": self.env[p["env_id"]], "redirect_uri": self.redirect_uri, "response_type": "code",
+        params = {"client_id": self._creds(p)[0], "redirect_uri": self.redirect_uri, "response_type": "code",
                   "scope": p["scope"], "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **p["extra"]}
         url = str(httpx.URL(p["auth"], params=params))
-        return {"url": url, "state": state, "provider": provider, "expires_in": STATE_TTL_S,
-                "message": f"Guardian will only be able to read {p['label']} — never send, delete or change anything."}
+        msg = (f"Guardian will only be able to read {p['label']} and add its own labels — never send, delete or move anything."
+               if provider == WATCH else
+               f"Guardian will only be able to read {p['label']} — never send, delete or change anything.")
+        return {"url": url, "state": state, "provider": provider, "expires_in": STATE_TTL_S, "message": msg}
 
     async def callback(self, code: str | None, state: str | None, error: str | None = None) -> dict:
-        if not self.configured:
+        if not self.configured and not self.watch:
             raise HTTPException(404, "Not found")
         now = int(time.time())
         rows = self.store.q("SELECT * FROM mail_oauth_state WHERE state=?", (state or "",))
@@ -234,10 +349,11 @@ class Mailbox:
         self.store.x("DELETE FROM mail_oauth_state WHERE state=?", (state,))
         if error or not code:
             return {"ok": False, "cancelled": True, "provider": row["provider"]}
-        p = self.providers.get(row["provider"])
+        p = self._provider(row["provider"])
         if not p:
             raise HTTPException(503, HOW)
-        data = {"client_id": self.env[p["env_id"]], "client_secret": self.env[p["env_secret"]], "code": code,
+        cid, csec = self._creds(p)
+        data = {"client_id": cid, "client_secret": csec, "code": code,
                 "code_verifier": row["verifier"], "grant_type": "authorization_code", "redirect_uri": self.redirect_uri}
         async with self._client() as c:
             r = await c.post(p["token"], data=data)
@@ -250,7 +366,7 @@ class Mailbox:
             raise HTTPException(502, "The mail provider did not give Guardian a lasting connection. Remove Guardian from the "
                                      "account's connected apps and try again.")
         granted = str(tok.get("scope", ""))
-        if any(f in granted for f in FORBIDDEN_SCOPES):
+        if any(f in granted for f in (WATCH_FORBIDDEN_SCOPES if row["provider"] == WATCH else FORBIDDEN_SCOPES)):
             raise HTTPException(502, "More access was granted than Guardian asked for; the connection was not kept.")
         f = self.fernet()
         access = tok.get("access_token")
@@ -264,12 +380,13 @@ class Mailbox:
         return {"ok": True, "provider": row["provider"], "device": row["device"]}
 
     async def disconnect(self, device: str) -> dict:
-        if not self.configured:
+        if not self.configured and not self.watch:
             raise HTTPException(503, HOW)
         rows = self.store.q("SELECT provider, enc_refresh FROM mail_accounts WHERE device=?", (device,))
         if not rows:
             return {"ok": True, "connected": False, "message": "No mailbox was connected."}
-        p = self.providers.get(rows[0]["provider"]) or PROVIDERS.get(rows[0]["provider"])
+        p = self._provider(rows[0]["provider"]) or PROVIDERS.get(rows[0]["provider"]) or (
+            WATCH_PROVIDER if rows[0]["provider"] == WATCH else None)
         if p and p.get("revoke"):
             with contextlib.suppress(Exception):
                 token = self.fernet().decrypt(rows[0]["enc_refresh"]).decode()
@@ -285,7 +402,7 @@ class Mailbox:
         read-only token (Gmail users/me/profile is covered by gmail.readonly; Graph /me needs User.Read, which the
         Outlook scope does not ask for — a refusal simply means "not known"). Used only to compare with an address
         the member typed; it is never stored. None when no healthy mailbox is connected or the provider says no."""
-        if not self.configured:
+        if not self.configured and not self.watch:
             return None
         rows = self.store.q("SELECT * FROM mail_accounts WHERE device=? AND broken=0", (device,))
         if not rows:
@@ -297,7 +414,7 @@ class Mailbox:
                 if not token:
                     return None
                 headers = {"authorization": f"Bearer {token}"}
-                if acc["provider"] == "gmail":
+                if acc["provider"] in ("gmail", WATCH):
                     r = await c.get("https://gmail.googleapis.com/gmail/v1/users/me/profile", headers=headers)
                     addr = r.json().get("emailAddress") if r.status_code == 200 else None
                 else:
@@ -315,14 +432,16 @@ class Mailbox:
         now = int(time.time())
         where, args = ("device=?", (device,)) if device else ("household=?", (household,))
         accounts = [{"provider": r["provider"], "since": r["connected_ts"], "last_check": r["last_check"] or None,
-                     "broken": bool(r["broken"])} for r in self.store.q(f"SELECT * FROM mail_accounts WHERE {where}", args)]
+                     "broken": bool(r["broken"]), "kind": "watch" if r["provider"] == WATCH else "read"}
+                    for r in self.store.q(f"SELECT * FROM mail_accounts WHERE {where}", args)]
         week = self._week(household, device, now)
-        live = [a for a in accounts if not a["broken"]]
+        live = [a for a in accounts if not a["broken"] and a["kind"] == "read"]
         return {"configured": True, "providers": sorted(self.providers), "redirect_uri": self.redirect_uri,
                 "connected": bool(live), "provider": live[0]["provider"] if live else None, "accounts": accounts, **week,
                 "what_is_read": "Only the sender's domain, the subject line and the one-line preview of emails about resets, "
                                 "sign-ins, wire instructions and e-signatures from the last hour. Nothing is stored except a "
-                                "count, a kind and a score."}
+                                "count, a kind and a score. If you chose \"Forward to me\" for Email Trail, mail sent to your "
+                                "Guardian aliases is also read in full on the home PC (never stored) to see who sent it."}
 
     def _week(self, household: str, device: str | None, now: int) -> dict:
         since = now - 7 * 86400
@@ -376,7 +495,7 @@ class Mailbox:
         now = now or int(time.time())
         alerts: list[dict] = []
         self.store.x("DELETE FROM mail_seen WHERE ts<?", (now - SEEN_KEEP_S,))
-        for acc in self.store.q("SELECT * FROM mail_accounts WHERE broken=0"):
+        for acc in self.store.q("SELECT * FROM mail_accounts WHERE broken=0 AND provider!=?", (WATCH,)):   # trail.py scans the watch mailbox
             try:
                 alerts += await self._check_account(dict(acc), now)
             except httpx.HTTPError:
@@ -389,8 +508,11 @@ class Mailbox:
         f = self.fernet()
         if acc["enc_access"] and acc["access_expires"] > now:
             return f.decrypt(acc["enc_access"]).decode()
-        p = self.providers[acc["provider"]]
-        data = {"client_id": self.env[p["env_id"]], "client_secret": self.env[p["env_secret"]], "grant_type": "refresh_token",
+        p = self._provider(acc["provider"])
+        if not p:
+            return None
+        cid, csec = self._creds(p)
+        data = {"client_id": cid, "client_secret": csec, "grant_type": "refresh_token",
                 "refresh_token": f.decrypt(acc["enc_refresh"]).decode()}
         if acc["provider"] == "outlook":
             data["scope"] = p["scope"]
@@ -398,8 +520,11 @@ class Mailbox:
         if r.status_code in (400, 401):
             self.store.x("UPDATE mail_accounts SET broken=1 WHERE device=?", (acc["device"],))
             if self.notify:
-                await call(self.notify, acc["device"], "mailbox", "Guardian lost its read-only connection to the mailbox. "
-                           "Open Guardian → Protect → Accounts and tap Connect again when convenient.", escalate=False)
+                await call(self.notify, acc["device"], "mailbox", (
+                    "Guardian lost its connection to the Email Trail watch mailbox. Link it again in Security Center when "
+                    "convenient." if acc["provider"] == WATCH else
+                    "Guardian lost its read-only connection to the mailbox. "
+                    "Open Guardian → Protect → Accounts and tap Connect again when convenient."), escalate=False)
             return None
         r.raise_for_status()
         tok = r.json()
@@ -407,6 +532,24 @@ class Mailbox:
         expires = now + int(tok.get("expires_in", 3600)) - 60
         self.store.x("UPDATE mail_accounts SET enc_access=?, access_expires=? WHERE device=?", (f.encrypt(access.encode()), expires, acc["device"]))
         return access
+
+    # ---------------- full-message access for the Email Trail ----------------
+    def gmail_account(self, device: str) -> dict | None:
+        """The healthy Gmail link (family read-only or the watch mailbox) for this device id, or None."""
+        rows = self.store.q("SELECT * FROM mail_accounts WHERE device=? AND broken=0 AND provider IN ('gmail', ?)", (device, WATCH))
+        return dict(rows[0]) if rows and self._provider(rows[0]["provider"]) else None
+
+    @contextlib.asynccontextmanager
+    async def gmail_session(self, device: str):
+        """`async with mb.gmail_session(device) as g:` -> a GmailAPI (labels allowed only on the watch link) or None."""
+        acc = self.gmail_account(device)
+        if not acc:
+            yield None
+            return
+        async with self._client() as c:
+            token = await self._access_token(c, acc, int(time.time()))
+            yield GmailAPI(c, token, can_label=acc["provider"] == WATCH) if token else None
+        self.store.x("UPDATE mail_accounts SET last_check=? WHERE device=?", (int(time.time()), device))
 
     # ---------------- watchers ----------------
     def add_watcher(self, w) -> None:
@@ -564,7 +707,7 @@ class Mailbox:
 def summary(store, household: str) -> dict:
     now = int(time.time())
     since = now - 7 * 86400
-    acc = store.q("SELECT COUNT(*) n FROM mail_accounts WHERE household=? AND broken=0", (household,))[0]["n"]
+    acc = store.q("SELECT COUNT(*) n FROM mail_accounts WHERE household=? AND broken=0 AND provider!=?", (household, WATCH))[0]["n"]
     ev = store.q("SELECT COUNT(*) n FROM mail_events WHERE household=? AND ts>=?", (household, since))[0]["n"]
     cl = store.q("SELECT COUNT(*) n FROM mail_clusters WHERE household=? AND ts>=?", (household, since))[0]["n"]
     return {"connected": int(acc) > 0, "accounts": int(acc), "events_week": int(ev), "clusters_week": int(cl)}
@@ -605,6 +748,9 @@ def mount(r, deps: dict):
             return _page("Not connected", str(exc.detail))
         if res.get("cancelled"):
             return _page("Nothing changed", "The connection was cancelled. Guardian has no access to the mailbox. You can close this page.")
+        if res.get("provider") == WATCH:
+            return _page("Watch mailbox linked", "Guardian can now read the Email Trail watch mailbox and add its own labels to "
+                                                 "messages. It never sends, deletes or moves mail. You can close this page.")
         return _page("Connected", "Guardian can now read the mailbox (read-only) to watch for account-takeover emails. "
                                   "You can close this page and go back to the Guardian app.")
 

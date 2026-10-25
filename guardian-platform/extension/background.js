@@ -129,6 +129,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     purchaseMessage(msg, sender).then(reply, () => reply({ ok: false }));
     return true;
   }
+  if (msg.type === "trail-offer" && sender.tab) {
+    trailOfferOn().then((on) => reply({ on }), () => reply({ on: false }));
+    return true;
+  }
+  if (msg.type === "trail-alias" && sender.tab) {
+    trailAlias(msg, sender).then(reply, () => reply({ ok: false, error: "unreachable" }));
+    return true;
+  }
   if (msg.type === "field-focus" && sender.tab) agent({ kind: "field_focus", field: String(msg.field || "").slice(0, 20) });
   if (msg.type === "alert-page" && sender.tab) agent({ kind: "alert_page", title: String(msg.title || "").slice(0, 160) });
 });
@@ -231,6 +239,64 @@ async function purchaseMessage(msg, sender) {
   }
   return { ok: false };
 }
+
+// ---------------------------------------------------------------- Email Trail aliases (trailalias.js)
+// "Offer a Guardian alias on sign-up forms" (options, default on). Only after the person clicks the offer does this ask
+// Guardian for an alias; the site is always taken from the tab's own address, never from the page. The page's
+// privacy-policy link is passed along only when it is on the same site (Guardian saves a copy of the policy).
+async function trailOfferOn() {
+  const s = await chrome.storage.local.get({ server: "", token: "", enabled: true, trailOffer: true });
+  return !!(s.server && s.token && s.enabled && s.trailOffer);
+}
+function samePrivacyUrl(raw, host) {
+  try {
+    const u = new URL(String(raw || ""));
+    if (!/^https?:$/.test(u.protocol) || registeredDomain(u.hostname) !== registeredDomain(host)) return null;
+    return u.origin + u.pathname;                // no query or fragment
+  } catch (_) { return null; }
+}
+async function trailAlias(msg, sender) {
+  if (!(await trailOfferOn())) return { ok: false, error: "off" };
+  let host;
+  try {
+    const u = new URL(sender.tab.url);
+    if (!/^https?:$/.test(u.protocol)) return { ok: false, error: "bad-page" };
+    host = u.hostname.toLowerCase();
+  } catch (_) { return { ok: false, error: "bad-page" }; }
+  const body = { site: registeredDomain(host), source: "extension" };
+  const pu = samePrivacyUrl(msg.privacy_url, host);
+  if (pu) body.privacy_url = pu;
+  try {
+    const r = await call("/api/f/trail/aliases", body);
+    const alias = r && r.alias && r.alias.alias;
+    return typeof alias === "string" && alias.includes("@") ? { ok: true, alias } : { ok: false, error: "server" };
+  } catch (e) {
+    const m = (e && e.message) || "";
+    return { ok: false, error: m === "not-linked" ? "not-linked" : m === "server-503" ? "not-set-up"
+      : m === "server-403" ? "confirm-on-phone" : "unreachable" };
+  }
+}
+
+// ---------------------------------------------------------------- Global Privacy Control
+// "Send Global Privacy Control" (options, default on): every request carries Sec-GPC: 1 (static ruleset "gpc" in
+// gpc_rules.json) and pages see navigator.globalPrivacyControl === true (gpc.js, registered in the page's own world).
+// Turning the switch off disables both. Nothing is read or sent.
+const GPC_SCRIPT = { id: "guardian-gpc", js: ["gpc.js"], matches: ["http://*/*", "https://*/*"], runAt: "document_start",
+                     allFrames: true, world: "MAIN" };
+async function applyGpc() {
+  const { gpc } = await chrome.storage.local.get({ gpc: true });
+  try {
+    await chrome.declarativeNetRequest.updateEnabledRulesets(gpc ? { enableRulesetIds: ["gpc"] } : { disableRulesetIds: ["gpc"] });
+  } catch (_) {}
+  try {
+    const have = await chrome.scripting.getRegisteredContentScripts({ ids: [GPC_SCRIPT.id] });
+    if (gpc && !have.length) await chrome.scripting.registerContentScripts([GPC_SCRIPT]);
+    if (!gpc && have.length) await chrome.scripting.unregisterContentScripts({ ids: [GPC_SCRIPT.id] });
+  } catch (_) {}
+}
+chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && "gpc" in changes) applyGpc(); });
+if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(() => applyGpc());
+applyGpc();
 
 // ---------------------------------------------------------------- screen share
 // An extension cannot see getDisplayMedia from the outside, and tabCapture is not ours. What it can see
@@ -341,4 +407,4 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "policy") refreshPolicy();
   if (a.name === "extensions") auditExtensions("audit");
 });
-chrome.runtime.onInstalled.addListener(() => { refreshPolicy(); auditExtensions("audit"); });
+chrome.runtime.onInstalled.addListener(() => { refreshPolicy(); auditExtensions("audit"); applyGpc(); });

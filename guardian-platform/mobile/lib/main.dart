@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -18,6 +19,7 @@ import 'drills.dart';
 import 'g2/agents.dart';
 import 'g2/ask.dart';
 import 'g2/cards.dart';
+import 'g2/covered.dart';
 import 'g2/decision.dart';
 import 'g2/explore.dart';
 import 'g2/family.dart';
@@ -26,12 +28,17 @@ import 'g2/exposure_tools.dart';
 import 'g2/optout.dart';
 import 'g2/home_tunnel.dart';
 import 'g2/how_approvals.dart';
+import 'g2/identity.dart';
+import 'g2/identity_tools.dart';
 import 'g2/money_hub.dart';
 import 'g2/money_model.dart';
 import 'g2/onboarding.dart';
+import 'g2/presence.dart';
 import 'g2/protect_grid.dart';
 import 'g2/shell.dart';
 import 'g2/today.dart';
+import 'g2/trail.dart';
+import 'g2/models.dart' show listIn, str;
 import 'g2/ui.dart' show say;
 import 'g2/unlock.dart';
 import 'home_tab.dart';
@@ -84,7 +91,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool ready = false, _foreground = true;
   int _tab = 0;
   UpdateInfo? update;
-  Timer? _updateTimer, _poll;
+  Timer? _updateTimer, _poll, _idPoll;
 
   @override
   void initState() {
@@ -93,13 +100,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() => ready = true); _checkUpdate(); circle.refresh(); money.refresh();
       _maybeOnboard();
       PurchaseAlerts.bind(_approveFromNotification).then((id) { if (id != null) _approveFromNotification(id); });
-      if (api.linked) PurchaseAlerts.startWatch();
+      if (api.linked) { PurchaseAlerts.startWatch(); IdentityBridge.startWatch(); }
+      IdentityBridge.bind(onSharedEmail: _openSharedEmail, onVerify: _openVerifyAnswer, onSharedContact: (n) => _open('identity.number:${n.first}')).then((l) {
+        if (l.sharedEmail != null) { _openSharedEmail(l.sharedEmail!); } else if (l.verify != null) { _openVerifyAnswer(l.verify!); }
+        else if (l.contactNumbers.isNotEmpty) { WidgetsBinding.instance.addPostFrameCallback((_) => _open('identity.number:${l.contactNumbers.first}')); }
+      });
+      _checkIdentityInbox();
       final s = _pendingShared; _pendingShared = null;
       if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
       final i = _pendingImage; _pendingImage = null;
       if (i != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedImage(i));
       final a = _pendingAudio; _pendingAudio = null;
       if (a != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedAudio(a));
+      final em = _pendingEmail; _pendingEmail = null;
+      if (em != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedEmail(em));
+      final vq = _pendingVerify; _pendingVerify = null;
+      if (vq != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openVerifyAnswer(vq));
       final ic = _pendingInstall; _pendingInstall = null;
       if (ic != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openInstallCard(ic));
       if (_pendingKidCard) { _pendingKidCard = false; WidgetsBinding.instance.addPostFrameCallback((_) => _openKidCard(_pendingKidKind, _pendingKidData)); }
@@ -125,10 +141,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
     // the circle is how a verifier hears about a risky call: keep it fresh while the app is in front
     _poll = Timer.periodic(const Duration(seconds: 30), (_) { if (_foreground) { circle.refresh(); money.refresh(); } });
+    // Part 8: "is it really you contacting them?" must reach this phone within seconds while the app is open
+    _idPoll = Timer.periodic(const Duration(seconds: 8), (_) => _checkIdentityInbox());
   }
 
   @override
-  void dispose() { _updateTimer?.cancel(); _poll?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  void dispose() { _updateTimer?.cancel(); _poll?.cancel(); _idPoll?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
@@ -193,10 +211,78 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void _openCheck([String initial = '']) => Navigator.of(context).push(MaterialPageRoute(builder: (c) => CheckScreen(api: api, initial: initial,
-      onAsk: (text) { Navigator.of(c).pop(); _ask(kind: text.contains(' ') ? 'message' : 'site', text: 'Is this safe? $text'); })));
+      onAsk: (text) { Navigator.of(c).pop(); _ask(kind: text.contains(' ') ? 'message' : 'site', text: 'Is this safe? $text'); },
+      onSafeLook: (url) => _open('identity.safelook:$url'))));
 
-  /// Text shared in from another app ("Share" -> Security Center).
-  void _openShared(String text) { if (mounted && ready) { _openCheck(text); } else { _pendingShared = text; } }
+  /// Text shared in from another app ("Share" -> Security Center). Raw email headers ("Show original") go to the header check.
+  void _openShared(String text) {
+    if (!mounted || !ready) { _pendingShared = text; return; }
+    if (looksLikeHeaders(text)) { Navigator.of(context).push(MaterialPageRoute(builder: (_) => HeadersScreen(api: api, initial: text))); } else { _openCheck(text); }
+  }
+
+  /// Part 8: an .eml (or a saved "Show original") shared in. Android copied at most 256 KB of it to the app's cache.
+  Future<void> _openSharedEmail(String path) async {
+    if (!mounted || !ready) { _pendingEmail = path; return; }
+    try {
+      final f = File(path);
+      final text = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      try { await f.delete(); } catch (_) {}
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => HeadersScreen(api: api, initial: text)));
+    } catch (_) { _say('The shared email could not be opened.'); }
+  }
+  String? _pendingEmail;
+
+  /// Part 8: a family member is checking that it is really this phone's owner contacting them.
+  final _verifySeen = <String>{};
+  bool _verifyOpen = false;
+  void _openVerifyAnswer(Map<String, dynamic> q) {
+    final id = str(q['id'] ?? q['request_id']);
+    if (id.isEmpty) return;
+    if (!mounted || !ready) { _pendingVerify = q; return; }
+    _verifySeen.add(id);
+    if (_verifyOpen) return;
+    _verifyOpen = true;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => VerifyAnswerScreen(api: api, request: q))).then((_) => _verifyOpen = false);
+  }
+  Map<String, dynamic>? _pendingVerify;
+
+  Future<void> _checkIdentityInbox() async {
+    if (!api.linked || !_foreground || !ready) return;
+    try {
+      final r = await api.verifyContactInbox();
+      for (final q in listIn(r, ['requests', 'pending', 'items'])) {
+        final id = str(q['id'] ?? q['request_id']); final st = str(q['status']);
+        if (id.isEmpty || _verifySeen.contains(id) || (st.isNotEmpty && st != 'pending' && st != 'waiting' && st != 'open')) continue;
+        IdentityBridge.notifyVerify(id, str(q['from'] ?? q['asker_label'] ?? q['asker']), str(q['channel']));
+        _openVerifyAnswer(q);
+        break;
+      }
+    } catch (_) { /* an older node without Part 8, or offline: nothing to show */ }
+    try {
+      final r = await api.presenceApprovals();
+      for (final q in listIn(r, ['approvals', 'requests', 'items'])) {
+        final id = str(q['challenge_id']);
+        if (id.isEmpty || _verifySeen.contains('w:$id') || !mounted) continue;
+        _verifySeen.add('w:$id');
+        await _approveWeb(q);
+        break;
+      }
+    } catch (_) { /* no web approvals on this node */ }
+  }
+
+  /// "Approve on your phone": Security Center on the web wants an identity-sensitive change. Approving signs the node's
+  /// challenge with this phone's key after the fingerprint; "No" turns it down.
+  Future<void> _approveWeb(Map<String, dynamic> q) async {
+    final what = str(q['label']).isNotEmpty ? str(q['label']) : 'Security Center on the web wants to: ${presenceWords(str(q['action']))}';
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(icon: const Icon(Icons.fingerprint),
+        title: const Text('Approve on this phone?'),
+        content: Text('$what.\n\nOnly approve if you are the one doing this right now. If not, tell your family.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No, deny')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Approve'))]));
+    if (!mounted) return;
+    if (ok != true) { try { await api.presenceApprovalDeny(str(q['challenge_id'])); _say('Turned down. Nothing was changed.'); } catch (_) {} return; }
+    if (await Presence.instance.approve(context, api, q)) _say('Approved. Go back to Security Center on the web.');
+  }
   String? _pendingShared;
 
   /// A picture shared in (a screenshot of a text, a photo of a letter): Android copied it to the app's cache.
@@ -326,7 +412,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       case 'explore.levels' || 'levels' || 'money.policy' || 'policy' || 'approvals.how': go(HowApprovalsScreen(api: api, policy: money.policy));
       case 'ask' || 'explore.ask' || 'advisor': go(AskGuardianScreen(api: api, open: _open));
       case 'protect.calls' || 'calls':
-        go(titled('Calls', CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text))));
+        go(titled('Calls', CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text),
+            onWhoIs: (n) => _open('identity.number:$n'))));
+      // Part 8: Identity Shield
+      case 'identity' || 'protect.identity' || 'identity.hub' || 'identity_shield': go(titled('', IdentityHub(api: api, open: _open)));
+      case 'identity.verify' || 'verify_contact' || 'verify': go(VerifyContactScreen(api: api, open: _open));
+      case 'identity.number' || 'whos_this_number' || 'check_number': go(NumberScreen(api: api, initial: arg));
+      case 'identity.headers' || 'check_headers' || 'headers': go(HeadersScreen(api: api, initial: arg));
+      case 'identity.aliases' || 'aliases' || 'create_alias': go(AliasesScreen(api: api));
+      case 'identity.vault' || 'vault': go(VaultScreen(api: api));
+      case 'identity.vault.add' || 'add_vault_item': go(VaultScreen(api: api, addKind: arg.isEmpty ? 'drivers_license' : arg));
+      case 'identity.freezes' || 'freezes' || 'credit_freeze' || 'freeze_reminder': go(FreezesScreen(api: api));
+      case 'identity.photo' || 'check_photo' || 'reverse_image': go(PhotoSentScreen(api: api));
+      case 'identity.canary' || 'canary': go(CanaryScreen(api: api));
+      // Part 8B: the safe look is the scam-watch report; lookalikes, family checks and Email Trail
+      case 'identity.safelook' || 'identity.preview' || 'safe_look' || 'identity.scamwatch' || 'scamwatch' || 'scam_report':
+        go(SafeLookScreen(api: api, initial: arg));
+      case 'identity.lookalikes' || 'lookalikes' || 'protect.lookalikes': go(LookalikesScreen(api: api));
+      case 'family.checks' || 'covered' || 'check_family' || 'family_check': go(FamilyChecksScreen(api: api, initialMember: arg));
+      case 'family.consent' || 'who_may_check_me' || 'covered.consent': go(WhoMayCheckMeScreen(api: api));
+      case 'family.history' || 'covered.history': go(CheckHistoryScreen(api: api));
+      case 'family.photos' || 'covered.photos': go(PhotoLinksScreen(api: api));
+      case 'trail' || 'email_trail' || 'who_has_my_email' || 'identity.trail': go(TrailHubScreen(api: api));
+      case 'trail.alias': go(arg.isEmpty ? TrailHubScreen(api: api) : TrailAliasScreen(api: api, id: arg));
+      case 'trail.optout': go(arg.isEmpty ? TrailHubScreen(api: api) : TrailOptoutScreen(api: api, id: arg));
+      case 'trail.choice': go(TrailChoiceScreen(api: api));
+      case 'identity.whatis' || 'identity.identify' || 'what_is_this': go(WhatIsThisScreen(api: api, initial: arg));
+      case 'identity.ledger' || 'ledger' || 'what_guardian_did': go(LedgerScreen(api: api));
+      case 'identity.wontdo': go(titled("What Guardian won't do", ListView(padding: const EdgeInsets.all(20), children: [WontDoNote(api: api)])));
       case 'protect.check' || 'check': _openCheck();
       case 'protect.photo' || 'photo':
         final bytes = await pickPhoto(context, title: 'Photograph a text, email or letter');

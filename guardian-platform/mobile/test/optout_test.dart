@@ -45,7 +45,7 @@ class FakeApi extends Api {
   FakeApi({this.hasProfile = true, this.state = 'AL', Map<String, dynamic>? plan}) : planReply = plan { servers = ['https://guardian.home.example']; token = 'gd_test'; }
   bool hasProfile; String state; final Map<String, dynamic>? planReply;
   final log = <String>[]; Map<String, dynamic>? saved;
-  @override Future<Map<String, dynamic>> exposure() async => {
+  @override Future<Map<String, dynamic>> exposure({String? member, String? presence}) async => {
     'identifiers': [
       {'id': 'n1', 'kind': 'name', 'label': 'M••• J•••', 'verified': true},
       {'id': 'c1', 'kind': 'city_state', 'label': 'Madison, AL', 'verified': true},

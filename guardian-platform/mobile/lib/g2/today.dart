@@ -12,6 +12,7 @@ import '../updater.dart';
 import 'decision.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
+import 'identity.dart';
 import 'levels.dart';
 import 'models.dart';
 import 'money_model.dart';
@@ -57,6 +58,7 @@ class TodayTab extends StatelessWidget {
       HomeTunnelChip(stamp: circle.updated, onOpen: () => open('protect.tunnel')),
       if (api.linked) ExposureTodayCard(api: api, stamp: circle.updated, onOpen: () => open('protect.exposure')),
       if (api.linked) OptoutTodayCard(api: api, stamp: circle.updated, onOpen: () => open('protect.optout')),
+      if (api.linked) IdentityTodayCard(api: api, stamp: circle.updated, onOpen: () => open('identity')),
       if (update != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: cs.primaryContainer, onTap: onUpdate, child: Row(children: [
         Icon(Icons.system_update, color: cs.onPrimaryContainer), const SizedBox(width: Gap.m),
         Expanded(child: Text('Update available: ${update!.label}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer))),

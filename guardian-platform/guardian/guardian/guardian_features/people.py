@@ -525,6 +525,20 @@ RETENTION = [
                                     "and the reply date. Letters are written when you open them and never stored or sent by Guardian. "
                                     "From a connected mailbox: only which site asked you to confirm, and when — never the email.",
      "kept_for": "until you remove your details; confirmation reminders 14 days"},
+    # Part 8: Identity Shield
+    {"store": "Fingerprint keys", "what": "Each phone's public key for 'Confirm it's you' (the private key never leaves the phone's "
+                                          "secure hardware), when it was added and last used.", "kept_for": "until the key is removed or replaced"},
+    {"store": "Confirmations (presence tokens)", "what": "A hash of each one-time confirmation, the action it was for and which phone. "
+                                                         "Each works once, for 2 minutes.", "kept_for": "1 day"},
+    {"store": "Identity vault", "what": "Masked values only (like •••-••-1234), the issuer, expiry dates and your notes, plus a keyed "
+                                        "fingerprint of a full Social Security number, phone or email for leak matching. Never a full "
+                                        "number. Credit-freeze status per bureau and what you ticked off.", "kept_for": "until you remove an item"},
+    {"store": "'Is it really them?' checks", "what": "Who asked, who was asked, how (call, text, email, in person), the answer and when.",
+     "kept_for": "90 days"},
+    {"store": "What Guardian did for you (action ledger)", "what": "Every sensitive change and every action Guardian took for you: who "
+                                                                   "(you or Guardian's assistant), what, the result and whether you "
+                                                                   "confirmed it with your fingerprint. Long numbers are blanked out.",
+     "kept_for": "about 13 months"},
     {"store": "Safe word", "what": "A salted hash. The word itself is never stored.", "kept_for": "until changed"},
     {"store": "Caller numbers", "what": "Arrive already hashed; a reputation score per hash.", "kept_for": "with the reputation"},
     # Guardian 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here
@@ -596,6 +610,13 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
     actions = store.q("SELECT COUNT(*) n, SUM(refused) r FROM caregiver_actions WHERE household=? AND ts>=?", (household, since))[0]
     hits = store.q("SELECT COUNT(*) n FROM people_watch_hits WHERE household=? AND ts>=?", (household, since))[0]["n"]
     approvals = approvals_by_level(store, household, since)
+    identity = None
+    try:
+        from . import identity as identity_mod
+        if _q(store, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='identity_actions'"):
+            identity = identity_mod.ledger_stats(store, household, since)
+    except ImportError:
+        identity = None
     plain = [
         f"In the last {days} days Guardian ran {sum(checks.values())} checks for the family and sent {alerts['pushed']} serious alerts.",
         (f"{alerts['refuted']} alert{'s were' if alerts['refuted'] != 1 else ' was'} refuted by the double-check and not sent."
@@ -610,6 +631,12 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
         b = approvals["by_level"]
         plain.append(f"Purchases checked before paying: {approvals['total']} — {b['auto']} approved quietly, {b['notify']} approved "
                      f"with a note, {b['confirm']} confirmed by the person, {b['family']} sent to the family, {b['block']} stopped.")
+    if identity is not None:
+        plain.append(f"Identity Shield: {identity['actions']} sensitive action{'s' if identity['actions'] != 1 else ''} on the record "
+                     f"({identity['by_ai']} by Guardian's assistant, {identity['with_presence']} confirmed with a fingerprint or "
+                     f"password); {identity['verify_contact']['asked']} 'is it really them?' check"
+                     f"{'s' if identity['verify_contact']['asked'] != 1 else ''}, {identity['verify_contact']['not_them']} "
+                     "turned out not to be them.")
     plain.append("Guardian keeps counts, scores and categories. It does not keep your messages, the sites you visit or the numbers you call."
                  + (" For the budget it keeps which shop, what kind of purchase and how much — never a card number."
                     if approvals is not None else ""))
@@ -618,7 +645,7 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
             "stores": [dict(r) for r in RETENTION],
             "caregiver": {"actions": int(actions["n"] or 0), "refused": int(actions["r"] or 0), "phones": len(caregivers(deps, household))},
             "people_watch": {"watching": store.q("SELECT COUNT(*) n FROM people_watch WHERE household=?", (household,))[0]["n"], "hits": hits},
-            "approvals": approvals,
+            "approvals": approvals, "identity": identity,
             "retention": [dict(r) for r in RETENTION], "plain": plain}
 
 

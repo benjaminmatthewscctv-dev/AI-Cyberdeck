@@ -93,6 +93,14 @@ class FamilyTab extends StatelessWidget {
         Expanded(child: Text('No child or teen phones yet. Mark a phone as a child\'s in Settings, or set a person\'s type in the circle.', style: t.bodyMedium)),
       ]))
       else TileGrid(min: 160, children: [for (final k in kids) _KidTile(api: api, profile: k)]),
+      // Part 8B: household-only lookups (only people who said yes; they are told every time)
+      const G2Section('Family checks'),
+      G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
+        G2Row(key: const ValueKey('family-checks'), leading: IconTile(Icons.person_search_outlined, color: cs.primary, size: 40), title: 'Check a family member',
+            subtitle: "Their exposure, only if they said yes. They're told each time.", trailing: const Icon(Icons.chevron_right), onTap: () => open('family.checks')),
+        G2Row(key: const ValueKey('family-consent'), leading: IconTile(Icons.how_to_reg_outlined, color: cs.primary, size: 40), title: 'Who may check me',
+            subtitle: 'Choose who in the circle may check you', trailing: const Icon(Icons.chevron_right), onTap: () => open('family.consent')),
+      ])),
       const G2Section('Family drills'),
       if (!circle.isVerifier) G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.xs, vertical: Gap.xs), child: DrillConsentTile(api: api))
       else G2Card(onTap: circle.drillable.isNotEmpty ? () => push(context, RunDrillScreen(api: api, members: circle.drillable)) : null,

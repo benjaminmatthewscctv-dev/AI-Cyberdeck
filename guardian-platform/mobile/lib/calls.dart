@@ -140,7 +140,9 @@ String formatWhen(int ms) {
 // ------------------------------------------------------------------ Calls tab
 class CallsTab extends StatefulWidget {
   final CallStore store; final Api api; final void Function(SuspectCall) onTranscribe; final void Function(String text)? onAsk;
-  const CallsTab({super.key, required this.store, required this.api, required this.onTranscribe, this.onAsk});
+  /// Part 8: "Who's this number?" for a number on the list (or typed in): the Identity Shield number check.
+  final void Function(String number)? onWhoIs;
+  const CallsTab({super.key, required this.store, required this.api, required this.onTranscribe, this.onAsk, this.onWhoIs});
   @override
   State<CallsTab> createState() => _CallsTabState();
 }
@@ -209,6 +211,8 @@ class _CallsTabState extends State<CallsTab> {
       if (!logAllowed) _Hint(icon: Icons.timer_outlined, text: 'Allow access to the call log to show how long each suspect call lasted. Only these calls are looked up.',
           action: 'Allow', onTap: () async { await [Permission.phone].request(); await _perm(); await widget.store.sync(); }),
       const SizedBox(height: 8),
+      if (widget.onWhoIs != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: OutlinedButton.icon(icon: const Icon(Icons.phone_forwarded_outlined),
+          label: const Text("Who's this number?"), onPressed: () => widget.onWhoIs!(''))),
       if (calls.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 32), child: Text(
           'No suspect calls yet. Make sure call screening is on (Settings, Protection).', style: t.bodyLarge, textAlign: TextAlign.center)),
       for (final s in calls) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: ListTile(
@@ -217,7 +221,7 @@ class _CallsTabState extends State<CallsTab> {
         subtitle: Text('${formatWhen(s.at)} · ${formatDuration(s.durationSec)}${s.durationSec != null && !s.durationFromLog ? ' listened' : ''}\n${_status(s)}'),
         isThreeLine: true,
         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CallDetail(store: widget.store, api: widget.api, call: s,
-            onTranscribe: widget.onTranscribe, onAsk: widget.onAsk))),
+            onTranscribe: widget.onTranscribe, onAsk: widget.onAsk, onWhoIs: widget.onWhoIs))),
       ))),
     ])));
   }
@@ -233,7 +237,8 @@ class _Hint extends StatelessWidget {
 
 class CallDetail extends StatefulWidget {
   final CallStore store; final Api api; final SuspectCall call; final void Function(SuspectCall) onTranscribe; final void Function(String text)? onAsk;
-  const CallDetail({super.key, required this.store, required this.api, required this.call, required this.onTranscribe, this.onAsk});
+  final void Function(String number)? onWhoIs;
+  const CallDetail({super.key, required this.store, required this.api, required this.call, required this.onTranscribe, this.onAsk, this.onWhoIs});
   @override
   State<CallDetail> createState() => _CallDetailState();
 }
@@ -273,6 +278,8 @@ class _CallDetailState extends State<CallDetail> {
             icon: const Icon(Icons.front_hand_outlined), label: const Text('Ask my circle about this call'),
             onPressed: () { Navigator.pop(context); widget.onAsk!(s.cues.isEmpty ? 'I had a call I am not sure about.'
                 : 'I had a call that scored ${s.score}: ${s.cues.take(3).join(', ')}.'); })),
+        if (widget.onWhoIs != null && s.number.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton.icon(
+            icon: const Icon(Icons.phone_forwarded_outlined), label: const Text("Who's this number?"), onPressed: () => widget.onWhoIs!(s.number))),
         if (s.hasTranscript) OutlinedButton.icon(icon: const Icon(Icons.delete_outline), label: const Text('Delete transcript'),
             onPressed: () async { await widget.store.deleteTranscript(s); if (mounted) setState(() {}); }),
         const SizedBox(height: 8),

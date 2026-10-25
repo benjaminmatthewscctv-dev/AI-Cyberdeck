@@ -136,6 +136,10 @@
   a.btn.ghost { background: var(--chip); color: var(--fg); }
   details > summary { cursor: pointer; }
   .answer { background: var(--chip); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; }
+  /* Part 8: Identity Shield. "Is it really you?" floats over the view that asked for it. */
+  .overlay { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 616px; margin: 0 auto; z-index: 6;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .35); border-color: var(--accent); }
+  nav button { min-width: 0; }
 </style>
 </head>
 <body>
@@ -699,11 +703,200 @@
   </div>
 </main>
 
+<!-- identity: Part 8 Identity Shield. Checks what was SENT to you and keeps your own identity locked down. The browser has no
+     hardware key, so a change that needs "is it really you?" is approved on your phone, or with the admin password. -->
+<main id="v-identity" class="hidden">
+  <div class="card" id="id-score-card">
+    <div class="status" id="id-score"><div class="dot" style="background:var(--muted)">…</div><div><b>Measuring…</b><span class="muted small">From your vault, credit freezes, what is exposed, aliases and the two checks.</span></div></div>
+    <ul class="list" id="id-parts"></ul>
+  </div>
+  <div class="jump" role="navigation" aria-label="Parts of this page">
+    <button data-jump="id-verify-card">Verify a contact</button>
+    <button data-jump="id-number-card">A number</button>
+    <button data-jump="id-headers-card">An email</button>
+    <button data-jump="id-what-card">What is this?</button>
+    <button data-jump="id-look-card">A link</button>
+    <button data-jump="id-lookalikes-card">Lookalikes</button>
+    <button data-jump="id-aliases-card">Aliases</button>
+    <button data-jump="id-trail-card">Who has my email</button>
+    <button data-jump="id-covered-card">Who may check me</button>
+    <button data-jump="id-vault-card">Vault</button>
+    <button data-jump="id-freeze-card">Credit freezes</button>
+    <button data-jump="id-photo-card">A photo</button>
+    <button data-jump="id-ledger-card">What Guardian did</button>
+  </div>
+  <div class="card" id="id-verify-card" tabindex="-1">
+    <h2>Verify a contact</h2>
+    <p class="muted small">Someone says they are family and needs help? Guardian asks their own phone whether it is really them. They answer with one tap.</p>
+    <label for="id-vc-member">Who do they say they are?</label>
+    <select id="id-vc-member"></select>
+    <label for="id-vc-channel">How are they in touch?</label>
+    <select id="id-vc-channel">
+      <option value="call">A phone call</option>
+      <option value="text">A text message</option>
+      <option value="email">An email</option>
+      <option value="in_person">In person</option>
+    </select>
+    <label for="id-vc-note">Anything to add (optional)</label>
+    <input id="id-vc-note" maxlength="120" autocomplete="off" placeholder="e.g. Says he is in trouble and needs money">
+    <div class="row tight"><button id="id-vc-go">Ask them now</button></div>
+    <div id="id-vc-out" aria-live="polite"></div>
+    <p class="muted small">While you wait: do not send money, gift cards or codes.</p>
+  </div>
+  <div class="card" id="id-number-card" tabindex="-1">
+    <h2>Who's this number?</h2>
+    <p class="muted small">Type a number that called or texted you. Guardian works out what kind of line it is and where it is from, on the home PC. It does not look up who owns it.</p>
+    <label for="id-num">The number</label>
+    <input id="id-num" type="tel" inputmode="tel" autocomplete="off" placeholder="e.g. (256) 555-0100">
+    <label for="id-num-claim">Who did they say they were?</label>
+    <select id="id-num-claim">
+      <option value="">Nobody, or not sure</option>
+      <option value="bank">My bank or card</option>
+      <option value="agency">A government agency</option>
+      <option value="company">A company or shop</option>
+      <option value="tech_support">Tech support</option>
+      <option value="family">A family member</option>
+    </select>
+    <div class="row tight"><button id="id-num-go">Check the number</button></div>
+    <div id="id-num-out" aria-live="polite"></div>
+    <h2 style="margin-top:18px">They said they are from…</h2>
+    <p class="muted small">A bank, Medicare, the IRS, a big shop? Hang up and call them yourself on their official number.</p>
+    <div class="inline"><input id="id-off-q" autocomplete="off" placeholder="e.g. Social Security" aria-label="Who they said they are"><button id="id-off-go">Find</button></div>
+    <div id="id-off-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-headers-card" tabindex="-1">
+    <h2>Check an email's headers</h2>
+    <p class="muted small">Every email carries hidden lines that show where it really came from. In Gmail: the three dots, then "Show original", then "Copy to clipboard". In Outlook: "View message source". Paste them here, or choose a saved .eml file. They are read once on the home PC and not kept.</p>
+    <label for="id-hdr">The email headers</label>
+    <textarea id="id-hdr" spellcheck="false" placeholder="Received: from …&#10;From: …&#10;Authentication-Results: …"></textarea>
+    <label for="id-hdr-file">Or choose a saved email (.eml)</label>
+    <input id="id-hdr-file" type="file" accept=".eml,message/rfc822,text/plain">
+    <div class="row tight"><button id="id-hdr-go">Check the headers</button></div>
+    <div id="id-hdr-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-what-card" tabindex="-1">
+    <h2>What is this?</h2>
+    <p class="muted small">Someone sent you a code, a long number or an address and you are not sure what it is? Paste it. Never paste a password. A card number is only ever shown masked.</p>
+    <label for="id-what">Paste it here</label>
+    <input id="id-what" autocomplete="off" spellcheck="false">
+    <div class="row tight"><button id="id-what-go">What is it?</button></div>
+    <div id="id-what-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-look-card" tabindex="-1">
+    <h2>Safe look at a link</h2>
+    <p class="muted small">See what a page really is before you open it. A scanning service opens it privately on its own computers (never a public scan, never from your home), and Guardian reads what it found: what the page asks for, where it sends what you type, the brand it shows against its real address, and how old the site is. Nothing is typed into the page.</p>
+    <label for="id-look">The link</label>
+    <input id="id-look" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <div class="row tight"><button id="id-look-go">Take a safe look</button></div>
+    <div id="id-look-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-lookalikes-card" tabindex="-1">
+    <h2>Lookalikes blocked</h2>
+    <p class="muted small">Fake copies of your family's real websites, with names that look almost the same. Guardian blocks new ones on your home network before anyone gets there. Only the owner can unblock one.</p>
+    <ul class="list" id="sw-lookalikes"></ul>
+    <p class="muted small" id="sw-watching"></p>
+  </div>
+  <div class="card" id="id-aliases-card" tabindex="-1">
+    <h2>Email aliases</h2>
+    <p class="muted small">Give each website its own email address that forwards to you. If one site leaks it or starts sending spam, turn that one off and nothing else changes.</p>
+    <ul class="list" id="id-aliases"></ul>
+    <label for="id-alias-site">Make an alias for a site</label>
+    <div class="inline"><input id="id-alias-site" autocomplete="off" placeholder="e.g. a shop or newsletter"><button id="id-alias-go">Make</button></div>
+    <p class="muted small">Making or deleting an alias needs "is it really you?": approve it on your phone, or with the admin password.</p>
+    <div id="id-alias-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-trail-card" tabindex="-1">
+    <h2>Who has my email</h2>
+    <p class="muted small">Sign up to a website with its own Guardian address. If any other company ever emails that address, you know the site shared or sold it, and Guardian writes the letters to make them stop.</p>
+    <div id="et-status"></div>
+    <div id="et-make-box" class="hidden">
+      <label for="et-site">Make an address for a site</label>
+      <input id="et-site" autocomplete="off" placeholder="e.g. shopco.com">
+      <label for="et-privacy">Its privacy page (optional)</label>
+      <input id="et-privacy" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…">
+      <div class="row tight"><button id="et-make">Make it</button></div>
+      <p class="muted small">Making or deleting an address needs "is it really you?". Guardian saves a copy of the site's privacy policy as it is today.</p>
+    </div>
+    <div id="et-make-out" aria-live="polite"></div>
+    <ul class="list" id="et-aliases"></ul>
+    <div id="et-detail" aria-live="polite"></div>
+    <div id="et-choice"></div>
+    <ul class="list small muted" id="et-limits"></ul>
+  </div>
+  <div class="card" id="id-covered-card" tabindex="-1">
+    <h2>Who may check me</h2>
+    <p class="muted small">Choose who in your family circle may run an exposure check for you. You are told every time they do. Saying yes needs "is it really you?"; switching off never does. Checking someone else is done in the Guardian phone app, with its fingerprint check.</p>
+    <ul class="list" id="cv-consent"></ul>
+    <div class="row tight"><button class="ghost" id="cv-all-off">Switch everyone off</button></div>
+    <div id="cv-out" aria-live="polite"></div>
+    <h2 style="margin-top:18px">Checks on me</h2>
+    <ul class="list" id="cv-of-me"></ul>
+    <h2 style="margin-top:18px">Checks I ran</h2>
+    <ul class="list" id="cv-mine"></ul>
+  </div>
+  <div class="card" id="id-vault-card" tabindex="-1">
+    <h2>Identity vault</h2>
+    <p class="muted small">The minimum about your identity documents: only the last few digits, the issuer and the expiry date. Add or change items in the Guardian app on your phone, where your fingerprint confirms it is you.</p>
+    <ul class="list" id="id-vault"></ul>
+    <ul class="list" id="id-reminders"></ul>
+  </div>
+  <div class="card" id="id-freeze-card" tabindex="-1">
+    <h2>Credit freezes</h2>
+    <p class="muted small">A freeze stops anyone opening a new account in your name. It is free and does not affect your score. Each link opens the bureau's own page; you sign in there yourself.</p>
+    <ul class="list" id="id-freezes"></ul>
+  </div>
+  <div class="card" id="id-photo-card" tabindex="-1">
+    <h2>Photo someone sent you</h2>
+    <p class="muted small">Scammers use photos of other people. Open one of these and upload the photo there yourself: if the same face turns up under another name, the profile is fake. Security Center sends your photo nowhere.</p>
+    <div class="row tight" id="id-photo-links"></div>
+    <h2 style="margin-top:18px">Canary tripwires</h2>
+    <p class="muted small">A tripwire is a harmless file that emails you the moment someone opens it. Make one at canarytokens.org with YOUR OWN email for the alert, and save it where a snoop would look, like a folder called "Bank".</p>
+    <div class="row tight" id="id-canary-links"></div>
+  </div>
+  <div class="card" id="id-ledger-card" tabindex="-1">
+    <h2>What Guardian did for you</h2>
+    <p class="muted small">Every action taken for you, by you or by Guardian's helper after you said "Do it". A fingerprint mark means it was confirmed on your phone.</p>
+    <ul class="list" id="id-ledger"></ul>
+  </div>
+  <div class="card hidden" id="et-admin-card">
+    <h2>Email Trail setup (owner)</h2>
+    <p class="muted small">You are signed in to Security Center as the owner. These are the exact Google Workspace steps Guardian worked out; you do every Admin console step and the Google sign-in yourself.</p>
+    <div class="row tight"><button id="et-watch-connect">Link the watch mailbox</button><button class="ghost" id="et-watch-disconnect">Unlink it</button><button class="ghost" id="et-scan">Read it now</button></div>
+    <div id="et-admin-out" aria-live="polite"></div>
+    <div id="et-routing"></div>
+    <h2 style="margin-top:18px">Household mailbox</h2>
+    <ul class="list" id="et-household"></ul>
+  </div>
+  <div class="card hidden" id="sw-admin-card">
+    <h2>Scam watch (owner)</h2>
+    <p class="muted small">Lookalike sites Guardian blocked at home. Unblock one only if you are sure it is a real site.</p>
+    <ul class="list" id="sw-admin-list"></ul>
+    <label for="sw-watch-domains">Your household's own websites to watch, one per line (a credit union, a school, a local bank)</label>
+    <textarea id="sw-watch-domains" spellcheck="false" placeholder="e.g. mycreditunion.org"></textarea>
+    <div class="row tight"><button id="sw-watch-save">Save the watch list</button><button class="ghost" id="sw-run">Look now</button></div>
+    <div id="sw-admin-out" aria-live="polite"></div>
+  </div>
+  <div class="card hidden" id="id-presence-card" role="dialog" aria-labelledby="id-presence-title">
+    <h2 id="id-presence-title">Is it really you?</h2>
+    <p class="small" id="id-presence-what"></p>
+    <div class="row tight"><button id="id-presence-phone">Approve on my phone</button><button class="ghost" id="id-presence-cancel">Cancel</button></div>
+    <label for="id-presence-pw">Or the admin password</label>
+    <div class="inline"><input id="id-presence-pw" type="password" autocomplete="current-password"><button class="ghost" id="id-presence-admin">Confirm</button></div>
+    <div id="id-presence-out" aria-live="polite"></div>
+  </div>
+  <div class="card" id="id-wontdo-card">
+    <h2>What Guardian won't do</h2>
+    <p class="muted small" id="id-wontdo-lead">Guardian checks what someone sent you and protects your own details. It does not investigate people.</p>
+    <ul class="list" id="id-wontdo"></ul>
+  </div>
+</main>
+
 <nav id="nav" class="hidden" aria-label="Sections">
   <button data-v="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Home</button>
   <button data-v="money"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg>Money<span class="badge hidden" id="nav-money-badge"></span></button>
   <button data-v="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Check</button>
   <button data-v="protect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Protect</button>
+  <button data-v="identity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M14 10h4M14 14h3"/></svg>Identity</button>
   <button data-v="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 6-5s4 1 4 3"/></svg>Circle<span class="badge hidden" id="nav-badge"></span></button>
   <button data-v="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
 </nav>
@@ -787,7 +980,7 @@
   }
   async function api(path, opts) {
     const o = opts || {};
-    const headers = { "content-type": "application/json" };
+    const headers = Object.assign({ "content-type": "application/json" }, o.headers || {});   // o.headers: e.g. X-Guardian-Presence
     if (token) headers.authorization = "Bearer " + token;
     // Prefer the primary: after a failover, try it first again every 30 s so phones drift back once it recovers
     // (otherwise one blip would move every phone to the backup for good).
@@ -821,20 +1014,21 @@
   // ---------------------------------------------------------------- views
   function show(v) {
     view = v;
-    for (const id of ["link", "home", "money", "check", "protect", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
+    for (const id of ["link", "home", "money", "check", "protect", "identity", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
     $("nav").classList.toggle("hidden", v === "link");
     for (const b of document.querySelectorAll("nav button")) {
       const on = b.dataset.v === v;
       b.classList.toggle("on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
-    const titles = { link: "Security Center", home: "Security Center", money: "Money", check: "Check", protect: "Protect", circle: "Trusted circle", more: "More" };
+    const titles = { link: "Security Center", home: "Security Center", money: "Money", check: "Check", protect: "Protect", identity: "Identity Shield", circle: "Trusted circle", more: "More" };
     $("title").textContent = titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
     window.scrollTo(0, 0);
     if (v === "home") loadHome();
     if (v === "money") loadMoneyTab();
     if (v === "protect") loadProtect();
+    if (v === "identity") loadIdentity();
     if (v === "circle") loadCircle();
     if (v === "more") loadMore();
   }
@@ -921,7 +1115,8 @@
     const reasons = (r.page && r.page.reasons) || r.reasons || [];
     return el("div", { class: "verdict " + cls }, el("b", {}, head), el("div", { class: "small" }, link),
       reasons.length ? el("ul", { class: "small" }, reasons.slice(0, 4).map(x => el("li", {}, x))) : null,
-      r.page && r.page.advice ? el("div", { class: "small" }, r.page.advice) : null);
+      r.page && r.page.advice ? el("div", { class: "small" }, r.page.advice) : null,
+      el("button", { class: "ghost", style: "margin-top:8px", onclick: () => safeLookFor(link) }, "Take a safe look at the page"));
   }
   function numberVerdict(num, r) {
     const map = { scam: ["bad", "Reported as a scam"], robocall: ["warn", "Reported as a robocall"], spam: ["warn", "Reported as spam"],
@@ -3389,14 +3584,15 @@
   }
 
   // ---------------------------------------------------------------- Ask Guardian (Home): the advisor answers about your own money and protections
-  const VIEW_ALIASES = { today: "home", family: "circle", people: "circle", settings: "more", explore: "more", manage: "more", approvals: "money", budget: "money" };
+  const VIEW_ALIASES = { today: "home", family: "circle", people: "circle", settings: "more", explore: "more", manage: "more", approvals: "money", budget: "money",
+    vault: "identity", aliases: "identity", ledger: "identity", freezes: "identity", headers: "identity", verify: "identity" };
   const MONEY_SECTIONS = { approvals: "money-pending-card", approval: "money-pending-card", pending: "money-pending-card", waiting: "money-pending-card",
     levels: "levels-card", budget: "budget-card", budgets: "budget-card", envelopes: "budget-card", cards: "cards-card", card: "cards-card",
     agents: "agents-card", agent: "agents-card", assistants: "agents-card", policy: "policy-card", rules: "policy-card", history: "history-card", purchases: "history-card" };
   function openRoute(action) {
     const a = str(action).toLowerCase();
     const parts = a.split(/[^a-z0-9_]+/).filter(Boolean);
-    const views = ["home", "money", "check", "protect", "circle", "more"];
+    const views = ["home", "money", "check", "protect", "identity", "circle", "more"];
     const sect = parts.map(p => MONEY_SECTIONS[p]).find(Boolean);
     let v = parts.map(p => views.includes(p) ? p : VIEW_ALIASES[p]).find(Boolean);
     if (!v) v = sect ? "money" : (/money|budget|purchase|card|agent|assistant|approv|spend|polic/.test(a) ? "money" : gapTarget(a) || "home");
@@ -3413,7 +3609,8 @@
       const r = await api("/api/f/advisor/ask", { method: "POST", body: { question } });
       const sug = listOf(r, "suggestions").filter(s => s && typeof s === "object" && str(s.label));
       out.replaceChildren(el("div", { class: "answer" }, str(r && r.answer) || "Guardian doesn't have an answer for that yet."),
-        sug.length ? el("div", { class: "row tight" }, ...sug.slice(0, 4).map(s => el("button", { class: "ghost", onclick: () => openRoute(s.action) }, str(s.label)))) : null);
+        sug.length ? el("div", { class: "row tight" }, ...sug.slice(0, 4).map(s => el("button", { class: "ghost", onclick: () => openRoute(s.action) }, str(s.label)))) : null,
+        actionCards(r));
     } catch (e) {
       out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, e.status === 503 ? "Guardian's helper is resting" : "Couldn't get an answer"),
         el("div", { class: "small" }, e.status === 503 ? "The helper on the home PC is asleep. Try again in a minute; your protections keep working meanwhile." : e.message)));
@@ -3421,6 +3618,737 @@
   }
   $("ag-go").addEventListener("click", askGuardian);
   $("ag-q").addEventListener("keydown", ev => { if (ev.key === "Enter") askGuardian(); });
+
+  // Part 8: Ask Guardian's action cards. Nothing happens until "Do it" is tapped; a sensitive card first needs "is it really
+  // you?" (approved on the phone, or the admin password, since a browser has no hardware key). Every tap is on the record.
+  const ACT_ROUTES = { "protect.exposure": "protect", "protect.exposure.optout": "protect", "identity.photo": "identity", "identity.verify": "identity",
+    "identity.freezes": "identity", "identity.vault.add": "identity", "identity.ledger": "identity" };
+  function actionCards(r) {
+    const acts = listOf(r, "actions").filter(a => a && typeof a === "object" && str(a.id));
+    if (!acts.length) return null;
+    return el("div", {}, ...acts.slice(0, 3).map(a => {
+      const out = el("div", { class: "small", "aria-live": "polite" });
+      const go = el("button", { onclick: async () => {
+        go.disabled = true;
+        let tok = null;
+        if (a.sensitive) {
+          tok = await webPresence(str(a.presence_action) || "ai_action:" + str(a.intent), str(a.title));
+          if (!tok) { go.disabled = false; return; }
+        }
+        try {
+          const res = await api("/api/f/advisor/act", { method: "POST", body: Object.assign({ action_id: a.id }, tok ? { presence_token: tok } : {}) });
+          const v = res && res.result && typeof res.result === "object" ? res.result : {};
+          const open = str(v.open);
+          const alias = v.alias && typeof v.alias === "object" ? (v.alias.alias && typeof v.alias.alias === "object" ? v.alias.alias : v.alias) : null;
+          out.replaceChildren(el("p", { class: "small" }, alias && str(alias.alias) ? "Made " + str(alias.alias) + ". Use it to sign up there."
+            : str(v.note) || "Done. It is on the record in Identity, What Guardian did for you."),
+            open ? el("button", { class: "ghost", onclick: () => show(ACT_ROUTES[open] || "identity") }, "Open it") : null);
+        } catch (e) { out.replaceChildren(el("p", { class: "small", style: "color:var(--bad)" }, e.message)); go.disabled = false; }
+      } }, a.sensitive ? "Do it (confirm it's you)" : "Do it");
+      return el("div", { class: "cardbox" }, el("b", {}, str(a.title) || "Do this for me"), a.why ? el("div", { class: "muted small" }, str(a.why)) : null,
+        el("div", { class: "row tight" }, go), out);
+    }));
+  }
+
+  // ---------------------------------------------------------------- Identity (Part 8): really you, really them
+  const ID_LINE = { mobile: "A mobile phone", landline: "A landline", voip: "An internet number (VoIP)", toll_free: "A toll-free number",
+    premium: "A premium-rate number (costly to call back)", unknown: "Not known" };
+  const ID_SENSITIVE = new Set(["card", "iban", "routing", "ssn", "gift_card", "otp", "crypto"]);
+  const ID_LEDGER = { create_alias: "Made an email alias", delete_alias: "Deleted an email alias", disable_alias: "Turned off an email alias",
+    enable_alias: "Turned an email alias back on", check_number: "Checked a phone number", check_headers: "Checked an email's headers", check_link: "Checked a link",
+    check_photo: "Checked a photo", run_exposure_scan: "Checked what is exposed", start_optout: "Started opt-out letters", verify_contact: "Checked a contact",
+    freeze_reminder: "Set a credit freeze reminder", add_vault_item: "Opened the vault form", explain_finding: "Explained a finding",
+    freeze_status: "Updated a credit freeze", identity_key: "Changed the fingerprint check", vault_edit: "Changed your vault", identity_settings: "Changed your Identity Shield settings" };
+  const ID_BUREAUS = [
+    ["equifax", "Equifax", "https://www.equifax.com/personal/credit-report-services/credit-freeze/"],
+    ["experian", "Experian", "https://www.experian.com/freeze/center.html"],
+    ["transunion", "TransUnion", "https://www.transunion.com/credit-freeze"],
+    ["innovis", "Innovis", "https://www.innovis.com/personal/securityFreeze"],
+    ["nctue", "NCTUE (phone and utility accounts)", "https://www.nctue.com/consumers"],
+    ["chexsystems", "ChexSystems (bank accounts)", "https://www.chexsystems.com/security-freeze/place-freeze"],
+  ];
+  const ID_IMAGE = [["Google Lens", "https://lens.google.com/"], ["Bing Visual Search", "https://www.bing.com/visualsearch"], ["TinEye", "https://tineye.com/"], ["Yandex Images", "https://yandex.com/images/"]];
+  const httpsOnly = u => /^https:\/\//i.test(str(u)) ? str(u) : "";
+  function idLevel(r) {
+    const v = str(r && (r.verdict || r.level || r.risk)).toLowerCase();
+    if (["scam_likely", "scam", "danger", "bad", "high", "malicious", "phishing"].includes(v)) return "bad";
+    if (["caution", "suspicious", "warn", "warning", "medium", "unknown"].includes(v)) return "warn";
+    if (["looks_ok", "ok", "safe", "clean", "low", "pass"].includes(v)) return "ok";
+    const s = num(r && r.score);
+    return s >= 70 ? "bad" : s >= 35 ? "warn" : "ok";
+  }
+  const textsOf = v => (Array.isArray(v) ? v : []).map(x => x && typeof x === "object" ? str(x.text || x.reason || x.label) : str(x)).filter(Boolean);
+  function idVerdict(level, title, lines, advice, extra) {
+    return el("div", { class: "verdict " + level }, el("b", {}, title),
+      ...(lines || []).map(t => el("div", { class: "small" }, "• " + t)),
+      advice ? el("div", { style: "margin-top:6px;font-weight:600" }, advice) : null, ...(extra || []));
+  }
+  function idKv(rows) {
+    const shown = rows.filter(r => str(r[1]));
+    return shown.length ? el("div", { class: "kv" }, ...shown.flatMap(r => [el("span", { class: "muted" }, r[0]), el("b", {}, str(r[1]))])) : null;
+  }
+  const idOut = (id, e) => $(id).replaceChildren(el("p", { class: "small", style: "color:var(--bad)" }, e && e.message ? e.message : String(e)));
+
+  // "Is it really you?" in a browser: the request is approved on the member's phone (fingerprint), or with the admin password.
+  // Resolves to a single-use presence token, or null when cancelled.
+  const presence = { resolve: null, action: "", why: "", wait: null };
+  function presenceDone(tok) {
+    if (presence.wait) { clearInterval(presence.wait); presence.wait = null; }
+    $("id-presence-card").classList.add("hidden"); $("id-presence-pw").value = "";
+    const r = presence.resolve; presence.resolve = null;
+    if (r) r(tok || null);
+  }
+  function webPresence(action, why) {
+    if (presence.resolve) presenceDone(null);                          // one request at a time
+    return new Promise(resolve => {
+      Object.assign(presence, { resolve, action, why: why || "" });
+      const card = $("id-presence-card");
+      document.body.append(card);                                       // shown over whatever view asked
+      card.classList.add("overlay"); card.classList.remove("hidden");
+      $("id-presence-what").textContent = (why ? why + ". " : "") + "Guardian needs to be sure it is really you before this changes anything.";
+      $("id-presence-out").replaceChildren();
+      $("id-presence-pw").value = "";
+      try { $("id-presence-phone").focus(); } catch (e) {}
+    });
+  }
+  $("id-presence-cancel").addEventListener("click", () => presenceDone(null));
+  $("id-presence-phone").addEventListener("click", async () => {
+    try {
+      const r = await adminApi("/api/f/identity/presence/request", { method: "POST", body: { action: presence.action } });
+      const rid = str(r && (r.request_id || r.id));
+      if (!rid) throw new Error("Guardian at home could not send the request to your phone.");
+      $("id-presence-out").replaceChildren(el("p", { class: "small" }, "Sent. Open the Guardian app on your phone and approve with your fingerprint. Waiting…"));
+      let tries = 0;
+      if (presence.wait) clearInterval(presence.wait);
+      presence.wait = setInterval(async () => {
+        if (++tries > 60) { $("id-presence-out").replaceChildren(el("p", { class: "small" }, "No answer from your phone. Try again.")); clearInterval(presence.wait); presence.wait = null; return; }
+        try {
+          const s = await adminApi("/api/f/identity/presence/request/" + encodeURIComponent(rid));
+          const st = str(s && s.status).toLowerCase();
+          if (str(s && s.presence_token)) presenceDone(str(s.presence_token));
+          else if (st === "denied" || st === "declined" || st === "expired") {
+            $("id-presence-out").replaceChildren(el("p", { class: "small" }, st === "expired" ? "That request ran out. Try again." : "Turned down on the phone. Nothing was changed."));
+            clearInterval(presence.wait); presence.wait = null;
+          }
+        } catch (e) { /* keep waiting */ }
+      }, 3000);
+    } catch (e) { idOut("id-presence-out", e); }
+  });
+  $("id-presence-admin").addEventListener("click", async () => {
+    const pw = $("id-presence-pw").value;
+    if (!pw) { toast("Type the admin password first."); return; }
+    $("id-presence-pw").value = "";                                    // never kept in the page
+    try {
+      const r = await adminApi("/api/f/identity/presence/password", { method: "POST", body: { action: presence.action, password: pw } });
+      if (str(r && r.presence_token)) presenceDone(str(r.presence_token)); else throw new Error("That did not confirm it.");
+    } catch (e) { idOut("id-presence-out", e); }
+  });
+
+  let idPeople = [];
+  async function loadIdentity() {
+    idSummary(); idPeopleLoad(); idAliases(); idVault(); idFreezes(); idLedger(); idCatalog();
+    swLookalikes(); cvLoad(); etLoad(); loadScamAdmin(); loadTrailAdmin();                 // Part 8B
+  }
+  async function idSummary() {
+    let r;
+    try { r = await api("/api/f/identity/summary"); } catch (e) {
+      $("id-score").replaceChildren(el("div", { class: "dot", style: "background:var(--muted)" }, "–"),
+        el("div", {}, el("b", {}, "Not measured yet"), el("span", { class: "muted small" }, e.status === 404 ? "The Identity Shield is not set up on this Guardian yet." : e.message)));
+      return;
+    }
+    const s = r && r.summary && typeof r.summary === "object" ? Object.assign({}, r, r.summary) : (r || {});
+    const score = s.score == null ? null : Math.max(0, Math.min(100, Math.round(num(s.score))));
+    const lvl = score == null ? "" : score >= 80 ? "ok" : score >= 50 ? "warn" : "bad";
+    const next = textsOf(s.next_steps || s.next);
+    $("id-score").replaceChildren(el("div", { class: "dot " + lvl }, score == null ? "–" : String(score)),
+      el("div", {}, el("b", {}, score == null ? "Not measured yet" : score >= 80 ? "Well protected" : score >= 50 ? "Getting there" : "A few important steps left"),
+        el("span", { class: "muted small" }, next[0] || "Your Identity Shield score, out of 100.")));
+    const raw = s.parts || s.components || s.checks || s.breakdown || s.factors;
+    const parts = Array.isArray(raw) ? raw.filter(p => p && typeof p === "object")
+      : raw && typeof raw === "object" ? Object.entries(raw).map(([k, v]) => ({ id: k, label: k.replace(/_/g, " "), done: v === true || num(v && typeof v === "object" ? v.points : v) > 0 })) : [];
+    $("id-parts").replaceChildren(...parts.map(p => el("li", { class: "row" },
+      el("span", { class: "light " + (p.done || p.ok ? "ok" : "warn"), style: "flex:none" }),
+      el("span", { style: "flex:1 1 auto" }, str(p.label || p.title || p.id)), p.done || p.ok ? null : el("span", { class: "muted small", style: "flex:0 1 auto" }, str(p.next || p.detail || p.hint)))));
+  }
+  async function idPeopleLoad() {
+    try {
+      const r = await api("/api/f/identity/verify-contact/people");
+      idPeople = listOf(r, "people").filter(p => p && str(p.member)).map(p => ({ claimed: str(p.member), label: str(p.label) || "A family member", can: p.can_check !== false }));
+    } catch (e) { idPeople = null; }
+    if (idPeople) { idPeopleShow(); return; }
+    try {
+      const c = await api("/api/circle");
+      let profiles = [];
+      try { profiles = listOf(await api("/api/f/members"), "members"); } catch (e) {}
+      idPeople = listOf(c, "members").filter(m => m && !m.you).map(m => {
+        const p = profiles.find(p => p && (p.device === m.name || p.label === m.name));
+        return { claimed: str(p && p.device) || str(m.name), label: str(p && p.label) || str(m.name), can: true };
+      });
+    } catch (e) { idPeople = []; }
+    idPeopleShow();
+  }
+  function idPeopleShow() {
+    $("id-vc-member").replaceChildren(...(idPeople.length ? idPeople.map(p => el("option", Object.assign({ value: p.claimed }, p.can ? {} : { disabled: "disabled" }),
+      p.label + (p.can ? "" : " (hasn't switched on \"Let my family check it's really me\")")))
+      : [el("option", { value: "" }, "Nobody in your circle yet")]));
+    $("id-vc-go").disabled = !idPeople.some(p => p.can);
+  }
+  let vcTimer = null;
+  $("id-vc-go").addEventListener("click", async () => {
+    const claimed = $("id-vc-member").value, channel = $("id-vc-channel").value, note = $("id-vc-note").value.trim();
+    const who = (idPeople.find(p => p.claimed === claimed) || {}).label || "them";
+    if (!claimed) { toast("Add family to your circle first."); return; }
+    const out = $("id-vc-out");
+    $("id-vc-go").disabled = true;
+    try {
+      const r = await api("/api/f/identity/verify-contact", { method: "POST", body: Object.assign({ claimed, channel }, note ? { note } : {}) });
+      const id = str(r && (r.id || r.request_id || r.verify_id));
+      if (!id) throw new Error("Guardian at home did not start the check.");
+      out.replaceChildren(el("p", { class: "small" }, "Asking " + who + " on their own phone… Most people answer within a minute."));
+      const started = Date.now();
+      if (vcTimer) clearInterval(vcTimer);
+      vcTimer = setInterval(async () => {
+        let s = "", reply = {};
+        try { reply = await api("/api/f/identity/verify-contact/" + encodeURIComponent(id)); s = str(reply && (reply.status || reply.answer)).toLowerCase(); } catch (e) {}
+        const timedOut = Date.now() - started > 180000;
+        if (!["yes", "no", "not_me", "not_them", "expired", "timeout", "confirmed", "denied"].includes(s) && !timedOut) return;
+        clearInterval(vcTimer); vcTimer = null; $("id-vc-go").disabled = false;
+        const yes = s === "yes" || s === "confirmed", no = s === "no" || s === "not_me" || s === "not_them" || s === "denied";
+        out.replaceChildren(idVerdict(yes ? "ok" : no ? "bad" : "warn", yes ? "It really is " + who : no ? "It is NOT " + who : "Couldn't confirm",
+          textsOf(reply.advice), str(reply.message) || (yes ? "Even so: if they ask for money, gift cards or codes, hang up and call them back on the number you already have."
+            : no ? "Someone may be pretending to be them. Hang up or stop replying now. Your family has been told."
+            : "No answer from their phone. Call them back on the number you already have, not the one that called you, and ask the family safe word.")));
+      }, 2000);
+    } catch (e) { idOut("id-vc-out", e); $("id-vc-go").disabled = false; }
+  });
+  $("id-num-go").addEventListener("click", async () => {
+    const number = $("id-num").value.trim(), claim = $("id-num-claim").value;
+    if (!number) { toast("Type the number first."); return; }
+    try {
+      const v = await api("/api/f/shield/number", { method: "POST", body: Object.assign({ number }, claim ? { claim } : {}) });
+      const rep = v && v.reputation && typeof v.reputation === "object" ? v.reputation : {};
+      const lvl = v.valid === false ? "warn" : str(rep.category) === "scam" ? "bad" : idLevel(v);
+      $("id-num-out").replaceChildren(idVerdict(lvl, v.valid === false ? "That is not a real phone number" : lvl === "bad" ? "This number looks like a scam" : lvl === "warn" ? "Be careful with this number" : "Nothing worrying about this number",
+        textsOf(v.reasons), str(v.advice), [idKv([["Number", v.e164], ["Kind of line", ID_LINE[str(v.line_type)] || str(v.line_type)], ["From", pick(v.place, v.region)], ["Carrier", v.carrier],
+          ["Reports", rep.reports == null ? "" : num(rep.reports) === 0 ? "No reports" : num(rep.reports) + " report" + (num(rep.reports) === 1 ? "" : "s")]])]),
+        el("p", { class: "muted small" }, "Caller ID can be faked: a familiar-looking number proves nothing."));
+    } catch (e) { idOut("id-num-out", e); }
+  });
+  $("id-off-go").addEventListener("click", async () => {
+    const q = $("id-off-q").value.trim();
+    if (!q) return;
+    try {
+      const r = await api("/api/f/identity/official?q=" + encodeURIComponent(q));
+      const rows = (listOf(r, "matches").length ? listOf(r, "matches") : listOf(r, "contacts")).filter(o => o && typeof o === "object");
+      $("id-off-out").replaceChildren(...(rows.length ? rows.slice(0, 5).map(o => {
+        // the directory lists {phones: [{number, label, source}]}; a flat "phone" is read too
+        const phones = (Array.isArray(o.phones) ? o.phones : []).map(p => p && typeof p === "object" ? [str(p.number), str(p.label)] : [str(p), ""])
+          .concat(str(o.phone || o.official_phone) ? [[str(o.phone || o.official_phone), ""]] : []).filter(p => p[0]);
+        const fraud = httpsOnly(o.fraud_url || o.report_url), never = textsOf(o.never).slice(0, 3);
+        return el("div", { class: "cardbox" }, el("b", {}, str(o.name || o.org)),
+          phones.length ? el("div", {}, "Hang up, then call " + str(o.name || o.org) + " yourself:") : null,
+          ...phones.slice(0, 3).map(p => el("div", {}, el("a", { href: "tel:" + p[0].replace(/[^0-9+]/g, "") }, p[0]), p[1] ? el("span", { class: "muted small" }, " · " + p[1]) : null)),
+          ...never.map(n => el("div", { class: "muted small" }, "• " + n)),
+          fraud ? el("div", { class: "small" }, el("a", { href: fraud, target: "_blank", rel: "noopener noreferrer" }, "Report fraud to them")) : null);
+      }) : [el("p", { class: "small" }, "Use the number printed on your card, your statement or the organisation's own website, never one from the call or the message.")]));
+    } catch (e) { idOut("id-off-out", e); }
+  });
+  $("id-hdr-file").addEventListener("change", () => {
+    const f = $("id-hdr-file").files && $("id-hdr-file").files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { $("id-hdr").value = String(rd.result || "").slice(0, 262144); };   // the headers come first; 256 KB is plenty
+    rd.readAsText(f.slice(0, 262144));
+  });
+  const AUTH_NAMES = ["spf", "dkim", "dmarc", "arc"];
+  $("id-hdr-go").addEventListener("click", async () => {
+    const raw = $("id-hdr").value;
+    if (!raw.trim()) { toast("Paste the headers first."); return; }
+    try {
+      const v = await api("/api/f/shield/headers", { method: "POST", body: { raw: raw.slice(0, 262144) } });
+      const lvl = idLevel(v), auth = v.auth && typeof v.auth === "object" ? v.auth : {};
+      const chips = AUTH_NAMES.filter(k => k in auth).map(k => { const s = str(auth[k] && typeof auth[k] === "object" ? auth[k].result : auth[k]).toLowerCase();
+        return el("span", { class: "chip " + (s === "pass" ? "ok" : !s || s === "none" || s === "neutral" ? "" : "bad"), style: "margin:4px 6px 0 0" }, k.toUpperCase() + ": " + (s || "missing")); });
+      $("id-hdr-out").replaceChildren(idVerdict(lvl, lvl === "bad" ? "This email is pretending to be someone else" : lvl === "warn" ? "Some things do not add up" : "It really came from where it says",
+        [...new Set([...textsOf(v.mismatches), ...textsOf(v.reasons)])], str(v.advice),
+        [v.display_name_spoof ? el("div", { class: "small", style: "font-weight:600" }, "The name it shows is not the address it came from.") : null,
+         chips.length ? el("div", {}, ...chips) : null,
+         idKv([["From", v.from], ["Replies go to", v.reply_to], ["Bounces go to", v.return_path], ["Sent from", [str(v.origin_ip), str(v.origin_country)].filter(Boolean).join(", ")],
+           ["Mail servers", Array.isArray(v.hops) && v.hops.length ? String(v.hops.length) : ""]])]));
+    } catch (e) { idOut("id-hdr-out", e); }
+  });
+  $("id-what-go").addEventListener("click", async () => {
+    const text = $("id-what").value.trim();
+    if (!text) return;
+    try {
+      const v = await api("/api/f/shield/identify", { method: "POST", body: { text } });
+      const ms = listOf(v, "matches").filter(m => m && typeof m === "object");
+      $("id-what-out").replaceChildren(...(ms.length ? ms.map(m => idVerdict(ID_SENSITIVE.has(str(m.type)) ? "warn" : "none", str(m.label) || str(m.type),
+        str(m.value) ? [str(m.value)] : [], str(m.advice))) : [el("p", { class: "small" }, str(v && v.advice) || "Guardian does not recognise this. If someone is asking you for it, ask your circle first.")]));
+    } catch (e) { idOut("id-what-out", e); }
+  });
+  // ---------------------------------------------------------------- Part 8B: scam watch (safe-look report + lookalikes)
+  // The safe look is scamwatch.py's report: urlscan.io's unlisted scan, read by rules on the home PC. Nothing is typed into
+  // the page, and the report links are opened (and sent) by the member.
+  const SW_LEVEL = { scam_likely: "bad", caution: "warn", looks_ok: "ok" };
+  const SW_ASK = { ssn: "Your Social Security number", card: "A card number", cvv: "The security code on the back of a card", otp: "A one-time code",
+    gift_card: "Gift card numbers", password: "A password", dob: "Your date of birth", id_photo: "A photo of your ID" };
+  const SW_SEND = { same_site: "This same website", other_domain: "A different website", chat_bot: "A chat-bot service", paste_site: "A public paste site" };
+  const SW_STATUS = { blocked: ["bad", "Blocked at home"], unblocked: ["", "Unblocked by the owner"], watching: ["warn", "Being watched"] };
+  const subHead = t => el("p", { class: "small", style: "margin:12px 0 4px;font-weight:700" }, t);
+  function swAge(d) {
+    if (d == null || d === "") return "";
+    const n = num(d);
+    return n < 1 ? "Less than a day old" : n < 60 ? Math.round(n) + " day" + (Math.round(n) === 1 ? "" : "s") + " old" : n < 730 ? "About " + Math.round(n / 30) + " months old" : "About " + Math.floor(n / 365) + " years old";
+  }
+  function swReportView(v) {
+    const lvl = SW_LEVEL[str(v.level)] || idLevel(v);
+    const asks = maps(v.asks), sends = maps(v.sends_to), bvd = v.brand_vs_domain && typeof v.brand_vs_domain === "object" ? v.brand_vs_domain : null;
+    const links = maps(v.report_links).filter(l => /^(https:\/\/|mailto:)/i.test(str(l.url)));
+    const shot = httpsOnly(v.screenshot_url);
+    const title = str(v.verdict) || (lvl === "bad" ? "This page looks like a scam: do not open it" : lvl === "warn" ? "Be careful with this page" : "Nothing worrying was found on this page");
+    const parts = [idVerdict(lvl, title, textsOf(v.reasons), str(v.advice), [
+      str(v.status) === "failed" ? el("div", { class: "small" }, "The safe look did not finish.") : null,
+      str(v.note) ? el("div", { class: "small muted", style: "margin-top:6px" }, str(v.note)) : null])];
+    if (asks.length) parts.push(subHead("What the page asks for"), el("ul", { class: "list" }, ...asks.map(x => el("li", { class: "row" },
+      el("span", { class: "light " + (x.strong ? "bad" : "warn"), style: "flex:none" }), el("span", { style: "flex:1 1 auto" }, str(x.label) || SW_ASK[str(x.kind)] || str(x.kind).replace(/_/g, " "))))));
+    if (sends.length) parts.push(subHead("Where it sends what you type"), el("ul", { class: "list" }, ...sends.map(x => el("li", {},
+      el("b", {}, (SW_SEND[str(x.kind)] || "Somewhere else") + (str(x.host) ? ": " + str(x.host) : "")),
+      Array.isArray(x.carries) && x.carries.length ? el("div", { class: "muted small" }, "Sends: " + x.carries.map(k => (SW_ASK[str(k)] || str(k).replace(/_/g, " ")).toLowerCase()).join(", ")) : null))));
+    if (bvd) {
+      const real = Array.isArray(bvd.official_sites) ? bvd.official_sites.map(str).filter(Boolean) : [];
+      parts.push(subHead("Who it says it is"), el("p", { class: "small" }, bvd.matches ? "It shows " + str(bvd.brand) + ", and the address really is theirs (" + str(bvd.page_domain) + ")."
+        : "It shows " + (str(bvd.brand) || "a well-known name") + ", but its address is " + str(bvd.page_domain) + "." + (real.length ? " The real site is " + real.join(" or ") + "." : "")));
+    }
+    parts.push(idKv([["Address", v.host], ["How old", swAge(v.age_days)], ["First seen", v.first_seen]]));
+    if (shot) parts.push(el("div", { class: "row tight" }, linkBtn(shot, "See a picture of the page", true)));
+    if (links.length) {
+      parts.push(subHead("Report it"), el("div", { class: "row tight" }, ...links.map(l => {
+        const x = el("a", { class: "btn ghost", href: str(l.url), target: "_blank", rel: "noopener noreferrer" }, str(l.label) || "Report it");
+        if (str(l.paste)) x.addEventListener("click", () => { try { navigator.clipboard.writeText(str(l.paste)); toast("The link is copied: paste it into their form."); } catch (e) {} });
+        return x;
+      })), el("p", { class: "muted small" }, str(links[0].note) || "Guardian doesn't send these for you: you open each one, check it and press send yourself."));
+    }
+    return el("div", {}, ...parts.filter(Boolean));
+  }
+  let lookTimer = null;
+  $("id-look-go").addEventListener("click", async () => {
+    const url = $("id-look").value.trim();
+    if (!url) return;
+    const out = $("id-look-out");
+    if (lookTimer) { clearInterval(lookTimer); lookTimer = null; }
+    out.replaceChildren(el("p", { class: "small muted" }, "Looking (up to a minute)…"));
+    $("id-look-go").disabled = true;
+    try {
+      const r = await api("/api/f/scamwatch/report", { method: "POST", body: { url } });
+      if (str(r && r.status) !== "pending") { out.replaceChildren(swReportView(r || {})); $("id-look-go").disabled = false; return; }
+      out.replaceChildren(el("p", { class: "small muted" }, str(r.message) || "urlscan.io is opening the page on its own computers, not yours."));
+      const id = str(r.id);
+      let tries = 0;
+      lookTimer = setInterval(async () => {
+        let v = null;
+        try { v = await api("/api/f/scamwatch/report/" + encodeURIComponent(id)); } catch (e) { if (++tries < 40) return; }
+        if (v && str(v.status) === "pending" && ++tries < 40) return;
+        clearInterval(lookTimer); lookTimer = null; $("id-look-go").disabled = false;
+        out.replaceChildren(v && str(v.status) !== "pending" ? swReportView(v)
+          : el("p", { class: "small" }, "The safe look is taking longer than usual. Try again in a minute: nothing was opened on this phone."));
+      }, 3000);
+    } catch (e) { idOut("id-look-out", e); $("id-look-go").disabled = false; }
+  });
+  // From the Check tab: a checked link goes straight to the safe look.
+  function safeLookFor(link) {
+    show("identity");
+    $("id-look").value = link;
+    try { $("id-look-card").scrollIntoView({ block: "start" }); } catch (e) {}
+    $("id-look-go").click();
+  }
+  async function swLookalikes() {
+    let r;
+    try { r = await api("/api/f/scamwatch/lookalikes"); } catch (e) { return oops("sw-lookalikes", e); }
+    const rows = listOf(r, "lookalikes").filter(l => l && typeof l === "object");
+    $("sw-lookalikes").replaceChildren(...(rows.length ? rows.slice(0, 50).map(l => {
+      const st = SW_STATUS[str(l.status)] || ["", str(l.status)];
+      return el("li", {}, el("div", { class: "row" }, el("span", { class: "light " + st[0], style: "flex:none" }), el("b", { style: "flex:1 1 auto" }, str(l.domain)),
+          el("span", { class: "chip" + (st[0] === "bad" ? " bad" : ""), style: "flex:none" }, st[1])),
+        el("div", { class: "muted small" }, [str(l.looks_like) ? "Looks like " + str(l.looks_like) : "", str(l.reason), l.found ? "found " + stamp(l.found) : ""].filter(Boolean).join(" · ")));
+    }) : [el("li", { class: "muted small" }, "No lookalikes found yet. Guardian looks once a day.")]));
+    const w = r && r.watching && typeof r.watching === "object" ? r.watching : {};
+    $("sw-watching").textContent = [w.sites != null ? "Watching " + (Array.isArray(w.sites) ? w.sites.length : num(w.sites)) + " of your family's sites." : "",
+      r && r.last_run ? "Last looked " + stamp(r.last_run) + "." : ""].filter(Boolean).join(" ");
+  }
+  // Owner only (admin session cookie): unblock a lookalike, the household's own sites to watch, look now.
+  async function loadScamAdmin() {
+    let a;
+    try { a = await adminApi("/api/f/scamwatch/lookalikes"); } catch (e) { $("sw-admin-card").classList.add("hidden"); return; }
+    $("sw-admin-card").classList.remove("hidden");
+    const rows = listOf(a, "lookalikes").filter(l => l && typeof l === "object");
+    $("sw-admin-list").replaceChildren(...(rows.length ? rows.slice(0, 100).map(l => el("li", { class: "row" },
+      el("span", { style: "flex:1 1 auto" }, el("b", {}, str(l.domain)), el("span", { class: "muted small" }, [str(l.looks_like) ? " · looks like " + str(l.looks_like) : "", " · " + (SW_STATUS[str(l.status)] || ["", str(l.status)])[1]].join(""))),
+      str(l.status) === "blocked" ? el("button", { class: "ghost", style: "flex:none", onclick: async () => {
+        if (!confirm("Unblock " + str(l.domain) + "? Only do this if you are sure it is a real site.")) return;
+        try { await adminApi("/api/admin/scamwatch/lookalikes/" + encodeURIComponent(str(l.domain)) + "/unblock", { method: "POST", body: {} }); toast("Unblocked."); loadScamAdmin(); swLookalikes(); }
+        catch (e) { toast(e.message); }
+      } }, "Unblock") : null)) : [el("li", { class: "muted small" }, "No lookalikes found yet.")]));
+    const w = a && a.watching && typeof a.watching === "object" ? a.watching : {};
+    if (Array.isArray(w.household) && document.activeElement !== $("sw-watch-domains")) $("sw-watch-domains").value = w.household.map(str).join("\n");
+  }
+  $("sw-watch-save").addEventListener("click", async () => {
+    const extra_domains = $("sw-watch-domains").value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean).slice(0, 50);
+    try {
+      const r = await adminApi("/api/admin/scamwatch/watch", { method: "POST", body: { extra_domains, replace: true } });
+      const refused = textsOf(r && r.refused);
+      $("sw-admin-out").replaceChildren(el("p", { class: "small" }, "Saved. Watching " + num(r && r.watching) + " sites." + (refused.length ? " Not added: " + refused.join("; ") : "")));
+    } catch (e) { idOut("sw-admin-out", e); }
+  });
+  $("sw-run").addEventListener("click", async () => {
+    $("sw-admin-out").replaceChildren(el("p", { class: "small muted" }, "Looking… this can take a few minutes."));
+    try {
+      const r = await adminApi("/api/admin/scamwatch/run", { method: "POST", body: {} });
+      const nb = Array.isArray(r && r.new_blocks) ? r.new_blocks.length : 0;
+      $("sw-admin-out").replaceChildren(el("p", { class: "small" }, "Done. " + nb + " new lookalike" + (nb === 1 ? "" : "s") + " blocked."));
+      loadScamAdmin(); swLookalikes();
+    } catch (e) { idOut("sw-admin-out", e); }
+  });
+
+  // ---------------------------------------------------------------- Part 8B: who may check me (household-only lookups)
+  // Checking someone else needs the phone app's fingerprint key, so the browser only says yes / no and shows the history.
+  async function cvLoad() {
+    let p, c;
+    try { p = await api("/api/f/covered/people"); c = await api("/api/f/covered/consent"); } catch (e) { return oops("cv-consent", e); }
+    const by = {};
+    for (const x of maps(c && c.consents)) by[str(x.requester)] = x;
+    const minorMe = !!(p && p.me && p.me.minor) || !!(c && c.minor);
+    const row = (req, label, sub, on, off) => {
+      const btn = el("button", { class: on ? "ghost" : "", style: "flex:none", onclick: () => cvSet(req, !on, label) }, on ? "Switch off" : "Say yes");
+      if (off) btn.disabled = true;
+      return el("li", {}, el("div", { class: "row" }, el("span", { class: "light " + (on ? "ok" : ""), style: "flex:none" }), el("b", { style: "flex:1 1 auto" }, label), btn),
+        sub ? el("div", { class: "muted small" }, sub) : null);
+    };
+    $("cv-consent").replaceChildren(row("verifiers", "Every verifier in the circle", by.verifiers ? str(by.verifiers.how_words) : "", !!by.verifiers, minorMe && !by.verifiers),
+      ...maps(p && p.people).map(q => {
+        const id = str(q.member), on = q.they_may_check_me === true || !!by[id];
+        return row(id, str(q.label) || "A family member", q.minor ? "A child's phone can't check anyone" : by[id] ? str(by[id].how_words) : "", on, (q.minor || minorMe) && !on);
+      }));
+    $("cv-all-off").disabled = !maps(c && c.consents).length;
+    if (str(c && c.notice)) $("cv-out").replaceChildren(el("p", { class: "small" }, str(c.notice)));
+    cvHistory();
+  }
+  async function cvSet(requester, allow, label) {
+    let tok = null;
+    if (allow) { tok = await webPresence("covered_consent", "Let " + label + " check your exposure"); if (!tok) return; }   // switching off never asks
+    try {
+      const r = await api("/api/f/covered/consent", { method: "POST", body: { requester, allow }, headers: tok ? { "x-guardian-presence": tok } : {} });
+      $("cv-out").replaceChildren(el("p", { class: "small" }, str(r && r.message) || "Done."));
+    } catch (e) { idOut("cv-out", e); }
+    cvLoad();
+  }
+  $("cv-all-off").addEventListener("click", () => cvSet("all", false, "everyone"));
+  async function cvHistory() {
+    let r;
+    try { r = await api("/api/f/covered/lookups"); } catch (e) { return oops("cv-of-me", e); }
+    const rows = (list, empty) => list.length ? list.slice(0, 50).map(x => el("li", { class: "row" }, el("span", { style: "flex:1 1 auto" }, str(x.text)),
+      el("span", { class: "muted small", style: "flex:none" }, stamp(x.ts)), x.presence ? el("span", { class: "chip ok", style: "flex:none" }, "Fingerprint") : null))
+      : [el("li", { class: "muted small" }, empty)];
+    $("cv-of-me").replaceChildren(...rows(maps(r && r.of_me), "Nobody has checked your exposure."));
+    $("cv-mine").replaceChildren(...rows(maps(r && r.mine), "You have not checked anyone."));
+  }
+
+  // ---------------------------------------------------------------- Part 8B: Email Trail ("Who has my email")
+  // One Guardian address per site; every other company that emails it shows who the site passed it to. Guardian never sends,
+  // opens or deletes mail: letters are mailto: drafts the member sends, and block rules are text for the owner to add.
+  const ET_CAT = { first_party: ["ok", "From the site itself"], shared: ["warn", "Shared with a partner"], sold: ["bad", "Passed on or sold"],
+    spam: ["", "Junk mail"], breach_notice: ["bad", "A data-breach notice"], phishing: ["bad", "A phishing attempt"] };
+  const ET_LETTER = { delete_and_opt_out: "Delete my details and stop sharing them", shine_the_light: "Who did you give my details to? (California)" };
+  const etDate = ts => { const n = num(ts); return n ? new Date(n * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : ""; };
+  const etCos = n => n + " other compan" + (n === 1 ? "y" : "ies") + " emailed it";
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); toast((what || "Text") + " copied."); } catch (e) { toast("Select the text and copy it."); }
+  }
+  function copyBlock(title, where, text) {
+    return el("div", { class: "cardbox" }, el("b", {}, title), where ? el("div", { class: "muted small" }, where) : null,
+      el("pre", { class: "small", style: "white-space:pre-wrap;word-break:break-word;background:var(--chip);padding:10px;border-radius:10px;margin:8px 0 0" }, text),
+      el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => copyText(text, "Rule") }, "Copy")));
+  }
+  function etKill(k) {
+    const f = k && k.gmail_filter && typeof k.gmail_filter === "object" ? k.gmail_filter : {}, r = k && k.routing_rule && typeof k.routing_rule === "object" ? k.routing_rule : {};
+    return [str(f.text) ? copyBlock("Gmail filter", str(f.where), str(f.text)) : null, str(r.text) ? copyBlock("Routing rule", str(r.where), str(r.text)) : null].filter(Boolean);
+  }
+  async function etLoad() {
+    let s;
+    try { s = await api("/api/f/trail/status"); } catch (e) {
+      $("et-status").replaceChildren(el("p", { class: "small muted" }, e.message)); $("et-make-box").classList.add("hidden"); return;
+    }
+    const on = !!(s && s.configured === true);
+    $("et-make-box").classList.toggle("hidden", !on);
+    $("et-limits").replaceChildren(...textsOf(s && s.limits).map(t => el("li", {}, t)));
+    if (!on) {
+      $("et-status").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Not set up at home yet"), el("div", { class: "small" },
+        "Email Trail needs a little setup first: whoever runs Guardian adds the alias domain and the family's watch mailbox in Security Center (Quick setup, Email Trail). Then you can make addresses here.")));
+      $("et-aliases").replaceChildren(); $("et-choice").replaceChildren(); $("et-detail").replaceChildren();
+      return;
+    }
+    const w = s.watch && typeof s.watch === "object" ? s.watch : {};
+    $("et-status").replaceChildren(el("p", { class: "small muted" }, w.linked ? (w.last_scan ? "Guardian last read the family's watch mailbox " + stamp(w.last_scan) + "." : "The watch mailbox is linked; Guardian has not read it yet.")
+      : "The watch mailbox is not linked yet, so senders are not shown. The owner links it in Security Center."));
+    etAliases(); etChoice();
+  }
+  async function etAliases() {
+    let r;
+    try { r = await api("/api/f/trail/aliases"); } catch (e) { return oops("et-aliases", e); }
+    const rows = listOf(r, "aliases").filter(x => x && typeof x === "object");
+    $("et-aliases").replaceChildren(...(rows.length ? rows.map(x => el("li", {},
+      el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, str(x.site) || str(x.alias)), x.leaked ? el("span", { class: "chip bad", style: "flex:none" }, "Passed on") : null),
+      el("div", { class: "muted small" }, [str(x.alias), num(x.other_companies) ? etCos(num(x.other_companies)) : "Only the site so far", etDate(x.created) ? "since " + etDate(x.created) : ""].filter(Boolean).join(" · ")),
+      el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => etTrail(x.id) }, "See the trail"), el("button", { class: "ghost", onclick: () => etOptout(x.id) }, "Ask them to stop"),
+        el("button", { class: "ghost", onclick: () => etDelete(x) }, "Delete"))))
+      : [el("li", { class: "muted small" }, "No addresses yet. Make one for the next site you sign up to.")]));
+  }
+  $("et-make").addEventListener("click", async () => {
+    const site = $("et-site").value.trim(), privacy_url = $("et-privacy").value.trim();
+    if (!site) { toast("Type the site first."); return; }
+    if (privacy_url && !/^https:\/\//i.test(privacy_url)) { toast("The privacy page should start with https://"); return; }
+    const tok = await webPresence("alias_create", "Make an Email Trail address for " + site);
+    if (!tok) return;
+    try {
+      const r = await api("/api/f/trail/aliases", { method: "POST", body: Object.assign({ site }, privacy_url ? { privacy_url } : {}), headers: { "x-guardian-presence": tok } });
+      const x = r && r.alias && typeof r.alias === "object" ? r.alias : {};
+      $("et-site").value = ""; $("et-privacy").value = "";
+      $("et-make-out").replaceChildren(el("p", { class: "small" }, "Made ", el("b", {}, str(x.alias)), ". Use it to sign up at " + site + "."));
+      etAliases();
+    } catch (e) { idOut("et-make-out", e); }
+  });
+  async function etTrail(id) {
+    const out = $("et-detail");
+    out.replaceChildren(el("p", { class: "small muted" }, "Loading the trail…"));
+    let v;
+    try { v = await api("/api/f/trail/aliases/" + encodeURIComponent(id)); } catch (e) { return idOut("et-detail", e); }
+    const g = v && v.given_to && typeof v.given_to === "object" ? v.given_to : {}, since = maps(v && v.since);
+    const others = since.filter(x => str(x.category) !== "first_party").length;
+    const snap = httpsOnly(g.snapshot_url), pol = httpsOnly(g.privacy_url);
+    out.replaceChildren(el("div", { class: "cardbox" },
+      el("b", {}, "Given to " + str(g.site) + (etDate(g.date) ? " on " + etDate(g.date) : "")),
+      el("div", { class: "small" }, str(v.alias && v.alias.alias)),
+      snap || pol ? el("div", { class: "row tight" }, snap ? linkBtn(snap, "Their privacy policy that day", true) : null, pol ? linkBtn(pol, "Privacy page now", true) : null) : null,
+      str(v.note) ? el("p", { class: "small" }, str(v.note)) : null,
+      ...textsOf(v.leaks).map(l => el("div", { class: "verdict bad" }, el("div", { class: "small", style: "font-weight:600" }, l))),
+      subHead(others ? etCos(others) : "Who emailed it"),
+      since.length ? el("ul", { class: "list" }, ...since.map(x => {
+        const c = ET_CAT[str(x.category)] || ["", str(x.category)];
+        return el("li", {}, el("div", { class: "row" }, el("span", { class: "light " + c[0], style: "flex:none" }), el("b", { style: "flex:1 1 auto" }, str(x.company) || str(x.domain)),
+            el("span", { class: "chip" + (c[0] ? " " + c[0] : ""), style: "flex:none" }, c[1])),
+          el("div", { class: "muted small" }, [str(x.category_text), etDate(x.first_seen) ? "first " + etDate(x.first_seen) : "", num(x.emails) + " email" + (num(x.emails) === 1 ? "" : "s"),
+            str(x.source_found), str(x.evidence_label) ? "kept in Gmail as " + str(x.evidence_label) : ""].filter(Boolean).join(" · ")));
+      })) : el("p", { class: "small muted" }, "No mail to this address yet. Guardian keeps watching."),
+      el("div", { class: "row tight" }, el("button", { onclick: () => etOptout(id) }, "Ask them to stop and delete it"))));
+    try { out.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+  }
+  async function etOptout(id) {
+    const out = $("et-detail");
+    out.replaceChildren(el("p", { class: "small muted" }, "Writing the letters…"));
+    let v;
+    try { v = await api("/api/f/trail/aliases/" + encodeURIComponent(id) + "/optout"); } catch (e) { return idOut("et-detail", e); }
+    const parts = [el("b", {}, "Ask " + (str(v.site) || "them") + " and every company since to stop"),
+      el("p", { class: "small" }, "Guardian wrote these for you. You send each one yourself, from your own mail, and you can read every word first.")];
+    const send = v.send_from && typeof v.send_from === "object" ? v.send_from : {};
+    if (str(send.how)) parts.push(el("p", { class: "small" }, str(send.how)));
+    if (v.law && str(v.law.name)) parts.push(el("p", { class: "small" }, "These letters use " + str(v.law.name) + "." + (v.deadline_days ? " Companies should answer within " + num(v.deadline_days) + " days." : "")));
+    const missing = textsOf(v.profile_missing);
+    if (missing.length) parts.push(el("p", { class: "small" }, "Add your " + missing.map(m => m === "full_name" ? "full name" : m).join(" and ") + " under My exposure, Opt me out, so the letters can name you and your state's law."));
+    for (const l of maps(v.letters)) {
+      const drafts = maps(l.drafts).filter(d => /^mailto:/i.test(str(d.mailto)));
+      parts.push(el("div", { class: "cardbox" }, el("b", {}, str(l.company) || str(l.domain)), el("div", { class: "small" }, ET_LETTER[str(l.kind)] || str(l.subject)),
+        str(l.why) ? el("div", { class: "muted small" }, str(l.why)) : null,
+        el("div", { class: "small" }, l.missing_to || !str(l.to) ? "Guardian didn't find their privacy address. Look on their privacy page and type it into your mail app." : "To: " + str(l.to)),
+        el("div", { class: "row tight" }, ...drafts.map((d, i) => el("a", { class: "btn" + (i ? " ghost" : ""), href: str(d.mailto) }, drafts.length === 1 ? "Open in my mail app" : "Part " + (i + 1) + " of " + drafts.length)),
+          httpsOnly(l.web_form) ? linkBtn(httpsOnly(l.web_form), "Their privacy form", true) : null,
+          el("button", { class: "ghost", onclick: () => copyText(str(l.body), "Letter") }, "Copy the letter"))));
+    }
+    const unsub = maps(v.unsubscribe).filter(u => httpsOnly(u.url));
+    if (unsub.length) parts.push(subHead("Safe to unsubscribe"), el("ul", { class: "list" }, ...unsub.map(u => el("li", { class: "row" },
+      el("span", { style: "flex:1 1 auto" }, str(u.company) + " (the site itself)"), linkBtn(httpsOnly(u.url), "Unsubscribe", true)))));
+    const dont = maps(v.dont_unsubscribe);
+    if (dont.length) parts.push(subHead("Don't unsubscribe from these"), el("ul", { class: "list" }, ...dont.map(d => el("li", {}, el("b", {}, str(d.company)), el("div", { class: "muted small" }, str(d.why))))));
+    const kill = etKill(v.kill_switch);
+    if (kill.length) parts.push(subHead("Block this address"), el("p", { class: "small" }, "Send these to whoever runs Guardian at home:"), ...kill);
+    const comp = v.complaint && typeof v.complaint === "object" ? v.complaint : null;
+    if (comp) parts.push(subHead("Make a complaint"), el("div", { class: "verdict warn" }, el("div", { class: "small", style: "font-weight:600" }, str(comp.why)),
+      el("div", { class: "row tight" }, httpsOnly(comp.ftc_url) ? linkBtn(httpsOnly(comp.ftc_url), "FTC", true) : null, httpsOnly(comp.ag_url) ? linkBtn(httpsOnly(comp.ag_url), "State attorney general", true) : null,
+        el("button", { class: "ghost", onclick: () => copyText(str(comp.subject) + "\n\n" + str(comp.body), "Complaint") }, "Copy the complaint"))));
+    if (str(v.gpc_tip)) parts.push(el("p", { class: "small" }, str(v.gpc_tip)));
+    out.replaceChildren(el("div", { class: "cardbox" }, ...parts));
+    try { out.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+  }
+  async function etDelete(x) {
+    if (!confirm("Stop tracking " + (str(x.alias) || "this address") + "? Mail sent to it keeps arriving until the owner adds the block rule Guardian shows next.")) return;
+    const tok = await webPresence("alias_delete", "Delete the Email Trail address for " + (str(x.site) || "this site"));
+    if (!tok) return;
+    try {
+      const r = await api("/api/f/trail/aliases/" + encodeURIComponent(x.id), { method: "DELETE", headers: { "x-guardian-presence": tok } });
+      $("et-detail").replaceChildren(el("div", { class: "cardbox" }, el("b", {}, "Deleted"), el("p", { class: "small" }, str(r && r.message) || "Guardian stopped tracking this address."), ...etKill(r && r.kill_switch)));
+      etAliases();
+    } catch (e) { idOut("et-detail", e); }
+  }
+  async function etChoice() {
+    let c;
+    try { c = await api("/api/f/trail/choice"); } catch (e) { $("et-choice").replaceChildren(); return; }
+    if (!c || c.can_forward !== true) {                                 // children don't choose: their mail stays in the household mailbox
+      $("et-choice").replaceChildren(el("p", { class: "small muted" }, str(c && c.note) || "Children's alias mail always stays in the household mailbox."));
+      return;
+    }
+    const sel = el("select", { "aria-label": "Where your alias mail goes" }, ...maps(c.choices).map(o => {
+      const op = el("option", { value: str(o.id) }, str(o.label) + ": " + str(o.text));
+      if (str(o.id) === str(c.choice)) op.selected = true;
+      return op;
+    }));
+    const to = el("input", { type: "email", autocomplete: "email", "aria-label": "Your own email address",
+      placeholder: str(c.forward_to) ? "Now going to " + str(c.forward_to) + " (type a new one to change it)" : "Your own email address" });
+    const note = el("p", { class: "muted small" }, c.mailbox_linked ? "" : "Link your own Gmail in Guardian so it can read only the alias mail there. Until then, your trail shows your sign-ups but not who emailed them.");
+    const toggle = () => { to.classList.toggle("hidden", sel.value !== "forward"); note.classList.toggle("hidden", sel.value !== "forward" || !!c.mailbox_linked); };
+    sel.addEventListener("change", toggle); toggle();
+    const save = el("button", { onclick: async () => {
+      const choice = sel.value, forward_to = to.value.trim();
+      if (choice === "forward" && !forward_to && !str(c.forward_to)) { toast("Type the email address your alias mail should go to."); return; }
+      const tok = await webPresence("trail_choice", "Choose where your alias email goes");
+      if (!tok) return;
+      try {
+        await api("/api/f/trail/choice", { method: "POST", body: Object.assign({ choice }, choice === "forward" && forward_to ? { forward_to } : {}), headers: { "x-guardian-presence": tok } });
+        toast("Saved. Whoever runs Guardian at home is told to update the mail routing.");
+        etChoice();
+      } catch (e) { toast(e.message); }
+    } }, "Save");
+    $("et-choice").replaceChildren(subHead("Where your alias mail goes"), sel, to, note, el("div", { class: "row tight" }, save));
+  }
+  // Owner only (admin session cookie): the exact Workspace routing text, the watch mailbox link, a read now, the household list.
+  async function loadTrailAdmin() {
+    let r;
+    try { r = await adminApi("/api/f/trail/routing"); } catch (e) {
+      if (e.status === 503) { $("et-admin-card").classList.remove("hidden"); $("et-routing").replaceChildren(el("p", { class: "small" }, e.message)); }
+      else $("et-admin-card").classList.add("hidden");
+      return;
+    }
+    $("et-admin-card").classList.remove("hidden");
+    const ca = r && r.catch_all && typeof r.catch_all === "object" ? r.catch_all : {};
+    $("et-routing").replaceChildren(
+      el("p", { class: "small" }, ["Alias domain: " + str(r.domain), "watch mailbox: " + str(r.watch_mailbox), str(r.version) ? "rules version " + str(r.version) : ""].filter(Boolean).join(" · ")),
+      str(ca.text) ? copyBlock("Catch-all routing rule", "Google Admin console → Apps → Google Workspace → Gmail → Default routing", str(ca.text)) : null,
+      ...maps(r.forward_rules).map(f => copyBlock("Forward " + (str(f.label) || "a member") + "'s addresses", "", str(f.text))),
+      ...maps(r.kill_switches).flatMap(k => [subHead("Block the deleted address for " + str(k.site)), ...etKill(k)]));
+    try {
+      const h = await adminApi("/api/f/trail/household");
+      const rows = maps(h && h.aliases);
+      $("et-household").replaceChildren(...(rows.length ? rows.slice(0, 100).map(x => {
+        const n = maps(x.since).filter(y => str(y.category) !== "first_party").length;
+        return el("li", {}, el("b", {}, (str(x.member_label) || "A family member") + " · " + str(x.given_to && x.given_to.site)), el("div", { class: "muted small" }, n ? etCos(n) : "Only the site so far"));
+      }) : [el("li", { class: "muted small" }, "No household-mailbox addresses yet.")]));
+    } catch (e) { oops("et-household", e); }
+  }
+  $("et-watch-connect").addEventListener("click", async () => {
+    try {
+      const r = await adminApi("/api/f/trail/watch/connect");
+      const u = httpsOnly(r && (r.url || r.auth_url));
+      $("et-admin-out").replaceChildren(u ? el("p", { class: "small" }, "Sign in to Google as " + (str(r.sign_in_as) || "the watch mailbox") + " and allow what it asks. ", linkBtn(u, "Open Google sign-in"))
+        : el("p", { class: "small" }, str(r && r.message) || "Guardian did not hand back a sign-in link."));
+    } catch (e) { idOut("et-admin-out", e); }
+  });
+  $("et-watch-disconnect").addEventListener("click", async () => {
+    if (!confirm("Unlink the watch mailbox? Guardian stops reading it until you link it again.")) return;
+    try { await adminApi("/api/f/trail/watch/disconnect", { method: "POST", body: {} }); $("et-admin-out").replaceChildren(el("p", { class: "small" }, "Unlinked. Nothing in the mailbox was changed.")); }
+    catch (e) { idOut("et-admin-out", e); }
+  });
+  $("et-scan").addEventListener("click", async () => {
+    $("et-admin-out").replaceChildren(el("p", { class: "small muted" }, "Reading the watch mailbox…"));
+    try {
+      const r = await adminApi("/api/f/trail/scan", { method: "POST", body: {} });
+      const counts = Object.entries(r || {}).filter(([, n]) => typeof n === "number").map(([k, n]) => k.replace(/_/g, " ") + ": " + n);
+      $("et-admin-out").replaceChildren(el("p", { class: "small" }, "Done." + (counts.length ? " " + counts.join(" · ") : "")));
+      etLoad(); loadTrailAdmin();
+    } catch (e) { idOut("et-admin-out", e); }
+  });
+  async function idAliases() {
+    let r;
+    try { r = await api("/api/f/shield/aliases"); } catch (e) { return oops("id-aliases", e); }
+    const prov = r && r.providers && typeof r.providers === "object" ? r.providers : {};
+    const on = Object.values(prov).some(Boolean);
+    $("id-alias-go").disabled = !on;
+    const rows = listOf(r, "aliases").filter(a => a && typeof a === "object");
+    $("id-aliases").replaceChildren(...(!on ? [el("li", { class: "muted small" }, "Not set up at home yet: whoever runs Guardian adds a SimpleLogin or addy.io key in Quick setup on the home PC.")]
+      : rows.length ? rows.map(a => {
+        const tg = el("button", { class: "ghost", onclick: async () => {
+          try { await api("/api/f/shield/aliases/" + encodeURIComponent(a.id), { method: "POST", body: { enabled: a.enabled === false } }); idAliases(); } catch (e) { toast(e.message); }
+        } }, a.enabled === false ? "Turn back on" : "Turn off");
+        const del = el("button", { class: "ghost", onclick: async () => {
+          if (!confirm("Delete this alias? Mail sent to it will bounce from now on.")) return;
+          const tok = await webPresence("alias_delete", "Delete an email alias");
+          if (!tok) return;
+          try { await api("/api/f/shield/aliases/" + encodeURIComponent(a.id), { method: "DELETE", headers: { "x-guardian-presence": tok } }); idAliases(); } catch (e) { toast(e.message); }
+        } }, "Delete");
+        return el("li", {}, el("b", {}, str(a.alias)), el("div", { class: "muted small" }, [str(a.site) ? "For " + str(a.site) : "", a.enabled === false ? "Turned off" : "",
+          a.suggest_off || a.exposed ? "Leaked or spammed: turn it off" : ""].filter(Boolean).join(" · ")), el("div", { class: "row tight" }, tg, del));
+      }) : [el("li", { class: "muted small" }, "No aliases yet. Make one for the next site you sign up to.")]));
+  }
+  $("id-alias-go").addEventListener("click", async () => {
+    const site = $("id-alias-site").value.trim();
+    if (!site) { toast("Type the site's name first."); return; }
+    const tok = await webPresence("alias_create", "Make an email alias for " + site);
+    if (!tok) return;
+    try {
+      const r = await api("/api/f/shield/aliases", { method: "POST", body: { site }, headers: { "x-guardian-presence": tok } });
+      const a = r && r.alias && typeof r.alias === "object" ? r.alias : {};
+      $("id-alias-site").value = "";
+      $("id-alias-out").replaceChildren(el("p", { class: "small" }, "Made ", el("b", {}, str(a.alias)), ". Use it to sign up at " + site + "."));
+      idAliases();
+    } catch (e) { idOut("id-alias-out", e); }
+  });
+  const VAULT_WORDS = { ssn: "Social Security number", drivers_license: "Driver's licence", passport: "Passport", medicare: "Medicare card", bank: "Bank account", card: "Credit or debit card", phone: "Phone number", email: "Email address" };
+  async function idVault() {
+    let r;
+    try { r = await api("/api/f/identity/vault"); } catch (e) { return oops("id-vault", e); }
+    const items = listOf(r, "items").filter(i => i && typeof i === "object");
+    $("id-vault").replaceChildren(...(items.length ? items.map(i => el("li", {}, el("b", {}, (str(i.label) || VAULT_WORDS[str(i.kind)] || str(i.kind)) + " " + str(i.masked || i.masked_value)),
+      el("div", { class: "muted small" }, [str(i.issuer), str(i.expires) ? "Expires " + str(i.expires).slice(0, 10) : ""].filter(Boolean).join(" · "))))
+      : [el("li", { class: "muted small" }, "Nothing in the vault yet. Add your licence or passport in the phone app to get an expiry reminder.")]));
+    const rem = listOf(r, "reminders").filter(x => x && typeof x === "object");
+    $("id-reminders").replaceChildren(...rem.map(x => el("li", { class: "row" }, el("span", { style: "flex:1 1 auto" }, str(x.text || x.title || x.label)),
+      httpsOnly(x.url) ? el("a", { href: httpsOnly(x.url), target: "_blank", rel: "noopener noreferrer", class: "small", style: "flex:none" }, "Open") : null)));
+  }
+  async function idFreezes() {
+    let got = [];
+    try { got = listOf(await api("/api/f/identity/vault"), "freezes"); } catch (e) {}
+    const by = {};
+    for (const b of got) if (b && typeof b === "object") by[str(b.id || b.bureau).toLowerCase()] = b;
+    const FW = { frozen: ["ok", "Frozen"], not_needed: ["ok", "No file there"], thawed: ["warn", "Thawed"], not_frozen: ["bad", "Not frozen"] };
+    $("id-freezes").replaceChildren(...ID_BUREAUS.map(([id, name, url]) => {
+      const b = by[id] || {}; const st = FW[str(b.status)] || ["", "Not known"];
+      return el("li", { class: "row" }, el("span", { class: "light " + st[0], style: "flex:none" }), el("span", { style: "flex:1 1 auto" }, el("b", {}, str(b.name) || name), " · " + st[1]),
+        el("a", { href: httpsOnly(b.freeze_url) || url, target: "_blank", rel: "noopener noreferrer", class: "small", style: "flex:none" }, str(b.status) === "frozen" ? "Manage" : "Freeze it"));
+    }));
+  }
+  async function idLedger() {
+    let r;
+    try { r = await api("/api/f/identity/ledger"); } catch (e) { return oops("id-ledger", e); }
+    const rows = (listOf(r, "entries").length ? listOf(r, "entries") : listOf(r, "actions")).filter(a => a && typeof a === "object");
+    $("id-ledger").replaceChildren(...(rows.length ? rows.slice(0, 50).map(a => {
+      const st = str(a.status).toLowerCase(), bad = ["failed", "refused", "not_done", "error"].includes(st);
+      return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, ID_LEDGER[str(a.action)] || (str(a.label) ? str(a.label).charAt(0).toUpperCase() + str(a.label).slice(1) : str(a.action).replace(/[._]/g, " "))),
+        a.presence ? el("span", { class: "chip ok", style: "flex:none" }, "Fingerprint") : null, el("span", { class: "chip" + (bad ? " bad" : ""), style: "flex:none" }, bad ? "Not done" : "Done")),
+        el("div", { class: "muted small" }, [str(a.target), str(a.actor) === "ai" ? "Guardian's helper, after your tap" : "You", stamp(a.ts)].filter(Boolean).join(" · ")));
+    }) : [el("li", { class: "muted small" }, "Nothing yet. Actions taken for you will be listed here.")]));
+  }
+  async function idCatalog() {
+    const kinds = { image: [], canary: [] };
+    let excluded = [], lead = "";
+    try {
+      const c = await api("/api/f/shield/catalog");
+      for (const t of listOf(c, "tools")) if (t && kinds[t.kind] && httpsOnly(t.url)) kinds[t.kind].push([str(t.name), httpsOnly(t.url)]);
+      excluded = listOf(c, "excluded").filter(x => x && typeof x === "object");
+      lead = str(c && c.wont_do);
+    } catch (e) {}
+    $("id-photo-links").replaceChildren(...(kinds.image.length ? kinds.image : ID_IMAGE).map(x => linkBtn(x[1], x[0], true)));
+    $("id-canary-links").replaceChildren(...(kinds.canary.length ? kinds.canary : [["canarytokens.org", "https://canarytokens.org/generate"]]).map(x => linkBtn(x[1], x[0], true)));
+    if (lead) $("id-wontdo-lead").textContent = lead;
+    $("id-wontdo").replaceChildren(...(excluded.length ? excluded.map(x => el("li", {}, el("b", {}, str(x.examples) || str(x.category).replace(/_/g, " ")), el("div", { class: "muted small" }, str(x.reason))))
+      : [el("li", { class: "muted small" }, "No people-search on others, no fake IDs or profiles, no password cracking, no throwaway numbers, and nothing filled in or sent for you.")]));
+  }
 
   // ---------------------------------------------------------------- share target (#28): /app/share?text=…&url=… (or ?share=1)
   // The phone's share sheet opens the app here; a posted share is forwarded by the server as query parameters.

@@ -79,7 +79,7 @@ import time
 import weakref
 from typing import Any
 
-from fastapi import Body, Depends, HTTPException, Request
+from fastapi import Body, Depends, Header, HTTPException, Request
 
 from . import budget, payment_pause
 from .budget import CATEGORIES, HOUSEHOLD, RISKY, category_text, merchant_key, money, ws
@@ -1674,10 +1674,28 @@ def mount(r, deps: dict) -> PurchasesWorker:
 
     @r.post("/api/f/purchases/{rid}/decide")
     async def purchase_decide(rid: str, body: dict = Body(...), c: dict = Depends(who),
-                              _cg=Depends(caregiver_guard(deps, "decide_purchase"))):
+                              _cg=Depends(caregiver_guard(deps, "decide_purchase")),
+                              x_guardian_presence: str | None = Header(default=None)):
         if c["kind"] == "agent":
             raise HTTPException(403, "An assistant can't approve purchases. A person has to.")
-        return await decide(store, deps, rid, c["device"], (body or {}).get("decision"), (body or {}).get("note"))
+        # Part 8: an L2 ("waits for your OK") approval needs the fingerprint when the member turned "Confirm with
+        # fingerprint" on (identity settings) and the phone has a key; otherwise it works exactly as before.
+        pres = None
+        d = str((body or {}).get("decision") or "").strip().lower()
+        if c["kind"] == "device" and c["device"] and d in ("approve", "approved", "yes"):
+            row = _row(store, rid)
+            try:
+                from . import identity as identity_mod
+            except ImportError:
+                identity_mod = None
+            if (identity_mod is not None and row is not None and row["level"] == "confirm" and row["decision"] == "pending"
+                    and identity_mod.purchase_fingerprint_on(store, c["device"])):
+                pres = identity_mod.check_presence(deps, c["device"], "purchase_approve", x_guardian_presence)
+        out = await decide(store, deps, rid, c["device"], (body or {}).get("decision"), (body or {}).get("note"))
+        if pres is not None:
+            identity_mod.record_presence(store, pres, f"purchase {rid}", "approved")
+            out = {**out, "presence": pres["presence"]} if isinstance(out, dict) else out
+        return out
 
     worker.routes = ["/api/f/purchases/request", "/api/f/purchases/verify", "/api/f/purchases/pending",
                      "/api/f/purchases/levels", "/api/f/purchases/policy", "/api/f/purchases", "/api/f/purchases/{id}",

@@ -1,7 +1,7 @@
 // Manifest V3 forbids inline scripts, so the options logic lives here.
 import { call } from "./api.js";
 const $ = (id) => document.getElementById(id);
-const s = await chrome.storage.local.get({ server: "", token: "", agentEnabled: false, agentPort: 8377, agentSecret: "", checkPurchases: true, linkedAt: 0 });
+const s = await chrome.storage.local.get({ server: "", token: "", agentEnabled: false, agentPort: 8377, agentSecret: "", checkPurchases: true, linkedAt: 0, gpc: true, trailOffer: true });
 // "Link this browser" in the admin panel (link.js + background.js) records when it linked; a hand-made link clears it.
 function showLinkedFromAdmin(at) {
   const el = $("linkedFromAdmin");
@@ -14,6 +14,11 @@ $("server").value = s.server; $("token").value = s.token;
 $("agentEnabled").checked = s.agentEnabled; $("agentPort").value = s.agentPort; $("agentSecret").value = s.agentSecret;
 $("checkPurchases").checked = s.checkPurchases !== false;
 $("checkPurchases").onchange = () => chrome.storage.local.set({ checkPurchases: $("checkPurchases").checked });
+// Privacy: Global Privacy Control (background.js turns the header rule and the page signal on/off) and alias offers
+$("gpc").checked = s.gpc !== false;
+$("gpc").onchange = () => chrome.storage.local.set({ gpc: $("gpc").checked });
+$("trailOffer").checked = s.trailOffer !== false;
+$("trailOffer").onchange = () => chrome.storage.local.set({ trailOffer: $("trailOffer").checked });
 $("agentEnabled").onchange = () => chrome.storage.local.set({ agentEnabled: $("agentEnabled").checked });
 $("agentPort").onchange = () => chrome.storage.local.set({ agentPort: Number($("agentPort").value) || 8377 });
 $("agentSecret").onchange = () => chrome.storage.local.set({ agentSecret: $("agentSecret").value.trim() });
