@@ -54,3 +54,4 @@ pi/deck-net/psk.local
 # DeckLink images carry the private LoRa key
 *.uf2.private
 tracker/decklink/*.uf2
+tdongle/build/
