@@ -179,7 +179,10 @@ class _CallsTabState extends State<CallsTab> {
   String _status(SuspectCall s) {
     final v = s.verification == 'failed' || s.verification == 'not_verified' ? '\n${s.verificationWords}' : '';
     if (s.action == 'reject') return 'Rejected before it rang$v';
-    if (s.hasTranscript) return '${s.level == 'clear' ? 'Transcribed, nothing suspicious' : 'Transcribed: ${s.level}'} (score ${s.score})$v';
+    if (s.hasTranscript) {
+      return '${switch (s.level) { 'clear' => 'Listened to: nothing suspicious', 'danger' => 'Listened to: looks like a scam', 'warning' => 'Listened to: risky',
+          _ => 'Listened to: a little unusual' }}$v';
+    }
     return '${s.category == 'unknown' ? 'Unknown number, not transcribed' : 'Reported ${s.category}, not transcribed'}$v';
   }
 
@@ -190,14 +193,22 @@ class _CallsTabState extends State<CallsTab> {
     final rejected = calls.where((c) => c.action == 'reject').length;
     final risky = calls.where((c) => c.hasTranscript && c.score >= 50).length;
     return SafeArea(child: RefreshIndicator(onRefresh: widget.store.sync, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
-      Text('Suspect calls', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const PageHeader('Suspect calls', subtitle: 'Calls Guardian stopped or flagged'),
       const SizedBox(height: 12),
-      IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (largeText(context))
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          StatTile(icon: Icons.phone_callback_outlined, value: '${calls.length}', label: 'On the list'),
+          const SizedBox(height: 10),
+          StatTile(icon: Icons.phone_disabled_outlined, value: '$rejected', label: 'Stopped before ringing', color: Risk.danger),
+          const SizedBox(height: 10),
+          StatTile(icon: Icons.description_outlined, value: '$risky', label: 'Risky calls listened to', color: Risk.warning),
+        ])
+      else IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: StatTile(icon: Icons.phone_callback_outlined, value: '${calls.length}', label: 'On the list')),
         const SizedBox(width: 10),
-        Expanded(child: StatTile(icon: Icons.phone_disabled_outlined, value: '$rejected', label: 'Rejected', color: Risk.danger)),
+        Expanded(child: StatTile(icon: Icons.phone_disabled_outlined, value: '$rejected', label: 'Stopped before ringing', color: Risk.danger)),
         const SizedBox(width: 10),
-        Expanded(child: StatTile(icon: Icons.description_outlined, value: '$risky', label: 'Risky transcripts', color: Risk.warning)),
+        Expanded(child: StatTile(icon: Icons.description_outlined, value: '$risky', label: 'Risky calls listened to', color: Risk.warning)),
       ])),
       const SizedBox(height: 12),
       Text('Calls from reported numbers${unknownOn == true ? ' and from numbers not in your contacts' : ''} land here automatically. '
@@ -231,8 +242,8 @@ class _Hint extends StatelessWidget {
   final IconData icon; final String text, action; final VoidCallback onTap;
   const _Hint({required this.icon, required this.text, required this.action, required this.onTap});
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ListTile(leading: Icon(icon), title: Text(text, style: Theme.of(context).textTheme.bodyMedium), trailing: TextButton(onPressed: onTap, child: Text(action)))));
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
+      child: SpreadRow(leading: Icon(icon), main: Text(text, style: Theme.of(context).textTheme.bodyMedium), trailing: TextButton(onPressed: onTap, child: Text(action)))));
 }
 
 class CallDetail extends StatefulWidget {
@@ -260,7 +271,7 @@ class _CallDetailState extends State<CallDetail> {
         ])),
         const SizedBox(height: 16),
         if (s.cues.isNotEmpty) ...[
-          Text('What sounded wrong (score ${s.score})', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text('What sounded wrong', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           for (final c in s.cues) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $c', style: t.bodyLarge)),
           const SizedBox(height: 16),

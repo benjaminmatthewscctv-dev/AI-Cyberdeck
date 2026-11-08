@@ -1,8 +1,12 @@
 // Guardian 2 UI kit: sleek, high-contrast, security-focused building blocks with instant tactile feedback,
 // smooth 120Hz scrolling, and large-type readability; animations shrink to nothing under "reduce motion".
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import '../api.dart' show ApiError;
 import 'levels.dart';
 
 /// Spacing scale (4-pt grid).
@@ -10,9 +14,134 @@ class Gap {
   static const xs = 4.0, s = 8.0, m = 12.0, l = 16.0, xl = 24.0, xxl = 32.0;
 }
 
+/// True when the type is set large (about 140% and up): rows of "title + badge + amount" stack instead of squeezing.
+bool largeText(BuildContext context) => (MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling).scale(10) >= 14;
+
 /// True when the person asked the system for less motion.
 bool reduceMotion(BuildContext context) => MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 Duration motion(BuildContext context, int ms) => reduceMotion(context) ? Duration.zero : Duration(milliseconds: ms);
+
+/// The one sentence for "the node at home can't be reached". Every screen says it the same way.
+const kOfflineLine = "Guardian at home isn't answering right now. Your internet still works.";
+const _kGenericError = 'That did not work just now. Try again in a minute.';
+
+/// True when [e] means the node did not answer (no network path, a timeout, the PC is off or restarting).
+/// [e] may be an exception or a message already passed through [plainError].
+bool isOffline(Object? e) {
+  if (e == null) return false;
+  if (e is TimeoutException || e is SocketException || e is HandshakeException || e is http.ClientException) return true;
+  if (e is ApiError) {
+    if (e.status != null) return e.status! >= 502 && e.status! <= 504;
+    return _offlineWords(e.message);
+  }
+  if (e is String) return e == kOfflineLine || _offlineWords(e);
+  return false;
+}
+
+bool _offlineWords(String m) {
+  final s = m.toLowerCase();
+  return s.contains('did not answer') || s.contains('node answered') || s.contains('not answering') || s.contains('not reachable');
+}
+
+/// Words a person can read for any failure: the node's own calm message when it sent one, the offline line when it
+/// could not be reached, and a plain fallback otherwise. Never an exception class, a stack or a raw status code.
+String plainError(Object? e) {
+  if (e == null) return '';
+  if (isOffline(e)) return kOfflineLine;
+  final String m;
+  if (e is ApiError) {
+    m = e.message.trim();
+  } else if (e is String) {
+    m = e.trim();
+  } else {
+    return _kGenericError;
+  }
+  if (m.isEmpty || RegExp(r'^(Server error|HTTP) ?\d+').hasMatch(m) || m.startsWith('{') || m.startsWith('[') ||
+      RegExp(r'Exception|Error:|#\d+ |\.dart\b|<!DOCTYPE|<html').hasMatch(m)) {
+    return _kGenericError;
+  }
+  return m;
+}
+
+/// The single loading / error / offline vocabulary used across the app.
+///
+/// Full-page: [ErrorState] (big, centred, with "Try again"). Inline: [ErrorNote] (one calm line inside a card or form).
+class ErrorState extends StatelessWidget {
+  final Object? error;
+  final VoidCallback? onRetry;
+  const ErrorState({super.key, required this.error, this.onRetry});
+  @override
+  Widget build(BuildContext context) {
+    final offline = isOffline(error);
+    return G2Card(
+      child: EmptyState(
+        icon: offline ? Icons.cloud_off_outlined : Icons.info_outline,
+        title: offline ? kOfflineLine : plainError(error),
+        body: offline ? 'Protection on this phone keeps working. Guardian will catch up when the PC at home is back.' : null,
+        action: onRetry == null ? null : 'Try again',
+        onAction: onRetry,
+      ),
+    );
+  }
+}
+
+/// One calm line for a failure inside a card, sheet or form, with an optional "Try again".
+class ErrorNote extends StatelessWidget {
+  final Object? error;
+  final VoidCallback? onRetry;
+  final EdgeInsetsGeometry padding;
+  const ErrorNote(this.error, {super.key, this.onRetry, this.padding = const EdgeInsets.only(top: Gap.m)});
+  @override
+  Widget build(BuildContext context) {
+    if (error == null) return const SizedBox.shrink();
+    final offline = isOffline(error);
+    final ink = Level.confirm.ink(context);
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: padding,
+      child: Semantics(
+        liveRegion: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(offline ? Icons.cloud_off_outlined : Icons.info_outline, size: 20, color: ink),
+                ),
+                const SizedBox(width: Gap.s),
+                Expanded(child: Text(plainError(error), style: t.bodyMedium?.copyWith(color: ink, fontWeight: FontWeight.w600))),
+              ],
+            ),
+            if (onRetry != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh, size: 18), label: const Text('Try again')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A calm full-width loading placeholder: two skeleton cards (motionless under "reduce motion").
+class LoadingState extends StatelessWidget {
+  final int cards;
+  const LoadingState({super.key, this.cards = 2});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Loading',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards; i++) ...[if (i > 0) const SizedBox(height: Gap.m), Skeleton.card()],
+          ],
+        ),
+      );
+}
 
 /// An elevated security card: the surface of every G2 block.
 class G2Card extends StatelessWidget {
@@ -69,7 +198,23 @@ class G2Section extends StatelessWidget {
   final Widget? trailing;
   const G2Section(this.title, {super.key, this.action, this.onAction, this.trailing});
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => largeText(context) && action != null
+      ? Padding(
+          // large type: the title gets the full width, the action sits under it
+          padding: const EdgeInsets.fromLTRB(4, Gap.xl - 2, 0, Gap.xs),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)))),
+              if (trailing != null) ...[const SizedBox(width: Gap.s), trailing!],
+            ]),
+            TextButton(
+              onPressed: onAction == null ? null : () { HapticFeedback.selectionClick(); onAction!(); },
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+              child: Text(action!),
+            ),
+          ]),
+        )
+      : Padding(
         padding: const EdgeInsets.fromLTRB(4, Gap.xl - 2, 0, Gap.s),
         child: Row(
           children: [
@@ -78,13 +223,13 @@ class G2Section extends StatelessWidget {
               child: Row(
                 children: [
                   Flexible(
-                    child: Text(
+                    child: Semantics(header: true, child: Text(
                       title,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.1,
                           ),
-                    ),
+                    )),
                   ),
                   if (trailing != null) ...[const SizedBox(width: Gap.s), trailing!],
                 ],
@@ -135,9 +280,11 @@ class LevelBadge extends StatelessWidget {
           children: [
             Icon(l.icon, size: compact ? 13 : 15, color: ink),
             const SizedBox(width: 5),
-            Text(
-              compact ? l.code : '${l.code} · ${l.short}',
-              style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: compact ? 12 : 13),
+            Flexible(
+              child: Text(
+                compact ? l.code : '${l.code} · ${l.short}',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: compact ? 12 : 13),
+              ),
             ),
           ],
         ),
@@ -406,6 +553,9 @@ class TileGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, c) {
+          // Tiles grow with the text size, so large type gets fewer, wider tiles instead of crushed ones.
+          final grow = (MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling).scale(1).clamp(1.0, 2.0);
+          final min = this.min * (1 + (grow - 1) * .75);
           final n = math.max(1, ((c.maxWidth + spacing) / (min + spacing)).floor());
           final w = (c.maxWidth - spacing * (n - 1)) / n;
           return Wrap(spacing: spacing, runSpacing: spacing, children: [for (final ch in children) SizedBox(width: w, child: ch)]);
@@ -423,27 +573,52 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(header: true, child: Text(title, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.4))),
+        if (subtitle != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(subtitle!, style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.4)),
-                if (subtitle != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(subtitle!, style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
-                  ),
-              ],
-            ),
-          ),
-          if (trailing != null) trailing!,
-        ],
-      ),
+      // At large text the badge goes under the title instead of crushing it.
+      child: trailing == null
+          ? Align(alignment: Alignment.centerLeft, child: words)
+          : largeText(context)
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [words, const SizedBox(height: Gap.s), trailing!])
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: words), trailing!]),
+    );
+  }
+}
+
+/// [leading] · [main] (takes the room) · [trailing]. At large text the trailing piece (a badge, an amount, a button)
+/// moves under [main], so a name or a sentence is never crushed into a sliver beside it.
+class SpreadRow extends StatelessWidget {
+  final Widget? leading;
+  final Widget main;
+  final Widget? trailing;
+  final double gap;
+  final CrossAxisAlignment crossAxisAlignment;
+  const SpreadRow({super.key, this.leading, required this.main, this.trailing, this.gap = Gap.m, this.crossAxisAlignment = CrossAxisAlignment.center});
+  @override
+  Widget build(BuildContext context) {
+    final stack = trailing != null && largeText(context);
+    return Row(
+      crossAxisAlignment: stack ? CrossAxisAlignment.start : crossAxisAlignment,
+      children: [
+        if (leading != null) ...[leading!, SizedBox(width: gap)],
+        Expanded(
+          child: stack
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [main, const SizedBox(height: Gap.xs), trailing!])
+              : main,
+        ),
+        if (trailing != null && !stack) ...[const SizedBox(width: Gap.s), trailing!],
+      ],
     );
   }
 }
@@ -479,12 +654,10 @@ class G2Row extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: dense ? 6 : 10, horizontal: 2),
-        child: Row(
-          children: [
-            leading,
-            const SizedBox(width: Gap.m),
-            Expanded(
-              child: Column(
+        child: SpreadRow(
+          leading: leading,
+          trailing: trailing,
+          main: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -497,9 +670,6 @@ class G2Row extends StatelessWidget {
                     ),
                 ],
               ),
-            ),
-            if (trailing != null) ...[const SizedBox(width: Gap.s), trailing!],
-          ],
         ),
       ),
     );

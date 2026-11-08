@@ -47,7 +47,7 @@ class _PayeesScreenState extends State<PayeesScreen> {
 
   Future<void> _load() async {
     try { payees = _items(await widget.api.payees(), ['payees', 'items']); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -56,7 +56,7 @@ class _PayeesScreenState extends State<PayeesScreen> {
         ('last4', 'Last 4 digits of the account you pay to', TextInputType.number), ('note', 'A note (optional)', TextInputType.text)], ok: 'Add');
     if (f == null || f['name']!.isEmpty) return;
     try { await widget.api.addPayee(f['name']!, phone: f['phone']!, last4: f['last4']!, note: f['note']!); await _load(); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _delete(Map<String, dynamic> p) async {
@@ -64,7 +64,7 @@ class _PayeesScreenState extends State<PayeesScreen> {
         content: const Text('You can add them again any time.'),
         actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove'))]));
     if (ok != true) return;
-    try { await widget.api.deletePayee(p['id']); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await widget.api.deletePayee(p['id']); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   /// "New account number", "our phone number changed", "pay your mortgage here now": check it against the file first.
@@ -74,7 +74,7 @@ class _PayeesScreenState extends State<PayeesScreen> {
     if (f == null || f['name']!.isEmpty) return;
     setState(() => verdict = null);
     try { verdict = await widget.api.verifyPayee(f['name']!, phone: f['phone']!, last4: f['last4']!); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
 
@@ -106,7 +106,7 @@ class _PayeesScreenState extends State<PayeesScreen> {
           if (changed.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               'Do not use the number or account in the letter. Call the number you already have on file and ask.', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
         ]))),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         SectionHeader('On file', action: 'Add', onAction: _add),
         if (loaded && payees.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(
             'Nobody on file yet. Add the bank, utility, landlord or servicer you pay, with the phone number you already use for them.', style: t.bodyLarge, textAlign: TextAlign.center)),
@@ -143,7 +143,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
       checks = _items(r, ['checks', 'items']);
       reminder = _s(r['reminder'] ?? r['tip'] ?? r['advice']);
       err = null;
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -154,7 +154,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         initial: {'date': '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}'});
     if (f == null || f['payee']!.isEmpty || f['amount']!.isEmpty) return;
     try { await widget.api.addCheck(f['payee']!, f['amount']!, date: f['date']!); await _load(); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _cleared(Map<String, dynamic> c) async {
@@ -170,7 +170,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 8),
             content: Text(msg.isNotEmpty ? msg : mismatch ? 'That is not the amount you wrote. Call your bank today and ask them to stop payment.' : 'Recorded. The amounts match.')));
       }
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   @override
@@ -189,7 +189,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
           const SizedBox(height: 14),
           SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add), label: const Text('I mailed a check'))),
         ])),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         const SectionHeader('Checks'),
         if (loaded && checks.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('No checks logged yet.', style: t.bodyLarge, textAlign: TextAlign.center)),
         for (final c in checks) Padding(padding: const EdgeInsets.only(bottom: 10), child: _CheckRow(c: c, onCleared: () => _cleared(c))),

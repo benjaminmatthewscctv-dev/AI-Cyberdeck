@@ -44,7 +44,7 @@ Future<Uint8List?> pickPhoto(BuildContext context, {String title = 'Photograph i
     final x = await ImagePicker().pickImage(source: src, maxWidth: 1600, maxHeight: 1600, imageQuality: 80, requestFullMetadata: false);
     return x == null ? null : await x.readAsBytes();
   } catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('The photo could not be opened: $e')));
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The photo could not be opened. Try another one.')));
     return null;
   }
 }
@@ -68,12 +68,12 @@ class _ImageCheckScreenState extends State<ImageCheckScreen> {
   Future<void> _go() async {
     setState(() { busy = true; err = null; r = null; });
     try {
-      if (!widget.api.linked) throw ApiError('Link this phone in Settings first. The photo is read by your own Security Center node, never by anyone else.');
+      if (!widget.api.linked) throw ApiError('Link this phone in Settings first. The photo is read by Guardian at home, never by anyone else.');
       // a screenshot is small enough to shrink on the spot; a camera photo goes to an isolate so the screen stays smooth
       sent ??= widget.bytes.length < 200 * 1024 ? shrinkImage(widget.bytes) : await compute(_shrinkEntry, widget.bytes);
       r = await widget.api.checkImage(sent!, widget.kind);
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     }
     if (mounted) setState(() => busy = false);
   }

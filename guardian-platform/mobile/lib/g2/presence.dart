@@ -110,7 +110,7 @@ class KeystorePresence implements Presence {
     } catch (e) {
       // the node still holds this phone's old key, which Android threw away: offer a new key after the wait
       if (e.toString().contains('already has a fingerprint key')) { _lost = (spki, chain); return 'lost_key'; }
-      return 'server:$e';
+      return 'server:${plainError(e)}';
     }
   }
 
@@ -137,7 +137,7 @@ class KeystorePresence implements Presence {
       await p.setString(_sentKey, _fp(lost.$1));
       if (context.mounted) say(context, str(r['message']).isEmpty ? 'Requested. The new key switches on in 24 hours.' : str(r['message']));
     } catch (e) {
-      if (context.mounted) say(context, e.toString());
+      if (context.mounted) say(context, plainError(e));
     }
   }
 
@@ -198,7 +198,7 @@ class KeystorePresence implements Presence {
           if (!context.mounted || !await _ensure(context, api)) return null;
           continue;
         }
-        if (context.mounted) say(context, e.toString());
+        if (context.mounted) say(context, plainError(e));
         return null;
       }
       final r = await _sign(await _message(ch, action), words);
@@ -208,7 +208,7 @@ class KeystorePresence implements Presence {
           final t = str(v['presence_token'] ?? v['token']);
           if (t.isNotEmpty) return t;
           if (context.mounted) say(context, 'Guardian at home did not confirm it. Try again.');
-        } catch (e) { if (context.mounted) say(context, e.toString()); }
+        } catch (e) { if (context.mounted) say(context, plainError(e)); }
         return null;
       }
       final err = str(r['error']);
@@ -238,7 +238,7 @@ class KeystorePresence implements Presence {
       final v = await api.identityVerify(str(challenge['challenge_id']), str(r['signature_b64']));
       if (context.mounted && str(v['message']).isNotEmpty) say(context, str(v['message']));
       return v['approved'] == true;
-    } catch (e) { if (context.mounted) say(context, e.toString()); return false; }
+    } catch (e) { if (context.mounted) say(context, plainError(e)); return false; }
   }
 }
 

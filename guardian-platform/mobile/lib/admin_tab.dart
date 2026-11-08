@@ -138,7 +138,7 @@ class _SignInState extends State<_SignIn> {
       _pw.clear();
       widget.onDone();
     } catch (e) {
-      setState(() => err = e.toString());
+      setState(() => err = plainError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -155,7 +155,7 @@ class _SignInState extends State<_SignIn> {
     final t = Theme.of(context).textTheme;
     final node = widget.admin.api.primary.isNotEmpty ? widget.admin.api.primary : widget.admin.api.server;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
-      Text('Admin', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const PageHeader('Admin'),
       const SizedBox(height: 12),
       Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -168,7 +168,7 @@ class _SignInState extends State<_SignIn> {
             decoration: const InputDecoration(labelText: 'Admin password'), onSubmitted: (_) => _go()),
         const SizedBox(height: 12),
         FilledButton(onPressed: busy || node.isEmpty ? null : _go, child: Text(busy ? 'Signing in…' : 'Sign in')),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+        if (err != null) ErrorNote(err),
         const SizedBox(height: 8),
         Text('Only the node\'s 7-day session is kept on this phone, never the password.', style: t.bodySmall),
       ])),
@@ -216,7 +216,7 @@ class _LogSectionState extends State<_LogSection> {
         shadow = [];
       }
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -232,7 +232,7 @@ class _LogSectionState extends State<_LogSection> {
       widget.say(what == 'deny' ? 'Kept blocked.' : (what == 'day' ? 'Allowed for a day.' : 'Allowed always.'));
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -281,7 +281,7 @@ class _LogSectionState extends State<_LogSection> {
       widget.say(v == 'correct' ? 'Marked as a correct block.' : 'Marked as fine (would be a false alarm).');
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -311,11 +311,11 @@ class _LogSectionState extends State<_LogSection> {
           controller: _q,
           decoration: InputDecoration(
               labelText: 'Search address, device or category',
-              suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _load)),
+              suffixIcon: IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: _load)),
           onSubmitted: (_) => _load()),
       const SizedBox(height: 8),
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
       CourtsSection(admin: widget.admin, say: widget.say),
       SectionHeader('Detections (${events.length})'),
       if (events.isEmpty && !busy) Panel(child: Text('Nothing here yet.', style: t.bodyMedium)),
@@ -396,7 +396,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
       categories = ((await widget.admin.categories())['categories'] as List?) ?? [];
       callers = await widget.admin.callers();
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -408,7 +408,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
       widget.say(ok);
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -428,7 +428,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
     final list = _listName == 'allow' ? allowList : blockList;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
 
       const SectionHeader('Overrides (household-wide, win over everything)'),
       Panel(
@@ -459,6 +459,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
             title: Text(o['domain']?.toString() ?? ''),
             subtitle: Text('${o['action']} · ${o['device_name'] ?? 'whole household'}${o['expires_at'] != null ? ' · expires' : ''}'),
             trailing: IconButton(
+                tooltip: 'Remove',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _run(() => widget.admin.deleteOverride(o['id'] as int), 'Override removed')),
           ),
@@ -535,6 +536,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
             title: Text('${o['category']}${(o['note'] ?? '').toString().isNotEmpty ? ' · ${o['note']}' : ''}'),
             subtitle: Text('number ${(o['nhash'] ?? '').toString().substring(0, 10)}… · ${_ago(o['created_at'])}'),
             trailing: IconButton(
+                tooltip: 'Remove',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _run(() => widget.admin.deleteCallerOverride(o['nhash'].toString()), 'Override removed')),
           ),
@@ -574,7 +576,7 @@ class _UsersSectionState extends State<_UsersSection> {
       tokens = await widget.admin.tokens();
       circle = await widget.admin.circle();
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -586,7 +588,7 @@ class _UsersSectionState extends State<_UsersSection> {
       widget.say(ok);
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -610,7 +612,7 @@ class _UsersSectionState extends State<_UsersSection> {
       );
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -634,7 +636,7 @@ class _UsersSectionState extends State<_UsersSection> {
       );
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -645,7 +647,7 @@ class _UsersSectionState extends State<_UsersSection> {
     final pendingInvites = circle['pending_invites'] ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
 
       SectionHeader('Linked phones and devices (${tokens.length})'),
       Panel(

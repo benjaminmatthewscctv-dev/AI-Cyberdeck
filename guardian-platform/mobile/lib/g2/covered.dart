@@ -86,7 +86,7 @@ class _FamilyChecksScreenState extends State<FamilyChecksScreen> {
         final p = maps(v['people']).where((p) => str(p['member']) == widget.initialMember && p['i_may_check'] == true).firstOrNull;
         if (p != null) _openPerson(p);
       }
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _openPerson(Map<String, dynamic> p) async {
@@ -173,7 +173,7 @@ class _FamilyExposureScreenState extends State<FamilyExposureScreen> {
     } on ApiError catch (e) {
       if (mounted) setState(() { needEnrol = e.needsEnrol; err = e.message; });
     } catch (e) {
-      if (mounted) setState(() => err = e.toString());
+      if (mounted) setState(() => err = plainError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -304,7 +304,7 @@ class _WhoMayCheckMeScreenState extends State<WhoMayCheckMeScreen> {
       final p = await widget.api.coveredPeople();
       final c = await widget.api.coveredConsent();
       if (mounted) setState(() { people = p; consent = c; err = null; });
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _run(Future<Map<String, dynamic>> Function() f) async {
@@ -312,7 +312,7 @@ class _WhoMayCheckMeScreenState extends State<WhoMayCheckMeScreen> {
     try {
       final r = await f();
       if (mounted && str(r['message']).isNotEmpty) say(context, str(r['message']));
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
     await _load();
   }
@@ -466,7 +466,7 @@ class _CheckHistoryScreenState extends State<CheckHistoryScreen> {
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     try { final v = await widget.api.coveredLookups(); if (mounted) setState(() { r = v; err = null; }); }
-    catch (e) { if (mounted) setState(() { err = e.toString(); r ??= {}; }); }
+    catch (e) { if (mounted) setState(() { err = plainError(e); r ??= {}; }); }
   }
 
   Widget _rows(BuildContext context, List<Map<String, dynamic>> rows, String empty) {
@@ -487,7 +487,7 @@ class _CheckHistoryScreenState extends State<CheckHistoryScreen> {
       Text('Every exposure check between family members, from the last ${numOf(v?['days'])?.toInt() ?? 90} days.', style: t.bodyLarge),
       if (v == null) ...[const SizedBox(height: Gap.l), Skeleton.card()]
       else ...[
-        if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!)),
+        if (err != null) ErrorNote(err),
         const G2Section('Checks on me'),
         _rows(context, maps(v['of_me']), 'Nobody has checked your exposure.'),
         const G2Section('Checks I ran'),

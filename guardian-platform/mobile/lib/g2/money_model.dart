@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import 'levels.dart';
 import 'models.dart';
+import 'ui.dart' show plainError;
 import 'unlock.dart';
 
 class MoneyModel extends ChangeNotifier {
@@ -36,7 +37,7 @@ class MoneyModel extends ChangeNotifier {
     notifyListeners();
     final errors = <String>[];
     Future<void> part(String name, Future<void> Function() f) async {
-      try { await f(); available.add(name); } catch (e) { errors.add(e.toString()); }
+      try { await f(); available.add(name); } catch (e) { errors.add(plainError(e)); }
     }
     await Future.wait([
       part('pending', () async => pending = listIn(await api.purchasesPending(), ['pending', 'requests', 'items']).map(Purchase.fromJson).where((p) => p.id.isNotEmpty).toList()),
@@ -101,7 +102,7 @@ class MoneyModel extends ChangeNotifier {
       refresh();
       final m = str(r['message']);
       return m.isNotEmpty ? m : approve ? 'Approved. Guardian will let this purchase through.' : 'Declined. Nothing was paid.';
-    } catch (e) { return e.toString(); }
+    } catch (e) { return plainError(e); }
   }
 
   void clear() { pending = []; history = []; budget = null; cards = []; agents = []; policy = null; briefing = null; insights = []; available.clear(); loaded = false; notifyListeners(); }

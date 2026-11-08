@@ -56,9 +56,37 @@ class Api {
     return utf8.decode(clear);
   }
 
+  /// The stored node list made safe for this build (Part 9 P1): [https] (the node's own https name, learned from
+  /// GET /api/f/node or a pairing link) goes first, every address this build may not use is dropped (a production
+  /// build keeps plain http only for the tunnel address 10.66.66.1 and loopback; see testing_phase.dart), and
+  /// duplicates go. When nothing usable is left the tunnel address stays, so the phone can still reach home through
+  /// Guardian's tunnel and learn the https name there instead of being silently unlinked.
+  static List<String> migrateServers(List<String> stored, {String? https}) {
+    final out = <String>[];
+    void add(String raw) {
+      final v = raw.trim().replaceAll(RegExp(r'/+$'), '');
+      final u = Uri.tryParse(v);
+      if (u == null || !(u.scheme == 'http' || u.scheme == 'https') || u.host.isEmpty || !serverAllowed(u)) return;
+      if (!out.contains(v)) out.add(v);
+    }
+    if (https != null && https.trim().toLowerCase().startsWith('https://')) add(https);
+    for (final s in stored) {
+      add(s);
+    }
+    if (out.isEmpty && stored.any((s) => s.trim().isNotEmpty)) out.add(tunnelServer);
+    return out;
+  }
+
+  Future<void> _storeServers(SharedPreferences p) async {
+    await p.setStringList('servers', servers);
+    if (servers.isNotEmpty) await p.setString('server', servers.first);
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    servers = p.getStringList('servers') ?? [if ((p.getString('server') ?? '').isNotEmpty) p.getString('server')!];
+    final stored = p.getStringList('servers') ?? [if ((p.getString('server') ?? '').isNotEmpty) p.getString('server')!];
+    servers = migrateServers(stored);
+    if (servers.join('\n') != stored.join('\n')) await _storeServers(p);   // the native helpers read the same list
     final enc = p.getString('enc_token');
     if (enc != null && enc.isNotEmpty) {
       try {
@@ -88,14 +116,26 @@ class Api {
     return v;
   }
 
+  /// A backup address this build can't use (plain http to the home network in a production build) is left out
+  /// rather than refusing the whole link; the primary must be usable.
+  static String _cleanBackup(String s) {
+    if (s.trim().isEmpty) return '';
+    try {
+      return _clean(s);
+    } on ApiError {
+      return '';
+    }
+  }
+
   Future<void> save(String primaryAddr, String t, {String backupAddr = ''}) async {
-    final list = [_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)];
+    final bkp = _cleanBackup(backupAddr);
+    final list = [_clean(primaryAddr), if (bkp.isNotEmpty) bkp];
     servers = list.toSet().toList();
     _active = 0;
+    _stickyBase = null;
     token = t.trim();
     final p = await SharedPreferences.getInstance();
-    await p.setStringList('servers', servers);
-    await p.setString('server', servers.first);
+    await _storeServers(p);
     try {
       final cipher = await _encryptToken(p, token);
       await p.setString('enc_token', cipher);
@@ -114,6 +154,27 @@ class Api {
 
   /// Guardian's address inside its own WireGuard tunnel (10.66.66.1 is the PC; see tunnel.py).
   static const tunnelServer = 'http://10.66.66.1:8080';
+  bool _nodeAsked = false;
+
+  /// Part 9 P1: ask the node for its own https address (https://<home name>:8443 once it holds a certificate,
+  /// guardian_features/certs.py) and make that the primary, so production builds (https only) and family phones
+  /// without Tailscale keep working. Older nodes answer 404: nothing changes. Never throws.
+  Future<bool> learnNodeAddress() async {
+    try {
+      final j = await _get('/api/f/node');
+      final url = (j['https_url'] ?? '').toString();
+      if (url.isEmpty) return false;
+      final next = migrateServers(servers, https: url);
+      if (next.join('\n') == servers.join('\n')) return false;
+      servers = next;
+      _active = 0;
+      _stickyBase = null;                   // the next request tries the https name first
+      await _storeServers(await SharedPreferences.getInstance());
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Try the last-known working path first (configured servers or the WireGuard tunnel 10.66.66.1),
   /// then fail over rapidly across the remaining candidates and latch onto whichever path answers.
@@ -140,6 +201,10 @@ class Api {
         _stickyBase = base;
         final idx = servers.indexOf(base);
         if (idx >= 0) _active = idx;
+        if (!_nodeAsked && r.statusCode < 400) {      // once per launch, after the node first answers
+          _nodeAsked = true;
+          unawaited(learnNodeAddress());
+        }
         return r;
       } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
     }
@@ -248,7 +313,8 @@ class Api {
   /// Join someone's circle as a verifier. The invite code is the credential: the node answers with this
   /// phone's own link code. An invite lives on the node that made it, so every address is tried.
   Future<void> joinCircle(String primaryAddr, String code, String name, {String backupAddr = ''}) async {
-    final list = {_clean(primaryAddr), if (backupAddr.trim().isNotEmpty) _clean(backupAddr)}.toList();
+    final bkp = _cleanBackup(backupAddr);
+    final list = {_clean(primaryAddr), if (bkp.isNotEmpty) bkp}.toList();
     String? last;
     for (final b in list) {
       try {

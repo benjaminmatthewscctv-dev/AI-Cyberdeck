@@ -94,7 +94,7 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
         try { c = await widget.api.trailChoice(); } catch (_) {}
       }
       if (mounted) setState(() { status = s; aliases = a; choice = c; err = null; });
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _make() async {
@@ -115,7 +115,7 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
         if (mounted) say(context, 'Made and copied: use it to sign up at $s.');
       }
       await _load();
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -221,7 +221,7 @@ class _TrailAliasScreenState extends State<TrailAliasScreen> {
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     try { final v = await widget.api.trailAlias(widget.id); if (mounted) setState(() { r = v; err = null; }); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _delete(String site) async {
@@ -244,7 +244,7 @@ class _TrailAliasScreenState extends State<TrailAliasScreen> {
         KillSwitchView(kill: mapOf(res['kill_switch'])),
       ]))));
       if (mounted) Navigator.of(context).pop(true);
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -356,7 +356,7 @@ class _TrailOptoutScreenState extends State<TrailOptoutScreen> {
   Future<void> _load({bool refresh = false}) async {
     setState(() => busy = true);
     try { final v = await widget.api.trailOptout(widget.id, refresh: refresh); if (mounted) setState(() { r = v; err = null; }); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -482,7 +482,7 @@ class _TrailChoiceScreenState extends State<TrailChoiceScreen> {
   void dispose() { addr.dispose(); super.dispose(); }
   Future<void> _load() async {
     try { final v = await widget.api.trailChoice(); if (mounted) setState(() { r = v; picked ??= str(v['choice']); err = null; }); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _save() async {
@@ -496,7 +496,7 @@ class _TrailChoiceScreenState extends State<TrailChoiceScreen> {
       final v = await widget.api.trailSetChoice(c, tok, forwardTo: c == 'forward' ? (to.isEmpty ? null : to) : null);
       addr.clear();
       if (mounted) { setState(() { r = v; picked = str(v['choice']); }); say(context, 'Saved. Whoever runs Guardian at home is told to update the mail routing.'); }
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 

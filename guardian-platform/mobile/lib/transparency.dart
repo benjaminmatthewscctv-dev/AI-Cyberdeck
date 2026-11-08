@@ -47,7 +47,7 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { r = await widget.api.transparency(); err = null; } catch (e) { err = e.toString(); }
+    try { r = await widget.api.transparency(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
 
@@ -66,9 +66,9 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('What Guardian did and keeps')),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-        Panel(child: Text('The last $days days in plain numbers, straight from your node, and a list of exactly what it stores and for how long. '
+        Panel(child: Text('The last $days days in plain numbers, straight from Guardian at home, and a list of exactly what it stores and for how long. '
             'Nothing here is a message, a name or a web address: Guardian keeps kinds and counts, not content.', style: t.bodyLarge)),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         if (r == null && err == null) const Padding(padding: EdgeInsets.all(20), child: LinearProgressIndicator()),
         if (plain.isNotEmpty) ...[
           const SectionHeader('In plain words'),
@@ -130,7 +130,7 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
           ])),
         ],
         if (r != null && blocked.isEmpty && holds == null && alerts.isEmpty && checks.isEmpty && retention.isEmpty)
-          Padding(padding: const EdgeInsets.only(top: 16), child: Text('Your node sent no figures yet. Pull down to try again.', style: t.bodyLarge, textAlign: TextAlign.center)),
+          Padding(padding: const EdgeInsets.only(top: 16), child: Text('Guardian at home sent no figures yet. Pull down to try again.', style: t.bodyLarge, textAlign: TextAlign.center)),
       ])));
   }
 }

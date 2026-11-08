@@ -65,8 +65,9 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
       final a = str(r['answer'] ?? r['text'] ?? r['reply']);
       turns.add(ChatTurn(mine: false, text: a.isEmpty ? 'I do not have an answer for that yet.' : a, suggestions: sugg, actions: AdvisorAction.fromReply(r)));
     } catch (e) {
-      turns.add(ChatTurn(mine: false, error: true, text: e is TimeoutException || e.toString().contains('did not answer')
-          ? 'Guardian is taking longer than usual (the PC at home may be busy). Try again in a minute.' : 'Guardian could not answer just now. ${e.toString()}'));
+      turns.add(ChatTurn(mine: false, error: true, text: e is TimeoutException
+          ? 'Guardian is taking longer than usual (the PC at home may be busy). Try again in a minute.'
+          : isOffline(e) ? kOfflineLine : 'Guardian could not answer just now. ${plainError(e)}'));
     }
     if (mounted) setState(() => thinking = false);
     _toEnd();

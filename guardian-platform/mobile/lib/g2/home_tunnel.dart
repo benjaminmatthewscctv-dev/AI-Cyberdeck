@@ -179,7 +179,7 @@ class _HomeTunnelScreenState extends State<HomeTunnelScreen> {
     final l = await HomeTunnel.status();
     Map<String, dynamic>? s; String? err;
     if (widget.api.linked) {
-      try { s = await widget.api.tunnelStatus(); } catch (e) { err = e.toString(); }
+      try { s = await widget.api.tunnelStatus(); } catch (e) { err = plainError(e); }
     } else { err = 'This phone is not linked to Security Center.'; }
     if (s != null && l.enrolled) await HomeTunnel.serverInfo(s);
     if (mounted) setState(() { local = l; server = s; serverError = err; });

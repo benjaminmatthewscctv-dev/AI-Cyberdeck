@@ -154,7 +154,7 @@ class _PaymentPauseState extends State<_PaymentPause> {
         if (_methods.isNotEmpty) _method = _methods.contains('other') ? 'other' : _methods.first;
         if (_amounts.isNotEmpty && !_amounts.contains(_amount)) _amount = _amounts.first;
       });
-    }).catchError((e) { if (mounted) setState(() => _err = e.toString()); });
+    }).catchError((e) { if (mounted) setState(() => _err = plainError(e)); });
   }
 
   Future<void> _assess() async {
@@ -163,7 +163,7 @@ class _PaymentPauseState extends State<_PaymentPause> {
       final answers = {for (final q in _questions) q['id'] as String: _yes.contains(q['id'])};
       _result = await widget.api.payAssess(answers, _method, _amount);
     } catch (e) {
-      _err = e.toString();
+      _err = plainError(e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -199,7 +199,7 @@ class _PaymentPauseState extends State<_PaymentPause> {
       ),
       const SizedBox(height: 14),
       FilledButton(onPressed: _busy ? null : _assess, child: Text(_busy ? 'Checking…' : 'Check before paying')),
-      if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: const TextStyle(color: Risk.danger))),
+      if (_err != null) ErrorNote(_err),
       if (_result != null) _Verdict(
         color: _decisionColor(_result!['decision'] as String),
         headline: _result!['message'] as String,
@@ -236,7 +236,7 @@ class _SafeWordState extends State<_SafeWord> {
       _result = await widget.api.safewordVerify(_word.text.trim());
       _word.clear();
     } catch (e) {
-      _result = {'match': false, 'message': e.toString()};
+      _result = {'match': false, 'message': plainError(e)};
     } finally {
       if (mounted) setState(() => _busy = false);
     }

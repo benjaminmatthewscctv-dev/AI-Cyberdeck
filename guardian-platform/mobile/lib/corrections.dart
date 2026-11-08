@@ -15,7 +15,7 @@ Future<bool> sendCorrection(BuildContext context, Api api, {required String kind
     if (!quiet && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thanks. Reported for correction.')));
     return true;
   } catch (e) {
-    if (!quiet && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send the report: $e')));
+    if (!quiet && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send the report. ${plainError(e)}')));
     return false;
   }
 }
@@ -85,7 +85,7 @@ class _CorrectionsScreenState extends State<CorrectionsScreen> {
     try {
       final r = await widget.api.correctionsMine();
       items = ((r['items'] as List?) ?? []).cast<Map<String, dynamic>>(); error = null;
-    } catch (e) { error = e.toString(); }
+    } catch (e) { error = plainError(e); }
     if (mounted) setState(() => loading = false);
   }
 
@@ -109,7 +109,7 @@ class _CorrectionsScreenState extends State<CorrectionsScreen> {
         ])),
         const SectionHeader('Your reports'),
         if (loading) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
-        if (error != null) Text(error!, style: TextStyle(color: cs.error)),
+        if (error != null) ErrorNote(error),
         if (!loading && error == null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('Nothing reported yet.', style: t.bodyLarge, textAlign: TextAlign.center)),
         for (final c in items) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [

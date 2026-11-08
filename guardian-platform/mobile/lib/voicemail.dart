@@ -55,7 +55,7 @@ class _VoicemailCheckScreenState extends State<VoicemailCheckScreen> {
           const _Step(n: 2, text: 'Tap "Start listening" and hold the phone so the speaker and the microphone are close. On another phone or a tablet works even better.'),
           const _Step(n: 3, text: 'Warnings appear as the words are heard. Tap "Stop listening" when the message ends.'),
         ])),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         const SizedBox(height: 16),
         if (widget.path != null) FilledButton.tonalIcon(onPressed: playing ? () async { await PhoneGuard.stopAudio(); setState(() => playing = false); } : _play,
             icon: Icon(playing ? Icons.stop : Icons.play_arrow), label: Text(playing ? 'Stop playing' : 'Play the voicemail')),

@@ -7,6 +7,7 @@ import '../docs_screens.dart';
 import '../messages.dart';
 import '../phone_guard.dart';
 import '../photo_check.dart';
+import 'ambient_pulse_shield.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
 import 'identity.dart';
@@ -24,6 +25,8 @@ class ProtectStatus {
   IdentityView? identity;
   /// Part 8B: lookalike sites blocked at home, and Email Trail (null = not known).
   int? lookalikesBlocked; bool? trailConfigured; int? trailAliases;
+  /// Every question to Guardian at home went unanswered (the PC is off or out of reach).
+  bool offline = false;
 }
 
 class ProtectGrid extends StatefulWidget {
@@ -49,26 +52,32 @@ class _ProtectGridState extends State<ProtectGrid> {
   Future<void> _load() async {
     final n = ProtectStatus();
     final api = widget.api;
+    var asked = 0, unanswered = 0;
     Future<void> tryIt(Future<void> Function() f) async { try { await f(); } catch (_) {} }
+    Future<void> askNode(Future<void> Function() f) async {
+      asked++;
+      try { await f(); } catch (e) { if (isOffline(e)) unanswered++; }
+    }
     await Future.wait([
       tryIt(() async { if (widget.callerId != null) n.callsOn = await widget.callerId!.enabled; }),
       tryIt(() async => n.installGuard = await PhoneGuard.installGuardOn()),
       tryIt(() async => n.tunnel = await HomeTunnel.status()),
       if (api.linked) ...[
-        tryIt(() async => n.accounts = str((await api.accountHealth())['status'])),
-        tryIt(() async => n.exposure = ExposureView.fromMap(await api.exposure())),
-        tryIt(() async => n.identity = IdentityView.fromMap(await api.identitySummary())),
-        tryIt(() async => n.lookalikesBlocked = maps((await api.scamwatchLookalikes())['lookalikes']).where((l) => str(l['status']) == 'blocked').length),
-        tryIt(() async { final t = await api.trailStatus(); n.trailConfigured = t['configured'] == true; n.trailAliases = numOf(t['aliases'])?.toInt(); }),
-        tryIt(() async { final r = await api.payStatus(); n.armed = r['armed_until'] != null; }),
-        tryIt(() async => n.safeword = (await api.safewordStatus())['set'] == true),
-        tryIt(() async => n.computersAlert = maps((await api.computers())['computers']).where((c) => (numOf(c['score']) ?? 0) >= 70 && c['cleared'] != true).length),
-        tryIt(() async {
+        askNode(() async => n.accounts = str((await api.accountHealth())['status'])),
+        askNode(() async => n.exposure = ExposureView.fromMap(await api.exposure())),
+        askNode(() async => n.identity = IdentityView.fromMap(await api.identitySummary())),
+        askNode(() async => n.lookalikesBlocked = maps((await api.scamwatchLookalikes())['lookalikes']).where((l) => str(l['status']) == 'blocked').length),
+        askNode(() async { final t = await api.trailStatus(); n.trailConfigured = t['configured'] == true; n.trailAliases = numOf(t['aliases'])?.toInt(); }),
+        askNode(() async { final r = await api.payStatus(); n.armed = r['armed_until'] != null; }),
+        askNode(() async => n.safeword = (await api.safewordStatus())['set'] == true),
+        askNode(() async => n.computersAlert = maps((await api.computers())['computers']).where((c) => (numOf(c['score']) ?? 0) >= 70 && c['cleared'] != true).length),
+        askNode(() async {
           final d = maps((await api.devices())['devices']);
           n.devicesRed = d.where((x) => str(x['light']) == 'red').length; n.devicesAmber = d.where((x) => str(x['light']) == 'amber').length;
         }),
       ],
     ]);
+    n.offline = asked > 0 && unanswered == asked;
     _cached = n;
     if (mounted) setState(() => s = n);
   }
@@ -124,9 +133,19 @@ class _ProtectGridState extends State<ProtectGrid> {
       for (final item in allTiles)
         if (_filter == 'All' || item.cat == _filter) item.tile,
     ];
+    final actNow = allTiles.where((x) => x.tile.dot == act).toList(), toLook = allTiles.where((x) => x.tile.dot == look).toList();
+    final (ShieldState state, String title, String detail) = !widget.api.linked
+        ? (ShieldState.attention, "This phone isn't linked to Guardian at home", 'Protections on this phone work. Link it to see everything here.')
+        : s.offline ? (ShieldState.offline, kOfflineLine, 'Protection on this phone keeps working. Pull down to try again.')
+        : actNow.isNotEmpty ? (ShieldState.danger, actNow.length == 1 ? '${actNow.first.tile.title} needs you now' : '${actNow.length} things need you now',
+            'Tap the red tiles below, most urgent first.')
+        : toLook.isNotEmpty ? (ShieldState.attention, 'Guardian is watching', '${toLook.length} thing${toLook.length == 1 ? '' : 's'} to look at when you have a minute.')
+        : (ShieldState.calm, 'Guardian is watching', 'Nothing needs you right now.');
     return SafeArea(child: PageBody(onRefresh: _load, children: [
       const PageHeader('Protect', subtitle: 'Everything Guardian watches, at a glance'),
-      const SizedBox(height: Gap.s),
+      const SizedBox(height: Gap.m),
+      AmbientPulseShield(state: state, title: title, detail: detail, onTap: !widget.api.linked ? () => widget.open('settings') : s.offline ? _load : null),
+      const SizedBox(height: Gap.m),
       Wrap(spacing: Gap.l, runSpacing: Gap.xs, children: [
         _Legend(ok, 'On'), _Legend(look, 'Needs a look'), _Legend(act, 'Act now'), _Legend(cs.outline, 'Not known'),
       ]),

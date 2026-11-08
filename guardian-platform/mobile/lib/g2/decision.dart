@@ -47,7 +47,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
           LevelBadge(l),
           if (p.expiresAt != null) Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.schedule, size: 16, color: cs.onSurfaceVariant), const SizedBox(width: 4),
-            Text('Ends ${agoOf(p.expiresAt)}', style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+            Flexible(child: Text('Ends ${agoOf(p.expiresAt)}', style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant))),
           ]),
         ]),
         const SizedBox(height: Gap.m),
@@ -58,9 +58,12 @@ class _ApprovalCardState extends State<ApprovalCard> {
             Text(p.merchant.isEmpty ? 'A purchase' : p.merchant, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800), maxLines: 2, overflow: TextOverflow.ellipsis),
             Text([if (who.isNotEmpty) who, if (p.category.isNotEmpty) categoryName(p.category), if (p.at != null) agoOf(p.at)].join(' · '),
                 style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            if (largeText(context)) Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
           ])),
-          const SizedBox(width: Gap.s),
-          Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()])),
+          if (!largeText(context)) ...[
+            const SizedBox(width: Gap.s),
+            Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
         ]),
         if (p.reasons.isNotEmpty) ...[
           const SizedBox(height: Gap.m),
@@ -146,7 +149,7 @@ class DecisionPanel extends StatelessWidget {
         if (b.isNotEmpty && numOf(b['limit']) != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(
             '${categoryName(str(b['envelope'] ?? d.category))}: ${money(numOf(b['after'] ?? b['spent']), currency: d.currency)} of ${money(numOf(b['limit']), currency: d.currency)} after this',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-        if (simulated) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Sandbox: a practice tap. No money moved.',
+        if (simulated) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('A practice tap. No money moved.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic))),
       ]));
   }

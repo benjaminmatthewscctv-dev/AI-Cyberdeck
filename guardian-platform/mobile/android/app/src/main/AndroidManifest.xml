@@ -29,9 +29,11 @@
         android:label="Security Center"
         android:name=".GuardianApp"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="${cleartextTraffic}">
-        <!-- [TESTING-PHASE] cleartextTraffic comes from build.gradle.kts (gradle property TESTING_PHASE): plain HTTP to
-             LAN / Tailscale nodes while testing; a production build sets it to false and a public box must be https -->
+        android:networkSecurityConfig="${networkSecurityConfig}">
+        <!-- [TESTING-PHASE] networkSecurityConfig comes from build.gradle.kts (gradle property TESTING_PHASE):
+             @xml/network_security_testing (plain HTTP to LAN / Tailscale nodes) while testing; production builds get
+             @xml/network_security_production: https everywhere, plain HTTP only to the tunnel address 10.66.66.1 and
+             loopback -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

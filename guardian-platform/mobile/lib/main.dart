@@ -23,6 +23,7 @@ import 'g2/covered.dart';
 import 'g2/decision.dart';
 import 'g2/explore.dart';
 import 'g2/family.dart';
+import 'g2/first_run.dart';
 import 'g2/exposure.dart';
 import 'g2/exposure_tools.dart';
 import 'g2/optout.dart';
@@ -206,7 +207,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       await api.circleAsk(q.$1, q.$2, 0);
       _say(circle.verifiers == 0 && !circle.isVerifier ? 'Sent. Nobody is in your circle yet: add a trusted person in Circle.' : 'Sent to your circle');
-    } catch (e) { _say(e.toString()); }
+    } catch (e) { _say(plainError(e)); }
     await circle.refresh();
     if (mounted) _open('family.circle');
   }
@@ -359,8 +360,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } catch (_) { return {'action': 'allow', 'label': '', 'category': 'unknown'}; }
   }
 
-  /// First launch after the update: the advisor's five questions.
+  /// The protections first-run setup offers, each with what it does in plain words.
+  List<SetupProtection> _setupProtections() => [
+    SetupProtection(id: 'calls', icon: Icons.phone_disabled_outlined, title: 'Stop scam calls',
+        what: 'Numbers reported as scams are stopped before your phone rings. Every other call rings as normal.',
+        isOn: () => callerId.enabled, turnOn: () async { await callerId.requestRole(); return callerId.enabled; }),
+    SetupProtection(id: 'messages', icon: Icons.mark_chat_read_outlined, title: 'Check my messages', opensSettings: true,
+        what: 'Looks at links in texts, WhatsApp and other chat apps on this phone, and warns you about scam messages. Nothing about ordinary messages is kept.',
+        isOn: () async { await messages.sync(); return messages.enabled; }, turnOn: () async { await messages.openSettings(); await messages.sync(); return messages.enabled; }),
+    SetupProtection(id: 'alerts', icon: Icons.notifications_active_outlined, title: 'Warnings on this phone',
+        what: 'Lets Guardian show a warning straight away when a call, message or payment looks wrong.',
+        isOn: () => Permission.notification.isGranted, turnOn: () async => (await Permission.notification.request()).isGranted),
+    SetupProtection(id: 'sim', icon: Icons.sim_card_outlined, title: 'SIM swap alerts',
+        what: 'Warns you and your family if someone moves your phone number to another phone.',
+        isOn: () async { final s = await PhoneGuard.simStatus(); return s.on && s.permitted; }, turnOn: () => PhoneGuard.setSimWatch(true)),
+    SetupProtection(id: 'apps', icon: Icons.install_mobile_outlined, title: 'Check new apps',
+        what: 'When an app is installed, Guardian checks what it is allowed to do and where it came from, and tells you if it looks risky.',
+        isOn: PhoneGuard.installGuardOn, turnOn: () async { await PhoneGuard.setInstallGuard(true); return PhoneGuard.installGuardOn(); }),
+  ];
+
+  /// A fresh install: link → protections → done, once. Then, on a linked phone, the advisor's five questions.
   Future<void> _maybeOnboard() async {
+    if (await FirstRunScreen.due(api) && mounted) {
+      final completer = Completer<void>();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (mounted) {
+          await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => FirstRunScreen(api: api, protections: _setupProtections(),
+              link: (c) => showPairingDialog(c, api: api, onLinked: () { circle.refresh(); money.refresh(); }))));
+          if (mounted) setState(() {});
+          _postFlags();
+          if (api.linked) { PurchaseAlerts.startWatch(); IdentityBridge.startWatch(); }
+        }
+        completer.complete();
+      });
+      await completer.future;
+      return;                                  // one setup per launch: the money questions wait for the next start
+    }
     if (!await OnboardingScreen.due(api) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -552,7 +587,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       await widget.updater.install(p);
       if (mounted) setState(() => progress = null);
     } catch (e) {
-      if (mounted) setState(() { error = e.toString(); progress = null; });
+      if (mounted) setState(() { error = plainError(e); progress = null; });
     }
   }
 
@@ -560,12 +595,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: Text('Update to ${widget.info.label}'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on your Security Center node.'),
+      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on Guardian at home.'),
       const SizedBox(height: 8),
       Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. '
            '${trust == ManifestTrust.signed ? 'Your node\'s signature on this release checked out, and the file is checked against its checksum before Android installs it.'
-             : trust == ManifestTrust.checksumOnly ? 'Your node does not sign releases yet; the file is checked against its checksum before Android installs it.'
-             : 'The node\'s signature and checksum are checked before Android installs it.'}',
+             : trust == ManifestTrust.checksumOnly ? 'Guardian at home does not sign releases yet; the file is checked against its checksum before Android installs it.'
+             : 'Guardian at home\'s signature and checksum are checked before Android installs it.'}',
            style: Theme.of(context).textTheme.bodySmall),
       if (progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: progress), const SizedBox(height: 4), Text('Downloading ${(progress! * 100).round()}%')],
       if (error != null) ...[const SizedBox(height: 12), Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],

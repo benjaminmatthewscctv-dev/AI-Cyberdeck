@@ -683,7 +683,7 @@ class Tunnel:
                 await self._live_remove(old["public_key"])
             await self._live_add(public_key, psk, ip)
             self._reload()
-            log.info("Home tunnel: %s phone %s at %s", "re-enrolled" if old else "enrolled", label, ip)
+            log.info("Home tunnel: %s a phone at %s", "re-enrolled" if old else "enrolled", ip)
         r = await self.readiness()
         if r["endpoint"] is None and r["step"] not in (None, "endpoint"):
             r["endpoint"], r["source"] = await self.endpoint()
@@ -711,7 +711,7 @@ class Tunnel:
             self.write_conf()
             await self._live_remove(p["public_key"])
             self._reload()
-            log.info("Home tunnel: removed phone %s", p["name"])
+            log.info("Home tunnel: removed a phone (peer %s)", p["id"])
             return True
 
     def _peer_view(self, p: dict, stats: dict) -> dict:

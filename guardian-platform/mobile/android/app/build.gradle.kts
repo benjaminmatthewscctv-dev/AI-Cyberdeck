@@ -29,7 +29,11 @@ android {
         versionName = flutter.versionName
         // [TESTING-PHASE] cleartext HTTP to LAN / Tailscale nodes. build.ps1 passes TESTING_PHASE=true while
         // testing and false for -Production; the shipped default here must be "false" (tools/testing_phase.py --check).
-        manifestPlaceholders["cleartextTraffic"] = (project.findProperty("TESTING_PHASE") ?: "false").toString()
+        // The manifest's networkSecurityConfig: testing allows cleartext; production allows it only for the tunnel
+        // address 10.66.66.1 and loopback (res/xml/network_security_production.xml).
+        val testingPhase = (project.findProperty("TESTING_PHASE") ?: "false").toString().toBoolean()
+        manifestPlaceholders["networkSecurityConfig"] =
+            if (testingPhase) "@xml/network_security_testing" else "@xml/network_security_production"
     }
 
     buildTypes {

@@ -80,7 +80,7 @@ class _PasswordCheckScreenState extends State<PasswordCheckScreen> {
     try {
       final n = await PwnedPasswords.timesSeen(pw);
       if (mounted) setState(() => seen = n);
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -98,7 +98,7 @@ class _PasswordCheckScreenState extends State<PasswordCheckScreen> {
       const SizedBox(height: Gap.m),
       FilledButton.icon(key: const ValueKey('pw-check'), onPressed: busy ? null : _check, icon: busy
           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search), label: const Text('Check')),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: t.bodyMedium?.copyWith(color: cs.error))),
+      if (err != null) ErrorNote(err),
       if (n != null) Padding(padding: const EdgeInsets.only(top: Gap.l), child: G2Card(key: const ValueKey('pw-result'),
           color: (n > 0 ? Level.block : Level.auto).wash(context), border: (n > 0 ? Level.block : Level.auto).accent,
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -325,7 +325,7 @@ class _PhotoMetaScreenState extends State<PhotoMetaScreen> {
       if (x == null) return;
       final b = await x.readAsBytes();
       if (mounted) setState(() { bytes = b; name = x.name; meta = readPhotoMeta(b); saved = null; });
-    } catch (e) { if (mounted) say(context, 'The photo could not be opened: $e'); }
+    } catch (e) { if (mounted) say(context, 'The photo could not be opened. Try another one.'); }
   }
 
   Future<void> _clean() async {
@@ -344,7 +344,7 @@ class _PhotoMetaScreenState extends State<PhotoMetaScreen> {
           say(context, ok ? 'Saved to Pictures/Guardian as $file. Post that one.' : 'The clean copy could not be saved.');
         }
       }
-    } catch (e) { if (mounted) say(context, 'The clean copy could not be made: $e'); }
+    } catch (e) { if (mounted) say(context, 'The clean copy could not be made. Try again.'); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -457,7 +457,7 @@ class _GuidesScreenState extends State<GuidesScreen> {
         ..sort((a, b) => kGuideKinds[a.kind]!.$3 - kGuideKinds[b.kind]!.$3);
       final tk = <String, Set<int>>{for (final g in list) g.id: await GuideTicks.of(g.id)};
       if (mounted) setState(() { guides = list; ticks = tk; err = null; });
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   @override

@@ -26,6 +26,9 @@ DOH_HOSTS = {
     "dns.nextdns.io", "doh.cleanbrowsing.org", "dns.cloudflare.com", "chrome.cloudflare-dns.com", "doh.dns.sb", "dns.alidns.com", "doh.pub",
 }
 BLOCK_TTL = 60
+SPLIT_TTL = 60
+SPLIT_TUNNEL_NET = ipaddress.ip_network("10.66.66.0/24")    # Guardian's own WireGuard tunnel (guardian_features/tunnel.py)
+SPLIT_TUNNEL_IP = "10.66.66.1"
 UPSTREAM_TRIES = (0.8, 1.2)       # seconds per UDP round; then TCP as a last resort
 
 
@@ -88,6 +91,57 @@ class DNSHandler:
         #   on_query(client_ip, registered_domain)   cheap bookkeeping call once the decision is made
         self.is_quarantined = None
         self.on_query = None
+        # Split-horizon (Part 9 P1): split_name() -> the home's own HTTPS name ("<sub>.duckdns.org") while Guardian
+        # holds a certificate for it, else None (guardian_features.certs.CertManager.split_name; main.py sets it)
+        self.split_name = None
+
+    def split_answer(self, host: str, client_ip: str) -> str | None:
+        """The address to answer for the home's HTTPS name (and any name under it), or None to resolve normally:
+        a phone in Guardian's tunnel (10.66.66.0/24) gets 10.66.66.1, a home-network client (LAN_SUBNETS) gets the
+        PC's address on that network (the first DNS_BIND inside it). Everyone else gets the public answer."""
+        fn = self.split_name
+        if fn is None:
+            return None
+        try:
+            name = fn()
+        except Exception:  # noqa: BLE001 - the hook must never break a lookup
+            return None
+        name = (name or "").rstrip(".").lower()
+        if not name or not (host == name or host.endswith("." + name)):
+            return None
+        try:
+            addr = ipaddress.ip_address(client_ip.split("%")[0])
+        except ValueError:
+            return None
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        if addr in SPLIT_TUNNEL_NET:
+            return SPLIT_TUNNEL_IP
+        for raw in str(getattr(self.s, "lan_subnets", "") or "").split(","):
+            try:
+                net = ipaddress.ip_network(raw.strip(), strict=False)
+            except ValueError:
+                continue
+            if addr.version != net.version or addr not in net:
+                continue
+            for b in list(getattr(self.s, "dns_binds", None) or []) + [str(getattr(self.s, "dns_bind", "") or "")]:
+                try:
+                    if ipaddress.ip_address(b.strip()) in net:
+                        return b.strip()
+                except ValueError:
+                    continue
+        return None
+
+    def split_reply(self, req: DNSRecord, ip: str) -> bytes | None:
+        """A for the local address; AAAA / HTTPS / SVCB empty (so nothing points the client at the public side);
+        other types (TXT, CAA, ...) resolve normally (None)."""
+        qtype = req.q.qtype
+        if qtype not in (QTYPE.A, QTYPE.AAAA, QTYPE.HTTPS, QTYPE.SVCB):
+            return None
+        reply = req.reply()
+        if qtype == QTYPE.A:
+            reply.add_answer(RR(req.q.qname, QTYPE.A, rdata=A(ip), ttl=SPLIT_TTL))
+        return reply.pack()
 
     def _is_connected_client(self, ip: str, device) -> bool:
         if device is not None:
@@ -177,6 +231,11 @@ class DNSHandler:
 
         qname = str(req.q.qname)
         host = qname.rstrip(".").lower()
+        local = self.split_answer(host, client_ip)      # the home's own HTTPS name: answered here, never filtered
+        if local:
+            answer = self.split_reply(req, local)
+            if answer is not None:
+                return answer
         device = device or self.registry.for_ip(client_ip)
         if self.connected_only and not self._is_connected_client(client_ip, device):
             answer = await self.forward(data, over_tcp)

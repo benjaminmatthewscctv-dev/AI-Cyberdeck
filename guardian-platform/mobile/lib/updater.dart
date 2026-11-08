@@ -128,7 +128,7 @@ class Updater {
       final r = await api.appPubkey();
       key = decodePublicKey(r['public_key'] ?? r['pubkey'] ?? r['key']);
       if (key == null && r.isNotEmpty && (r['public_key'] ?? r['pubkey'] ?? r['key']) != null) {
-        throw ApiError('The node\'s signing key could not be read, so this update was not installed.');
+        throw ApiError('Guardian at home\'s signing key could not be read, so this update was not installed.');
       }
     } on ApiError catch (e) {
       // 404 / "not found" style answers mean an older node without signing; anything else is a real refusal
@@ -136,9 +136,9 @@ class Updater {
       if (m.contains('not found') || m.contains('404') || m.contains('not answer')) { key = null; } else { rethrow; }
     }
     if (key == null) return ManifestTrust.checksumOnly;
-    if (info.signature.isEmpty) throw ApiError('This release is not signed by your node, so it was not installed.');
+    if (info.signature.isEmpty) throw ApiError('This release is not signed by Guardian at home, so it was not installed.');
     final ok = await verifyManifest(version: info.version, build: info.build, sha256: info.sha256, signatureB64: info.signature, publicKey: key);
-    if (!ok) throw ApiError('The release\'s signature did not match your node\'s key, so it was not installed.');
+    if (!ok) throw ApiError('The release\'s signature did not match Guardian at home\'s key, so it was not installed.');
     return ManifestTrust.signed;
   }
 
@@ -146,7 +146,7 @@ class Updater {
   Future<String> download(UpdateInfo info, void Function(double) onProgress, {void Function(ManifestTrust)? onTrust}) async {
     final trust = await verifyRelease(info);                                    // before a single byte is fetched
     onTrust?.call(trust);
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(info.sha256)) throw ApiError('The node did not publish a checksum for this release, so it was not installed.');
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(info.sha256)) throw ApiError('Guardian at home did not publish a checksum for this release, so it was not installed.');
     final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
     await dir.create(recursive: true);
     final file = File('${dir.path}/SecurityCenter-${info.version}-${info.build}.apk');
@@ -166,7 +166,7 @@ class Updater {
     final digest = await sha256.bind(file.openRead()).first;
     if (digest.toString() != info.sha256) {
       await file.delete();
-      throw ApiError('The downloaded file did not match the node\'s checksum, so it was discarded.');
+      throw ApiError('The downloaded file did not match Guardian at home\'s checksum, so it was discarded.');
     }
     return file.path;
   }

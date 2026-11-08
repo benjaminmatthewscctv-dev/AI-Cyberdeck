@@ -335,8 +335,8 @@ New-NetFirewallRule -Name "guardian-tunnel-dns-udp" -DisplayName "Guardian tunne
 New-NetFirewallRule -Name "guardian-tunnel-dns-tcp" -DisplayName "Guardian tunnel DNS" -Direction Inbound -Protocol TCP -LocalPort 53 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
 # while the tunnel is up the phone's Tailscale is off (Android allows one VPN at a time), so the app talks to Guardian
 # at http://10.66.66.1:8080 or http://<LAN address>:8080 through the tunnel
-New-NetFirewallRule -Name "guardian-tunnel-web" -DisplayName "Guardian tunnel app" -Direction Inbound -Protocol TCP -LocalPort 8080 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
-Result "Firewall" $true "UDP $Port is allowed in (Guardian tunnel); DNS (53) and the app (TCP 8080) are allowed from $Subnet."
+New-NetFirewallRule -Name "guardian-tunnel-web" -DisplayName "Guardian tunnel app" -Direction Inbound -Protocol TCP -LocalPort 8080,8443 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
+Result "Firewall" $true "UDP $Port is allowed in (Guardian tunnel); DNS (53) and the app (TCP 8080, https 8443) are allowed from $Subnet."
 
 # ================================================================ 5. Guardian's settings and restart
 Step 5 "Guardian answers DNS on the tunnel"

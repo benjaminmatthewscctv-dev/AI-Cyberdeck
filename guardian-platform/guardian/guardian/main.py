@@ -12,7 +12,7 @@ import uvicorn
 
 from .api import Context, create_app
 from .config import load_settings
-from .backup import backup_db
+from . import backup
 from .db import DB
 from .dns_server import DNSHandler, start_dns
 from .feeds import FeedStore
@@ -93,20 +93,42 @@ async def run() -> None:
     trusted = os.environ.get("TRUSTED_PROXIES", "127.0.0.1")
     server = uvicorn.Server(uvicorn.Config(app, host=s.api_bind, port=s.api_port, log_level="warning",
                                            proxy_headers=True, forwarded_allow_ips=trusted))
+    # Part 9 P1: the same app over TLS on HTTPS_PORT once the DuckDNS certificate exists (guardian_features/certs.py),
+    # and the resolver answers that name locally (split-horizon)
+    https = None
+    certs = getattr(app.state, "certs", None)
+    if certs is not None:
+        from .guardian_features.certs import HttpsServer
+        handler.split_name = certs.split_name
+        https = HttpsServer(app, certs, host=s.api_bind, proxy_headers=True, forwarded_allow_ips=trusted)
+        https.start()
 
     async def housekeeping():
         while True:
             await asyncio.sleep(3600)
             try:
-                backup_db(db.conn, s.data_dir / "backups")
+                await nightly_backup()
                 db.verdict_purge_expired()
                 db.run("DELETE FROM overrides WHERE expires_at IS NOT NULL AND expires_at<?", (time.time() - 86400,))
             except Exception:
                 log.exception("housekeeping failed")
-    try:
-        backup_db(db.conn, s.data_dir / "backups")
-    except Exception:
-        log.exception("database copy failed")
+
+    async def nightly_backup(at_start: bool = False) -> None:
+        """Every database in DATA_DIR, copied with SQLite's online backup (guardian/backup.py), off the event loop."""
+        if not backup.due(s.data_dir, at_start=at_start):
+            return
+        st = await asyncio.to_thread(backup.run_backup, s.data_dir)
+        if st["ok"]:
+            log.info("Nightly backup: %d database(s) copied", len(st["files"]))
+        else:
+            log.warning("Nightly backup failed: %s", st["error"])
+
+    async def first_backup() -> None:
+        try:
+            await nightly_backup(at_start=True)
+        except Exception:
+            log.exception("database copy failed")
+    asyncio.create_task(first_backup())
     asyncio.create_task(housekeeping())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -115,6 +137,8 @@ async def run() -> None:
         except NotImplementedError:
             pass
     await server.serve()
+    if https is not None:
+        await https.stop()
     handler.flush_stats()
 
 

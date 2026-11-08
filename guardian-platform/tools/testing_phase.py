@@ -33,6 +33,10 @@ EXTS = {".py", ".js", ".dart", ".kt", ".kts", ".xml", ".ps1", ".sh", ".env", ".e
 PRODUCTION_DEFAULTS = [
     ("extension/options.js", r"^const TESTING_PHASE = false;", "extension accepts http:// only for localhost"),
     ("mobile/android/app/build.gradle.kts", r'findProperty\("TESTING_PHASE"\) \?: "false"', "app manifest defaults to no cleartext HTTP"),
+    ("mobile/android/app/build.gradle.kts", r'else "@xml/network_security_production"',
+     "a production build gets the production network security config"),
+    ("mobile/android/app/src/main/res/xml/network_security_production.xml", r'<base-config cleartextTrafficPermitted="false">',
+     "production network config refuses plain HTTP except the tunnel address and loopback"),
     ("mobile/lib/testing_phase.dart", r"defaultValue: false", "app refuses http:// link codes by default"),
     ("deploy/guardian.env.example", r"^TESTING_PHASE=0", "VPS env example has the testing phase off"),
     ("guardian/.env.example", r"^TESTING_PHASE=0", "core env example has the testing phase off"),

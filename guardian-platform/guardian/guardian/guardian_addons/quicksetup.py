@@ -106,7 +106,7 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
                         "Dynamic DNS), for example home.example.ui.com, or your home's public internet address. "
                         "Phones use it to reach home through the tunnel.", "host"),
     "DUCKDNS_DOMAIN": ("Home network", "Free home name (DuckDNS)",
-                       "The name you picked at duckdns.org, for example smith-home (Guardian adds .duckdns.org). Guardian keeps it pointed at your home, so phones can find home through the tunnel. Needs the DuckDNS token too.",
+                       "The name you picked at duckdns.org, for example smith-home (Guardian adds .duckdns.org). Guardian keeps it pointed at your home, so phones can find home through the tunnel, and gets a free https certificate for it (Let's Encrypt) so family phones reach the app without Tailscale. Needs the DuckDNS token too.",
                        "duckdns"),
     "DUCKDNS_TOKEN": ("Home network", "DuckDNS token", "Shown at the top of duckdns.org after you sign in.", "secret"),
     "GMAIL_CLIENT_ID": ("Mail", "Gmail client ID", "From the Google Cloud console, OAuth client for a web application.", "secret"),
@@ -459,6 +459,60 @@ def _span(seconds: float) -> str:
 
 def _clock(ts: float) -> str:
     return time.strftime("%b %d %H:%M", time.localtime(ts))
+
+
+def _on(value: str | None) -> bool:
+    return (value or "").strip().strip('"').lower() in ("1", "true", "yes", "on")
+
+
+def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
+    """Shadow mode, the testing-phase allowances and the nightly backup, in plain words. Status only: SHADOW and
+    TESTING_PHASE are changed in server.env on the PC (they are not Quick setup settings)."""
+    from .. import backup
+    from .shadow import shadow_enabled
+    saved: dict[str, str] = {}
+    path = qs.env_path()
+    if path is not None:
+        try:
+            saved = read_env(path)
+        except OSError:
+            saved = {}
+
+    def later(key: str, running: bool) -> str:
+        if key in saved and _on(saved[key]) != running:
+            return f" server.env now says {key}={saved[key]}; restart Guardian to apply it."
+        return ""
+
+    out = []
+    shadow = shadow_enabled()
+    out.append({"id": "shadow", "title": "Blocking", "ok": not shadow,
+                "detail": ("Shadow mode: Guardian only watches \u2014 it never blocks. What it would have stopped is "
+                           "listed in Security Center. To start blocking, set SHADOW=0 in server.env on the PC and restart."
+                           if shadow else "On: Guardian blocks the scam sites it finds.") + later("SHADOW", shadow)})
+    testing = bool(getattr(s, "testing_phase", False))
+    out.append({"id": "testing", "title": "Test allowances", "ok": not testing,
+                "detail": ("Test allowances on: Tailscale devices may use the home filter directly, http:// links and "
+                           "peers are accepted, and the panel shows a test banner. For everyday use set TESTING_PHASE=0 "
+                           "in server.env on the PC and restart."
+                           if testing else "Off: production settings.") + later("TESTING_PHASE", testing)})
+    try:
+        b = backup.backup_status(s.data_dir)
+    except Exception:   # noqa: BLE001
+        b = {}
+    last = b.get("last_ok")
+    keep = f"{b.get('daily', 0)} daily and {b.get('weekly', 0)} weekly copies kept in {b.get('dir', 'the backups folder')}."
+    if b.get("last_error"):
+        ok, detail = False, f"The last backup failed ({b['last_error']}). {keep}"
+    elif not last:
+        ok, detail = False, (f"No backup yet. Guardian copies its databases when it starts and every night at "
+                             f"{b.get('hour', 3)}:00.")
+    elif now - float(last) > 36 * 3600:
+        ok, detail = False, f"The last good copy is from {_ago(now - float(last))}. {keep}"
+    else:
+        ok, detail = True, f"Last copy {_ago(now - float(last))}. {keep}"
+    out.append({"id": "backups", "title": "Nightly backup", "ok": ok,
+                "detail": detail + " To put one back: stop Guardian, then python -m guardian.backup restore <day>."})
+    return out
 
 
 # ---------------------------------------------------------------- state
@@ -834,6 +888,16 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             items.append({"id": "tunnel", "title": "Home protection when away", "ok": None,
                           "detail": "The home tunnel is not part of this server."})
 
+        # ---- HTTPS for the app (Part 9 P1: DuckDNS certificate, guardian_features/certs.py)
+        certs = getattr(app.state, "certs", None)
+        if certs is not None:
+            try:
+                items.append(certs.quick_item(saved))
+            except Exception:   # noqa: BLE001 - one item must never break the checklist
+                log.exception("Could not check HTTPS for the app")
+                items.append({"id": "https", "title": "HTTPS for the app", "ok": None,
+                              "detail": "HTTPS for the app could not be checked right now."})
+
         # ---- AI node
         features = getattr(app.state, "features", None)
         ai = getattr(features, "ai", None)
@@ -870,12 +934,8 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                 item["action"] = {"kind": "settings", "key": first_missing, "label": "Add it"}
             items.append(item)
 
-        # ---- shadow mode (status only)
-        from .shadow import shadow_enabled
-        on = shadow_enabled()
-        items.append({"id": "shadow", "title": "Shadow mode", "ok": not on,
-                      "detail": ("On: Guardian records what it would block, but blocks nothing. It is changed in server.env on the PC."
-                                 if on else "Off: Guardian blocks what it finds.")})
+        # ---- production state (shadow, test allowances, backups), shown right under the server line
+        items[1:1] = production_items(qs, s, now)
 
         # ---- protection certificate
         items.append(certificate_item(features, now))

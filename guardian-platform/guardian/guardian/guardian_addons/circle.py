@@ -606,6 +606,15 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         raw_code = "".join(ch for ch in (code_path or code).strip().upper() if ch.isalnum() or ch == "-")[:24]
         base_srv = str(request.base_url).rstrip("/")
         params = {"code": raw_code, "server": base_srv}
+        # Part 9 P1: while this node serves its own https name (guardian_features/certs.py), the link carries that
+        # name first, so a production app (https only) can link; the address the page was opened on stays the backup
+        certs = getattr(request.app.state, "certs", None)
+        https_url = certs.serving_url() if certs is not None else None
+        if https_url and https_url != base_srv:
+            params = {"code": raw_code, "server": https_url}
+            if base_srv.startswith("https://"):
+                params["backup"] = base_srv
+            base_srv = https_url
         if name.strip():
             params["name"] = name.strip()[:60]
         deep_link = "guardian://pair?" + urllib.parse.urlencode(params)

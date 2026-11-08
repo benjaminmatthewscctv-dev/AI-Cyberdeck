@@ -31,7 +31,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
       final list = r['authorised'] ?? r['people'] ?? r['items'] ?? const [];
       people = (list is List ? list : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       err = null;
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     try { templates = await widget.api.moneyTemplates(); } catch (_) {}
     if (mounted) setState(() => loaded = true);
   }
@@ -53,7 +53,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
                 FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Add and tell the circle'))])));
     if (go != true || name.text.trim().isEmpty || !mounted) return;
     try { await widget.api.addAuthorised(name.text.trim(), role); await _load(); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _remove(Map<String, dynamic> p) async {
@@ -62,7 +62,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
       content: const Text('They will no longer be listed as allowed near the money.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove'))]));
     if (ok != true || !mounted) return;
-    try { await widget.api.deleteAuthorised(p['id']); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await widget.api.deleteAuthorised(p['id']); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   @override
@@ -79,7 +79,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
           const SizedBox(height: 8),
           Text('With Connected apps on, this phone reads the alerts your bank, Zelle, Venmo, Cash App or PayPal app shows: '
               '"you sent money to a new person", a large transfer, a gift card bought at a store. Only the kind of event and a rough '
-              'amount range reach your node, never the person\'s name or any account number. Money leaving to someone new right after '
+              'amount range reach Guardian at home, never the person\'s name or any account number. Money leaving to someone new right after '
               'a scam warning is what the circle is told about.', style: t.bodyMedium),
           if (apps.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Watched when installed: ${apps.join(', ')}.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
         ])),
@@ -94,7 +94,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
         ])),
 
         SectionHeader('People allowed near the money', action: widget.canAdd ? 'Add' : null, onAction: _add),
-        if (err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           if (loaded && people.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text(
               'Nobody is listed yet. A power of attorney, a joint account holder or someone carrying a caregiver card belongs here, '

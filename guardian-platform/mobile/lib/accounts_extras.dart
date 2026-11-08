@@ -26,7 +26,7 @@ class _MailboxCardState extends State<MailboxCard> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    try { status = await widget.api.mailStatus(); err = null; } catch (e) { err = e.toString(); }
+    try { status = await widget.api.mailStatus(); err = null; } catch (e) { err = plainError(e); }
     if (status?['connected'] == true) { try { recent = await widget.api.mailRecent(); } catch (_) {} }
     if (mounted) setState(() {});
   }
@@ -36,22 +36,22 @@ class _MailboxCardState extends State<MailboxCard> {
     try {
       final r = await widget.api.mailConnect(provider);
       final url = (r['url'] ?? r['auth_url'] ?? r['authorize_url'] ?? '').toString();
-      if (url.isEmpty) throw ApiError('The node did not hand back a sign-in address.');
+      if (url.isEmpty) throw ApiError('Guardian at home did not hand back a sign-in address.');
       final uri = Uri.parse(url);
       final ok = await (widget.open ?? (u) => launchUrl(u, mode: LaunchMode.externalApplication))(uri);
       if (!ok) throw ApiError('No browser could open the sign-in page.');
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
   Future<void> _disconnect() async {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: const Text('Disconnect the mailbox?'),
-      content: const Text('The node forgets its key to your mail at once. Nothing it counted is affected.'),
+      content: const Text('Guardian at home forgets its key to your mail at once. Nothing it counted is affected.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Disconnect'))]));
     if (ok != true || !mounted) return;
     setState(() => busy = true);
-    try { await widget.api.mailDisconnect(); } catch (e) { err = e.toString(); }
+    try { await widget.api.mailDisconnect(); } catch (e) { err = plainError(e); }
     await _load();
     if (mounted) setState(() => busy = false);
   }
@@ -73,19 +73,19 @@ class _MailboxCardState extends State<MailboxCard> {
       ]),
       const SizedBox(height: 8),
       Text(connected
-          ? 'Your node looks every 10 minutes for password resets, new sign-in alerts and wiring-instruction mails. Several resets from '
+          ? 'Guardian at home looks every 10 minutes for password resets, new sign-in alerts and wiring-instruction mails. Several resets from '
             'different places in a few minutes means someone is taking over your accounts, and the circle is told. '
             'Only counts and kinds are kept, never the mail itself.'
-          : 'Scammers who get into one account rush to reset the others. With read-only access to your mail, your node can spot a '
+          : 'Scammers who get into one account rush to reset the others. With read-only access to your mail, Guardian at home can spot a '
             'burst of reset emails and warn the circle in minutes. It reads only the sender and the first line of matching mails, '
             'keeps only counts, and you can disconnect it here any time.', style: t.bodyMedium),
       if (connected && (events != null || clusters != null)) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
           'This week: ${events ?? 0} matching mail${events == 1 ? '' : 's'}, ${clusters ?? 0} takeover warning${clusters == 1 ? '' : 's'}.',
           style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
       if (s != null && !configured) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-          (s['how'] ?? 'Your node is not set up for mail yet. Whoever looks after Security Center adds the Gmail or Outlook keys on the PC.').toString(),
+          (s['how'] ?? 'Guardian at home is not set up for mail yet. Whoever looks after Security Center adds the Gmail or Outlook keys on the PC.').toString(),
           style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+      if (err != null) ErrorNote(err),
       const SizedBox(height: 12),
       if (connected) SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: busy ? null : _disconnect, icon: const Icon(Icons.link_off), label: const Text('Disconnect')))
       else if (configured) Row(children: [
@@ -129,7 +129,7 @@ class _ImpersonationWatchTileState extends State<ImpersonationWatchTile> {
       final go = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
         title: const Text('Watch for someone pretending to be me'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Your node and the community watch look for posts and profiles using your name and town, the way a scammer does to reach '
+          const Text('Guardian at home and the community watch look for posts and profiles using your name and town, the way a scammer does to reach '
               'your friends. Only your own name may be entered. If something turns up, your circle is asked "is this really you?".'),
           const SizedBox(height: 12),
           TextField(controller: n, maxLength: 60, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Your name as people know it')),
@@ -146,7 +146,7 @@ class _ImpersonationWatchTileState extends State<ImpersonationWatchTile> {
       on = v;
       final p = await SharedPreferences.getInstance();
       await p.setBool(_pref, v); await p.setString('${_pref}_name', name); await p.setString('${_pref}_town', town);
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -155,7 +155,7 @@ class _ImpersonationWatchTileState extends State<ImpersonationWatchTile> {
     SwitchListTile(secondary: const Icon(Icons.face_retouching_natural), value: on, onChanged: (busy || !widget.api.linked) ? null : _set,
       title: const Text('Watch for someone pretending to be me', style: TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(on ? 'Watching for "$name${town.isNotEmpty ? ' $town' : ''}" being copied. Hits go to your circle as a question.'
-          : 'Scammers copy a real person\'s profile to reach their friends. With your consent, your node watches for your name being used.')),
-    if (err != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(err!, style: const TextStyle(color: Risk.caution))),
+          : 'Scammers copy a real person\'s profile to reach their friends. With your consent, Guardian at home watches for your name being used.')),
+    if (err != null) ErrorNote(err),
   ]);
 }

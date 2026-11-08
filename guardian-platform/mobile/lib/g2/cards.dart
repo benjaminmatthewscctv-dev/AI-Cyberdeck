@@ -52,7 +52,7 @@ class CardArt extends StatelessWidget {
             Row(children: [
               Expanded(child: Text(card.label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 13 * s, fontWeight: FontWeight.w700, letterSpacing: 1))),
-              Text(card.network.toUpperCase(), style: TextStyle(color: Colors.white, fontSize: 13 * s, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
+              Text(card.network == 'sandbox' ? 'PRACTICE' : card.network.toUpperCase(), style: TextStyle(color: Colors.white, fontSize: 13 * s, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
             ]),
           ]));
         }),
@@ -87,14 +87,14 @@ class _CardsScreenState extends State<CardsScreen> {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: const Text('New practice card'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('A sandbox card to see how Guardian checks every tap. It cannot be used in a real shop, and no money moves.'),
+        const Text('A practice card to see how Guardian checks every tap. It cannot be used in a real shop, and no money moves.'),
         const SizedBox(height: Gap.m),
         TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Name on the card')),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Create'))]));
     if (ok != true) return;
     try { await widget.money.api.createCard(name.text.trim().isEmpty ? 'Everyday' : name.text.trim()); await widget.money.refresh(); }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _lock(CardInfo c, bool v) async {
@@ -104,7 +104,7 @@ class _CardsScreenState extends State<CardsScreen> {
       await widget.money.api.cardControls(c.id, {'locked': v});
       if (i >= 0) widget.money.cards[i] = c.copyWith(controls: {...c.controls, 'locked': v}, status: v ? 'locked' : 'active');
       if (mounted) say(context, v ? 'Card locked. Every tap is declined until you unlock it.' : 'Card unlocked.');
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy.remove(c.id));
   }
 
@@ -144,7 +144,7 @@ class _CardsScreenState extends State<CardsScreen> {
                 trailing: const Icon(Icons.chevron_right), onTap: () async { if (await showCardControls(context, widget.money, c)) widget.money.refresh(); }),
           ])),
           const SizedBox(height: Gap.m),
-          Text('Practice card: built on Guardian\'s sandbox issuer. When the card partner connects, real taps go through exactly the same check.',
+          Text("Practice card: Guardian's own pretend card, so no money moves. When a real card is connected, real taps go through exactly the same check.",
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
         ],
       ]));
@@ -180,7 +180,7 @@ Future<bool> showCardControls(BuildContext context, MoneyModel money, CardInfo c
       'per_txn_max': num.tryParse(per.text.trim()), 'monthly_max': num.tryParse(month.text.trim()), 'block_mcc': block.toList(),
     });
     return true;
-  } catch (e) { if (context.mounted) say(context, e.toString()); return false; }
+  } catch (e) { if (context.mounted) say(context, plainError(e)); return false; }
 }
 
 // ------------------------------------------------------------------ Try a tap
@@ -223,7 +223,7 @@ class _TryTapSheetState extends State<TryTapSheet> with SingleTickerProviderStat
       result = Purchase.fromJson({'merchant': p.$1, 'amount': a, 'category': p.$4, 'channel': 'card',
           'decision': str(r['decision']).isNotEmpty && Level.parse(r['decision']) == null ? r['decision'] : (approved ? 'approved' : 'declined'), ...r});
       widget.money.refresh();
-    } catch (e) { await show; err = e.toString(); }
+    } catch (e) { await show; err = plainError(e); }
     if (mounted) setState(() => tapping = false);
   }
 
@@ -249,7 +249,7 @@ class _TryTapSheetState extends State<TryTapSheet> with SingleTickerProviderStat
         const SizedBox(height: Gap.l),
         SizedBox(height: 56, child: FilledButton.icon(onPressed: tapping ? null : _tap, icon: const Icon(Icons.contactless),
             label: Text(tapping ? 'Asking Guardian…' : r == null ? 'Tap the card' : 'Tap again'))),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: TextStyle(color: Level.block.ink(context)))),
+        if (err != null) ErrorNote(err),
         AnimatedSwitcher(duration: motion(context, 400), transitionBuilder: (c, a) => ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
           child: r == null ? const SizedBox.shrink() : Padding(key: ValueKey('${r.id}${r.amount}${r.merchant}'), padding: const EdgeInsets.only(top: Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DecisionPanel(d: r, simulated: true),

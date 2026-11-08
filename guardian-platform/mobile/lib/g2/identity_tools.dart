@@ -96,7 +96,7 @@ class _NumberScreenState extends State<NumberScreen> {
     final n = ctl.text.trim();
     if (n.isEmpty || busy) return;
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldNumber(n, claim: claim); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldNumber(n, claim: claim); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -105,7 +105,7 @@ class _NumberScreenState extends State<NumberScreen> {
     if (q.isEmpty) return;
     setState(() => looking = true);
     try { final v = await widget.api.officialContacts(q); if (mounted) setState(() => official = listIn(v, ['matches', 'contacts', 'results', 'items'])); }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => looking = false);
   }
 
@@ -129,7 +129,7 @@ class _NumberScreenState extends State<NumberScreen> {
       const SizedBox(height: Gap.m),
       DropdownButtonFormField<String>(isExpanded: true, initialValue: claim, decoration: const InputDecoration(labelText: 'Who did they say they were?'),
           items: [for (final c in claims) DropdownMenuItem(value: c.$1, child: Text(c.$2))], onChanged: (v) => setState(() => claim = v ?? '')),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
         VerdictCard(level: v['valid'] == false ? Level.confirm : lvl,
@@ -226,7 +226,7 @@ class _HeadersScreenState extends State<HeadersScreen> {
     if (raw.trim().isEmpty || busy) return;
     if (raw.length > _max) raw = raw.substring(0, _max);
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldHeaders(raw); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldHeaders(raw); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -240,7 +240,7 @@ class _HeadersScreenState extends State<HeadersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final v = r;
     final lvl = v == null ? Level.auto : shieldLevel(v);
     final auth = v == null ? <String, dynamic>{} : mapOf(v['auth']);
@@ -265,7 +265,7 @@ class _HeadersScreenState extends State<HeadersScreen> {
         const SizedBox(width: Gap.s),
         Expanded(child: FilledButton(onPressed: busy ? null : _check, child: Text(busy ? 'Checking...' : 'Check the headers'))),
       ]),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
         VerdictCard(level: lvl, title: verdictTitle(lvl, ok: 'It really came from where it says', look: 'Some things do not add up', bad: 'This email is pretending to be someone else'),
@@ -303,7 +303,7 @@ class _AliasesScreenState extends State<AliasesScreen> {
   void dispose() { site.dispose(); super.dispose(); }
 
   Future<void> _load() async {
-    try { final v = await widget.api.aliases(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    try { final v = await widget.api.aliases(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   bool get configured {
@@ -331,12 +331,12 @@ class _AliasesScreenState extends State<AliasesScreen> {
         if (mounted) say(context, 'Made and copied. Use it to sign up at $s.');
       }
       await _load();
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
   Future<void> _toggle(Map<String, dynamic> a, bool on) async {
-    try { await widget.api.aliasSet(a['id'] as Object, on); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.aliasSet(a['id'] as Object, on); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _delete(Map<String, dynamic> a) async {
@@ -346,7 +346,7 @@ class _AliasesScreenState extends State<AliasesScreen> {
     if (ok != true || !mounted) return;
     final tok = await Presence.instance.token(context, widget.api, 'alias_delete');
     if (tok == null) return;
-    try { await widget.api.aliasDelete(a['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.aliasDelete(a['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -420,7 +420,7 @@ class _VaultScreenState extends State<VaultScreen> {
     if (widget.addKind != null) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _add(kind: widget.addKind!); });
   }
   Future<void> _load() async {
-    try { final v = await widget.api.vault(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    try { final v = await widget.api.vault(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   String get _presenceAction => str(r?['presence_action']).isEmpty ? 'vault_edit' : str(r!['presence_action']);
@@ -428,7 +428,7 @@ class _VaultScreenState extends State<VaultScreen> {
   Future<void> _delete(Map<String, dynamic> it) async {
     final tok = await Presence.instance.token(context, widget.api, _presenceAction, why: 'Remove your ${kVaultKinds[str(it['kind'])]?.$1 ?? 'item'} from the vault');
     if (tok == null) return;
-    try { await widget.api.vaultDelete(it['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.vaultDelete(it['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _add({String kind = 'drivers_license'}) async {
@@ -439,7 +439,7 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   Future<void> _tick(String item, bool done) async {
-    try { await widget.api.identityChecklist(item, done); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.identityChecklist(item, done); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   static String _expiry(dynamic e) {
@@ -534,7 +534,7 @@ class _VaultAddSheetState extends State<VaultAddSheet> {
           if (expires.text.trim().isNotEmpty) 'expires': expires.text.trim()}, tok);
       value.clear();
       if (mounted) Navigator.pop(context, true);
-    } catch (e) { if (mounted) { setState(() => busy = false); say(context, e.toString()); } }
+    } catch (e) { if (mounted) { setState(() => busy = false); say(context, plainError(e)); } }
   }
 
   @override
@@ -604,7 +604,7 @@ class _FreezesScreenState extends State<FreezesScreen> {
       ListTile(leading: const Icon(Icons.help_outline), title: const Text("I'm not sure"), onTap: () => Navigator.pop(c, 'unknown')),
     ])));
     if (pick == null || !mounted) return;
-    try { await widget.api.setFreeze(_id(b), pick); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.setFreeze(_id(b), pick); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -748,7 +748,7 @@ class _WhatIsThisScreenState extends State<WhatIsThisScreen> {
     final s = ctl.text.trim();
     if (s.isEmpty || busy) return;
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldIdentify(s); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldIdentify(s); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -767,7 +767,7 @@ class _WhatIsThisScreenState extends State<WhatIsThisScreen> {
       FilledButton(onPressed: busy ? null : _go, child: Text(busy ? 'Working it out...' : 'What is it?')),
       const SizedBox(height: Gap.xs),
       Text('Never paste a password. A card number is only ever shown masked.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
         if (matches.isEmpty) G2Card(child: Text(str(v['advice']).isNotEmpty ? str(v['advice']) : 'Guardian does not recognise this. If someone is asking you for it, ask your circle first.', style: t.bodyLarge))

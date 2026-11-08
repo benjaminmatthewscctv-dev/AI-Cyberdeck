@@ -1,196 +1,79 @@
+// The intervention card: the one urgent thing, said plainly, with one clear next step. Used on Today when someone in
+// the family needs you now (a call that looks like a scam, a question waiting). Theme-aware, large-text safe, and
+// every button has a name for TalkBack.
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import 'levels.dart';
 import 'ui.dart';
 
-/// Autonomous Threat Intervention Card for Guardian Sleek.
-/// Surfaces instant high-priority remediation when AI Sentinel flags an elder scam,
-/// voice clone, or coercive payment request.
-class LiveThreatInterventionCard extends StatelessWidget {
-  final String threatCategory;
-  final String callerOrSource;
-  final int riskScore;
-  final String summary;
-  final VoidCallback onFreezeMoney;
-  final VoidCallback onHoneypotTrap;
-  final VoidCallback onAlertCircle;
-  final VoidCallback? onTrustCaller;
-  final VoidCallback onDismiss;
-
-  const LiveThreatInterventionCard({
+class InterventionCard extends StatelessWidget {
+  final String title, body;
+  /// Level.block for "act now", Level.family / Level.confirm for "please look".
+  final Level level;
+  final String action;
+  final VoidCallback onAction;
+  final String? secondary;
+  final VoidCallback? onSecondary;
+  final VoidCallback? onDismiss;
+  const InterventionCard({
     super.key,
-    required this.threatCategory,
-    required this.callerOrSource,
-    required this.riskScore,
-    required this.summary,
-    required this.onFreezeMoney,
-    required this.onHoneypotTrap,
-    required this.onAlertCircle,
-    this.onTrustCaller,
-    required this.onDismiss,
+    required this.title,
+    required this.body,
+    required this.action,
+    required this.onAction,
+    this.level = Level.block,
+    this.secondary,
+    this.onSecondary,
+    this.onDismiss,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDanger = riskScore >= 75;
-    final accentColor = isDanger ? Risk.danger : Risk.warning;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Lumina.slateElevated,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: accentColor.withValues(alpha: 0.55),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accentColor.withValues(alpha: 0.22),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
+    final t = Theme.of(context).textTheme;
+    final ink = level.ink(context);
+    return G2Card(
+      color: level.wash(context),
+      border: level.accent,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header: Category & Score Pill
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: accentColor.withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isDanger
-                          ? Icons.crisis_alert_rounded
-                          : Icons.security_update_warning_rounded,
-                      color: accentColor,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      threatCategory.toUpperCase(),
-                      style: TextStyle(
-                        color: accentColor,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 11,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ],
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(level == Level.block ? Icons.warning_amber_rounded : Icons.front_hand_outlined, color: ink, size: 30),
+              ),
+              const SizedBox(width: Gap.m),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(title, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.2)),
                 ),
               ),
-              const Spacer(),
-              Text(
-                'THREAT $riskScore%',
-                style: TextStyle(
-                  color: accentColor,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 12,
+              if (onDismiss != null)
+                IconButton(
+                  onPressed: onDismiss,
+                  tooltip: 'Dismiss',
+                  icon: const Icon(Icons.close),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                icon: const Icon(Icons.close, size: 18, color: Colors.white54),
-                onPressed: onDismiss,
-              ),
             ],
           ),
-          const SizedBox(height: Gap.s),
-
-          // Detail Text
-          Text(
-            callerOrSource,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
+          if (body.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.s),
+              child: Text(body, style: t.bodyLarge, maxLines: 4, overflow: TextOverflow.ellipsis),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            summary,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.75),
-              fontSize: 13,
-              height: 1.35,
-            ),
-          ),
           const SizedBox(height: Gap.m),
-
-          // Action Buttons
-          Row(
+          Wrap(
+            spacing: Gap.s,
+            runSpacing: Gap.s,
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: onFreezeMoney,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Risk.danger,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.lock_rounded, size: 16),
-                  label: const Text(
-                    'Lock Cards',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
+              FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(backgroundColor: ink, foregroundColor: Theme.of(context).colorScheme.surface),
+                child: Text(action),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onHoneypotTrap,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Lumina.cyan,
-                    side: BorderSide(color: Lumina.cyan.withValues(alpha: 0.6)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.smart_toy_outlined, size: 16),
-                  label: const Text(
-                    'Trap (Bot)',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (onTrustCaller != null) ...[
-                IconButton.filledTonal(
-                  tooltip: 'Trust Caller (Mark Safe)',
-                  onPressed: onTrustCaller,
-                  icon: const Icon(Icons.verified_user_rounded, size: 18),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Risk.ok.withValues(alpha: 0.20),
-                    foregroundColor: Risk.ok,
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              IconButton.filledTonal(
-                tooltip: 'Alert Family Verifier Circle',
-                onPressed: onAlertCircle,
-                icon: const Icon(Icons.group_add_rounded, size: 18),
-                style: IconButton.styleFrom(
-                  backgroundColor: Lumina.indigo.withValues(alpha: 0.25),
-                  foregroundColor: Lumina.cyan,
-                ),
-              ),
+              if (secondary != null && onSecondary != null) OutlinedButton(onPressed: onSecondary, child: Text(secondary!)),
             ],
           ),
         ],

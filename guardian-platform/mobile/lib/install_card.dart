@@ -33,7 +33,7 @@ class _AppInstallCardScreenState extends State<AppInstallCardScreen> {
     setState(() { busy = true; err = null; });
     final id = widget.card['id'];
     if (id != null && _s(id).isNotEmpty && widget.api.linked) {
-      try { await widget.api.downloadDecision(id, d); } catch (e) { err = e.toString(); }
+      try { await widget.api.downloadDecision(id, d); } catch (e) { err = plainError(e); }
     }
     if (d == 'delete') await PhoneGuard.uninstall(_s(widget.card['package']));
     if (mounted) setState(() { busy = false; decided = d; });
@@ -81,7 +81,7 @@ class _AppInstallCardScreenState extends State<AppInstallCardScreen> {
           ],
         ])),
         const SizedBox(height: 16),
-        if (err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         if (decided == null) Row(children: [
           Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Risk.danger, foregroundColor: Colors.white),
               onPressed: busy ? null : () => _decide('delete'), child: const Text('Delete it'))),
@@ -89,7 +89,7 @@ class _AppInstallCardScreenState extends State<AppInstallCardScreen> {
           Expanded(child: OutlinedButton(onPressed: busy ? null : () => _decide('keep'), child: const Text('Keep it'))),
         ]) else Panel(color: Risk.ok.withValues(alpha: .13), child: Text(decided == 'delete'
             ? 'Android is asking you to confirm the removal. If you changed your mind, just cancel there.'
-            : 'Kept. Your node notes it and watches what it reaches out to for a day.', style: t.bodyLarge)),
+            : 'Kept. Guardian at home notes it and watches what it reaches out to for a day.', style: t.bodyLarge)),
         const SizedBox(height: 8),
         TextButton.icon(onPressed: () => PhoneGuard.openAppInfo(_s(c['package'])), icon: const Icon(Icons.info_outline), label: const Text('Open Android\'s app info')),
       ]));

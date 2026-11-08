@@ -69,18 +69,16 @@ class FamilyTab extends StatelessWidget {
         for (var i = 0; i < people.length; i++) ...[
           if (i > 0) const Divider(height: 1),
           Padding(padding: const EdgeInsets.symmetric(vertical: Gap.m), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              CircleAvatar(radius: 22, backgroundColor: people[i].role == 'verifier' ? cs.tertiaryContainer : people[i].role == 'caregiver' ? cs.secondaryContainer : cs.primaryContainer,
+            SpreadRow(leading: CircleAvatar(radius: 22, backgroundColor: people[i].role == 'verifier' ? cs.tertiaryContainer : people[i].role == 'caregiver' ? cs.secondaryContainer : cs.primaryContainer,
                   child: Text(initials(people[i].name), style: TextStyle(fontWeight: FontWeight.w800,
                       color: people[i].role == 'verifier' ? cs.onTertiaryContainer : people[i].role == 'caregiver' ? cs.onSecondaryContainer : cs.onPrimaryContainer))),
-              const SizedBox(width: Gap.m),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              main: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${people[i].name}${people[i].you ? ' (you)' : ''}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                 Text([switch (people[i].role) { 'verifier' => 'Verifies for the family', 'caregiver' => 'Caregiver, reads only', 'owner' => 'Protected', _ => 'Linked device' },
                     if (people[i].seen != null) 'seen ${timeAgo(people[i].seen as num?)}'].join(' · '), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              ])),
-              if (people[i].type != null) _TypeChip(people[i].type!),
-            ]),
+              ]),
+              trailing: people[i].type == null ? null : _TypeChip(people[i].type!),
+            ),
             if (people[i].cov != null) Padding(padding: const EdgeInsets.only(top: Gap.s, left: 56), child: CoverageBar(member: people[i].cov!)),
           ])),
         ],

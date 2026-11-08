@@ -54,7 +54,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
       final r = await widget.api.devices();
       devices = ((r['devices'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       err = null;
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -65,7 +65,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
       content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Living room TV')),
       actions: [TextButton(onPressed: () => Navigator.pop(x), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, c.text.trim()), child: const Text('Save'))]));
     if (name == null || name.isEmpty) return;
-    try { await widget.api.labelDevice(d['ip'].toString(), name); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await widget.api.labelDevice(d['ip'].toString(), name); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   /// #18: the firmware version printed in the device's own app or on its label. The node matches it against its advisory table.
@@ -74,13 +74,13 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
     final v = await showDialog<String>(context: context, builder: (x) => AlertDialog(
       title: const Text('Firmware version'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Open the device\'s own app (or look on its label) and copy the software or firmware version here. Your node checks it against known problems and tells you if an update matters.'),
+        const Text('Open the device\'s own app (or look on its label) and copy the software or firmware version here. Guardian at home checks it against known problems and tells you if an update matters.'),
         const SizedBox(height: 12),
         TextField(controller: c, autofocus: true, autocorrect: false, decoration: const InputDecoration(hintText: '4.36.9.139')),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(x), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, c.text.trim()), child: const Text('Save'))]));
     if (v == null || v.isEmpty) return;
-    try { await widget.api.deviceFirmware(d['ip'].toString(), v); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await widget.api.deviceFirmware(d['ip'].toString(), v); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   /// #19: the device left the house (sold, given away, a phone that was replaced). The node marks it, cuts it off and answers with the steps.
@@ -104,7 +104,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
           for (final s in steps) Padding(padding: const EdgeInsets.only(top: 8), child: Text('• $s')),
         ])),
         actions: [FilledButton(onPressed: () => Navigator.pop(x), child: const Text('Done'))]));
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   /// The admin password is typed into an obscured field, sent once to the node, and never kept or shown.
@@ -120,7 +120,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
       actions: [TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Sign in'))]));
     if (go != true || c.text.isEmpty) return false;
     try { await admin.signIn(c.text); if (mounted) setState(() {}); return true; }
-    catch (e) { if (mounted) setState(() => err = e.toString()); return false; }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); return false; }
   }
 
   Future<void> _quarantine(Map<String, dynamic> d, bool on) async {
@@ -133,7 +133,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Cut it off'))]));
       if (ok != true) return;
     }
-    try { await admin.quarantine(d['ip'].toString(), on); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await admin.quarantine(d['ip'].toString(), on); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   /// #18: consent for the one-time factory-default login check against the device's own LAN page.
@@ -143,12 +143,12 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
     if (on) {
       final ok = await showDialog<bool>(context: context, builder: (x) => AlertDialog(
         title: const Text('Try the factory password once?'),
-        content: Text('Your node will try only the maker\'s published factory login on ${_s(d['label']).isNotEmpty ? _s(d['label']) : 'this device'}\'s own sign-in page, '
+        content: Text('Guardian at home will try only the maker\'s published factory login on ${_s(d['label']).isNotEmpty ? _s(d['label']) : 'this device'}\'s own sign-in page, '
             'on your home network, one time. If it works, anyone on the internet who finds the device could get in too, and you will be told to change it. Nothing else is tried.'),
         actions: [TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Yes, check it once'))]));
       if (ok != true) return;
     }
-    try { await admin.deviceConsent(d['ip'].toString(), on); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await admin.deviceConsent(d['ip'].toString(), on); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _router() async {
@@ -177,10 +177,10 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
           ])),
           const Icon(Icons.chevron_right),
         ])),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         const SectionHeader('Devices'),
         if (loaded && devices.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(
-            'No devices seen yet. They appear as soon as they use the home node for their internet lookups.', style: t.bodyLarge, textAlign: TextAlign.center)),
+            'No devices seen yet. They appear as soon as they use Guardian at home for their internet lookups.', style: t.bodyLarge, textAlign: TextAlign.center)),
         for (final d in devices) Padding(padding: const EdgeInsets.only(bottom: 10), child: _DeviceRow(d: d, onRename: () => _rename(d), onQuarantine: (v) => _quarantine(d, v),
             onConsent: (v) => _consent(d, v), onFirmware: () => _firmware(d), onOffboard: () => _offboard(d))),
       ])));
@@ -231,8 +231,8 @@ class _DeviceRow extends StatelessWidget {
           title: Text(q ? 'Cut off from the internet (switch off to reconnect)' : 'Cut off from the internet', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: q ? Risk.danger : null))),
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: consent, onChanged: onConsent,
           title: Text('Factory-password check (once, with permission)', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-          subtitle: Text(consent ? (checked ? (d['default_login_works'] == true ? 'The factory password still works. Change it in the device\'s app.' : 'Checked: the factory password no longer works.') : 'Allowed; the node checks on its next pass.')
-              : 'Lets the node try the maker\'s factory login on this device one time', style: t.bodySmall)),
+          subtitle: Text(consent ? (checked ? (d['default_login_works'] == true ? 'The factory password still works. Change it in the device\'s app.' : 'Checked: the factory password no longer works.') : 'Allowed; Guardian at home checks on its next pass.')
+              : 'Lets Guardian at home try the maker\'s factory login on this device one time', style: t.bodySmall)),
     ]));
   }
 }

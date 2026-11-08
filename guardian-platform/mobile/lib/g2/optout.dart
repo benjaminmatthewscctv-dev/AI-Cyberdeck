@@ -415,7 +415,7 @@ class _SetupSheetState extends State<_SetupSheet> {
         const SizedBox(height: Gap.m),
         TextField(key: const ValueKey('optout-email'), controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, autofillHints: const [AutofillHints.email],
             decoration: InputDecoration(labelText: 'Email for their replies', helperText: knownEmail.isEmpty ? 'Use the address you send the letters from.' : 'Leave blank to use $knownEmail')),
-        if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, key: const ValueKey('optout-setup-error'), style: t.bodyMedium?.copyWith(color: cs.error))),
+        if (error != null) ErrorNote(error, key: const ValueKey('optout-setup-error')),
         const SizedBox(height: Gap.l),
         FilledButton.icon(key: const ValueKey('optout-setup-save'), onPressed: busy ? null : _save, icon: const Icon(Icons.edit_document), label: const Text('Write my letters')),
         const SizedBox(height: Gap.s),
@@ -450,10 +450,10 @@ class _OptoutScreenState extends State<OptoutScreen> {
     ExposureView? ex;
     try { ex = ExposureView.fromMap(await widget.api.exposure()); } catch (_) {}
     OptoutProfile p; String? pErr;
-    try { p = OptoutProfile.fromMap(await widget.api.optoutProfile()); } catch (e) { p = const OptoutProfile(); pErr = e.toString(); }
+    try { p = OptoutProfile.fromMap(await widget.api.optoutProfile()); } catch (e) { p = const OptoutProfile(); pErr = plainError(e); }
     OptoutPlan? pl; String? e2;
     if (p.isSet) {
-      try { pl = OptoutPlan.fromMap(await widget.api.optoutPlan(), state: p.state); } catch (e) { e2 = e.toString(); }
+      try { pl = OptoutPlan.fromMap(await widget.api.optoutPlan(), state: p.state); } catch (e) { e2 = plainError(e); }
     }
     if (!mounted) return;
     setState(() { exposure = ex ?? exposure; profile = p; profileErr = pErr; plan = pl; err = e2; });
@@ -479,7 +479,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
       }
       if (said != null && mounted) say(context, said);
       unawaited(_load());      // the node works out the reply deadline
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy.remove(b.id));
   }
 
@@ -532,7 +532,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
         Text('Guardian writes a removal letter for each people-search site, using your state\'s privacy law where there is one. '
             'You send each one from your own email with one tap. Some sites only take a web form: Guardian opens it and hands you each detail to paste. '
             'Then Guardian keeps track of who replied.', style: t.bodyMedium),
-        if (profileErr != null) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(profileErr!, style: t.bodySmall?.copyWith(color: cs.error))),
+        if (profileErr != null) ErrorNote(profileErr),
         const SizedBox(height: Gap.l),
         SizedBox(width: double.infinity, child: FilledButton.icon(key: const ValueKey('optout-start'), onPressed: _setup, icon: const Icon(Icons.edit_document), label: const Text('Start'))),
       ])));
@@ -631,7 +631,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
                 icon: const Icon(Icons.reply_all, size: 18), label: const Text('Send the follow-up letter'))),
             Wrap(spacing: Gap.xs, runSpacing: 0, children: [
               for (final s in const [('confirmed', 'They confirmed'), ('gone', "I checked: it's gone"), ('refused', 'They said no')])
-                ActionChip(key: ValueKey('optout-${b.id}-${s.$1}'), label: Text(s.$2), visualDensity: VisualDensity.compact,
+                ActionChip(key: ValueKey('optout-${b.id}-${s.$1}'), label: Text(s.$2),
                     onPressed: busy.contains(b.id) ? null : () => _mark(b, s.$1, said: s.$1 == 'refused' ? 'Noted. You can send the follow-up letter or ask your state attorney general for help.' : 'Well done.')),
             ]),
           ]));
@@ -772,7 +772,7 @@ class _OptoutSendFlowState extends State<OptoutSendFlow> {
       await widget.api.optoutStatus(b.id, 'sent');
       sent++;
       _next();
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -868,7 +868,7 @@ class _OptoutFormScreenState extends State<OptoutFormScreen> {
       // a site that emails a confirmation link waits for the member's click before it removes anything
       await widget.api.optoutStatus(widget.broker.id, widget.broker.requires.contains('email_confirm') ? 'awaiting_confirmation' : 'sent');
       if (mounted) Navigator.pop(context, true);
-    } catch (e) { if (mounted) { setState(() => busy = false); say(context, e.toString()); } }
+    } catch (e) { if (mounted) { setState(() => busy = false); say(context, plainError(e)); } }
   }
 
   @override
@@ -916,7 +916,7 @@ class _OptoutFormScreenState extends State<OptoutFormScreen> {
 /// The follow-up letter for a site that missed its deadline: open it in the mail app, copy it, then "Sent". True when sent.
 Future<bool> showFollowupSheet(BuildContext context, Api api, OptoutBroker b, {LinkOpener? opener}) async {
   Map<String, dynamic> r;
-  try { r = await api.optoutFollowup(b.id); } catch (e) { if (context.mounted) say(context, e.toString()); return false; }
+  try { r = await api.optoutFollowup(b.id); } catch (e) { if (context.mounted) say(context, plainError(e)); return false; }
   if (!context.mounted) return false;
   final m = mapOf(r['followup']).isNotEmpty ? mapOf(r['followup']) : mapOf(r['letter']).isNotEmpty ? mapOf(r['letter']) : r;
   final drafts = draftsOf({...m, if (str(m['to']).isEmpty && b.to.isNotEmpty) 'to': b.to});
@@ -944,7 +944,7 @@ Future<bool> showFollowupSheet(BuildContext context, Api api, OptoutBroker b, {L
             sent = true;
             if (c.mounted) Navigator.pop(c);
             if (context.mounted) say(context, 'Follow-up sent. Guardian starts a new deadline.');
-          } catch (e) { setS(() => busy = false); if (context.mounted) say(context, e.toString()); }
+          } catch (e) { setS(() => busy = false); if (context.mounted) say(context, plainError(e)); }
         }, label: const Text('Sent')),
         _LetterPeek(draft: drafts.first, onCopy: (s) async {
           final ok = await ClipboardGuard.copy(s);

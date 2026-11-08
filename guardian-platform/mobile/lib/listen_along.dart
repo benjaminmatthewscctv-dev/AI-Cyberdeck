@@ -164,7 +164,7 @@ class _ListenAlongState extends State<ListenAlongScreen> {
       appBar: AppBar(title: const Text('Listening along')),
       body: Column(children: [
         AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
+          duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 250),
           width: double.infinity, color: color, padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_state.level == 'danger' ? 'Hang up' : _state.level == 'clear' ? 'Listening' : 'Be careful',

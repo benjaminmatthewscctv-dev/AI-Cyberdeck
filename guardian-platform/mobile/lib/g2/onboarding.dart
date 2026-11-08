@@ -100,8 +100,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       });
     } catch (e) {
       // e.g. 403: a member sets their own type only once, and a child cannot change their own. The node's words are calm already.
-      err = e.toString().contains('Server error') || e.toString().contains('did not answer')
-          ? 'Your answers could not be saved just now. You can answer again from Explore.' : '${e.toString()} The rest of your answers still help.';
+      err = isOffline(e) || plainError(e) != (e is ApiError ? e.message.trim() : '')
+          ? 'Your answers could not be saved just now. You can answer again from Explore.' : '${plainError(e)} The rest of your answers still help.';
     }
     try {
       var pol = Policy.fromJson(await widget.api.purchasePolicy());
@@ -136,7 +136,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final total = qs.length + 1;
     return Scaffold(
-      appBar: AppBar(title: const Text('Welcome to Guardian 2'), actions: [if (!_onSummary) TextButton(onPressed: () => _finish(skipped: true), child: const Text('Later'))]),
+      appBar: AppBar(title: const Text('Money safety'), actions: [if (!_onSummary) TextButton(onPressed: () => _finish(skipped: true), child: const Text('Later'))]),
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680), child: Padding(padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.l),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TweenAnimationBuilder<double>(tween: Tween(end: (step + 1) / total), duration: motion(context, 350),
@@ -184,7 +184,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final p = policy;
     return ListView(children: [
       Text('Here is how Guardian will look after your money', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(err!, style: t.bodyMedium?.copyWith(color: Level.confirm.ink(context)))),
+      if (err != null) ErrorNote(err),
       const SizedBox(height: Gap.l),
       if (p != null) G2Card(child: Column(children: [
         for (final (l, text) in [

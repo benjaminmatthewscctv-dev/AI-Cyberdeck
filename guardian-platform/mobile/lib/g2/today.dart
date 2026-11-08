@@ -13,6 +13,7 @@ import 'decision.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
 import 'identity.dart';
+import 'intervention_card.dart';
 import 'levels.dart';
 import 'models.dart';
 import 'money_model.dart';
@@ -52,8 +53,10 @@ class TodayTab extends StatelessWidget {
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+    final problem = api.linked ? (circle.error ?? money.error) : null;
     final left = <Widget>[
-      _Briefing(api: api, money: money, onAsk: () => open('ask'), onSetup: () => open('settings')),
+      _Briefing(api: api, money: money, offline: isOffline(problem), onAsk: () => open('ask'), onSetup: () => open('settings')),
+      if (problem != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(child: ErrorNote(problem, padding: EdgeInsets.zero, onRetry: _refresh))),
       if (api.linked) CertificateChip(api: api, stamp: circle.updated, onOpenTab: (tab) => open(tab)),
       HomeTunnelChip(stamp: circle.updated, onOpen: () => open('protect.tunnel')),
       if (api.linked) ExposureTodayCard(api: api, stamp: circle.updated, onOpen: () => open('protect.exposure')),
@@ -62,17 +65,15 @@ class TodayTab extends StatelessWidget {
       if (update != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: cs.primaryContainer, onTap: onUpdate, child: Row(children: [
         Icon(Icons.system_update, color: cs.onPrimaryContainer), const SizedBox(width: Gap.m),
         Expanded(child: Text('Update available: ${update!.label}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer))),
-        FilledButton(onPressed: onUpdate, style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), child: const Text('Install')),
+        FilledButton(onPressed: onUpdate, child: const Text('Install')),
       ]))),
       if (api.linked) ArmedBanner(api: api, stamp: circle.updated),
-      for (final a in circle.alerts.take(2)) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: Level.block.wash(context),
-          border: Level.block.accent, onTap: () => open('family.circle'), child: Row(children: [
-        Icon(Icons.warning_amber_rounded, color: Level.block.ink(context), size: 30), const SizedBox(width: Gap.m),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(a['kind'] == 'call' ? '${a['from']} is on a call that looks like a scam' : '${a['from']} needs you now', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-          Text(a['kind'] == 'call' ? 'Call them now. ${a['summary']}' : '${a['summary']}', style: t.bodyMedium, maxLines: 3, overflow: TextOverflow.ellipsis),
-        ])),
-      ]))),
+      for (final a in circle.alerts.take(2)) Padding(padding: const EdgeInsets.only(top: Gap.m), child: InterventionCard(
+        title: a['kind'] == 'call' ? '${str(a['from'])} is on a call that looks like a scam' : '${str(a['from'])} needs you now',
+        body: a['kind'] == 'call' ? 'Call them now. ${str(a['summary'])}' : str(a['summary']),
+        action: a['kind'] == 'call' ? 'See what is happening' : 'Answer them',
+        onAction: () => open('family.circle'),
+      )),
 
       if (api.linked) ...[
         G2Section('Needs your OK', action: money.history.isEmpty ? null : 'History', onAction: () => open('money.approvals'),
@@ -165,13 +166,14 @@ class _CountBubble extends StatelessWidget {
 
 /// The hero: the advisor's line for today, or a "set up" card on an unlinked phone.
 class _Briefing extends StatelessWidget {
-  final Api api; final MoneyModel money; final VoidCallback onAsk, onSetup;
-  const _Briefing({required this.api, required this.money, required this.onAsk, required this.onSetup});
+  final Api api; final MoneyModel money; final VoidCallback onAsk, onSetup; final bool offline;
+  const _Briefing({required this.api, required this.money, required this.onAsk, required this.onSetup, this.offline = false});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final linked = api.linked;
     final text = !linked ? 'Link this phone to your Guardian at home, or join a family member\'s circle.'
+        : offline ? 'Protection on this phone keeps working while Guardian at home is not answering.'
         : money.briefing ?? (money.loaded ? 'All quiet. Guardian is checking calls, links and purchases for you.' : null);
     return Container(
       padding: const EdgeInsets.all(Gap.xl - 2),
@@ -182,8 +184,8 @@ class _Briefing extends StatelessWidget {
         boxShadow: [BoxShadow(color: kProtected.first.withValues(alpha: .28), blurRadius: 22, offset: const Offset(0, 10))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(
+        Wrap(spacing: Gap.s, runSpacing: Gap.s, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: .18),
@@ -193,12 +195,12 @@ class _Briefing extends StatelessWidget {
             child: Icon(linked ? Icons.shield_rounded : Icons.link_off_rounded, color: Colors.white, size: 19),
           ),
           const SizedBox(width: Gap.s),
-          Expanded(
+          Flexible(
             child: Text(
               linked ? 'Your briefing' : 'Not linked yet',
               style: t.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .2),
             ),
-          ),
+          )]),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
@@ -211,13 +213,13 @@ class _Briefing extends StatelessWidget {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: linked ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                  color: linked && !offline ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 6),
               Text(
-                linked ? 'ACTIVE' : 'SETUP',
+                !linked ? 'Set up' : offline ? 'Offline' : 'On',
                 style: t.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .6),
               ),
             ]),
@@ -303,12 +305,11 @@ class _PulseRow extends StatelessWidget {
     final l = e.hint;
     final over = e.remaining < 0;
     return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(14), child: Padding(padding: const EdgeInsets.symmetric(vertical: Gap.m), child: Column(children: [
-      Row(children: [
-        Icon(categoryIcon(e.category), size: 20, color: l.ink(context)), const SizedBox(width: Gap.s),
-        Expanded(child: Text(categoryName(e.category), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
-        Text(over ? '${moneyShort(-e.remaining)} over' : '${moneyShort(e.remaining)} left',
+      SpreadRow(gap: Gap.s, leading: Icon(categoryIcon(e.category), size: 20, color: l.ink(context)),
+        main: Text(categoryName(e.category), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        trailing: Text(over ? '${moneyShort(-e.remaining)} over' : '${moneyShort(e.remaining)} left',
             style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: over || e.ratio >= .8 ? l.ink(context) : null)),
-      ]),
+      ),
       const SizedBox(height: 8),
       Bar(value: e.ratio, color: l == Level.auto ? cs.primary : l.accent),
       const SizedBox(height: 4),

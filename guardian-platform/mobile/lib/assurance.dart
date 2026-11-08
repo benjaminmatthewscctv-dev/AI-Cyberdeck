@@ -61,7 +61,7 @@ String clockOf(dynamic ts) {
 
 /// The one-line certificate: (title, detail, certified). Only a CERTIFIED verdict from the node yields `certified`.
 (String, String, bool) certificateWords(Map<String, dynamic>? card) {
-  if (card == null) return ('Checking the certificate…', 'The node measures protection; the phone never assumes it.', false);
+  if (card == null) return ('Checking the certificate…', 'Guardian at home measures protection; the phone never assumes it.', false);
   final verdict = _s(card['verdict']).toUpperCase();
   if (verdict == 'CERTIFIED') {
     final n = (card['checks'] is List && (card['checks'] as List).isNotEmpty) ? (card['checks'] as List).length : 6;
@@ -92,7 +92,7 @@ class _CertificateCardState extends State<CertificateCard> {
   Future<void> _load() async {
     if (!widget.api.linked) return;
     try { final r = await widget.api.assuranceCard(); if (mounted) setState(() { card = r; err = null; }); }
-    catch (e) { if (mounted) setState(() => err = e.toString()); }
+    catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
   @override
   Widget build(BuildContext context) {
@@ -155,7 +155,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { card = await widget.api.assuranceCard(); err = null; } catch (e) { err = e.toString(); }
+    try { card = await widget.api.assuranceCard(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
 
@@ -192,10 +192,10 @@ class _CertificateScreenState extends State<CertificateScreen> {
               '${ok ? 'Every check passed' : 'Verdict: ${_s(card!['verdict']).isEmpty ? 'not certified' : _s(card!['verdict'])}'}'
               '${clockOf(card!['checked_at']).isNotEmpty ? ' · checked ${clockOf(card!['checked_at'])}' : ''}'
               '${seal.isNotEmpty ? ' · seal $seal' : ''}', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-          if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+          if (err != null) ErrorNote(err),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 0), child: Text(
-            'This is a measurement, not a promise: the node checks its own receipts six ways, plants fake scams every day to see that they are caught, '
+            'This is a measurement, not a promise: Guardian at home checks its own receipts six ways, plants fake scams every day to see that they are caught, '
             'and asks a separate judge to disprove every serious alert. The seal lets anyone recompute the result.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
 
         if (failing.isNotEmpty) ...[
@@ -210,7 +210,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
 
         const SectionHeader('The six checks'),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          if (card != null && checks.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text('The node has not run its checks yet.', style: t.bodyLarge)),
+          if (card != null && checks.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text('Guardian at home has not run its checks yet.', style: t.bodyLarge)),
           if (card == null && err == null) const Padding(padding: EdgeInsets.all(14), child: LinearProgressIndicator()),
           for (final c in checks) ListTile(
             leading: Icon(c['ok'] == true ? Icons.check_circle_outline : Icons.cancel_outlined, color: c['ok'] == true ? Risk.ok : Risk.caution),
@@ -243,7 +243,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
               style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: drill.isEmpty ? null : drill['pass'] == true ? Risk.ok : Risk.caution)),
           const SizedBox(height: 4),
           Text(drill.isEmpty
-              ? 'Every day the node plants a few obviously fake scams (a text, a letter, a gaming site, a remote-control tool) and checks that each one is caught. Nothing synthetic ever reaches a person.'
+              ? 'Every day Guardian at home plants a few obviously fake scams (a text, a letter, a gaming site, a remote-control tool) and checks that each one is caught. Nothing synthetic ever reaches a person.'
               : 'Planted ${_i(drill['planted'])}, found ${_i(drill['found'])}${_i(drill['cured']) > 0 ? ', ${_i(drill['cured'])} caught on the second try' : ''}'
                 '${clockOf(drill['ts']).isNotEmpty ? ' · ran ${clockOf(drill['ts'])}' : ''}', style: t.bodyMedium),
         ])),
@@ -289,11 +289,10 @@ class CoverageBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final p = percentOf(member);
     final color = p >= 100 ? Risk.ok : p >= 50 ? Risk.caution : Risk.warning;
-    return Row(children: [
-      Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: p / 100, minHeight: 8, color: color, backgroundColor: color.withValues(alpha: .15)))),
-      const SizedBox(width: 10),
-      Text('$p% covered', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: color)),
-    ]);
+    final bar = ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: p / 100, minHeight: 8, color: color, backgroundColor: color.withValues(alpha: .15)));
+    final label = Text('$p% covered', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: color));
+    if (largeText(context)) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [label, const SizedBox(height: 4), bar]);
+    return Row(children: [Expanded(child: bar), const SizedBox(width: 10), label]);
   }
 }
 
@@ -339,7 +338,7 @@ class _CourtsSectionState extends State<CourtsSection> {
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { court = await widget.admin.courtLedger(); err = null; } catch (e) { err = e.toString(); }
+    try { court = await widget.admin.courtLedger(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
   Future<void> _drill() async {
@@ -349,7 +348,7 @@ class _CourtsSectionState extends State<CourtsSection> {
       final planted = _i(r['planted']), found = _i(r['found']), cured = _i(r['cured']);
       widget.say(r['pass'] == true ? 'Drill passed: $found of $planted planted scams caught${cured > 0 ? ' ($cured on the second try)' : ''}.'
           : 'Drill: $found of $planted caught. ${_s(r['message']).isNotEmpty ? _s(r['message']) : 'Something was missed; see the certificate.'}');
-    } catch (e) { widget.say(e.toString()); }
+    } catch (e) { widget.say(plainError(e)); }
     if (mounted) setState(() => drilling = false);
     _load();
   }
@@ -368,7 +367,7 @@ class _CourtsSectionState extends State<CourtsSection> {
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Every serious alert is judged by a separate court that tries to disprove it. Refuted claims are never pushed; they are kept here as the credibility record.', style: t.bodySmall),
         const SizedBox(height: 10),
-        if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+        if (err != null) ErrorNote(err),
         Row(children: [
           Expanded(child: _Count('Verified', n('verified'), Risk.ok)),
           Expanded(child: _Count('Conditional', n('conditional'), Risk.caution)),

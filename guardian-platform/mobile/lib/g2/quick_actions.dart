@@ -44,7 +44,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
 
   Future<void> _load() async {
     try { checks = await widget.admin.quickStatus(); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -57,7 +57,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
       say(context, r['sent'] == true ? 'Test alert sent. It should reach your phone in a moment.'
           : 'The test alert did not go out${str(r['error']).isEmpty ? '' : ': ${str(r['error'])}'}');
     } catch (e) {
-      if (mounted) say(context, e.toString());
+      if (mounted) say(context, plainError(e));
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -109,7 +109,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
             subtitle: 'Alerts, router, mail and other add-ons. Keys are never shown.', onTap: _settings, trailing: const Icon(Icons.chevron_right)),
       ])),
       G2Section('Setup checklist', trailing: loaded && checks.isNotEmpty ? Text('$done of ${checks.length} ready', style: TextStyle(color: cs.onSurfaceVariant)) : null),
-      if (err != null) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+      if (err != null) ErrorNote(err),
       if (!loaded) Skeleton.card(lines: 4)
       else if (checks.isEmpty && err == null) const G2Card(child: EmptyState(icon: Icons.checklist, title: 'Nothing to show yet', body: 'Pull down to try again.'))
       else if (checks.isNotEmpty) G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
@@ -158,7 +158,7 @@ Future<bool> restartGuardian(BuildContext context, AdminApi admin) async {
   try {
     r = await admin.quickRestart();
   } catch (e) {
-    if (context.mounted) say(context, e.toString());
+    if (context.mounted) say(context, plainError(e));
     return false;
   }
   if (!context.mounted) return true;
@@ -253,7 +253,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
 
   Future<void> _load() async {
     try { rows = await widget.admin.quickSettings(); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -269,7 +269,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
       if (mounted) say(context, value.isEmpty ? 'Cleared' : 'Saved');
       _load();
     } catch (e) {
-      if (mounted) say(context, e.toString());
+      if (mounted) say(context, plainError(e));
     } finally {
       if (mounted) setState(() => saving = null);
     }
@@ -307,7 +307,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
         const SizedBox(height: Gap.m),
         Align(alignment: Alignment.centerRight, child: FilledButton.tonal(onPressed: _restart, child: const Text('Restart to apply'))),
       ]))),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+      if (err != null) ErrorNote(err),
       if (!loaded) ...[const SizedBox(height: Gap.l), Skeleton.card(lines: 4)],
       for (final g in groups.entries) ...[
         G2Section(g.key),

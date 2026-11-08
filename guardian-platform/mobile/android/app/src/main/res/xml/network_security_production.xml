@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Production builds: https everywhere (the home node has its own certificate, https://<home name>.duckdns.org:8443).
+     Plain http is allowed only to Guardian's address inside its own WireGuard tunnel (10.66.66.1: the tunnel already
+     encrypts it) and to this phone itself. Same rule as lib/testing_phase.dart serverAllowed and NodeAddress.kt. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.66.66.1</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

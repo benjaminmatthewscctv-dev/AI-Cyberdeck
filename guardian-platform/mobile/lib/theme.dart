@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'g2/ui.dart';
+
+// The shared states travel with the theme, so every screen speaks about loading, errors and "offline" the same way.
+export 'g2/ui.dart' show ErrorNote, ErrorState, LoadingState, PageHeader, SpreadRow, isOffline, kOfflineLine, largeText, plainError;
 
 /// Look and feel shared by every screen: sleek security-focused palette, crisp borders, and responsive surfaces.
 const kSeed = Color(0xFF0F52BA);
@@ -162,15 +165,17 @@ ThemeData appTheme(Brightness b) {
 }
 
 /// Slightly larger type than the system asks for (never smaller): most of the people this protects are older.
+/// The largest Android setting (200%) is honoured in full; every main screen is checked at it (production_readiness_test).
 Widget largerText(BuildContext context, Widget? child) {
   final mq = MediaQuery.of(context);
   return MediaQuery(
-    data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 1.06, maxScaleFactor: 1.6)),
+    data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 1.06, maxScaleFactor: 2.0)),
     child: child ?? const SizedBox.shrink(),
   );
 }
 
-/// A rounded tonal surface with a crisp security border. The building block of every screen.
+/// The card every screen is built from. Older screens call it Panel; it is the same surface as [G2Card], so the
+/// whole app shares one look (radius, border, elevation, tap feedback).
 class Panel extends StatelessWidget {
   final Widget child;
   final Color? color;
@@ -184,51 +189,17 @@ class Panel extends StatelessWidget {
     this.padding = const EdgeInsets.all(18),
   });
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: color ?? cs.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: color != null ? 0.45 : 0.85)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap == null
-            ? null
-            : () {
-                HapticFeedback.selectionClick();
-                onTap!();
-              },
-        child: Padding(padding: padding, child: child),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => G2Card(color: color, onTap: onTap, padding: padding, child: child);
 }
 
+/// A section title; the same as [G2Section] (older screens call it SectionHeader).
 class SectionHeader extends StatelessWidget {
   final String title;
   final String? action;
   final VoidCallback? onAction;
   const SectionHeader(this.title, {super.key, this.action, this.onAction});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 22, 0, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.1,
-                    ),
-              ),
-            ),
-            if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) => G2Section(title, action: action, onAction: onAction);
 }
 
 class Pill extends StatelessWidget {
@@ -252,7 +223,7 @@ class Pill extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 5),
                 child: Icon(icon, size: 15, color: color),
               ),
-            Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12.5)),
+            Flexible(child: Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12.5))),
           ],
         ),
       );
@@ -332,7 +303,7 @@ class WeekBars extends StatelessWidget {
                   Text(compact(values[i]), style: t.labelSmall),
                   const SizedBox(height: 4),
                   AnimatedContainer(
-                    duration: const Duration(milliseconds: 260),
+                    duration: motion(context, 260),
                     curve: Curves.easeOutCubic,
                     height: values[i] == 0 ? 4 : 8 + 72 * values[i] / top,
                     margin: const EdgeInsets.symmetric(horizontal: 7),

@@ -66,6 +66,8 @@ AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "
                 "agents", "advisor", "budget", "purchases", "cards",
                 # Part 6: Guardian's own home WireGuard tunnel for phones away from home
                 "tunnel",
+                # Part 9 P1: HTTPS for the app without Tailscale (DuckDNS certificate; main.py serves it on HTTPS_PORT)
+                "certs",
                 # Part 7: "My exposure" self-check (after mailbox, which it asks to confirm an email; before assurance)
                 "exposure",
                 # Part 8B: household-only lookups (the consent layer for checking another member's exposure)
@@ -122,7 +124,9 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
             except Exception:  # noqa: BLE001
                 log.exception("notify failed")
         else:
-            log.info("notify %s [%s]%s %s", device, category, " (escalate)" if escalate else "", message)
+            # the message itself can name a person, a site or an amount: only its category goes to the log
+            log.info("notify [%s]%s (%d characters, no alert channel)", category, " (escalate)" if escalate else "",
+                     len(message or ""))
 
     # Every escalate=True push is tried by the assurance court first (VERIFIED as is, CONDITIONAL with "Possible: ",
     # REFUTED recorded and not pushed). Without the assurance module, _notify is simply unchanged.

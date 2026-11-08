@@ -267,7 +267,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
       List<Map<String, dynamic>>? b;
       try { b = listIn(await widget.api.exposureBrokers(), const ['brokers', 'sites', 'items']); } catch (_) {}
       if (mounted) setState(() { v = r; brokers = b; err = null; });
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _scan() async {
@@ -301,7 +301,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
         }
       }
       if (mounted) say(context, 'Check finished.');
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() { scanning = false; scanP = null; });
     await _load();
   }
@@ -321,7 +321,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
       await widget.api.exposureConsent(on, presence: tok);
       if (mounted) say(context, on ? 'Every verifier in your circle can now run a check for you. You are told each time.' : 'Only you can check your exposure now.');
     } catch (e) {
-      if (mounted) { setState(() => v = before); say(context, e.toString()); }
+      if (mounted) { setState(() => v = before); say(context, plainError(e)); }
     }
     if (mounted) setState(() => consentBusy = false);
   }
@@ -333,7 +333,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                 FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove'))]));
     if (sure != true || !mounted) return;
-    try { await widget.api.exposureRemove(i.id); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.exposureRemove(i.id); } catch (e) { if (mounted) say(context, plainError(e)); }
     await _load();
   }
 
@@ -559,7 +559,7 @@ Future<bool> showFindingSheet(BuildContext context, Api api, ExposureFinding f, 
       changed = true;
       if (c.mounted) Navigator.pop(c);
       if (context.mounted && said != null) say(context, said);
-    } catch (e) { if (context.mounted) say(context, e.toString()); }
+    } catch (e) { if (context.mounted) say(context, plainError(e)); }
   }
   await showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (c) {
     final t = Theme.of(c).textTheme; final cs = Theme.of(c).colorScheme;
@@ -678,7 +678,7 @@ class _AddExposureScreenState extends State<AddExposureScreen> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() { error = e.toString(); busy = false; });
+      if (mounted) setState(() { error = plainError(e); busy = false; });
     }
   }
 
@@ -714,7 +714,7 @@ class _AddExposureScreenState extends State<AddExposureScreen> {
             decoration: const InputDecoration(labelText: 'Your city and state, like Madison, AL'))),
         const SizedBox(height: Gap.s),
         Text(help, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-        if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, key: const ValueKey('exposure-add-error'), style: t.bodyMedium?.copyWith(color: cs.error))),
+        if (error != null) ErrorNote(error, key: const ValueKey('exposure-add-error')),
         const SizedBox(height: Gap.l),
         FilledButton.icon(key: const ValueKey('exposure-add-save'), onPressed: busy ? null : _save, icon: const Icon(Icons.add), label: const Text('Add')),
       ]),
@@ -755,7 +755,7 @@ class _CodeDialogState extends State<_CodeDialog> {
         return;
       }
       Navigator.pop(context, true);
-    } catch (e) { if (mounted) setState(() { busy = false; err = e.toString(); }); }
+    } catch (e) { if (mounted) setState(() { busy = false; err = plainError(e); }); }
   }
 
   Future<void> _resend() async {
@@ -763,7 +763,7 @@ class _CodeDialogState extends State<_CodeDialog> {
     try {
       final r = await widget.api.exposureVerify(widget.id, '', resend: true);
       if (mounted) say(context, str(mapOf(r['verification'])['message'] ?? r['message']).isEmpty ? 'A new code is on its way.' : str(mapOf(r['verification'])['message'] ?? r['message']));
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -858,7 +858,7 @@ class _BrokersScreenState extends State<BrokersScreen> {
               (list.isNotEmpty && list.every((b) => b.search == null));
         });
       }
-    } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
 
   Future<void> _mark(BrokerItem b, String status) async {
@@ -870,7 +870,7 @@ class _BrokersScreenState extends State<BrokersScreen> {
       if (i >= 0 && mounted) {
         setState(() => items![i] = BrokerItem(id: b.id, name: b.name, status: status, search: b.search, optout: b.optout, steps: b.steps));
       }
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy.remove(b.id));
   }
 
@@ -971,7 +971,7 @@ class _BrokersScreenState extends State<BrokersScreen> {
       const SizedBox(height: Gap.s),
       Wrap(spacing: Gap.xs, runSpacing: 0, children: [
         for (final s in kBrokerStatus.entries) ChoiceChip(key: ValueKey('broker-${b.id}-${s.key}'), label: Text(s.value), selected: b.status == s.key && !b.due,
-            visualDensity: VisualDensity.compact, onSelected: busy.contains(b.id) ? null : (_) => _mark(b, s.key)),
+            onSelected: busy.contains(b.id) ? null : (_) => _mark(b, s.key)),
       ]),
       if (b.steps.isNotEmpty) Theme(data: Theme.of(context).copyWith(dividerColor: Colors.transparent), child: ExpansionTile(tilePadding: EdgeInsets.zero,
           title: Text('How to remove me', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),

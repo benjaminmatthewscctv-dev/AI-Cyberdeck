@@ -6,3 +6,6 @@ tldextract==5.3.2
 cryptography==46.0.6
 qrcode[pil]==8.2
 phonenumbers==9.0.41
+# the two transitive packages that parse every request, pinned to the versions tested with fastapi above
+starlette==1.8.0
+pydantic==2.14.1

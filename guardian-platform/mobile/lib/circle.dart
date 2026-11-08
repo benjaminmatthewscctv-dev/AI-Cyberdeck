@@ -61,7 +61,7 @@ class CircleModel extends ChangeNotifier {
       final r = await Future.wait([api.circle(), api.dashboard()]);
       view = r[0]; dash = r[1]; error = null; updated = DateTime.now();
     } catch (e) {
-      error = e.toString();
+      error = plainError(e);
     }
     try { profiles = ((await api.members())['members'] as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList(); } catch (_) {}
     try {
@@ -118,7 +118,7 @@ class CircleTab extends StatelessWidget {
   void _say(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _run(BuildContext c, Future<void> Function() f, [String? done]) async {
-    try { await f(); if (done != null && c.mounted) _say(c, done); } catch (e) { if (c.mounted) _say(c, e.toString()); }
+    try { await f(); if (done != null && c.mounted) _say(c, done); } catch (e) { if (c.mounted) _say(c, plainError(e)); }
     await model.refresh();
   }
 
@@ -127,7 +127,7 @@ class CircleTab extends StatelessWidget {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     if (!api.linked) {
       return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Trusted circle', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const PageHeader('Trusted circle'),
         const SizedBox(height: 16),
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.diversity_3, size: 36, color: cs.primary),
@@ -145,18 +145,15 @@ class CircleTab extends StatelessWidget {
     final mine = model.requests.where((r) => r['from_you'] == true).toList();
     final answeredByMe = model.requests.where((r) => r['from_you'] != true && r['status'] != 'open').take(10).toList();
     return SafeArea(child: RefreshIndicator(onRefresh: model.refresh, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
-      Row(children: [
-        Expanded(child: Text('Trusted circle', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
-        Pill(model.roleLabel, color: model.isCaregiver ? cs.secondary : model.isVerifier ? cs.tertiary : cs.primary,
-            icon: model.isCaregiver ? Icons.volunteer_activism_outlined : model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
-      ]),
+      PageHeader('Trusted circle', trailing: Pill(model.roleLabel, color: model.isCaregiver ? cs.secondary : model.isVerifier ? cs.tertiary : cs.primary,
+            icon: model.isCaregiver ? Icons.volunteer_activism_outlined : model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined)),
       const SizedBox(height: 6),
       Text(model.isCaregiver
           ? 'You help look after the person this circle protects. You can see alerts, letters, payees and computers here; decisions stay with the family, and what you do is noted for them.'
           : model.isVerifier
           ? 'You check things for the person this circle protects. Their requests and held sites appear here.'
           : 'Not sure about a call, a link or a message? Ask. The people below can answer from their own phones.', style: t.bodyLarge),
-      if (model.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(model.error!, style: TextStyle(color: cs.error))),
+      if (model.error != null) ErrorNote(model.error, onRetry: model.refresh),
 
       if (model.toAnswer.isNotEmpty || model.holds.isNotEmpty) SectionHeader(model.canDecide ? 'Waiting for you' : 'Waiting for the family'),
       for (final r in model.toAnswer) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r, onAnswer: !model.canDecide ? null : (v) async {
@@ -314,7 +311,7 @@ class CircleTab extends StatelessWidget {
         ),
       );
     } catch (e) {
-      if (context.mounted) _say(context, e.toString());
+      if (context.mounted) _say(context, plainError(e));
     }
     await model.refresh();
   }
@@ -348,12 +345,11 @@ class _RequestCard extends StatelessWidget {
     final (label, color) = switch (status) {
       'scam' => ('Scam', Risk.danger), 'safe' => ('Safe', Risk.ok), 'expired' => ('No answer', cs.outline), _ => ('Waiting', Risk.caution) };
     return Panel(color: alert && status == 'open' ? Risk.danger.withValues(alpha: .13) : null, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Icon(alert ? Icons.warning_amber_rounded : kind.$2, size: 20, color: alert ? Risk.danger : cs.onSurfaceVariant), const SizedBox(width: 8),
-        Expanded(child: Text(r['from_you'] == true ? 'You asked · ${timeAgo(r['ts'] as num?)}' : '${r['from']} · ${timeAgo(r['ts'] as num?)}',
-            style: t.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
-        Pill(label, color: color),
-      ]),
+      SpreadRow(gap: 8, leading: Icon(alert ? Icons.warning_amber_rounded : kind.$2, size: 20, color: alert ? Risk.danger : cs.onSurfaceVariant),
+        main: Text(r['from_you'] == true ? 'You asked · ${timeAgo(r['ts'] as num?)}' : '${r['from']} · ${timeAgo(r['ts'] as num?)}',
+            style: t.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+        trailing: Pill(label, color: color),
+      ),
       const SizedBox(height: 10),
       Text(alert ? (r['kind'] != 'call' ? 'Needs you now' : r['from_you'] == true ? 'Your circle was told about a risky call' : 'On a call that looks like a scam. Call them now.') : kind.$1, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),

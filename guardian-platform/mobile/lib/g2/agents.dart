@@ -39,7 +39,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
                 FilledButton(style: FilledButton.styleFrom(backgroundColor: Level.block.ink(context)), onPressed: () => Navigator.pop(d, true), child: const Text('Disconnect'))]));
     if (ok != true) return;
     try { await widget.money.api.revokeAgent(a.id); await widget.money.refresh(); if (mounted) say(context, '${a.name} disconnected'); }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -128,7 +128,7 @@ class _ConnectAssistantScreenState extends State<ConnectAssistantScreen> {
       }
       created = await widget.money.api.createAgent(name.text.trim(), _limits);
       widget.money.refresh();
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -174,7 +174,7 @@ class _ConnectAssistantScreenState extends State<ConnectAssistantScreen> {
           const SizedBox(height: Gap.xl),
           FilledButton.icon(onPressed: busy ? null : _save, icon: Icon(widget.editing == null ? Icons.key_outlined : Icons.save_outlined),
               label: Text(busy ? 'One moment…' : widget.editing == null ? 'Create its token' : 'Save limits')),
-          if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: TextStyle(color: Level.block.ink(context)))),
+          if (err != null) ErrorNote(err),
         ] else ...[
           G2Card(color: Level.auto.wash(context), border: Level.auto.accent, child: Row(children: [
             Icon(Icons.check_circle, color: Level.auto.ink(context), size: 30), const SizedBox(width: Gap.m),
@@ -182,7 +182,7 @@ class _ConnectAssistantScreenState extends State<ConnectAssistantScreen> {
           ])),
           const G2Section('Its token'),
           G2Card(child: Row(children: [
-            Expanded(child: SelectableText(token.isEmpty ? '(the node did not return a token)' : token, style: t.titleMedium?.copyWith(fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+            Expanded(child: SelectableText(token.isEmpty ? '(Guardian at home did not return a token)' : token, style: t.titleMedium?.copyWith(fontFamily: 'monospace', fontWeight: FontWeight.w700))),
             IconButton.filledTonal(onPressed: token.isEmpty ? null : () => _copy(token, 'Token'), icon: const Icon(Icons.copy), tooltip: 'Copy token'),
           ])),
           const G2Section('Add Guardian to the assistant'),

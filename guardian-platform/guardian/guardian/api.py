@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import logging
 import os
 import ipaddress
+import secrets
 import time
-from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,13 +16,21 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import domains
+from . import __version__, domains, hardening
 from .notify import CATEGORY_LABELS
 from .pipeline import ESCALATE
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "guardian_session"
-SESSION_TTL = 7 * 86400
+SESSION_TTL = 7 * 86400          # ADMIN_SESSION_HOURS overrides; the phone admin app keeps the cookie this long
+log = logging.getLogger("guardian.api")
+
+
+def session_ttl() -> int:
+    try:
+        return max(300, int(float(os.environ.get("ADMIN_SESSION_HOURS", "") or SESSION_TTL / 3600) * 3600))
+    except ValueError:
+        return SESSION_TTL
 
 
 @dataclass
@@ -35,7 +45,7 @@ class Context:
 
 
 class LoginBody(BaseModel):
-    password: str
+    password: str = Field(max_length=1024)
 
 
 class DecisionBody(BaseModel):
@@ -72,23 +82,49 @@ def _sign(secret: str, payload: str) -> str:
     return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
+def _pw_tag(password: str) -> str:
+    """Binds a session to the admin password it was won with: changing the password signs everyone out."""
+    return hashlib.sha256(("guardian-session|" + (password or "")).encode()).hexdigest()[:16]
+
+
 def create_app(ctx: Context) -> FastAPI:
-    app = FastAPI(title="Guardian Security Center", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Guardian Security Center", docs_url=None, redoc_url=None, openapi_url=None)
     s = ctx.settings
-    attempts: dict[str, deque] = defaultdict(deque)
+    hardening.install(app)                 # size limits, CSRF origin check, page headers, plain error replies
+    guard = hardening.LoginGuard()
+    ttl = session_ttl()
+    started = time.time()
+    revoked: dict[str, float] = {}         # signed-out session signatures -> their expiry (kv "admin:revoked")
+    try:
+        revoked.update({k: float(v) for k, v in json.loads(ctx.db.kv_get("admin:revoked") or "{}").items()
+                        if float(v) > time.time()})
+    except (ValueError, TypeError, AttributeError):
+        pass
 
     def make_token() -> str:
-        expires = str(int(time.time()) + SESSION_TTL)
-        return f"{expires}.{_sign(s.session_secret, expires)}"
+        # <expiry>.<random>.<signature>: the random part makes every sign-in its own session (signing one out
+        # never signs out the next), the signature covers the expiry, the random part and the admin password
+        expires, nonce = str(int(time.time()) + ttl), secrets.token_urlsafe(9)
+        return f"{expires}.{nonce}.{_sign(s.session_secret, f'{expires}|{nonce}|{_pw_tag(s.admin_password)}')}"
+
+    def session_parts(request: Request) -> tuple[str, str] | None:
+        """(expires, signature) of a valid admin session cookie, else None."""
+        parts = request.cookies.get(COOKIE, "").split(".")
+        if len(parts) != 3:
+            return None
+        expires, nonce, sig = parts
+        try:
+            ok = (expires.isdigit() and time.time() < int(expires) <= time.time() + ttl + 60 and sig not in revoked
+                  and hmac.compare_digest(sig, _sign(s.session_secret, f"{expires}|{nonce}|{_pw_tag(s.admin_password)}")))
+        except (TypeError, ValueError):      # non-ASCII cookie values must be a 401, not a 500
+            return None
+        return (expires, sig) if ok else None
+
+    def admin_session_ok(request: Request) -> bool:
+        return session_parts(request) is not None
 
     def require_auth(request: Request) -> None:
-        token = request.cookies.get(COOKIE, "")
-        expires, _, sig = token.partition(".")
-        try:
-            good = expires.isdigit() and int(expires) > time.time() and hmac.compare_digest(sig, _sign(s.session_secret, expires))
-        except (TypeError, ValueError):      # non-ASCII cookie values must be a 401, not a 500
-            good = False
-        if good:
+        if admin_session_ok(request):
             return
         # An owner/contact account session (guardian_addons.accounts) is as good as the admin password.
         ok = getattr(app.state, "account_session_ok", None)
@@ -116,32 +152,56 @@ def create_app(ctx: Context) -> FastAPI:
         return FileResponse(STATIC / "index.html")
 
     @app.get("/api/health")
-    def health():
-        return {"ok": True}
+    def health(request: Request):
+        """Public: only that Guardian answers and which version. Signed in as the admin: a few more facts."""
+        out: dict = {"ok": True, "version": __version__}
+        try:
+            require_auth(request)
+        except HTTPException:
+            return out
+        from .backup import backup_status
+        h = getattr(app.state, "dns_handler", None)
+        live = getattr(h, "listeners", None)
+        out["details"] = {
+            "uptime_s": int(time.time() - started),
+            "shadow": os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on"),
+            "testing_phase": bool(getattr(s, "testing_phase", False)),
+            "dns_listeners": ({"up": sum(1 for v in live.values() if v), "total": len(live)}
+                              if isinstance(live, dict) else None),
+            "backup": backup_status(s.data_dir),
+        }
+        return out
 
     # -- auth -----------------------------------------------------------
     @app.post("/api/login")
     def login(body: LoginBody, request: Request, response: Response):
         ip = request.client.host if request.client else "?"
-        now = time.time()
-        if len(attempts) > 2000:
-            for k in [k for k, w in attempts.items() if not w or w[-1] < now - 60]:
-                attempts.pop(k, None)
-        window = attempts[ip]
-        while window and window[0] < now - 60:
-            window.popleft()
-        if len(window) >= 5:
-            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
-        window.append(now)
-        if not hmac.compare_digest(body.password.encode(), s.admin_password.encode()):
+        guard.check(ip)
+        # equal-length digests: the comparison takes the same time whatever was typed
+        typed = hashlib.sha256(body.password.encode()).digest()
+        real = hashlib.sha256(s.admin_password.encode()).digest()
+        if not s.admin_password or not hmac.compare_digest(typed, real):
+            guard.failed(ip)
             raise HTTPException(401, "That password doesn't match")
-        window.clear()
-        response.set_cookie(COOKIE, make_token(), max_age=SESSION_TTL, httponly=True, samesite="strict")
+        guard.succeeded(ip)
+        response.set_cookie(COOKIE, make_token(), max_age=ttl, httponly=True, samesite="strict",
+                            secure=hardening.cookie_secure(request), path="/")
         return {"ok": True}
 
     @app.post("/api/logout")
-    def logout(response: Response):
-        response.delete_cookie(COOKIE)
+    def logout(request: Request, response: Response):
+        parts = session_parts(request)
+        if parts:                              # this cookie stops working now, not when it would have expired
+            expires, sig = parts
+            now = time.time()
+            for k in [k for k, v in revoked.items() if v < now]:
+                revoked.pop(k, None)
+            revoked[sig] = float(expires)
+            try:
+                ctx.db.kv_set("admin:revoked", json.dumps(revoked))
+            except Exception:   # noqa: BLE001 - the in-memory list still holds
+                log.warning("Could not save the signed-out session list")
+        response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict", secure=hardening.cookie_secure(request))
         return {"ok": True}
 
     # -- overview -------------------------------------------------------
@@ -215,8 +275,14 @@ def create_app(ctx: Context) -> FastAPI:
     async def add_wireguard(body: WireguardDeviceBody):
         try:
             result = await ctx.wg.create_peer(body.name.strip(), body.tunnel, body.mode)
-        except (ValueError, RuntimeError) as exc:
+        except ValueError as exc:
             raise HTTPException(400, str(exc))
+        except RuntimeError as exc:            # a failed wg command: its output (paths, keys) stays in the log
+            if str(exc).startswith("No free"):
+                raise HTTPException(400, str(exc))
+            log.warning("WireGuard device could not be created: %s", type(exc).__name__)
+            raise HTTPException(500, "Guardian could not create the WireGuard device on this machine. "
+                                     "The server log has the details.")
         ctx.registry.reload()
         result["warning"] = None if s.public_host else (
             "PUBLIC_HOST isn't set, so this config can't find your server from outside the house yet.")

@@ -142,7 +142,7 @@ class ConnectedAppsScreen extends StatelessWidget {
           const SizedBox(height: 8),
           Text('With notification access, Security Center reads the message notifications of the apps below as they arrive and '
               'warns you when one reads like a scam. It also adds internet calls from unknown numbers to your Calls list.\n\n'
-              'Everything is checked on this phone. A link is sent to your own Security Center node only when the wording already '
+              'Everything is checked on this phone. A link is sent to Guardian at home only when the wording already '
               'looks wrong. Ordinary messages leave no trace; for a flagged one only the app, the time and the scam phrases are kept, '
               'never who sent it or what it said.', style: t.bodyMedium),
           const SizedBox(height: 12),

@@ -97,7 +97,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
       } else {
         setState(() => r = v);
       }
-    } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() { busy = false; waiting = null; });
   }
 
@@ -111,7 +111,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final v = r;
     return Scaffold(appBar: AppBar(title: const Text('Safe look at a link')), body: SafeArea(child: PageBody(maxWidth: 760, children: [
       Text('See what a page really is before you open it. A scanning service opens it on its own computers, privately, and Guardian '
@@ -131,7 +131,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
         const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4)), const SizedBox(width: Gap.m),
         Expanded(child: Text(waiting!, style: t.bodyMedium)),
       ])),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...ScamReportView.build(context, v, onReport: _report, onOpen: _open),
       const G2Section('Look it up in the archives'),
       G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -244,7 +244,7 @@ class _LookalikesScreenState extends State<LookalikesScreen> {
 
   Future<void> _load() async {
     try { final v = await widget.api.scamwatchLookalikes(); if (mounted) setState(() { r = v; error = null; }); }
-    catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   @override

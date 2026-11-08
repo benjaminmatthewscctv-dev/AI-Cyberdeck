@@ -91,7 +91,7 @@ class ShadowStore:
             (now, host, registered, device_id, device_name, source, would, int(score), category,
              json.dumps(reasons[:8])))
         self.conn.commit()
-        log.info("SHADOW would %s %s for %s (score %d)", would, host, device_name or "?", score)
+        log.info("SHADOW would %s (score %d, %s); row %d", would, score, category or "?", cur.lastrowid)
         return int(cur.lastrowid)
 
     # ------------------------------------------------------------ detector wrap

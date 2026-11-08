@@ -109,7 +109,10 @@ def test_link_browser_shape_origin_agent_pick_and_stale_revoke(env):
     r = env.c.post("/api/admin/quick/link-browser", json={},
                    headers={"host": "laptop-x.tail0.ts.net", "origin": "https://laptop-x.tail0.ts.net"})
     assert r.json()["server"] == "https://laptop-x.tail0.ts.net"
+    # another site's page can't mint a link with the admin's cookie (Part 9: CSRF origin check, guardian/hardening.py)
     r = env.c.post("/api/admin/quick/link-browser", json={}, headers={"host": "127.0.0.1:8080", "origin": "https://evil.example"})
+    assert r.status_code == 403 and "another website" in r.json()["detail"]
+    r = env.c.post("/api/admin/quick/link-browser", json={}, headers={"host": "127.0.0.1:8080"})
     assert r.json()["server"] == "http://127.0.0.1:8080"
 
     # same name, never checked in -> revoked; one that checked in stays

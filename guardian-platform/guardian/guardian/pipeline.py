@@ -181,8 +181,9 @@ class Detector:
                                                  timeout=getattr(self.s, "llm_timeout_s", 6.0))
                 if verdict:
                     self._apply_llm(a, verdict)
-        except Exception:  # never let one odd site break resolution
-            log.exception("Deep check failed for %s", host)
+        except Exception as exc:  # never let one odd site break resolution
+            # the site name is the family's browsing: keep it out of the log; the trace is for debugging
+            log.warning("Deep check failed (%s)", type(exc).__name__, exc_info=log.isEnabledFor(logging.DEBUG))
         a.clamp()
         self._cache_put(host, a, TTL["deep"])
         return a
@@ -220,8 +221,8 @@ class Detector:
                 age = await domain_age_days(self.api_client, reg)
                 if age is not None and age < 60:
                     await self._deep(host, reg, analyze_hostname(host))
-            except Exception:
-                log.exception("Background review failed for %s", host)
+            except Exception as exc:
+                log.warning("Background review failed (%s)", type(exc).__name__, exc_info=log.isEnabledFor(logging.DEBUG))
             finally:
                 self._queued.discard(host)
                 self._queue.task_done()
@@ -236,5 +237,6 @@ class Detector:
         event_id = self.db.add_event(device.id, device.name, host, reg, a.category, a.score, a.reasons, status)
         if status == "pending":
             asyncio.create_task(self.notifier.hold(device.name, a.category))
-        log.info("%s %s for %s (score %d, %s)", status.upper(), host, device.name, a.score, a.category)
+        # which site and whose device are in the event row (admin only), not in the server log
+        log.info("%s event %d (score %d, %s)", status.upper(), event_id, a.score, a.category)
         return event_id

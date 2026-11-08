@@ -18,7 +18,8 @@ import java.net.URL
  * Plain-words local notifications for the phone-side watchers (accessibility grants, SIM changes, a child's
  * purchase, a money event, a new app, a crypto ATM), and the GET/POST helpers that reach the person's own node
  * with the phone's link code, the way NodeCheck does for links. All candidate paths (configured servers,
- * WireGuard tunnel 10.66.66.1, and home LAN 192.168.1.32) are tried with sticky path caching.
+ * WireGuard tunnel 10.66.66.1, and home LAN 192.168.1.32) are tried with sticky path caching, keeping only the
+ * addresses this build may use (NodeAddress: a production build never sends plain http to the home network).
  */
 object PhoneAlerts {
     private const val CHANNEL = "phone_safety"
@@ -73,7 +74,10 @@ object PhoneAlerts {
         if (servers.isEmpty()) return null
         servers.add("http://10.66.66.1:8080")
         servers.add("http://192.168.1.32:8080")
-        return Pair(token, servers.toList())
+        // Part 9 P1: only addresses this build may use (production: https, plus plain http to the tunnel address and
+        // loopback; see NodeAddress and lib/testing_phase.dart)
+        val testing = NodeAddress.testingBuild()
+        return Pair(token, servers.filter { NodeAddress.allowed(it, testing) })
     }
 
     /** POST [body] to [path] on the person's node(s). Null when the phone is not linked or nothing answered. */

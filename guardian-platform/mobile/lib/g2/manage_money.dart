@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../admin_api.dart';
 import '../assurance.dart';
 import 'decision.dart';
-import 'levels.dart';
 import 'models.dart';
 import 'ui.dart';
 
@@ -27,7 +26,7 @@ class _HouseholdMoneyScreenState extends State<HouseholdMoneyScreen> {
 
   Future<void> _load() async {
     try { pending = listIn(await widget.admin.purchasesPending(), ['pending', 'requests', 'items']).map(Purchase.fromJson).toList(); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     try { members = maps((await widget.admin.api.members())['members']).where((m) => str(m['type']) != 'guest').toList(); } catch (_) {}
     for (final m in members) {
       final d = str(m['device']);
@@ -38,7 +37,7 @@ class _HouseholdMoneyScreenState extends State<HouseholdMoneyScreen> {
 
   Future<void> _decline(Purchase p) async {
     try { await widget.admin.purchaseDecide(p.id, 'decline', note: 'Declined by the household admin'); if (mounted) say(context, 'Declined'); }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
     _load();
   }
 
@@ -68,14 +67,14 @@ class _HouseholdMoneyScreenState extends State<HouseholdMoneyScreen> {
     final np = Policy(autoUnder: num.tryParse(a.text) ?? p.autoUnder, confirmOver: num.tryParse(c.text) ?? p.confirmOver, familyOver: num.tryParse(f.text) ?? p.familyOver,
         blocked: blocked.toList(), allow: p.allow, deny: p.deny, memberType: p.memberType, quietHours: p.quietHours);
     try { await widget.admin.setPurchasePolicy(d, np.toJson()); policies[d] = np; if (mounted) { setState(() {}); say(context, 'Limits saved'); } }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     return Scaffold(appBar: AppBar(title: const Text('Approvals and limits')), body: PageBody(onRefresh: _load, maxWidth: 820, children: [
-      if (err != null) Text(err!, style: TextStyle(color: Level.confirm.ink(context))),
+      if (err != null) ErrorNote(err),
       const G2Section('Waiting across the household'),
       if (!loaded) Skeleton.card()
       else if (pending.isEmpty) const G2Card(child: EmptyState(icon: Icons.task_alt, title: 'Nothing is waiting'))

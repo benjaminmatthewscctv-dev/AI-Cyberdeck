@@ -35,7 +35,7 @@ class _DrillConsentTileState extends State<DrillConsentTile> {
       await widget.api.drillConsent(v);
       on = v;
       try { await (await SharedPreferences.getInstance()).setBool(_pref, v); } catch (_) {}
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
   @override
@@ -44,7 +44,7 @@ class _DrillConsentTileState extends State<DrillConsentTile> {
       title: const Text('Family drills', style: TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(on ? 'A trusted person may practise a pretend scam with you in person now and then. Nothing is ever sent to your phone.'
           : 'Let a trusted person practise a pretend scam with you, in person, so the real one is easy to spot. Nothing is sent to your phone.')),
-    if (err != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(err!, style: const TextStyle(color: Risk.caution))),
+    if (err != null) ErrorNote(err),
   ]);
 }
 
@@ -76,7 +76,7 @@ class _RunDrillScreenState extends State<RunDrillScreen> {
       final list = r['scripts'] ?? r['items'] ?? const [];
       scripts = (list is List ? list : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       err = null;
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
 
@@ -89,7 +89,7 @@ class _RunDrillScreenState extends State<RunDrillScreen> {
     if (picked == null || member == null) return;
     setState(() { busy = true; err = null; });
     try { await widget.api.drillStart(picked!, member!); started = true; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -98,7 +98,7 @@ class _RunDrillScreenState extends State<RunDrillScreen> {
     if (picked == null || member == null || outcome == null) return;
     setState(() { busy = true; err = null; });
     try { result = await widget.api.drillResult(picked!, member!, outcome!); done = true; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -112,7 +112,7 @@ class _RunDrillScreenState extends State<RunDrillScreen> {
         Panel(child: Text('A drill is practice, done together and in person. You read a pretend scam out loud or show it on your own phone, '
             'and see what they do. Nothing is ever sent to their phone, and the person must have turned on "Family drills" in their '
             'Settings first. Afterwards you note how it went, so the family knows what to practise next.', style: t.bodyLarge)),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
 
         const SectionHeader('1. Who are you practising with?'),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: RadioGroup<String>(groupValue: member, onChanged: done ? (_) {} : (v) => setState(() => member = v), child: Column(children: [

@@ -391,7 +391,7 @@ void main() {
     await _settle(t);
     expect(a.log, ['firmware:192.168.1.40:12.5.0']);
     // the TV's consent tile is the one still offering the check (the camera's already ran); bring all of it on screen first
-    final consentWords = await _reach(t, find.textContaining("Lets the node try the maker's factory login"));
+    final consentWords = await _reach(t, find.textContaining("Lets Guardian at home try the maker's factory login"));
     await t.ensureVisible(consentWords);
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(consentWords);

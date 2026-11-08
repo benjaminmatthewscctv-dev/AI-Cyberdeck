@@ -109,7 +109,7 @@ class _IdentityHubState extends State<IdentityHub> {
     if (!widget.api.linked) return;
     setState(() => loading = true);
     try { final r = await widget.api.identitySummary(); if (mounted) setState(() { v = IdentityView.fromMap(r); error = null; }); }
-    catch (e) { if (mounted) setState(() => error = e.toString()); }
+    catch (e) { if (mounted) setState(() => error = plainError(e)); }
     try {
       final k = await widget.api.identityKeys();
       if (mounted) setState(() => recovery = k['recovery'] is Map ? Map<String, dynamic>.from(k['recovery'] as Map) : null);
@@ -119,7 +119,7 @@ class _IdentityHubState extends State<IdentityHub> {
 
   Future<void> _cancelRecovery() async {
     try { await widget.api.identityCancelKeyRecovery(); if (mounted) { say(context, 'Cancelled. The old key stays.'); _load(); } }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _enrol() async {
@@ -167,6 +167,7 @@ class _IdentityHubState extends State<IdentityHub> {
               style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
         ])),
       ])),
+      if (error != null && view == null) ErrorNote(error, onRetry: _load),
       if (view != null && view.parts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
           child: Column(children: [
         for (final p in view.parts) G2Row(dense: true, onTap: p.route.isEmpty ? null : () => widget.open(p.route),
@@ -349,7 +350,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
         list.add({'label': str(p?['label']).isNotEmpty ? str(p!['label']) : name, 'claimed': str(p?['device']).isNotEmpty ? str(p!['device']) : name, 'role': str(m['role'])});
       }
       if (mounted) setState(() { people = list; loading = false; });
-    } catch (e) { if (mounted) setState(() { error = e.toString(); loading = false; }); }
+    } catch (e) { if (mounted) setState(() { error = plainError(e); loading = false; }); }
   }
 
   Future<void> _ask() async {
@@ -364,7 +365,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
       _timer?.cancel();
       _timer = Timer.periodic(widget.poll, (_) => _pollOnce());
     } catch (e) {
-      if (mounted) setState(() { asking = false; status = ''; error = e.toString(); });
+      if (mounted) setState(() { asking = false; status = ''; error = plainError(e); });
     }
   }
 
@@ -390,7 +391,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
     try {
       final r = await widget.api.setIdentitySettings({'let_family_check': on}, presence: tok);
       if (mounted) setState(() => optIn = r['let_family_check'] is bool ? r['let_family_check'] as bool : on);
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -506,7 +507,7 @@ class _VerifyAnswerScreenState extends State<VerifyAnswerScreen> {
       await widget.api.verifyContactAnswer(id, a);
       IdentityBridge.cancelVerify(id);
       if (mounted) setState(() => sent = a);
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -567,7 +568,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
   void initState() { super.initState(); rows = widget.rows; if (rows == null) _load(); }
   Future<void> _load() async {
     try { final r = await widget.api.identityLedger(); if (mounted) setState(() { rows = listIn(r, ['entries', 'actions', 'ledger', 'items']); error = null; }); }
-    catch (e) { if (mounted) setState(() { error = e.toString(); rows ??= []; }); }
+    catch (e) { if (mounted) setState(() { error = plainError(e); rows ??= []; }); }
   }
 
   @override
@@ -697,7 +698,7 @@ class _ActionCardState extends State<ActionCard> {
       route = open.isEmpty && code >= 400 ? a.route : open;
       if (mounted) setState(() { result = AdvisorAction.resultWords(a.intent, r); failed = r['ok'] == false || code >= 400; });
     } catch (e) {
-      if (mounted) setState(() { result = e.toString(); failed = true; route = a.route; });
+      if (mounted) setState(() { result = plainError(e); failed = true; route = a.route; });
     }
     if (mounted) setState(() => busy = false);
   }

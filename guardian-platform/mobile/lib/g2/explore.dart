@@ -33,7 +33,7 @@ const kFeatureMap = [
       ('Let Guardian suggest', 'It looks at the last three months and proposes amounts. You keep the ones you like.'),
     ]),
     Feature('cards', 'Cards and Try a tap', 'See how every tap is checked', Icons.credit_card, 'money.cards', [
-      ('A practice card', 'Create a sandbox card. It cannot be used in a shop and no money moves.'),
+      ('A practice card', 'Create a practice card. It cannot be used in a shop and no money moves.'),
       ('Lock and limits', 'Lock it in one tap, cap each purchase, and block gift-card shops, crypto and wires.'),
       ('Try a tap', 'Pick a shop and tap: you see the answer a real terminal would get, live.'),
     ]),

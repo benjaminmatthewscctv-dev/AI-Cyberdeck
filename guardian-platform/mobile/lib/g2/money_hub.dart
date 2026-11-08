@@ -56,9 +56,9 @@ class MoneyHub extends StatelessWidget {
       G2Section('Cards', action: money.cards.isEmpty ? null : 'Manage', onAction: () => open('money.cards')),
       if (loading) const Skeleton(height: 190, radius: 22)
       else if (money.cards.isEmpty) G2Card(child: EmptyState(icon: Icons.credit_card, title: 'Try a Guardian card',
-          body: 'A practice (sandbox) card shows how every tap is checked before it is approved. No real money moves.',
+          body: 'A practice card shows how every tap is checked before it is approved. No real money moves.',
           action: 'Create a practice card', onAction: () => open('money.cards')))
-      else GestureDetector(onTap: () => open('money.cards'), child: CardArt(card: money.cards.first, index: 0)),
+      else Semantics(button: true, label: 'Your practice card. Open cards', child: GestureDetector(onTap: () => open('money.cards'), child: CardArt(card: money.cards.first, index: 0))),
       if (money.cards.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.m), child: OutlinedButton.icon(onPressed: () => open('money.cards'),
           icon: const Icon(Icons.contactless_outlined), label: const Text('Try a tap'))),
 
@@ -103,13 +103,15 @@ class MoneyHub extends StatelessWidget {
       if (b != null && b.limit > 0) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Bar(value: b.limit == 0 ? 0 : (b.spent / b.limit).toDouble(),
           color: b.spent > b.limit ? Level.confirm.accent : cs.primary, height: 8)),
       const SizedBox(height: Gap.l),
-      Row(children: [
-        Expanded(child: FilledButton.icon(onPressed: () => open('money.buy'), icon: const Icon(Icons.shopping_cart_checkout), label: const Text("I'm about to buy"))),
-        const SizedBox(width: Gap.m),
-        Expanded(child: OutlinedButton.icon(onPressed: () => open('money.approvals'), icon: const Icon(Icons.fact_check_outlined),
-            label: Text(money.pending.isEmpty ? 'Approvals' : 'Approvals (${money.pending.length})'))),
-      ]),
-      if (money.error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(money.error!, style: t.bodyMedium?.copyWith(color: Level.confirm.ink(context)))),
+      Builder(builder: (context) {
+        final buy = FilledButton.icon(onPressed: () => open('money.buy'), icon: const Icon(Icons.shopping_cart_checkout), label: const Text("I'm about to buy"));
+        final approvals = OutlinedButton.icon(onPressed: () => open('money.approvals'), icon: const Icon(Icons.fact_check_outlined),
+            label: Text(money.pending.isEmpty ? 'Approvals' : 'Approvals (${money.pending.length})'));
+        return largeText(context)
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [buy, const SizedBox(height: Gap.s), approvals])
+            : Row(children: [Expanded(child: buy), const SizedBox(width: Gap.m), Expanded(child: approvals)]);
+      }),
+      if (money.error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(child: ErrorNote(money.error, padding: EdgeInsets.zero, onRetry: money.refresh))),
       TwoPane(left: left, right: right),
     ]));
   }
@@ -125,9 +127,8 @@ class EnvelopeTile extends StatelessWidget {
     final l = e.hint;
     final color = l == Level.auto ? cs.primary : l.accent;
     return G2Card(onTap: onTap, padding: const EdgeInsets.all(Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(alignment: WrapAlignment.spaceBetween, spacing: Gap.s, runSpacing: Gap.xs, children: [
         Ring(value: e.ratio, color: color, size: 56, stroke: 6, center: Icon(categoryIcon(e.category), size: 22, color: color)),
-        const Spacer(),
         if (e.ratio >= .8) LevelBadge(l, compact: true),
       ]),
       const SizedBox(height: Gap.m),
@@ -163,7 +164,7 @@ class _EnvelopesScreenState extends State<EnvelopesScreen> {
       if (!mounted) return;
       if (rows.isEmpty) { say(context, 'Not enough spending yet to suggest a budget. Try again after a few weeks.'); }
       else { await showSuggestedEnvelopes(context, widget.money.api, rows); await widget.money.refresh(); }
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => suggesting = false);
   }
 
@@ -239,7 +240,7 @@ Future<bool> editEnvelope(BuildContext context, Api api, {String? category, num?
   final v = num.tryParse(c.text.trim());
   if (ok != true || v == null || v < 0) return false;
   try { await api.setBudget(cat, v, rollover: roll); return true; }
-  catch (e) { if (context.mounted) say(context, e.toString()); return false; }
+  catch (e) { if (context.mounted) say(context, plainError(e)); return false; }
 }
 
 /// The advisor's proposed envelopes: the member ticks the ones to keep.
@@ -417,7 +418,7 @@ class _AboutToBuySheetState extends State<AboutToBuySheet> {
       });
       result = Purchase.fromJson({'merchant': name, 'amount': a, 'category': category, ...r});
       widget.money.refresh();
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -441,7 +442,7 @@ class _AboutToBuySheetState extends State<AboutToBuySheet> {
         TextField(controller: note, decoration: const InputDecoration(labelText: 'What is it? (optional)')),
         const SizedBox(height: Gap.l),
         FilledButton.icon(onPressed: busy ? null : _ask, icon: const Icon(Icons.shield_outlined), label: Text(busy ? 'Checking…' : 'Check with Guardian')),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: TextStyle(color: Level.block.ink(context)))),
+        if (err != null) ErrorNote(err),
         AnimatedSwitcher(duration: motion(context, 350), transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SizeTransition(sizeFactor: a, child: c)),
           child: r == null ? const SizedBox.shrink() : Padding(key: ValueKey(r.id), padding: const EdgeInsets.only(top: Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DecisionPanel(d: r),
