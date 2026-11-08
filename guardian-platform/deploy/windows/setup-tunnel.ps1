@@ -20,7 +20,7 @@
 #   6. Prints the router step (forward UDP 51820 to this PC) and the dynamic-DNS step, and how to set the home address.
 # remove-tunnel.ps1 undoes steps 2 to 5. What this script changed is kept in data\tunnel\setup-state.json for it.
 param(
-    [string]$Home_ = "E:\Guardian\sentinel",
+    [string]$Home_ = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel",   # same drive as this checkout
     [string]$Server = "http://127.0.0.1:8080",
     [string]$LanAlias = ""                       # the home-network adapter; found automatically when left empty
 )

@@ -45,5 +45,5 @@ if ($up -and $proc -and $proc.CreationDate -ge $started.AddSeconds(-2)) {
     Write-Host ("Restarted: pid {0}, started {1}, health ok, DNS on {2}" -f $proc.ProcessId, $proc.CreationDate.ToString("HH:mm:ss"), $dns) -ForegroundColor Green
     exit 0
 }
-Write-Host ("NOT restarted cleanly: health={0} pid={1} started={2}. See E:\Guardian\sentinel\logs\server.log and C:\Windows\Temp\guardian-ensure-running.log" -f $up, $proc.ProcessId, $(if ($proc) { $proc.CreationDate } else { "-" })) -ForegroundColor Red
+Write-Host ("NOT restarted cleanly: health={0} pid={1} started={2}. See $(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\logs\server.log and C:\Windows\Temp\guardian-ensure-running.log" -f $up, $proc.ProcessId, $(if ($proc) { $proc.CreationDate } else { "-" })) -ForegroundColor Red
 exit 1

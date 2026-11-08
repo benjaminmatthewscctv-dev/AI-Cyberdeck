@@ -9,7 +9,7 @@
 # Every build must use the same key or Android refuses the update; add a real keystore before Play.
 param([switch]$Install, [switch]$Publish, [switch]$Production, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
       [string]$Flutter = "E:\tools\flutter", [string]$Node = "http://127.0.0.1:8080",
-      [string]$PasswordFile = "E:\Guardian\sentinel\data\admin_password.txt")   # the real install (see deploy/windows/ensure-running.ps1)
+      [string]$PasswordFile = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\data\admin_password.txt")   # the real install (see deploy/windows/ensure-running.ps1)
 $ErrorActionPreference = "Stop"
 $env:PATH = "$Flutter\bin;$env:PATH"
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"

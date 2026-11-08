@@ -44,7 +44,7 @@ import httpx  # noqa: E402
 from guardian.guardian_features import advisor  # noqa: E402
 from guardian.guardian_features.ai import AINode  # noqa: E402
 
-DEFAULT_OUT = Path(r"E:\Guardian\six-areas\advisor-eval.md")
+DEFAULT_OUT = Path(Path(__file__).resolve().drive + r"\Guardian\six-areas\advisor-eval.md")
 
 
 def prof(type_, comfort="standard", usual=(), typical=40.0, large=120.0, goals=(), signoff="Sam", cats=None):

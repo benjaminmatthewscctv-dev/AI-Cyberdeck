@@ -10,7 +10,9 @@
 # Default install: E:\Guardian\sentinel - a real path. The earlier %LOCALAPPDATA% install was created from inside
 # the Claude desktop app's sandbox, which virtualizes AppData\Local: those files exist only inside its package
 # store and the scheduler (as SYSTEM or the user) could not find them ("The system cannot find the file specified").
-param([switch]$Install, [string]$Home_ = $(if (Test-Path "E:\Guardian\sentinel\venv") { "E:\Guardian\sentinel" } else { "$env:LOCALAPPDATA\guardian-sentinel" }))
+# The install sits on the same drive as this checkout (<drive>:\Guardian\sentinel), so moving both to another drive needs
+# no edits here (the live install moved from E: to D: on 2026-11-07).
+param([switch]$Install, [string]$Home_ = $(if (Test-Path "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\venv") { "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel" } else { "$env:LOCALAPPDATA\guardian-sentinel" }))
 $ErrorActionPreference = "Stop"
 $fallbackLog = "C:\Windows\Temp\guardian-ensure-running.log"
 $homeLog = Join-Path $Home_ "logs\ensure-running.log"

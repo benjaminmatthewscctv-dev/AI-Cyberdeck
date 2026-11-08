@@ -13,7 +13,7 @@
 # Left in place on purpose: the WireGuard program (remove it in Settings -> Apps if you like), Guardian's tunnel keys and
 # the list of phones (remove phones in the app or Security Center), and the router's port forward (remove it in UniFi).
 param(
-    [string]$Home_ = "E:\Guardian\sentinel"
+    [string]$Home_ = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel"   # same drive as this checkout
 )
 $ErrorActionPreference = "Stop"
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

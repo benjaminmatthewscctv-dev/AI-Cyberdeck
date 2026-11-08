@@ -31,7 +31,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DEFAULT_DATA_DIR = os.environ.get("DATA_DIR") or r"E:\Guardian\sentinel\data"
+# the live install sits on the same drive as this checkout (<drive>:\Guardian\sentinel)
+DEFAULT_DATA_DIR = os.environ.get("DATA_DIR") or (Path(__file__).resolve().drive + r"\Guardian\sentinel\data")
 
 
 def rotate_admin_password(data_dir: Path, apply: bool) -> str:
