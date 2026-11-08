@@ -26,7 +26,8 @@ $m = [regex]::Match($pub, '(?m)^version:\s*(\S+?)\+(\d+)\s*$')
 $ver = $m.Groups[1].Value; $build = [int]$m.Groups[2].Value
 if ($Publish) {
     if ($Version) { $ver = $Version; $build = 1 } else { $build += 1 }
-    $pub = [regex]::Replace($pub, '(?m)^version:[ 	]*\S+?(?)$', "version: $ver+$build`$1")
+    $pub = [regex]::Replace($pub, '(?m)^version:[ 	]*\S+?(
+?)$', "version: $ver+$build`$1")
     [IO.File]::WriteAllText($pubPath, $pub, $utf8)
     Write-Output "version $ver build $build"
 }
@@ -40,6 +41,12 @@ function Run([string]$what) { Write-Output "> $what"; cmd /c "$what 2>&1"; if ($
 $tp = if ($Production) { "false" } else { "true" }
 $env:ORG_GRADLE_PROJECT_TESTING_PHASE = $tp
 $define = "--dart-define=TESTING_PHASE=$tp"
+# The node's own https address (GUARDIAN_WEBAPP_NODES), built in as the way home for phones whose stored addresses
+# a production build can't use (plain http). Skipped quietly when the node doesn't answer.
+try {
+    $homeNode = (Invoke-RestMethod -Uri "$Node/app/nodes.json" -TimeoutSec 5).primary
+    if ($homeNode -like "https://*") { $define += " --dart-define=HOME_NODE=$homeNode"; Write-Output "home node: $homeNode" }
+} catch { Write-Output "home node: not known (the node did not answer)" }
 if ($Production) { Run "python ..\tools\testing_phase.py --check" } else { Write-Output "testing-phase build (plain http to home nodes allowed)" }
 Run "flutter pub get"
 Run "flutter analyze --no-fatal-infos --no-fatal-warnings"

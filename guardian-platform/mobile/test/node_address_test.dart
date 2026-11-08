@@ -57,7 +57,13 @@ void main() {
     });
 
     test('a list with nothing usable keeps the tunnel address instead of unlinking the phone', () {
-      expect(Api.migrateServers(['http://192.168.1.32:8080']), [Api.tunnelServer]);
+      expect(Api.migrateServers(['http://192.168.1.32:8080'], fallback: ''), [Api.tunnelServer]);
+      // a phone linked over plain http keeps a way home through the built-in https address
+      expect(Api.migrateServers(['http://192.168.1.32:8080'], fallback: 'https://home.example.ts.net'),
+          ['https://home.example.ts.net']);
+      expect(Api.migrateServers(['https://a.example'], fallback: 'https://home.example.ts.net'),
+          ['https://a.example', 'https://home.example.ts.net']);
+      expect(Api.migrateServers([], fallback: 'https://home.example.ts.net'), isEmpty);         // not linked: nothing
       expect(Api.migrateServers([]), isEmpty);
       expect(Api.migrateServers(['http://192.168.1.32:8080'], https: home), [home]);
     });

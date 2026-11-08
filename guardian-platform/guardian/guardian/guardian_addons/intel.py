@@ -36,6 +36,11 @@ from pydantic import BaseModel, Field
 from .callers import number_hash
 
 
+def _abusech_key() -> str:
+    from ..feeds import abusech_key
+    return abusech_key()
+
+
 class ToggleBody(BaseModel):
     enabled: bool
 
@@ -223,7 +228,9 @@ class IntelStore:
                 buf += chunk
                 if len(buf) > MAX_DOMAIN_BYTES:
                     raise ValueError(f"{name}: feed larger than {MAX_DOMAIN_BYTES // 1048576} MB, refused")
-        hosts = parse(bytes(buf))
+        return self._store_domains(name, url, parse(bytes(buf)))
+
+    def _store_domains(self, name: str, url: str, hosts: set[str]) -> dict:
         if len(hosts) < 10:
             raise ValueError(f"{name}: only {len(hosts)} entries parsed; keeping the previous list")
         self.feeds_dir.mkdir(parents=True, exist_ok=True)
@@ -245,13 +252,17 @@ class IntelStore:
 
     @staticmethod
     def _parse_threatfox(data: bytes) -> set[str]:
+        """ThreatFox IOCs at confidence 75+ -> hosts. Reads the API reply ({query_status, data: [...]}, field "ioc")
+        and the older export shape ({id: [ {ioc_value...} ]})."""
         from urllib.parse import urlsplit
         out = set()
-        for iocs in json.loads(data.decode("utf-8", "replace")).values():
+        doc = json.loads(data.decode("utf-8", "replace"))
+        groups = [doc.get("data")] if isinstance(doc.get("data"), list) else list(doc.values())
+        for iocs in groups:
             for i in iocs if isinstance(iocs, list) else []:
-                if int(i.get("confidence_level") or 0) < 75:
+                if not isinstance(i, dict) or int(i.get("confidence_level") or 0) < 75:
                     continue
-                v, t = str(i.get("ioc_value") or ""), i.get("ioc_type")
+                v, t = str(i.get("ioc_value") or i.get("ioc") or ""), i.get("ioc_type")
                 host = v if t == "domain" else (urlsplit(v).hostname or "" if t == "url" else "")
                 if host and "." in host and not re.match(r"^[\d.]+$", host):
                     out.add(host.lower())
@@ -263,7 +274,19 @@ class IntelStore:
                                        self._parse_lines)
 
     async def threatfox(self, http: httpx.AsyncClient) -> dict:
-        return await self._domain_feed(http, "threatfox", "https://threatfox.abuse.ch/export/json/recent/", self._parse_threatfox)
+        """ThreatFox API (get_iocs, last day) with the abuse.ch Auth-Key header; the old open export is gone (410)."""
+        from ..feeds import abusech_key
+        key = abusech_key()
+        if not key:
+            raise ValueError("ThreatFox needs the free abuse.ch key (Quick setup: abuse.ch key)")
+        r = await http.post("https://threatfox-api.abuse.ch/api/v1/", json={"query": "get_iocs", "days": 1},
+                            headers={"User-Agent": UA, "Auth-Key": key}, timeout=120)
+        if r.status_code != 200:
+            raise ValueError(f"threatfox: HTTP {r.status_code}")
+        if len(r.content) > MAX_DOMAIN_BYTES:
+            raise ValueError(f"threatfox: reply larger than {MAX_DOMAIN_BYTES // 1048576} MB, refused")
+        return self._store_domains("threatfox", "https://threatfox-api.abuse.ch/api/v1/ get_iocs",
+                                   self._parse_threatfox(r.content))
 
     SOURCES = {
         "ftc_dnc": {"label": "FTC Do Not Call complaints", "kind": "numbers", "every_min": 15},
@@ -299,6 +322,10 @@ class IntelStore:
         every = self.SOURCES[source]["every_min"]
         if source == "ftc_dnc" and not os.environ.get("FTC_API_KEY"):
             every = max(every, 10)                       # DEMO_KEY: ~10/hour across everything using it
+        if source == "threatfox":
+            from ..feeds import abusech_key
+            if not abusech_key():
+                return False                             # no key: skip quietly instead of failing every 6 hours
         return st.get("enabled", True) and time.time() - float(st.get("last_run") or 0) >= every * 60
 
     def view(self) -> list[dict]:
@@ -307,7 +334,8 @@ class IntelStore:
             st = self.state(name)
             out.append({"source": name, **meta, "enabled": st.get("enabled", True), "last_run": st.get("last_run"),
                         "ok": st.get("ok"), "result": st.get("result"), "running": name in self.running,
-                        "keyed": bool(os.environ.get("FTC_API_KEY")) if name == "ftc_dnc" else None})
+                        "keyed": (bool(os.environ.get("FTC_API_KEY")) if name == "ftc_dnc" else
+                                  bool(_abusech_key()) if name == "threatfox" else None)})
         return out
 
 

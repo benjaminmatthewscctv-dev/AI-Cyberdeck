@@ -61,7 +61,11 @@ class Api {
   /// build keeps plain http only for the tunnel address 10.66.66.1 and loopback; see testing_phase.dart), and
   /// duplicates go. When nothing usable is left the tunnel address stays, so the phone can still reach home through
   /// Guardian's tunnel and learn the https name there instead of being silently unlinked.
-  static List<String> migrateServers(List<String> stored, {String? https}) {
+  /// The home node's https address, built in by build.ps1 from the node's /app/nodes.json (--dart-define=HOME_NODE).
+  /// A production build drops plain-http addresses, so a phone linked over http still has a way home.
+  static const homeNode = String.fromEnvironment('HOME_NODE', defaultValue: '');
+
+  static List<String> migrateServers(List<String> stored, {String? https, String fallback = homeNode}) {
     final out = <String>[];
     void add(String raw) {
       final v = raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -73,6 +77,7 @@ class Api {
     for (final s in stored) {
       add(s);
     }
+    if (stored.any((s) => s.trim().isNotEmpty) && fallback.trim().toLowerCase().startsWith('https://')) add(fallback);
     if (out.isEmpty && stored.any((s) => s.trim().isNotEmpty)) out.add(tunnelServer);
     return out;
   }
