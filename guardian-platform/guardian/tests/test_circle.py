@@ -190,3 +190,31 @@ def test_roles_and_requests_replicate(app, tmp_path):
     s: CircleStore = c.app.state.circle
     assert s.import_({"members": [{"token_hash": "x", "role": "owner", "ts": 1}], "requests": [{"id": "zz"}, "nope"]}) == {"members": 0, "requests": 0}
     assert s.import_("nope") == {"members": 0, "requests": 0}
+
+
+def test_redeeming_a_code_never_removes_someone_elses_phone(app):
+    c, db, owner, owner_id = app
+    # whoever redeems types the owner's device name: the owner's phone must survive
+    code = c.post("/api/circle/invite", json={"name": "Ben"}, headers=owner).json()["code"]
+    j = c.post("/api/circle/join", json={"code": code, "name": "Mom's phone"})
+    assert j.status_code == 200
+    assert c.get("/api/circle", headers=owner).status_code == 200                     # still linked
+    names = {m["name"] for m in c.get("/api/circle", headers=owner).json()["members"]}
+    assert "Ben" in names                                                             # the admin's name on the invite wins
+    # re-inviting the same named person replaces that person's old phone (and only that)
+    old = {"Authorization": f"Bearer {j.json()['token']}"}
+    code2 = c.post("/api/circle/invite", json={"name": "Ben"}, headers=owner).json()["code"]
+    assert c.post("/api/circle/join", json={"code": code2, "name": "anything"}).status_code == 200
+    assert c.get("/api/circle", headers=old).status_code == 401
+    assert c.get("/api/circle", headers=owner).status_code == 200
+
+
+def test_pair_page_always_points_at_this_node(app):
+    c, db, owner, owner_id = app
+    r = c.get("/pair/ABCDE-23456", params={"server": "https://evil.example", "backup": "https://evil.example", "name": "Ben"})
+    assert r.status_code == 200 and "evil.example" not in r.text
+    assert "ABCDE-23456" in r.text
+    # the redirect is a JS string (no HTML entities inside the script), so the second parameter survives
+    script = r.text.split("<script>")[1].split("</script>")[0]
+    assert "&amp;" not in script and "guardian://pair?code=ABCDE-23456&server=" in script
+    assert "<b>" not in c.get("/pair/<b>x").text

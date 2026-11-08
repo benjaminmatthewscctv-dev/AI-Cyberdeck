@@ -279,21 +279,9 @@ object KidsMode {
 /** Ask the person's own node about one link, with the phone's link code. Null when not linked or unreachable. */
 object NodeCheck {
     fun check(ctx: Context, url: String): String? {
-        val p = ctx.getSharedPreferences("FlutterSharedPreferences", 0)
-        val server = p.getString("flutter.server", null)?.trimEnd('/') ?: return null
-        val token = p.getString("flutter.token", null) ?: return null
-        if (server.isEmpty() || token.isEmpty()) return null
-        val c = URL("$server/api/ext/check").openConnection() as HttpURLConnection
-        return try {
-            c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 6000; c.doOutput = true
-            c.setRequestProperty("content-type", "application/json"); c.setRequestProperty("authorization", "Bearer $token")
-            val full = if (url.startsWith("http", true)) url else "https://$url"
-            c.outputStream.use { it.write(JSONObject().put("url", full).put("context", "navigation").toString().toByteArray()) }
-            if (c.responseCode != 200) return null
-            val j = JSONObject(c.inputStream.bufferedReader().readText())
-            // a node in shadow mode answers "allow" and says what it would have done
-            j.optString("shadow_would").ifEmpty { j.optString("action") }
-        } catch (_: Exception) { null } finally { c.disconnect() }
+        val full = if (url.startsWith("http", true)) url else "https://$url"
+        val j = PhoneAlerts.post(ctx, "/api/ext/check", JSONObject().put("url", full).put("context", "navigation")) ?: return null
+        return j.optString("shadow_would").ifEmpty { j.optString("action") }
     }
 }
 

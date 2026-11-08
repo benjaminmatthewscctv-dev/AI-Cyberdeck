@@ -83,8 +83,10 @@ The Anthropic API is also supported (`LLM_PROVIDER=anthropic`).
 
 ## Protect everything on the home network
 
-Set your router's DHCP DNS server to `LAN_BIND_IP`. Every device at home is then filtered
-without installing anything. Name devices in the dashboard to give them their own settings.
+Set your router's DHCP DNS server 1 to `LAN_BIND_IP` and DNS server 2 to a public filtering resolver such as
+`9.9.9.9` (Quad9). Every device at home is then filtered without installing anything, and the home keeps its
+internet when the Guardian machine is off: devices fall back to DNS 2 only when Guardian doesn't answer. Don't hand
+out Guardian alone. Name devices in the dashboard to give them their own settings.
 
 On Docker Desktop, lookups from LAN devices arrive from Docker's gateway address, so per-device
 naming only works for WireGuard devices on Windows. On a Linux host it works for both.

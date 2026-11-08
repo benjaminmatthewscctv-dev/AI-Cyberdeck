@@ -27,7 +27,6 @@ import androidx.core.content.ContextCompat
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
-import com.wireguard.config.InetNetwork
 import com.wireguard.config.Interface
 import com.wireguard.config.Peer
 import com.wireguard.crypto.Key
@@ -37,6 +36,7 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.Socket
 import java.security.KeyStore
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
@@ -46,29 +46,21 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Part 6 — "Home protection when away": Guardian's own WireGuard tunnel to the home PC, built on the official
- * WireGuard Android library (GoBackend, the audited wireguard-go). No homemade crypto: the library makes the keypair and
- * runs the protocol; this file only keeps the keys safe, enrols the phone and decides which way the tunnel runs.
+ * WireGuard Android library (GoBackend, the audited wireguard-go).
  *
- *  * Keys: the phone makes its own Curve25519 keypair. The private key (and the preshared key the PC hands back) are
- *    sealed with an AES-256-GCM key that lives in the Android Keystore and never leaves it; only the sealed bytes are
- *    stored. Only the PUBLIC key is ever sent. Keys are never logged.
- *  * Enrol: POST /api/f/tunnel/enroll {public_key} with the phone's device token (PhoneAlerts' node helper).
- *  * Two profiles from the same keys and tunnel address (DNS 10.66.66.1 in both, so every lookup is filtered):
- *      - AWAY  — Endpoint = the home name from enrol (through the internet and the router's port forward).
- *      - LOCAL — "Local network mode": Endpoint = guardian_lan_ip:51820, straight to the home PC over the home Wi-Fi.
- *    AllowedIPs is the full tunnel (0.0.0.0/0, ::/0), or with "Keep local devices direct" (on by default) its exact
- *    complement minus the local ranges (TunnelRoutes.kt), so TVs, printers and a display on the phone's hotspot are
- *    reached directly. The tunnel never has to go down for Android's "Always-on VPN" / "Block connections without VPN".
- *  * Auto mode (default on): on a non-cellular network where Guardian answers at its LAN IP
- *    (http://<guardian_lan_ip>:8080/api/health within 800 ms, probed on THAT network so the tunnel itself can't answer)
- *    the phone is home → LOCAL (or, with "Turn off at home" and no Always-on, the tunnel rests); anywhere else → AWAY.
- *    Switching profiles is one backend.setState(UP, newConfig): the library swaps the running tunnel's config inside a
- *    single call (it closes the old interface and opens the new one back to back), with no separate down/up from here.
- *  * Always-on VPN: when Android starts the library's VPN service itself (boot, update, Always-on just switched on),
- *    GoBackend calls the always-on callback, which GuardianApp installs at process start (the library keeps it in a
- *    static field that is read in VpnService.onStartCommand, so it must be set before any GoBackend exists).
- *  * [HomeTunnelWatch] is a quiet foreground service that holds the network callback while the switch is on, so the
- *    tunnel can switch profiles when the phone leaves or reaches home even if the app has been closed.
+ * The phone's internet must never depend on the home PC being on:
+ *  * Split tunnel (default, "direct" on): only Guardian's service subnet (10.66.66.0/24: the scam-filtering DNS and the
+ *    API at 10.66.66.1, plus guardian_lan_ip/32 when away) goes through WireGuard; all other traffic goes straight out
+ *    over the phone's own Wi-Fi / mobile data.
+ *  * DNS: 10.66.66.1 first, then Quad9 (9.9.9.9, 149.112.112.112) outside the tunnel, so names still resolve if the
+ *    home PC stops answering mid-session (and Quad9 still refuses known malicious domains).
+ *  * Watchdog: every tick, a TCP connect to 10.66.66.1:8080 through the tunnel. Two misses in a row (or no handshake
+ *    at all after the start-up grace) stands the tunnel down into standby; retries back off 1, 2, 5, then 10 minutes,
+ *    and a retry always runs the split tunnel so the internet stays direct while it finds out.
+ *  * "Block connections without VPN" (lockdown): Android then blocks every app's traffic that is not routed into the
+ *    VPN (AOSP netd: the lockdown rule comes before the split-tunnel and local-network rules), so a split tunnel would
+ *    leave NO internet and the tunnel can't stand down. Under lockdown the full tunnel is used and the phone's
+ *    internet depends on the home PC; the app says so (notification + the Away-from-home screen).
  */
 object HomeTunnel {
     const val VPN_REQUEST = 4410
@@ -80,9 +72,13 @@ object HomeTunnel {
     private const val PROBE_MS = 800
     private const val HEALTH_PORT = 8080
     private const val WG_PORT = 51820
-    /** Local network mode that has not shaken hands within this long falls back to AWAY on the home Wi-Fi. */
-    private const val LOCAL_GRACE_MS = 45_000L
-    private const val LOCAL_RETRY_MS = 30 * 60_000L
+    private const val LOCAL_GRACE_MS = 12_000L
+    private const val LOCAL_RETRY_MS = 10 * 60_000L
+    private const val AWAY_VERIFY_MS = 15_000L
+    /** Standby before the next try, by how many tries in a row found the home PC not answering. */
+    private val STANDBY_STEPS_MS = longArrayOf(60_000L, 2 * 60_000L, 5 * 60_000L, 10 * 60_000L)
+    /** Outside the tunnel, after Guardian: Quad9 (refuses known malicious domains). */
+    private val FALLBACK_DNS = listOf("9.9.9.9", "149.112.112.112")
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -100,6 +96,12 @@ object HomeTunnel {
     @Volatile private var appliedAt = 0L
     /** Local network mode did not shake hands (e.g. the PC's firewall): use AWAY at home until this time. */
     @Volatile private var localFailUntil = 0L
+    /** Away tunnel found the home PC not answering: rest in fail-open standby until this time. */
+    @Volatile private var awayStandbyUntil = 0L
+    /** Tries in a row that found the home PC not answering (0 = healthy); drives the backoff and the split-tunnel probe. */
+    @Volatile private var standbyCount = 0
+    /** Health checks in a row that missed, while the tunnel had been working. */
+    @Volatile private var failStreak = 0
 
     private object GuardianTunnel : Tunnel {
         override fun getName() = TUNNEL_NAME
@@ -148,7 +150,6 @@ object HomeTunnel {
                         "Android's Always-on VPN started Security Center, but this phone isn't set up for home protection. Open Security Center → Protect → Away from home.")
                     return@execute
                 }
-                // Always-on VPN is set to Security Center in Android's settings: that is the person's choice, so the switch follows it
                 if (!prefs(ctx).getBoolean("enabled", false)) prefs(ctx).edit().putBoolean("enabled", true).apply()
                 main.post { HomeTunnelWatch.start(ctx) }
                 evaluate(ctx)
@@ -241,7 +242,7 @@ object HomeTunnel {
         val sealedPsk = try { if (psk.isBlank()) "" else seal(psk.toByteArray()) } catch (_: Exception) { return fail("This phone could not store its tunnel key safely.") }
         if (build(kp, cfg, psk, AWAY, false) == null) return fail("Guardian at home sent a setting this phone could not use. Ask for help with the setup.")
         prefs(ctx).edit().putString("cfg", cfg.toString()).putString("psk", sealedPsk).apply()
-        appliedKey = null; localFailUntil = 0L
+        appliedKey = null; localFailUntil = 0L; awayStandbyUntil = 0L
         return mapOf("ok" to true)
     }
 
@@ -268,17 +269,26 @@ object HomeTunnel {
     private fun localEndpoint(cfg: JSONObject): String? =
         cleanLocalEndpoint(cfg.optString("local_endpoint")) ?: cleanLocalEndpoint(cfg.optString("guardian_lan_ip"))
 
-    /** AllowedIPs for a profile. Direct: the complement of the local ranges, keeping the tunnel's own subnet and DNS inside. */
+    /** AllowedIPs for a profile.
+     *  When [direct] is true (the split tunnel): only Guardian's service subnet (10.66.66.0/24), its DNS and, away, the
+     *  home PC's own LAN address go into the tunnel; everything else (including the fallback DNS) goes straight out. */
     private fun allowedFor(cfg: JSONObject, direct: Boolean, profile: String = AWAY): String {
         if (!direct) return cfg.optString("allowed_ips").ifBlank { TunnelRoutes.FULL }
-        // Away, the home PC's own home-network address must stay in the tunnel too: it is a private address, so the
-        // "local devices direct" ranges would otherwise send it to the hotspot / hotel Wi-Fi, where it isn't, and the
-        // app's backup address (http://<it>:8080) would stop answering (build 9's "nodes are not answering").
         val lanIp = cfg.optString("guardian_lan_ip").trim().takeIf { profile != LOCAL && IPV4.matches(it) }
-        val keep = listOfNotNull(TunnelRoutes.subnet24(cfg.optString("address")) ?: TunnelRoutes.TUNNEL_SUBNET,
+        val keep = listOfNotNull(
+            TunnelRoutes.subnet24(cfg.optString("address")) ?: TunnelRoutes.TUNNEL_SUBNET,
             cfg.optString("dns").split(',').map { it.trim() }.firstOrNull { IPV4.matches(it) }?.let { "$it/32" },
-            lanIp?.let { "$it/32" })
-        return TunnelRoutes.allowedIps(true, keep)
+            lanIp?.let { "$it/32" }
+        )
+        return TunnelRoutes.serviceOnlyIps(keep)
+    }
+
+    /** Guardian's resolver first; with the split tunnel also [FALLBACK_DNS] (outside the tunnel), so lookups keep
+     *  working if the home PC stops answering. A full tunnel sends every address home, so a fallback there would only
+     *  go through the same dead tunnel and is left out. */
+    private fun dnsServersFor(cfg: JSONObject, direct: Boolean): String {
+        val base = cfg.optString("dns").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("10.66.66.1") }
+        return (if (direct) base + FALLBACK_DNS else base).distinct().joinToString(", ")
     }
 
     /** (config, fingerprint) for [profile]; the fingerprint holds no key material. */
@@ -286,13 +296,14 @@ object HomeTunnel {
         val endpoint = if (profile == LOCAL) localEndpoint(cfg) ?: throw IllegalStateException("no local endpoint")
                        else endpointWithPort(cfg.optString("endpoint"))
         val allowed = allowedFor(cfg, direct, profile)
+        val dnsList = dnsServersFor(cfg, direct)
         val iface = Interface.Builder().setKeyPair(kp).parseAddresses(cfg.optString("address"))
-        cfg.optString("dns").takeIf { it.isNotBlank() }?.let { iface.parseDnsServers(it) }
+        if (dnsList.isNotBlank()) iface.parseDnsServers(dnsList)
         val peer = Peer.Builder().parsePublicKey(cfg.optString("server_public_key"))
             .parseAllowedIPs(allowed).parseEndpoint(endpoint)
             .setPersistentKeepalive(cfg.optInt("keepalive", 25).coerceIn(0, 600))
         if (psk.isNotBlank()) peer.parsePreSharedKey(psk)
-        Config.Builder().setInterface(iface.build()).addPeer(peer.build()).build() to "$profile|$endpoint|$allowed"
+        Config.Builder().setInterface(iface.build()).addPeer(peer.build()).build() to "$profile|$endpoint|$allowed|$dnsList"
     } catch (_: Exception) { null }
 
     private fun config(ctx: Context, profile: String, direct: Boolean): Pair<Config, String>? {
@@ -308,8 +319,6 @@ object HomeTunnel {
     private fun cfgJson(ctx: Context): JSONObject = try { JSONObject(prefs(ctx).getString("cfg", null) ?: "{}") } catch (_: Exception) { JSONObject() }
 
     // ------------------------------------------------------------------ Always-on VPN / lockdown (API 29+, read from the running service)
-    /** Read Always-on / "Block connections without VPN" from the library's running VPN service and remember it.
-     *  False when the service is not running (Android only tells a VPN app while its service runs). */
     private fun readAlwaysOn(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < 29) return false
         val b = backend ?: return false
@@ -317,26 +326,36 @@ object HomeTunnel {
             val ao = b.isAlwaysOn; val ld = b.isLockdownEnabled
             prefs(ctx).edit().putBoolean("ao", ao).putBoolean("ld", ld).putLong("ao_ms", System.currentTimeMillis()).apply()
             true
-        } catch (_: Throwable) { false }                            // service not running (TimeoutException) or older API
+        } catch (_: Throwable) { false }
     }
 
     private fun alwaysOnSeen(ctx: Context) = prefs(ctx).getBoolean("ao", false)
     private fun lockdownSeen(ctx: Context) = prefs(ctx).getBoolean("ld", false)
 
-    /** With "Block connections without VPN", Android blocks apps' traffic that is not routed into the VPN (AOSP netd:
-     *  the lockdown "prohibit non-VPN" rule comes before the split-tunnel and local-network rules). So at home under
-     *  lockdown, local devices go through the home PC (which forwards to the home network) instead of being left out. */
-    private fun effectiveDirect(ctx: Context, profile: String) = direct(ctx) && !(profile == LOCAL && lockdownSeen(ctx))
+    /** Split tunnel when "direct" is on, and always while retrying after a standby (so finding out whether home is
+     *  back never takes the internet with it). Never under lockdown, where a split tunnel means no internet at all. */
+    private fun directFor(ctx: Context) = (direct(ctx) || standbyCount > 0) && !lockdownSeen(ctx)
+
+    /** Lockdown makes this phone's internet depend on the home PC: say so, at most once a week. */
+    private fun warnLockdown(ctx: Context) {
+        if (!lockdownSeen(ctx)) return
+        val p = prefs(ctx); val now = System.currentTimeMillis()
+        if (now - p.getLong("ld_warned", 0L) < 7 * 86_400_000L) return
+        p.edit().putLong("ld_warned", now).apply()
+        PhoneAlerts.notify(ctx, 7304, "This phone's internet depends on your home PC",
+            "\"Block connections without VPN\" is on for Security Center, so if the home PC is off this phone has no internet. " +
+            "To avoid that, keep Always-on VPN but turn off Block connections without VPN: Settings → Connections → " +
+            "More connection settings → VPN → Security Center ⚙.")
+    }
 
     // ------------------------------------------------------------------ switches
-    /** Turn the feature on/off. On: the watcher starts and decides. Off: the tunnel goes down and the watcher stops. */
     fun setEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("enabled", on).apply()
-        paused = null
+        paused = null; localFailUntil = 0L; awayStandbyUntil = 0L; standbyCount = 0; failStreak = 0
         if (on) HomeTunnelWatch.start(ctx) else { down(ctx); HomeTunnelWatch.stop(ctx) }
     }
 
-    fun setAuto(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("auto", on).apply(); evaluate(ctx) }
+    fun setAuto(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("auto", on).apply(); awayStandbyUntil = 0L; evaluate(ctx) }
     fun setHomeOff(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("home_off", on).apply(); evaluate(ctx) }
     fun setDirect(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("direct", on).apply(); evaluate(ctx) }
 
@@ -345,14 +364,12 @@ object HomeTunnel {
         setEnabled(ctx, false)
         prefs(ctx).edit().clear().apply()
         try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS) } catch (_: Exception) { }
-        home = null; paused = null; mode = null; appliedKey = null; localFailUntil = 0L
+        home = null; paused = null; mode = null; appliedKey = null; localFailUntil = 0L; awayStandbyUntil = 0L
+        standbyCount = 0; failStreak = 0
     }
 
-    /** Run [profile]. Already running with the same settings: nothing to do. Running with other settings: ONE
-     *  setState(UP, newConfig) — GoBackend swaps the config within that call (no separate down/up from here; under
-     *  "Block connections without VPN" Android holds traffic back for that instant rather than letting it out). */
     private fun apply(ctx: Context, profile: String): Boolean {
-        if (VpnService.prepare(ctx) != null) {                     // consent missing or another VPN app holds it: don't fight it
+        if (VpnService.prepare(ctx) != null) {
             paused = "consent"
             val now = System.currentTimeMillis()
             if (now - lastConsentNote > 6 * 3600_000L) {
@@ -362,18 +379,17 @@ object HomeTunnel {
             }
             return false
         }
-        val d0 = effectiveDirect(ctx, profile)
+        val d0 = directFor(ctx)
         val (cfg, key) = config(ctx, profile, d0) ?: run { paused = "error"; return false }
         if (isUp() && key == appliedKey) { mode = profile; paused = null; return true }
         return try {
             backend(ctx).setState(GuardianTunnel, Tunnel.State.UP, cfg)
             val now = System.currentTimeMillis()
-            appliedKey = key; appliedAt = now; upSince = now; mode = profile; paused = null
-            // now that the service runs, Android says whether "Block connections without VPN" is on; if that changes
-            // what may stay direct, apply once more with the right routes
-            if (readAlwaysOn(ctx) && effectiveDirect(ctx, profile) != d0) return apply(ctx, profile)
-            // Local network mode must shake hands soon; look again just after the grace time (see checkLocal)
-            if (profile == LOCAL) main.postDelayed({ evaluateAsync(ctx) }, LOCAL_GRACE_MS + 5_000L)
+            appliedKey = key; appliedAt = now; upSince = now; mode = profile; paused = null; failStreak = 0
+            // now that the service runs, Android says whether lockdown is on; if that changes the routes, apply once more
+            if (readAlwaysOn(ctx) && directFor(ctx) != d0) return apply(ctx, profile)
+            val grace = if (profile == LOCAL) LOCAL_GRACE_MS else AWAY_VERIFY_MS
+            main.postDelayed({ evaluateAsync(ctx) }, grace + 2_000L)
             true
         } catch (_: Exception) { paused = "error"; false }
     }
@@ -387,8 +403,6 @@ object HomeTunnel {
 
     fun evaluateAsync(ctx: Context) { io.execute { try { evaluate(ctx) } catch (_: Throwable) { } } }
 
-    /** At home, stay up (Local network mode) unless "Turn off at home" is chosen AND Android's Always-on VPN is not in
-     *  use: with Always-on (and especially "Block connections without VPN") a resting tunnel would leave no internet. */
     private fun keepUpAtHome(ctx: Context) = !homeOff(ctx) || alwaysOnSeen(ctx)
 
     private fun localUsable(ctx: Context): Boolean {
@@ -400,41 +414,84 @@ object HomeTunnel {
     fun evaluate(ctx: Context) {
         if (!enabled(ctx)) { down(ctx); return }
         readAlwaysOn(ctx)
-        if (!auto(ctx)) { home = null; apply(ctx, AWAY); bounceIfStale(ctx); HomeTunnelWatch.refresh(ctx); return }
+        warnLockdown(ctx)
+        val now = System.currentTimeMillis()
+        if (!auto(ctx)) {
+            home = null
+            if (now < awayStandbyUntil && !lockdownSeen(ctx)) { down(ctx); paused = "error"; HomeTunnelWatch.refresh(ctx); return }
+            apply(ctx, AWAY); checkAway(ctx); HomeTunnelWatch.refresh(ctx); return
+        }
         val h = atHome(ctx)
         if (h != null) home = h
         when (h) {
-            true -> when {
-                !keepUpAtHome(ctx) -> { down(ctx); paused = null }
-                localUsable(ctx) -> { apply(ctx, LOCAL); checkLocal(ctx) }
-                else -> { apply(ctx, AWAY); bounceIfStale(ctx) }     // Local network mode not possible: up anyway, through the router
+            true -> {
+                awayStandbyUntil = 0L
+                when {
+                    !keepUpAtHome(ctx) -> { down(ctx); paused = null }
+                    localUsable(ctx) -> { apply(ctx, LOCAL); checkLocal(ctx) }
+                    else -> { apply(ctx, AWAY); checkAway(ctx) }
+                }
             }
-            false -> { apply(ctx, AWAY); bounceIfStale(ctx) }
-            // no network yet (e.g. at boot): bring it up so Always-on / lockdown are satisfied; a network change re-decides
-            null -> if (!isUp() && keepUpAtHome(ctx)) apply(ctx, AWAY)
+            false -> {
+                if (now < awayStandbyUntil && !lockdownSeen(ctx)) {
+                    down(ctx); paused = "error"
+                } else {
+                    apply(ctx, AWAY); checkAway(ctx)
+                }
+            }
+            null -> {
+                if (!lockdownSeen(ctx)) { down(ctx); paused = null }
+                else if (!isUp() && keepUpAtHome(ctx)) apply(ctx, AWAY)
+            }
         }
         HomeTunnelWatch.refresh(ctx)
     }
 
-    /** Local network mode that never shook hands (the PC's firewall, a guest Wi-Fi that keeps devices apart): go through
-     *  the router instead for a while, still with the tunnel up. */
-    private fun checkLocal(ctx: Context) {
-        if (mode != LOCAL || !isUp()) return
-        val now = System.currentTimeMillis()
-        if (handshake(ctx) <= 0L && appliedAt > 0 && now - appliedAt > LOCAL_GRACE_MS) {
-            localFailUntil = now + LOCAL_RETRY_MS
-            apply(ctx, AWAY)
+    /** Quick TCP/HTTP check against the tunnel server 10.66.66.1:8080 to confirm the tunnel is passing traffic. */
+    private fun tunnelServerReachable(): Boolean = try {
+        Socket().use { s ->
+            s.connect(InetSocketAddress("10.66.66.1", HEALTH_PORT), 900)
+            true
         }
+    } catch (_: Exception) { false }
+
+    /** One health check of the running tunnel. True = keep going; false = it has failed (two misses in a row after
+     *  it had worked, or no handshake at all once the start-up [grace] is over). A recent handshake alone doesn't
+     *  count: it stays "recent" for minutes after the home PC dies. */
+    private fun tunnelFailed(ctx: Context, grace: Long): Boolean {
+        val now = System.currentTimeMillis()
+        if (tunnelServerReachable()) {
+            failStreak = 0
+            if (standbyCount > 0) { standbyCount = 0; main.post { evaluateAsync(ctx) } }   // home is back: user's own routes again
+            return false
+        }
+        if (appliedAt > 0 && now - appliedAt < grace) return false                        // still starting up
+        if (handshake(ctx) > 0L && ++failStreak < 2) return false                         // one miss: look again next tick
+        failStreak = 0
+        return true
     }
 
-    /** The home's internet address can change (no dynamic-DNS name): if home has not answered for 3 minutes, apply the
-     *  config again, which looks the address up again. At most every 5 minutes. */
-    private fun bounceIfStale(ctx: Context) {
+    /** Local network mode that stopped (or never started) answering: switch to AWAY through the router. */
+    private fun checkLocal(ctx: Context) {
+        if (mode != LOCAL || !isUp()) return
+        if (!tunnelFailed(ctx, LOCAL_GRACE_MS)) return
+        localFailUntil = System.currentTimeMillis() + LOCAL_RETRY_MS
+        apply(ctx, AWAY)
+    }
+
+    /** Away watchdog: when the home PC isn't answering, stand the tunnel down so the phone's internet is untouched,
+     *  and try again after a backoff ([STANDBY_STEPS_MS]). Under lockdown the tunnel can't stand down (that would cut
+     *  the internet too), so it is only re-dialled now and then. */
+    private fun checkAway(ctx: Context) {
         if (!isUp() || mode != AWAY) return
+        if (!tunnelFailed(ctx, AWAY_VERIFY_MS)) { awayStandbyUntil = 0L; paused = null; return }
         val now = System.currentTimeMillis()
-        val hs = handshake(ctx)
-        val since = if (hs > 0) hs else upSince
-        if (since > 0 && now - since > 180_000 && now - lastBounce > 300_000) {
+        if (!lockdownSeen(ctx)) {
+            awayStandbyUntil = now + STANDBY_STEPS_MS[standbyCount.coerceAtMost(STANDBY_STEPS_MS.size - 1)]
+            standbyCount++
+            down(ctx)
+            paused = "error"
+        } else if (now - lastBounce > 180_000L) {
             lastBounce = now
             appliedKey = null; apply(ctx, AWAY)
         }
@@ -451,7 +508,6 @@ object HomeTunnel {
     private fun handshake(ctx: Context) = stats(ctx)?.first ?: 0L
 
     // ------------------------------------------------------------------ "am I home?"
-    /** true = a non-cellular network where Guardian answers at its LAN IP; false = connected elsewhere; null = no network. */
     @Suppress("DEPRECATION")
     private fun atHome(ctx: Context): Boolean? {
         val ip = cfgJson(ctx).optString("guardian_lan_ip").trim()
@@ -459,7 +515,7 @@ object HomeTunnel {
         var any = false
         for (n in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(n) ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue      // never ask through the tunnel
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
             any = true
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) continue
@@ -468,10 +524,6 @@ object HomeTunnel {
         return if (any) false else null
     }
 
-    /** GET /api/health on [ip]:8080, on THAT network (Network.socketFactory binds the socket to the Wi-Fi network, so
-     *  the tunnel can't answer for it), within 800 ms in total. A plain socket on purpose: it is a reachability check
-     *  that carries nothing private, and works whatever the app's cleartext-HTTP policy is. Security Center is the VPN
-     *  app, so Android lets this through even under "Block connections without VPN". */
     private fun probe(n: Network, ip: String): Boolean {
         val deadline = System.nanoTime() + PROBE_MS * 1_000_000L
         fun left() = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
@@ -498,8 +550,6 @@ object HomeTunnel {
     // ------------------------------------------------------------------ the phone's own hotspot / USB tethering
     private val TETHER_IF = Regex("""^(swlan|ap|softap|wlan|rndis|usb|ncm|bt-pan|eth)\d*$""")
 
-    /** Subnets the phone itself is handing out (hotspot, USB/Bluetooth tethering): interfaces with a private IPv4 address
-     *  that are not one of the phone's own networks. No permission needed (NetworkInterface addresses). */
     @Suppress("DEPRECATION")
     private fun hotspotSubnets(ctx: Context): List<String> = try {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
@@ -521,7 +571,7 @@ object HomeTunnel {
         val p = prefs(ctx)
         val seen = p.contains("ao")
         val running = if (up) mode else null
-        val directNow = running != null && effectiveDirect(ctx, running)
+        val directNow = running != null && directFor(ctx)
         val allowed = if (running != null) allowedFor(cfg, directNow, running) else ""
         val hotspot = hotspotSubnets(ctx).map { mapOf("subnet" to it, "direct" to (running == null || TunnelRoutes.direct(allowed, it))) }
         return mapOf(
@@ -538,17 +588,19 @@ object HomeTunnel {
             "always_on" to (if (seen) p.getBoolean("ao", false) else null),
             "lockdown" to (if (p.contains("ld")) p.getBoolean("ld", false) else null),
             "always_on_live" to live, "always_on_seen_ms" to p.getLong("ao_ms", 0L),
+            "pc_dependent" to lockdownSeen(ctx),
+            "standby_until_ms" to (if (paused == "error") awayStandbyUntil else 0L),
             "hotspot" to hotspot,
         )
     }
 
     /** One line for the watcher's notification. */
     fun summary(ctx: Context): String = when {
-        isUp() && mode == LOCAL -> "Local network mode: straight to the home PC over Wi-Fi"
-        isUp() -> "Away: connected through home"
+        isUp() -> (if (mode == LOCAL) "At home" else "Away") +
+            (if (directFor(ctx)) ": scam shield on, internet direct" else ": all traffic through home")
         paused == "consent" -> "Paused: another VPN app is on"
-        paused == "error" -> "Could not reach home. Trying again."
-        home == true -> "At home: the home Wi-Fi protects this phone"
+        paused == "error" -> "Home PC not answering: internet is direct, trying again soon"
+        home == true -> "At home: scam shield on standby"
         else -> "Watching for when you leave home"
     }
 }
@@ -591,12 +643,11 @@ class HomeTunnelWatch : Service() {
     private val seen = HashMap<Network, String>()
     private val evaluate = Runnable { HomeTunnel.evaluateAsync(applicationContext) }
     private val tick = object : Runnable {
-        override fun run() { HomeTunnel.evaluateAsync(applicationContext); main.postDelayed(this, 120_000) }
+        override fun run() { HomeTunnel.evaluateAsync(applicationContext); main.postDelayed(this, 30_000) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /** Every startForegroundService() must be answered with startForeground(), also when the service is already running. */
     private fun goForeground(): Boolean = try {
         ServiceCompat.startForeground(this, ID, note(this), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         true
@@ -610,19 +661,17 @@ class HomeTunnelWatch : Service() {
         val c = object : ConnectivityManager.NetworkCallback() {
             private fun changed(n: Network, key: String?) {
                 synchronized(seen) { if (key == null) { if (seen.remove(n) == null) return } else if (seen.put(n, key) == key) return }
-                main.removeCallbacks(evaluate); main.postDelayed(evaluate, 1500)       // settle first: Wi-Fi often flaps on arrival
+                main.removeCallbacks(evaluate); main.postDelayed(evaluate, 1200)
             }
             override fun onAvailable(n: Network) = changed(n, "new")
             override fun onLost(n: Network) = changed(n, null)
             override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
-                // only what matters for "home" (signal-strength updates are ignored)
                 changed(n, "${caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)}${caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)}" +
                     "${caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)}${caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}")
             }
         }
-        // a default NetworkRequest already excludes VPNs (NOT_VPN), so the tunnel itself never triggers this
         try { cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), c); cb = c } catch (_: Exception) { }
-        main.postDelayed(tick, 120_000)
+        main.postDelayed(tick, 30_000)
         HomeTunnel.evaluateAsync(applicationContext)
     }
 

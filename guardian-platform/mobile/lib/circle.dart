@@ -1,9 +1,7 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'pairing.dart';
 import 'assurance.dart';
 import 'drills.dart';
 import 'theme.dart';
@@ -280,16 +278,19 @@ class CircleTab extends StatelessWidget {
     final name = TextEditingController();
     var role = 'verifier';
     final go = await showDialog<bool>(context: context, builder: (d) => StatefulBuilder(builder: (d, set) => AlertDialog(
-      title: const Text('Add a trusted person'),
+      title: const Text('Add a trusted person or link device'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(role == 'caregiver'
+        Text(role == 'owner'
+            ? 'Generate a pairing code to link another of your own phones or tablets. You can send it by email, text, or type it in.'
+            : role == 'caregiver'
             ? 'A caregiver can see alerts, letters, payees and computers, but cannot decide held sites, add payees or change who is who. Everything they do is noted for the family.'
             : 'They will be able to answer your questions and decide held sites. They never see your calls, numbers or browsing.'),
         const SizedBox(height: 12),
-        TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'Their name')),
+        TextField(controller: name, maxLength: 60, decoration: InputDecoration(labelText: role == 'owner' ? 'Device name (e.g. Tablet)' : 'Their name')),
         RadioGroup<String>(groupValue: role, onChanged: (v) => set(() => role = v ?? role), child: const Column(children: [
           RadioListTile<String>(value: 'verifier', contentPadding: EdgeInsets.zero, title: Text('Family member who decides', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A son, daughter or close friend')),
           RadioListTile<String>(value: 'caregiver', contentPadding: EdgeInsets.zero, title: Text('Caregiver', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A helper who reads but does not decide')),
+          RadioListTile<String>(value: 'owner', contentPadding: EdgeInsets.zero, title: Text('Link another of my devices', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('Send a pairing code via email, text, or type it in')),
         ])),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
@@ -299,10 +300,19 @@ class CircleTab extends StatelessWidget {
       final r = await api.circleInvite(name.text, role: role);
       if (!context.mounted) return;
       final code = r['code'] as String;
-      // the node that made the invite goes first: that is where the code is known
-      final servers = [api.server, ...api.servers.where((s) => s != api.server)];
-      await showModalBottomSheet(context: context, showDragHandle: true, isScrollControlled: true,
-          builder: (_) => _InviteSheet(code: code, payload: jsonEncode({'join': code, 'servers': servers}), address: api.server));
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: code,
+          server: api.server,
+          backup: api.backup,
+          name: name.text.trim(),
+          role: role,
+          showQr: api.linked && role != 'owner',
+        ),
+      );
     } catch (e) {
       if (context.mounted) _say(context, e.toString());
     }
@@ -324,31 +334,6 @@ class _MemberExtras extends StatelessWidget {
       const SizedBox(width: 12),
       Expanded(child: cov != null ? CoverageBar(member: cov) : const SizedBox.shrink()),
     ]));
-  }
-}
-
-class _InviteSheet extends StatelessWidget {
-  final String code, payload, address;
-  const _InviteSheet({required this.code, required this.payload, required this.address});
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), child: Column(children: [
-      Text('Invite code', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 6),
-      Text('On their phone: install Security Center, open Circle, choose "Join with an invite code" and scan this, '
-          'or type the code and the address. It works once and expires in a day.', style: t.bodyMedium, textAlign: TextAlign.center),
-      const SizedBox(height: 16),
-      Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-          child: QrImageView(data: payload, size: 210, backgroundColor: Colors.white)),
-      const SizedBox(height: 16),
-      InkWell(onTap: () { Clipboard.setData(ClipboardData(text: code)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied'))); },
-          child: Text(code, style: t.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 3, fontFeatures: const [FontFeature.tabularFigures()]))),
-      const SizedBox(height: 4),
-      SelectableText(address, style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      const SizedBox(height: 16),
-      FilledButton.tonal(onPressed: () => Navigator.pop(context), child: const Text('Done')),
-    ])));
   }
 }
 

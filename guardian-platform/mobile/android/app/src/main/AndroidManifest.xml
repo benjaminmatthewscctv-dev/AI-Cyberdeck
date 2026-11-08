@@ -84,6 +84,17 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="audio/*"/>
             </intent-filter>
+            <!-- Invite & Pairing Links: clicking guardian://pair?code=... or /pair in Email or SMS opens Guardian directly -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="guardian" android:host="pair"/>
+                <data android:scheme="guardian" android:host="join"/>
+                <data android:scheme="guardian" android:host="invite"/>
+            </intent-filter>
+            <!-- No http(s) /pair filter: it matched /pair on every website. The node's /pair page hands over to
+                 guardian://pair itself. -->
         </activity>
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.fileprovider"

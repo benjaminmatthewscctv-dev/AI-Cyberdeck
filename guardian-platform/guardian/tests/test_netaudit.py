@@ -75,3 +75,61 @@ def test_route_admin_only_run_and_either_read(tmp_path, monkeypatch):
     assert admin.get("/api/f/net/audit").status_code == 200                           # admin may read
     assert c.post("/api/f/net/audit/run", headers=DEV).status_code == 401             # run is admin only
     assert admin.post("/api/f/net/audit/run").json()["configured"] is False
+
+
+def test_unreported_settings_are_not_guessed():
+    checks = {c["id"]: c for c in build_checks({}, [])}
+    for cid in ("guest_isolation_on", "upnp_off", "wan_admin_off", "firmware_current"):
+        assert checks[cid]["ok"] is None and "did not report" in checks[cid]["why"]
+    assert "dns_backup" not in checks                                   # the router didn't report DHCP DNS
+
+
+def test_dns_backup_check():
+    gip = {"192.168.1.32"}
+    only = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32"]}]}, [], gip)
+    c = {x["id"]: x for x in only}["dns_backup"]
+    assert c["ok"] is False and "can't open any website" in c["why"] and "DNS 2 = 9.9.9.9" in c["fix"]
+    assert "DNS 1 = 192.168.1.32" in c["fix"] and "Default" in c["fix"]
+    # a retired node listed as the other server doesn't count as a backup, and is named
+    dead = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.238", "192.168.1.32"]}]}, [], gip,
+                        {"192.168.1.238"})
+    c = {x["id"]: x for x in dead}["dns_backup"]
+    assert c["ok"] is False and "192.168.1.238 no longer answers" in c["why"]
+    ok = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "9.9.9.9"]}]}, [], gip)
+    assert {x["id"]: x for x in ok}["dns_backup"]["ok"] is True
+    # a network that doesn't use Guardian at all isn't this check's business
+    other = build_checks({"dhcp_dns": [{"network": "IoT", "servers": ["192.168.1.1"]}]}, [], gip)
+    assert {x["id"]: x for x in other}["dns_backup"]["ok"] is True
+
+
+async def test_classic_api_is_read_only_and_reports_dhcp_dns(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_URL", "https://192.168.1.1")
+    monkeypatch.setenv("UNIFI_API_KEY", "k")
+    monkeypatch.setenv("GUARDIAN_LAN_IP", "192.168.1.32")
+    methods = []
+    nets = {"data": [
+        {"_id": "n1", "name": "Default", "purpose": "corporate", "dhcpd_enabled": True, "dhcpd_dns_enabled": True,
+         "dhcpd_dns_1": "192.168.1.32", "upnp_lan_enabled": False},
+        {"_id": "n2", "name": "Guests", "purpose": "guest", "dhcpd_enabled": True}]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        methods.append(req.method)
+        p = req.url.path
+        if "/integration/" in p:
+            return httpx.Response(404)
+        if p.endswith("/stat/sta"):
+            return httpx.Response(200, json={"data": []})
+        if p.endswith("/rest/networkconf"):
+            return httpx.Response(200, json=nets)
+        if p.endswith("/rest/portforward"):
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(netaudit, "dns_answers", lambda server, timeout=1.5: True)
+    a = NetAudit(Store(tmp_path / "n.db"), client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    st = await a.run()
+    assert set(methods) == {"GET"}                                     # never changes a router setting
+    checks = {c["id"]: c for c in st["router_checks"]}
+    assert checks["dns_backup"]["ok"] is False
+    assert checks["guest_isolation_on"]["ok"] is True and checks["upnp_off"]["ok"] is True
+    assert checks["wan_admin_off"]["ok"] is None and checks["firmware_current"]["ok"] is None

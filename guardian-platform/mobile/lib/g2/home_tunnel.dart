@@ -58,7 +58,7 @@ class TunnelState {
 
   /// One short line: what the person needs to know right now (Protect tile, Today chip).
   String get line => !enabled ? 'Off' : local ? 'Local network mode' : up ? 'Away · through home' : paused == 'consent' ? 'Paused'
-      : paused == 'error' ? 'Trying to reach home' : home == true ? 'Off at home' : 'Watching for when you leave home';
+      : paused == 'error' ? 'Home PC not answering · internet direct' : home == true ? 'Off at home' : 'Watching for when you leave home';
 
   /// "Local devices: direct" applies right now.
   bool get localDirect => up && directNow;
@@ -141,10 +141,10 @@ String bytesWords(int n) {
 /// Shown when "Block connections without VPN" is on while "Keep local devices direct" is chosen. Android (10 and newer)
 /// puts its lockdown "block everything outside the VPN" rule before the rules that let left-out (split-tunnel) and local
 /// traffic go around a VPN, so direct local traffic from apps is blocked, also on Android 13+ with excluded routes.
-const lockdownDirectNote = 'Android\'s "Block connections without VPN" is on. With it, Android (10 and newer) blocks apps from reaching '
-    'anything outside the tunnel, so local devices can\'t be reached directly. At home, Guardian sends them through the home PC '
-    'instead, so TVs and printers still work. Away from home (for example a display on your hotspot) they can\'t be reached '
-    'while it is on. If you need them, turn off "Block connections without VPN" and keep Always-on VPN.';
+const lockdownDirectNote = 'Android\'s "Block connections without VPN" is on. With it, Android blocks everything outside the tunnel, '
+    'so all of this phone\'s traffic has to go through the home PC: if the home PC is off, this phone has no internet, and local '
+    'devices (a TV, a display on your hotspot) can only be reached through home. To keep the internet working without the PC, '
+    'keep Always-on VPN but turn off "Block connections without VPN".';
 
 /// What Android said about Always-on VPN / "Block connections without VPN" (it only tells the app while the tunnel runs).
 String alwaysOnWords(TunnelState l) {
@@ -306,26 +306,26 @@ class _HomeTunnelScreenState extends State<HomeTunnelScreen> {
               onChanged: busy ? null : (v) => _run(() => HomeTunnel.setHomeOff(v))),
             SwitchListTile(contentPadding: EdgeInsets.zero, key: const ValueKey('tunnel-direct'),
               title: Text('Keep local devices direct', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-              subtitle: const Text('TVs, printers, a display on your hotspot and other things on the Wi-Fi you\'re on are reached directly, '
-                  'not through home. Website lookups still go through Guardian.'),
+              subtitle: const Text('Only website lookups go through home; everything else (and TVs, printers, a display on your hotspot) '
+                  'goes direct. If the home PC is off, this phone\'s internet keeps working.'),
               value: l.direct,
               onChanged: busy ? null : (v) => _run(() => HomeTunnel.setDirect(v))),
           ])),
         ],
-        if (l.lockdown == true && l.direct) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(key: const ValueKey('tunnel-lockdown-note'),
+        if (l.lockdown == true) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(key: const ValueKey('tunnel-lockdown-note'),
             color: Level.confirm.wash(context), border: Level.confirm.accent,
             child: Text(lockdownDirectNote, style: t.bodyMedium))),
         const G2Section('Always-on VPN'),
         G2Card(key: const ValueKey('tunnel-always-on'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(alwaysOnWords(l), key: const ValueKey('tunnel-always-on-state'), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: Gap.s),
-          Text('Android can keep this on all the time, so nothing else takes over and nothing leaves the phone outside it: '
-              'Settings → Connections → More connection settings → VPN → Security Center ⚙ → Always-on VPN, '
-              'and Block connections without VPN.', style: t.bodyMedium),
+          Text('Android can keep this on all the time, so nothing else takes over: '
+              'Settings → Connections → More connection settings → VPN → Security Center ⚙ → Always-on VPN. '
+              'Leave "Block connections without VPN" off: with it, this phone has no internet whenever the home PC is off.',
+              style: t.bodyMedium),
           const SizedBox(height: Gap.s),
-          Text('The tunnel stays on at home too (Local network mode), so this works with Block connections without VPN. '
-              'With Block connections without VPN on, Android stops apps reaching local devices directly: at home they are reached '
-              'through the home PC instead, and away from home (for example a display on your hotspot) they can\'t be reached.',
+          Text('If the home PC stops answering, the tunnel steps aside by itself (your internet goes direct) and tries again '
+              'after 1, 2, 5, then every 10 minutes.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           const SizedBox(height: Gap.s),
           Text('Android runs one VPN at a time. While this is on, it takes the place of any other VPN app on this phone, such as Tailscale.',
@@ -370,7 +370,8 @@ class _StatusCard extends StatelessWidget {
         : l.paused == 'consent'
             ? (Level.confirm, Icons.pause_circle_outline, 'Paused', ['Another VPN app is on, or Android needs your OK again.'])
             : l.paused == 'error'
-                ? (Level.confirm, Icons.sync_problem_outlined, 'Trying to reach home', ['Guardian keeps trying. Check that this phone has internet.'])
+                ? (Level.confirm, Icons.sync_problem_outlined, 'Home PC not answering',
+                    ['Your internet is working directly for now; website lookups use a backup filter (Quad9). Guardian tries home again soon.'])
                 : l.home == true
                     ? (Level.auto, Icons.home_outlined, 'At home', ['The home Wi-Fi already sends this phone through Guardian. The tunnel switches itself on when you leave.'])
                     : (Level.notify, Icons.travel_explore_outlined, 'Watching for when you leave home', ['The tunnel comes on by itself away from the home Wi-Fi.']);

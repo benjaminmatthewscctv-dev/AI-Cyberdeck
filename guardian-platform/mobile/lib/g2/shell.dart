@@ -1,7 +1,7 @@
 // Guardian 2 shell: five tabs (Today · Money · Protect · Family · Explore). A bottom bar on phones, a rail on
-// tablets and wide windows. The page change is a short fade (none under "reduce motion").
+// tablets and wide windows. Visited tabs stay mounted in a lazy IndexedStack so switching tabs is instantaneous (0ms).
 import 'package:flutter/material.dart';
-import 'ui.dart';
+import 'package:flutter/services.dart';
 
 class ShellTab {
   final String label; final IconData icon, selected; final int badge;
@@ -16,33 +16,88 @@ List<ShellTab> guardianTabs({int money = 0, int family = 0}) => [
   const ShellTab('Explore', Icons.explore_outlined, Icons.explore),
 ];
 
-class GuardianShell extends StatelessWidget {
+class GuardianShell extends StatefulWidget {
   final int index; final ValueChanged<int> onSelect; final List<Widget> pages; final List<ShellTab> tabs;
   const GuardianShell({super.key, required this.index, required this.onSelect, required this.pages, required this.tabs});
 
+  @override
+  State<GuardianShell> createState() => _GuardianShellState();
+}
+
+class _GuardianShellState extends State<GuardianShell> {
+  late final Set<int> _visited = {widget.index};
+
+  @override
+  void didUpdateWidget(GuardianShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _visited.add(widget.index);
+  }
+
+  void _handleSelect(int i) {
+    if (i != widget.index) HapticFeedback.selectionClick();
+    _visited.add(i);
+    widget.onSelect(i);
+  }
+
   Widget _icon(ShellTab t, bool sel) {
-    final i = Icon(sel ? t.selected : t.icon);
+    final i = Icon(sel ? t.selected : t.icon, size: 22);
     return t.badge > 0 ? Badge(label: Text('${t.badge}'), child: i) : i;
   }
 
   @override
   Widget build(BuildContext context) {
-    final page = AnimatedSwitcher(duration: motion(context, 220), switchInCurve: Curves.easeOut, switchOutCurve: Curves.easeIn,
-        child: KeyedSubtree(key: ValueKey(index), child: pages[index]));
+    _visited.add(widget.index);
+    final cs = Theme.of(context).colorScheme;
+    final page = IndexedStack(
+      index: widget.index,
+      children: [
+        for (var i = 0; i < widget.pages.length; i++)
+          _visited.contains(i) ? KeyedSubtree(key: ValueKey(i), child: widget.pages[i]) : const SizedBox.shrink(),
+      ],
+    );
     final wide = MediaQuery.sizeOf(context).width >= 840;
     if (!wide) {
-      return Scaffold(body: page, bottomNavigationBar: NavigationBar(selectedIndex: index, onDestinationSelected: onSelect, destinations: [
-        for (final t in tabs) NavigationDestination(icon: _icon(t, false), selectedIcon: _icon(t, true), label: t.label, tooltip: t.label),
-      ]));
+      return Scaffold(
+        body: page,
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: .8)))),
+          child: NavigationBar(
+            selectedIndex: widget.index,
+            onDestinationSelected: _handleSelect,
+            destinations: [
+              for (final t in widget.tabs)
+                NavigationDestination(icon: _icon(t, false), selectedIcon: _icon(t, true), label: t.label, tooltip: t.label),
+            ],
+          ),
+        ),
+      );
     }
-    final cs = Theme.of(context).colorScheme;
     return Scaffold(body: Row(children: [
-      NavigationRail(selectedIndex: index, onDestinationSelected: onSelect, labelType: NavigationRailLabelType.all, backgroundColor: cs.surfaceContainer,
-        groupAlignment: -.85, minWidth: 92,
-        leading: Padding(padding: const EdgeInsets.only(top: Gap.l, bottom: Gap.xl), child: Container(padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(16)), child: Icon(Icons.shield, color: cs.onPrimary))),
-        destinations: [for (final t in tabs) NavigationRailDestination(icon: _icon(t, false), selectedIcon: _icon(t, true), label: Text(t.label))]),
-      const VerticalDivider(width: 1),
+      NavigationRail(
+        selectedIndex: widget.index,
+        onDestinationSelected: _handleSelect,
+        labelType: NavigationRailLabelType.all,
+        backgroundColor: cs.surfaceContainer,
+        groupAlignment: -.85,
+        minWidth: 94,
+        leading: Padding(
+          padding: const EdgeInsets.only(top: 18, bottom: 24),
+          child: Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [cs.primary, cs.secondary]),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: .3), blurRadius: 12, offset: const Offset(0, 4))],
+            ),
+            child: Icon(Icons.shield_rounded, color: cs.onPrimary, size: 22),
+          ),
+        ),
+        destinations: [
+          for (final t in widget.tabs)
+            NavigationRailDestination(icon: _icon(t, false), selectedIcon: _icon(t, true), label: Text(t.label)),
+        ],
+      ),
+      VerticalDivider(width: 1, color: cs.outlineVariant.withValues(alpha: .8)),
       Expanded(child: page),
     ]));
   }

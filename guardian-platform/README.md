@@ -190,7 +190,10 @@ counted as threats stopped). Only a daily count per list is kept, never which si
 for shared platforms and core services (blogspot.com, github.io, google.com...), which only match exactly, and the
 hosts the nodes themselves need are never blocked. Which lists are on replicates between the nodes.
 
-**Router (UniFi Dream Router 7):** DHCP hands out `192.168.1.238` (Pi) then `192.168.1.32` (PC), both on fixed IPs.
+**Router (UniFi Dream Router 7):** DHCP hands out `192.168.1.32` (the PC, fixed IP) as DNS 1 and `9.9.9.9` (Quad9) as
+DNS 2. The second server is what keeps the home online when the PC is off or restarting: devices only use it when
+Guardian doesn't answer, and Quad9 still refuses known malicious domains. Never hand out the PC alone (the router audit
+flags it as `dns_backup`); the Pi (`192.168.1.238`) was retired on 2026-10-12 and must not be listed.
 Do not enable UniFi Content Filtering / Ad Blocking for the network: the router then intercepts DNS sent to the
 nodes and answers it itself, so devices silently bypass the filter.
 

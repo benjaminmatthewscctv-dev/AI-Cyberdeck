@@ -245,8 +245,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() { try { InstallGuard.unregister(this); VoicemailPlayer.stop() } catch (_: Throwable) { }; super.onDestroy() }
 
-    private fun sharedText(i: Intent?): String? =
-        if (i?.action == Intent.ACTION_SEND && i.type == "text/plain") i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000) else null
+    private fun sharedText(i: Intent?): String? = when {
+        i?.action == Intent.ACTION_SEND && i.type == "text/plain" -> i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000)
+        i?.action == Intent.ACTION_VIEW && i.data != null -> i.data.toString().take(4000)
+        else -> null
+    }
 
     /** A picture shared in ("Share" → Security Center): copied into this app's cache so Flutter can read it after the grant lapses. */
     private fun sharedImage(i: Intent?): String? = sharedFile(i, "image/", "img", 12L * 1024 * 1024)   // the phone shrinks it, but not a 40 MB RAW

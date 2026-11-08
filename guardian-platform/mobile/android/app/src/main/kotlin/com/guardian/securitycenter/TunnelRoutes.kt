@@ -124,6 +124,19 @@ object TunnelRoutes {
         return (complement(32, DIRECT_V4, keepOk) + complement(128, DIRECT_V6, keepOk)).joinToString(", ")
     }
 
+    /**
+     * Split-tunnel scam shield routes: routes ONLY the Guardian tunnel subnet (10.66.66.0/24, for scam-filtering DNS
+     * and the Guardian API) and any explicit [keep] addresses through WireGuard, while 100% of general internet
+     * traffic (and the fallback DNS) goes straight out over the phone's own Wi-Fi / mobile data.
+     */
+    fun serviceOnlyIps(keep: List<String> = listOf(TUNNEL_SUBNET)): String {
+        val keepOk = keep.mapNotNull { k -> try { parse(k); k.trim() } catch (_: Exception) { null } }
+        if (keepOk.isEmpty()) return TUNNEL_SUBNET
+        val v4 = merge(keepOk.map(::parse).filter { it.bits == 32 }.map { it.lo to it.hi }).flatMap { toCidrs(32, it.first, it.second) }
+        val v6 = merge(keepOk.map(::parse).filter { it.bits == 128 }.map { it.lo to it.hi }).flatMap { toCidrs(128, it.first, it.second) }
+        return (v4 + v6).ifEmpty { listOf(TUNNEL_SUBNET) }.joinToString(", ")
+    }
+
     /** The /24 around a tunnel address such as "10.66.66.7/32" (IPv4 only), for [allowedIps]'s keep list. */
     fun subnet24(address: String): String? = try {
         val b = parse(address.substringBefore(',').substringBefore('/') + "/24")

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cryptography/cryptography.dart';
+import 'cues.dart';
 import 'testing_phase.dart';
 
 /// Client for the Security Center API. Bearer token minted from the dashboard.
@@ -20,10 +22,61 @@ class Api {
   String get backup => servers.length > 1 ? servers[1] : '';
   bool get linked => servers.isNotEmpty && token.isNotEmpty;
 
+  static Future<SecretKey> _getOrCreateKey(SharedPreferences p) async {
+    var raw = p.getString('_device_k');
+    if (raw == null || raw.isEmpty) {
+      final rnd = Random.secure();
+      final bytes = List<int>.generate(32, (_) => rnd.nextInt(256));
+      raw = base64Url.encode(bytes);
+      await p.setString('_device_k', raw);
+    }
+    return SecretKey(base64Url.decode(raw));
+  }
+
+  static Future<String> _encryptToken(SharedPreferences p, String cleartext) async {
+    if (cleartext.isEmpty) return '';
+    final key = await _getOrCreateKey(p);
+    final algo = Chacha20.poly1305Aead();
+    final nonce = algo.newNonce();
+    final box = await algo.encrypt(utf8.encode(cleartext), secretKey: key, nonce: nonce);
+    final combined = <int>[...nonce, ...box.mac.bytes, ...box.cipherText];
+    return base64Url.encode(combined);
+  }
+
+  static Future<String> _decryptToken(SharedPreferences p, String encoded) async {
+    if (encoded.isEmpty) return '';
+    final bytes = base64Url.decode(encoded);
+    if (bytes.length < 12 + 16) return '';
+    final nonce = bytes.sublist(0, 12);
+    final mac = Mac(bytes.sublist(12, 28));
+    final cipherText = bytes.sublist(28);
+    final key = await _getOrCreateKey(p);
+    final algo = Chacha20.poly1305Aead();
+    final clear = await algo.decrypt(SecretBox(cipherText, nonce: nonce, mac: mac), secretKey: key);
+    return utf8.decode(clear);
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     servers = p.getStringList('servers') ?? [if ((p.getString('server') ?? '').isNotEmpty) p.getString('server')!];
-    token = p.getString('token') ?? '';
+    final enc = p.getString('enc_token');
+    if (enc != null && enc.isNotEmpty) {
+      try {
+        token = await _decryptToken(p, enc);
+        if (token.isNotEmpty) await p.setString('token', token);
+      } catch (_) {
+        token = p.getString('token') ?? '';
+      }
+    } else {
+      token = p.getString('token') ?? '';
+      if (token.isNotEmpty) {
+        try {
+          final cipher = await _encryptToken(p, token);
+          await p.setString('enc_token', cipher);
+          await p.setString('token', token);
+        } catch (_) {}
+      }
+    }
     _active = 0;
   }
 
@@ -43,7 +96,13 @@ class Api {
     final p = await SharedPreferences.getInstance();
     await p.setStringList('servers', servers);
     await p.setString('server', servers.first);
-    await p.setString('token', token);
+    try {
+      final cipher = await _encryptToken(p, token);
+      await p.setString('enc_token', cipher);
+      await p.setString('token', token);
+    } catch (_) {
+      await p.setString('token', token);
+    }
   }
 
   Map<String, String> get _h => {'content-type': 'application/json', 'authorization': 'Bearer $token'};
@@ -51,40 +110,41 @@ class Api {
   /// The node's proxy answered but the app behind it is down: treated like no answer, so the next node is tried.
   static const _gatewayDown = {502, 503, 504};
   DateTime _primaryRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
-
-  /// Try the active node, then the others. Network failures and gateway errors fail over; any other HTTP
-  /// error is an answer. After a failover the primary is retried first every 30 s, so the phone drifts back to
-  /// it once it recovers instead of staying on the backup for good.
-  Future<http.Response> _send(Future<http.Response> Function(String base) f, {Duration timeout = const Duration(seconds: 5)}) async {
-    if (servers.isEmpty) throw ApiError('This phone is not linked to Security Center.');
-    var start = _active;
-    if (_active != 0 && DateTime.now().isAfter(_primaryRetryAt)) {
-      start = 0;
-      _primaryRetryAt = DateTime.now().add(const Duration(seconds: 30));
-    }
-    for (var i = 0; i < servers.length; i++) {
-      final idx = (start + i) % servers.length;
-      try {
-        final r = await f(servers[idx]).timeout(timeout);
-        if (_gatewayDown.contains(r.statusCode)) continue;
-        _active = idx;
-        return r;
-      } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
-    }
-    // Last resort: the home PC's address inside Guardian's own tunnel. While "Home protection when away" is on,
-    // Tailscale is off (Android runs one VPN at a time) and the home Wi-Fi address may be unreachable, but the PC
-    // always answers on its tunnel address (WireGuard-encrypted end to end). Not reachable elsewhere: fails fast.
-    if (!servers.contains(tunnelServer)) {
-      try {
-        final r = await f(tunnelServer).timeout(timeout);
-        if (!_gatewayDown.contains(r.statusCode)) return r;
-      } on SocketException { /* not on the tunnel */ } on TimeoutException { /* not on the tunnel */ } on http.ClientException { /* not on the tunnel */ }
-    }
-    throw ApiError(servers.length > 1 ? 'Neither Security Center node answered.' : 'Security Center did not answer.');
-  }
+  String? _stickyBase;
 
   /// Guardian's address inside its own WireGuard tunnel (10.66.66.1 is the PC; see tunnel.py).
   static const tunnelServer = 'http://10.66.66.1:8080';
+
+  /// Try the last-known working path first (configured servers or the WireGuard tunnel 10.66.66.1),
+  /// then fail over rapidly across the remaining candidates and latch onto whichever path answers.
+  Future<http.Response> _send(Future<http.Response> Function(String base) f, {Duration timeout = const Duration(seconds: 5)}) async {
+    if (servers.isEmpty) throw ApiError('This phone is not linked to Security Center.');
+    var start = _active;
+    if ((_active != 0 || _stickyBase == tunnelServer) && DateTime.now().isAfter(_primaryRetryAt)) {
+      start = 0;
+      _primaryRetryAt = DateTime.now().add(const Duration(seconds: 30));
+    }
+    final candidates = <String>[
+      if (_stickyBase != null) _stickyBase!,
+      for (var i = 0; i < servers.length; i++) servers[(start + i) % servers.length],
+      tunnelServer,
+    ];
+    final seen = <String>{};
+    final ordered = [for (final c in candidates) if (seen.add(c)) c];
+    final probeTimeout = timeout.inMilliseconds > 1800 ? const Duration(milliseconds: 1800) : timeout;
+    for (var i = 0; i < ordered.length; i++) {
+      final base = ordered[i];
+      try {
+        final r = await f(base).timeout(i < ordered.length - 1 ? probeTimeout : timeout);
+        if (_gatewayDown.contains(r.statusCode)) continue;
+        _stickyBase = base;
+        final idx = servers.indexOf(base);
+        if (idx >= 0) _active = idx;
+        return r;
+      } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
+    }
+    throw ApiError(servers.length > 1 ? 'Neither Security Center node answered.' : 'Security Center did not answer.');
+  }
 
   Map<String, dynamic> _decode(http.Response r) {
     if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
@@ -105,8 +165,8 @@ class Api {
     return v is List ? <String, dynamic>{'items': v} : v as Map<String, dynamic>;   // a bare list is wrapped, never a cast error
   }
 
-  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async =>
-      _decode(await _send((b) => http.post(Uri.parse('$b$path'), headers: _h, body: jsonEncode(body))));
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, {Duration timeout = const Duration(seconds: 5)}) async =>
+      _decode(await _send((b) => http.post(Uri.parse('$b$path'), headers: _h, body: jsonEncode(body)), timeout: timeout));
 
   Future<Map<String, dynamic>> _get(String path) async =>
       _decode(await _send((b) => http.get(Uri.parse('$b$path'), headers: _h)));
@@ -132,8 +192,22 @@ class Api {
   Future<Map<String, dynamic>> lookup(String number) => _get('/api/calls/lookup?number=${Uri.encodeQueryComponent(number)}');
   Future<void> report(String number, String category, int score) =>
       _post('/api/calls/report', {'number': number, 'category': category, 'score': score});
-  Future<Map<String, dynamic>> analyze(String callId, String text, {bool isFinal = false}) =>
-      _post('/api/calls/analyze', {'call_id': callId, 'text': text, 'final': isFinal});
+    Future<Map<String, dynamic>> analyze(String callId, String text, {bool isFinal = false}) async {
+    try {
+      return await _post('/api/calls/analyze', {'call_id': callId, 'text': text, 'final': isFinal}, timeout: const Duration(milliseconds: 1200));
+    } catch (_) {
+      // Circuit breaker: instant fallback to on-device heuristic evaluation
+      final state = CallState()..feed(text);
+      return {
+        'call_id': callId,
+        'score': state.score,
+        'action': state.score >= 75 ? 'reject' : state.score >= 50 ? 'warn' : 'allow',
+        'category': state.cues.isNotEmpty ? state.cues.first.key : 'clear',
+        'cues': state.cues.map((c) => c.toJson()).toList(),
+        'fallback': true,
+      };
+    }
+  }
   Future<void> escalate(String callId, String? number, int score, String summary) =>
       _post('/api/calls/escalate', {'call_id': callId, 'number': number, 'score': score, 'summary': summary});
   Future<Map<String, dynamic>> check(String url) => _post('/api/ext/check', {'url': url, 'context': 'navigation'});

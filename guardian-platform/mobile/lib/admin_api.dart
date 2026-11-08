@@ -165,7 +165,7 @@ class AdminApi {
   Future<Map<String, dynamic>> mintToken(String name, String kind) => _post('/api/devices/tokens', {'name': name, 'kind': kind});
   Future<void> revokeToken(int id) => _delete('/api/devices/tokens/$id');
   Future<Map<String, dynamic>> circle() => _get('/api/admin/circle');
-  Future<Map<String, dynamic>> invite(String name) => _post('/api/admin/circle/invite', {'name': name});
+  Future<Map<String, dynamic>> invite(String name, {String role = 'verifier'}) => _post('/api/admin/circle/invite', {'name': name, 'role': role});
   Future<void> setRole(int deviceId, String role) => _post('/api/admin/circle/members/$deviceId/role', {'role': role});
   Future<void> removeMember(int deviceId) => _delete('/api/admin/circle/members/$deviceId');
 

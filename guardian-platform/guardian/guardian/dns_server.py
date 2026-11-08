@@ -67,16 +67,40 @@ async def tcp_query(data: bytes, host: str, port: int, timeout: float) -> bytes:
 
 
 class DNSHandler:
+    _CONNECTED_NETS = (
+        ipaddress.ip_network("10.66.66.0/24"),
+        ipaddress.ip_network("10.8.0.0/24"),
+        ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("127.0.0.0/8"),
+        ipaddress.ip_network("::1/128"),
+    )
+
     def __init__(self, settings, detector, registry, db):
         self.s, self.detector, self.registry, self.db = settings, detector, registry, db
         self.query_count = 0
         import os
         self.shadow = os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")    # shadow mode never refuses
+        # Connected-device-only filtering: when enabled, only enrolled/connected Guardian devices have DNS filtered;
+        # any unlinked LAN device that still queries this IP is forwarded straight through without filtering.
+        self.connected_only = os.environ.get("CONNECTED_ONLY_DNS", "0").strip().lower() in ("1", "true", "yes", "on")
         # Home-devices hooks (guardian_features.devices), both optional and never allowed to break a lookup:
         #   is_quarantined(client_ip) -> bool   a paused device gets NXDOMAIN for everything
         #   on_query(client_ip, registered_domain)   cheap bookkeeping call once the decision is made
         self.is_quarantined = None
         self.on_query = None
+
+    def _is_connected_client(self, ip: str, device) -> bool:
+        if device is not None:
+            return True
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+            if getattr(addr, "ipv4_mapped", None):
+                addr = addr.ipv4_mapped
+            if any(addr in net for net in self._CONNECTED_NETS):
+                return True
+        except ValueError:
+            pass
+        return False
 
     def _client_allowed(self, ip: str) -> bool:
         try:
@@ -153,11 +177,18 @@ class DNSHandler:
 
         qname = str(req.q.qname)
         host = qname.rstrip(".").lower()
+        device = device or self.registry.for_ip(client_ip)
+        if self.connected_only and not self._is_connected_client(client_ip, device):
+            answer = await self.forward(data, over_tcp)
+            if answer is None:
+                reply = req.reply()
+                reply.header.rcode = RCODE.SERVFAIL
+                return reply.pack()
+            return answer
         if not self.shadow and (host in CANARY or (getattr(self.s, "block_dns_bypass", False) and host in DOH_HOSTS)):
             reply = req.reply()
             reply.header.rcode = RCODE.NXDOMAIN
             return reply.pack()
-        device = device or self.registry.for_ip(client_ip)
         # household block lists (ads, adult): a choice, so they apply in shadow mode too; an allow override wins
         cats = getattr(self, "categories", None)
         if cats is not None and req.q.qtype in EVALUATED_TYPES:
@@ -167,7 +198,11 @@ class DNSHandler:
                 return self.blocked_reply(req)
         decision = None
         if req.q.qtype in EVALUATED_TYPES:
-            decision = await self.detector.decide(qname, device)
+            try:
+                decision = await asyncio.wait_for(self.detector.decide(qname, device), timeout=1.8)
+            except Exception:  # noqa: BLE001 - fail-open so a slow/crashed detector never stalls internet access
+                log.debug("DNS detector fail-open for %s", qname, exc_info=True)
+                decision = None
             hook = self.on_query
             if hook is not None:
                 try:

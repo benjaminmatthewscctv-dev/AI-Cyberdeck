@@ -48,6 +48,7 @@ import 'learned_cues.dart';
 import 'listen_along.dart';
 import 'messages.dart';
 import 'money_screen.dart';
+import 'pairing.dart';
 import 'phone_guard.dart';
 import 'photo_check.dart';
 import 'protect_screen.dart';
@@ -107,7 +108,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       });
       _checkIdentityInbox();
       final s = _pendingShared; _pendingShared = null;
-      if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
+      if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openShared(s));
       final i = _pendingImage; _pendingImage = null;
       if (i != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedImage(i));
       final a = _pendingAudio; _pendingAudio = null;
@@ -217,6 +218,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// Text shared in from another app ("Share" -> Security Center). Raw email headers ("Show original") go to the header check.
   void _openShared(String text) {
     if (!mounted || !ready) { _pendingShared = text; return; }
+    final pair = parsePairingInput(text, defaultServer: api.primary);
+    if (pair != null) {
+      showPairingDialog(context, api: api, initial: pair, onLinked: () {
+        setState(() {});
+        circle.refresh();
+        money.refresh();
+        _postFlags();
+        _say('Device linked to Guardian Security Center.');
+      });
+      return;
+    }
     if (looksLikeHeaders(text)) { Navigator.of(context).push(MaterialPageRoute(builder: (_) => HeadersScreen(api: api, initial: text))); } else { _openCheck(text); }
   }
 

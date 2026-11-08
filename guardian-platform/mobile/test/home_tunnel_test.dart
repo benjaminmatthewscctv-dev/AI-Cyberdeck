@@ -179,7 +179,7 @@ void main() {
     await _show(t, HomeTunnelScreen(api: FakeApi()));
     await _reveal(t, find.byKey(const ValueKey('tunnel-always-on')));
     expect(find.textContaining('Settings → Connections → More connection settings → VPN → Security Center ⚙ → Always-on VPN'), findsOneWidget);
-    expect(find.textContaining('Always-on VPN, and Block connections without VPN.'), findsOneWidget);
+    expect(find.textContaining('Leave "Block connections without VPN" off'), findsOneWidget);
     expect(find.textContaining('Not detected yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('tunnel-lockdown-note'), skipOffstage: false), findsNothing);
 
@@ -188,7 +188,7 @@ void main() {
     await _reveal(t, find.byKey(const ValueKey('tunnel-always-on-state')));
     expect(find.text('Detected: Always-on VPN is on · Block connections without VPN is on'), findsOneWidget);
     await _reveal(t, find.byKey(const ValueKey('tunnel-lockdown-note')));
-    expect(find.textContaining('Android (10 and newer) blocks apps from reaching anything outside the tunnel'), findsOneWidget);
+    expect(find.textContaining('if the home PC is off, this phone has no internet'), findsOneWidget);
   });
 
   testWidgets('the home PC\'s word on Local network mode is passed to the phone', (t) async {

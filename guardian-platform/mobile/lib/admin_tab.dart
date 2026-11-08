@@ -2,9 +2,9 @@
 // and user management (phone/device tokens, trusted-circle roles and invites). Backed by AdminApi, which
 // signs in with the admin password once and keeps only the node's 7-day session cookie.
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'admin_api.dart';
 import 'api.dart';
+import 'pairing.dart';
 import 'assurance.dart';
 import 'g2/manage_money.dart';
 import 'g2/quick_actions.dart';
@@ -41,26 +41,6 @@ Future<String?> _prompt(BuildContext context, String title, String label, {Strin
             ],
           ));
 }
-
-Future<void> _showCode(BuildContext context, String title, String code, String note) => showDialog<void>(
-    context: context,
-    builder: (d) => AlertDialog(
-          title: Text(title),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SelectableText(code, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, fontFamily: 'monospace')),
-            const SizedBox(height: 10),
-            Text(note),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: code));
-                  Navigator.pop(d);
-                },
-                child: const Text('Copy')),
-            FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
-          ],
-        ));
 
 class AdminTab extends StatefulWidget {
   final Api api;
@@ -611,13 +591,23 @@ class _UsersSectionState extends State<_UsersSection> {
   }
 
   Future<void> _linkPhone() async {
-    final name = await _prompt(context, 'Link a new phone', 'Whose phone? (e.g. Mom)');
+    final name = await _prompt(context, 'Link a new phone', 'Device name (e.g. Galaxy Z Fold 7)');
     if (name == null || name.isEmpty || !mounted) return;
     try {
-      final r = await widget.admin.mintToken(name, 'phone');
+      final r = await widget.admin.invite(name, role: 'owner');
       if (!mounted) return;
-      await _showCode(context, 'Link code for $name', r['token'].toString(),
-          'Enter this in Security Center on their phone (Settings → Link). It is shown once; make a new one if lost.');
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: r['code'].toString(),
+          server: widget.admin.server,
+          name: name,
+          role: 'owner',
+          showQr: false,
+        ),
+      );
       _load();
     } catch (e) {
       widget.say(e.toString());
@@ -630,8 +620,18 @@ class _UsersSectionState extends State<_UsersSection> {
     try {
       final r = await widget.admin.invite(name);
       if (!mounted) return;
-      await _showCode(context, 'Invite code for $name', r['code'].toString(),
-          'They enter it in Security Center ("Join with invite"). Single use, expires in a day.');
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: r['code'].toString(),
+          server: widget.admin.server,
+          name: name,
+          role: 'verifier',
+          showQr: true,
+        ),
+      );
       _load();
     } catch (e) {
       widget.say(e.toString());

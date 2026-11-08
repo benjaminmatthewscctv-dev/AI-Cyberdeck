@@ -448,6 +448,10 @@ class Tunnel:
         code, out = await self._wg("show", IFACE, "listen-port")
         listening = code == 0 and out.strip().isdigit() and int(out.strip()) == PORT
         if not listening:
+            if "permission denied" in out.lower() or "access is denied" in out.lower():
+                _, running = await asyncio.to_thread(self.service_probe)
+                if running:
+                    return True, {}
             return False, {}
         stats: dict[str, dict] = {}
         code, out = await self._wg("show", IFACE, "latest-handshakes")
@@ -655,13 +659,17 @@ class Tunnel:
                 raise HTTPException(400, "The phone's tunnel key doesn't look right. Turn the switch off and on again.")
             clash = self.store.q("SELECT device FROM tunnel_peers WHERE public_key=? AND device<>?", (public_key, device))
             if clash:
-                raise HTTPException(409, "This tunnel key already belongs to another phone. Turn the switch off and on again.")
+                stale_dev = str(clash[0]["device"])
+                active_devs = {str(d.get("device")) for d in (self.linked_devices("home") or [])} if self.linked_devices else set()
+                if stale_dev in active_devs:
+                    raise HTTPException(409, "Another phone is already using that tunnel key.")
+                self.store.x("DELETE FROM tunnel_peers WHERE device=?", (stale_dev,))
             existing = self.store.q("SELECT * FROM tunnel_peers WHERE device=?", (device,))
             old = dict(existing[0]) if existing else None
             base = clean_name(name or "") or self._phone_name(device) or "Phone"
             label = clean_name(base if base.endswith("(away)") else f"{base} (away)")
             ip = old["ip"] if old else self._next_ip()
-            psk = generate_psk()
+            psk = old["psk"] if (old and old.get("public_key") == public_key and old.get("psk")) else generate_psk()
             now = self.now()
             gid = self._register_device(label, ip, public_key, psk, old["guardian_device_id"] if old else None)
             if old:
@@ -677,6 +685,8 @@ class Tunnel:
             self._reload()
             log.info("Home tunnel: %s phone %s at %s", "re-enrolled" if old else "enrolled", label, ip)
         r = await self.readiness()
+        if r["endpoint"] is None and r["step"] not in (None, "endpoint"):
+            r["endpoint"], r["source"] = await self.endpoint()
         nets = self.home_networks()
         out = {"address": f"{ip}/32", "dns": SERVER_IP, "endpoint": _endpoint_text(r["endpoint"]),
                "server_public_key": self.server_public(), "preshared_key": psk, "allowed_ips": list(ALLOWED_IPS),

@@ -40,5 +40,5 @@ def test_marker_tool_lists_and_checks():
     out = subprocess.run([sys.executable, str(tool)], capture_output=True, text=True, cwd=ROOT).stdout
     assert "config.py" in out and "options.js" in out and "testing_phase.dart" in out and "marker(s)" in out
     r = subprocess.run([sys.executable, str(tool), "--check"], capture_output=True, text=True, cwd=ROOT)
-    # the extension ships with the testing phase on right now, so the packaging check must refuse
-    assert r.returncode == 1 and "options.js" in r.stdout
+    # production: every shipped default (the extension's options.js included) is off, so the packaging check passes
+    assert r.returncode == 0 and "0 shipped default(s) still on" in r.stdout

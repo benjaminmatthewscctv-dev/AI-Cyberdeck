@@ -1,5 +1,5 @@
-// Guardian 2 — Protect: every existing protection as a tile with a status dot (green on, amber needs a look, red
-// act now, grey unknown). Each tile opens the screen that already exists for it.
+// Guardian 2 — Protect: every existing protection as a tile with a status dot and status badge (ON, CHECK, ALERT, TOOL).
+// Interactive category filter chips let the user focus on Calls & Texts, Home & VPN, Identity, Scam Tools, or Money Safety.
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../caller_id.dart';
@@ -36,9 +36,15 @@ class ProtectGrid extends StatefulWidget {
 }
 
 class _ProtectGridState extends State<ProtectGrid> {
-  late ProtectStatus s = widget.status ?? ProtectStatus();
+  static ProtectStatus? _cached;
+  late ProtectStatus s = widget.status ?? _cached ?? ProtectStatus();
+  String _filter = 'All';
+
   @override
-  void initState() { super.initState(); if (widget.status == null) _load(); }
+  void initState() {
+    super.initState();
+    if (widget.status == null) _load();
+  }
 
   Future<void> _load() async {
     final n = ProtectStatus();
@@ -63,52 +69,60 @@ class _ProtectGridState extends State<ProtectGrid> {
         }),
       ],
     ]);
+    _cached = n;
     if (mounted) setState(() => s = n);
   }
+
+  static const _categories = ['All', 'Calls & Texts', 'Home & VPN', 'Identity', 'Scam Tools', 'Money Safety'];
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final ok = Level.auto.accent, look = Level.confirm.accent, act = Level.block.accent;
     final m = widget.messages;
-    final tiles = <Widget>[
-      _Tile(Icons.phone_in_talk_outlined, 'Calls', s.callsOn == null ? 'Scam call warnings' : s.callsOn! ? 'Screening is on' : 'Screening is off',
-          s.callsOn == null ? null : s.callsOn! ? ok : look, () => widget.open('protect.calls')),
-      _Tile(Icons.mark_chat_read_outlined, 'Messages', m.recent > 0 ? '${m.recent} flagged this week' : m.enabled ? 'Checking ${m.watching} apps' : 'Not checking yet',
-          m.recent > 0 ? look : m.enabled ? ok : look, () => widget.open('protect.messages')),
-      _Tile(Icons.link, 'Check a link', 'Paste or share anything', ok, () => widget.open('protect.check')),
-      _Tile(Icons.photo_camera_outlined, 'Photo check', 'A text, email or letter', ok, () => widget.open('protect.photo')),
-      _Tile(Icons.mail_outline, 'Letters & bills', 'Scan, payees, checks', ok, () => widget.open('protect.letters')),
-      _Tile(Icons.computer_outlined, 'Computers', s.computersAlert > 0 ? 'Remote control seen' : 'Watching family PCs',
-          s.computersAlert > 0 ? act : widget.api.linked ? ok : null, () => widget.open('protect.computers')),
-      _Tile(Icons.devices_other_outlined, 'Home devices', s.devicesRed > 0 ? '${s.devicesRed} need attention' : s.devicesAmber > 0 ? '${s.devicesAmber} to tidy up' : 'TVs, cameras, speakers',
-          s.devicesRed > 0 ? act : s.devicesAmber > 0 ? look : widget.api.linked ? ok : null, () => widget.open('protect.devices')),
-      _Tile(Icons.vpn_lock_outlined, 'Away from home', switch (s.tunnel) {
+    final allTiles = <({String cat, _Tile tile})>[
+      (cat: 'Calls & Texts', tile: _Tile(Icons.phone_in_talk_outlined, 'Calls', s.callsOn == null ? 'Scam call warnings' : s.callsOn! ? 'Screening is on' : 'Screening is off',
+          s.callsOn == null ? null : s.callsOn! ? ok : look, () => widget.open('protect.calls'))),
+      (cat: 'Calls & Texts', tile: _Tile(Icons.mark_chat_read_outlined, 'Messages', m.recent > 0 ? '${m.recent} flagged this week' : m.enabled ? 'Checking ${m.watching} apps' : 'Not checking yet',
+          m.recent > 0 ? look : m.enabled ? ok : look, () => widget.open('protect.messages'))),
+      (cat: 'Home & VPN', tile: _Tile(Icons.vpn_lock_outlined, 'Away from home', switch (s.tunnel) {
             final v? when v.enabled => v.line, final v? when v.enrolled => 'Off', _ => 'Home protection when away' },
           switch (s.tunnel) { final v? when v.enabled => v.paused != null ? look : ok, final v? when v.enrolled => look, _ => null },
-          () => widget.open('protect.tunnel')),
-      _Tile(Icons.manage_accounts_outlined, 'Accounts', switch (s.accounts) { 'red' => 'Act now', 'amber' => 'A few steps left', 'green' => 'All set', _ => 'SIM swap and breaches' },
-          switch (s.accounts) { 'red' => act, 'amber' => look, 'green' => ok, _ => null }, () => widget.open('protect.accounts')),
-      _Tile(Icons.person_search_outlined, 'My exposure', switch (s.exposure) {
+          () => widget.open('protect.tunnel'))),
+      (cat: 'Scam Tools', tile: _Tile(Icons.link, 'Check a link', 'Paste or share anything', ok, () => widget.open('protect.check'))),
+      (cat: 'Scam Tools', tile: _Tile(Icons.photo_camera_outlined, 'Photo check', 'A text, email or letter', ok, () => widget.open('protect.photo'))),
+      (cat: 'Scam Tools', tile: _Tile(Icons.mail_outline, 'Letters & bills', 'Scan, payees, checks', ok, () => widget.open('protect.letters'))),
+      (cat: 'Home & VPN', tile: _Tile(Icons.computer_outlined, 'Computers', s.computersAlert > 0 ? 'Remote control seen' : 'Watching family PCs',
+          s.computersAlert > 0 ? act : widget.api.linked ? ok : null, () => widget.open('protect.computers'))),
+      (cat: 'Home & VPN', tile: _Tile(Icons.devices_other_outlined, 'Home devices', s.devicesRed > 0 ? '${s.devicesRed} need attention' : s.devicesAmber > 0 ? '${s.devicesAmber} to tidy up' : 'TVs, cameras, speakers',
+          s.devicesRed > 0 ? act : s.devicesAmber > 0 ? look : widget.api.linked ? ok : null, () => widget.open('protect.devices'))),
+      (cat: 'Identity', tile: _Tile(Icons.manage_accounts_outlined, 'Accounts', switch (s.accounts) { 'red' => 'Act now', 'amber' => 'A few steps left', 'green' => 'All set', _ => 'SIM swap and breaches' },
+          switch (s.accounts) { 'red' => act, 'amber' => look, 'green' => ok, _ => null }, () => widget.open('protect.accounts'))),
+      (cat: 'Identity', tile: _Tile(Icons.person_search_outlined, 'My exposure', switch (s.exposure) {
             final v? when v.openCount > 0 => '${v.openCount} to fix', final v? when v.identifiers.isNotEmpty => 'Nothing open', _ => "What's out there about you" },
           switch (s.exposure) { final v? when v.openCount > 0 => v.anyHigh ? act : look, final v? when v.identifiers.isNotEmpty => ok, _ => null },
-          () => widget.open('protect.exposure')),
-      _Tile(Icons.verified_user_outlined, 'Identity Shield', switch (s.identity) { final v? when v.score != null => 'Score ${v.score} · ${v.words}', _ => 'Really you, really them' },
-          switch (s.identity) { final v? when v.score != null => v.level.accent, _ => null }, () => widget.open('identity')),
-      _Tile(Icons.content_copy_outlined, 'Lookalikes blocked', switch (s.lookalikesBlocked) { null => 'Fake copies of your sites', 0 => 'None found', final n => '$n blocked at home' },
-          s.lookalikesBlocked == null ? null : ok, () => widget.open('identity.lookalikes')),
-      _Tile(Icons.mark_email_unread_outlined, 'Who has my email', switch (s.trailConfigured) {
+          () => widget.open('protect.exposure'))),
+      (cat: 'Identity', tile: _Tile(Icons.verified_user_outlined, 'Identity Shield', switch (s.identity) { final v? when v.score != null => 'Score ${v.score} · ${v.words}', _ => 'Really you, really them' },
+          switch (s.identity) { final v? when v.score != null => v.level.accent, _ => null }, () => widget.open('identity'))),
+      (cat: 'Identity', tile: _Tile(Icons.content_copy_outlined, 'Lookalikes blocked', switch (s.lookalikesBlocked) { null => 'Fake copies of your sites', 0 => 'None found', final n => '$n blocked at home' },
+          s.lookalikesBlocked == null ? null : ok, () => widget.open('identity.lookalikes'))),
+      (cat: 'Identity', tile: _Tile(Icons.mark_email_unread_outlined, 'Who has my email', switch (s.trailConfigured) {
             false => 'Not set up yet', true when (s.trailAliases ?? 0) > 0 => '${s.trailAliases} address${s.trailAliases == 1 ? '' : 'es'} watched', _ => 'One address per site' },
-          s.trailConfigured == null ? null : s.trailConfigured! ? ok : look, () => widget.open('trail')),
-      _Tile(Icons.install_mobile_outlined, 'New apps', s.installGuard == false ? 'Not checked' : 'Checked when installed',
-          s.installGuard == null ? null : s.installGuard! ? ok : look, () => widget.open('settings')),
-      _Tile(Icons.front_hand_outlined, 'Before you pay', s.armed == true ? 'Payments paused' : 'Three quick questions', s.armed == true ? look : ok, () => widget.open('protect.tools')),
-      _Tile(Icons.key_outlined, 'Family safe word', s.safeword == null ? 'Is it really family?' : s.safeword! ? 'Set' : 'Not set yet',
-          s.safeword == null ? null : s.safeword! ? ok : look, () => widget.open('protect.tools')),
-      _Tile(Icons.account_balance_outlined, 'Bank alerts', 'Money leaving, crypto ATMs', m.enabled ? ok : look, () => widget.open('protect.money')),
-      _Tile(Icons.voicemail_outlined, 'Voicemail', 'Share one to check it', null, () => widget.open('protect.voicemail')),
-      _Tile(Icons.hearing, 'Listen to a call', 'On-phone, nothing recorded', null, () => widget.open('protect.listen')),
-      _Tile(Icons.healing_outlined, 'I got scammed', 'Steps, most urgent first', null, () => widget.open('protect.tools')),
+          s.trailConfigured == null ? null : s.trailConfigured! ? ok : look, () => widget.open('trail'))),
+      (cat: 'Home & VPN', tile: _Tile(Icons.install_mobile_outlined, 'New apps', s.installGuard == false ? 'Not checked' : 'Checked when installed',
+          s.installGuard == null ? null : s.installGuard! ? ok : look, () => widget.open('settings'))),
+      (cat: 'Money Safety', tile: _Tile(Icons.front_hand_outlined, 'Before you pay', s.armed == true ? 'Payments paused' : 'Three quick questions', s.armed == true ? look : ok, () => widget.open('protect.tools'))),
+      (cat: 'Money Safety', tile: _Tile(Icons.key_outlined, 'Family safe word', s.safeword == null ? 'Is it really family?' : s.safeword! ? 'Set' : 'Not set yet',
+          s.safeword == null ? null : s.safeword! ? ok : look, () => widget.open('protect.tools'))),
+      (cat: 'Money Safety', tile: _Tile(Icons.account_balance_outlined, 'Bank alerts', 'Money leaving, crypto ATMs', m.enabled ? ok : look, () => widget.open('protect.money'))),
+      (cat: 'Calls & Texts', tile: _Tile(Icons.voicemail_outlined, 'Voicemail', 'Share one to check it', null, () => widget.open('protect.voicemail'))),
+      (cat: 'Calls & Texts', tile: _Tile(Icons.hearing, 'Listen to a call', 'On-phone, nothing recorded', null, () => widget.open('protect.listen'))),
+      (cat: 'Money Safety', tile: _Tile(Icons.healing_outlined, 'I got scammed', 'Steps, most urgent first', null, () => widget.open('protect.tools'))),
+    ];
+    final tiles = [
+      for (final item in allTiles)
+        if (_filter == 'All' || item.cat == _filter) item.tile,
     ];
     return SafeArea(child: PageBody(onRefresh: _load, children: [
       const PageHeader('Protect', subtitle: 'Everything Guardian watches, at a glance'),
@@ -116,7 +130,31 @@ class _ProtectGridState extends State<ProtectGrid> {
       Wrap(spacing: Gap.l, runSpacing: Gap.xs, children: [
         _Legend(ok, 'On'), _Legend(look, 'Needs a look'), _Legend(act, 'Act now'), _Legend(cs.outline, 'Not known'),
       ]),
-      const SizedBox(height: Gap.l),
+      const SizedBox(height: Gap.m),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final cat in _categories)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(cat),
+                selected: _filter == cat,
+                showCheckmark: false,
+                labelStyle: t.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: _filter == cat ? cs.onPrimary : cs.onSurfaceVariant,
+                ),
+                selectedColor: cs.primary,
+                backgroundColor: cs.surfaceContainerLow,
+                side: BorderSide(color: _filter == cat ? cs.primary : cs.outlineVariant),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                onSelected: (_) => setState(() => _filter = cat),
+              ),
+            ),
+        ]),
+      ),
+      const SizedBox(height: Gap.m),
       TileGrid(min: 168, children: tiles),
     ]));
   }
@@ -127,7 +165,7 @@ class _Legend extends StatelessWidget {
   const _Legend(this.c, this.label);
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [StatusDot(c, size: 9), const SizedBox(width: 6),
-      Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))]);
+      Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600))]);
 }
 
 class _Tile extends StatelessWidget {
@@ -136,13 +174,50 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
-    return Semantics(button: true, label: '$title. $sub', child: G2Card(onTap: onTap, padding: const EdgeInsets.all(Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [IconTile(icon, color: cs.primary, size: 42), const Spacer(), StatusDot(dot, size: 11)]),
-      const SizedBox(height: Gap.m),
-      Text(title, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
-      const SizedBox(height: 2),
-      Text(sub, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
-    ])));
+    final ok = Level.auto.accent, look = Level.confirm.accent, act = Level.block.accent;
+    final badgeText = dot == ok ? 'ON' : dot == look ? 'CHECK' : dot == act ? 'ALERT' : 'TOOL';
+    final badgeColor = dot ?? cs.onSurfaceVariant;
+    final iconColor = dot == act ? act : dot == look ? look : cs.primary;
+    return Semantics(
+      button: true,
+      label: '$title. $sub',
+      child: G2Card(
+        onTap: onTap,
+        padding: const EdgeInsets.all(Gap.l),
+        border: dot == act ? act.withValues(alpha: .55) : dot == look ? look.withValues(alpha: .40) : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            IconTile(icon, color: iconColor, size: 42),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: badgeColor.withValues(alpha: .28)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                StatusDot(dot, size: 8),
+                const SizedBox(width: 5),
+                Text(
+                  badgeText,
+                  style: t.labelSmall?.copyWith(
+                    color: dot ?? cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 10,
+                    letterSpacing: .5,
+                  ),
+                ),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: Gap.m),
+          Text(title, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.1), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          Text(sub, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25), maxLines: 2, overflow: TextOverflow.ellipsis),
+        ]),
+      ),
+    );
   }
 }
 

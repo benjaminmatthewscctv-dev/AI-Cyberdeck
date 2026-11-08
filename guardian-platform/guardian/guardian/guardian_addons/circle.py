@@ -39,15 +39,19 @@ Admin panel (dashboard session): GET /api/admin/circle, POST /api/admin/circle/i
 from __future__ import annotations
 
 import hashlib
+import html
+import json
 import re
 import secrets
 import sqlite3
 import time
+import urllib.parse
 import uuid
 from collections import defaultdict, deque
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from . import attackshape
@@ -55,7 +59,7 @@ from .redact import redact
 from .tokens import Device, TokenStore
 
 ROLES = ("owner", "verifier", "caregiver")
-INVITE_ROLES = ("verifier", "caregiver")
+INVITE_ROLES = ("owner", "verifier", "caregiver")
 CAREGIVER_BARRED = ("decide_hold", "add_payee", "remove_payee", "set_member_type", "add_authorised", "remove_authorised")
 CAREGIVER_REFUSED = "A caregiver can see this but not change it. Ask one of the family's verifiers to do it."
 CAREGIVER_LOG_DAYS = 90
@@ -217,13 +221,25 @@ class CircleStore:
     def join(self, code: str, name: str) -> tuple[Device, str, str] | None:
         now = time.time()
         ch = _code_hash(code)
-        row = self.conn.execute("SELECT role FROM circle_invites WHERE code_hash=? AND used_at IS NULL AND expires_at>?", (ch, now)).fetchone()
+        row = self.conn.execute("SELECT role, name FROM circle_invites WHERE code_hash=? AND used_at IS NULL AND expires_at>?", (ch, now)).fetchone()
         cur = self.conn.execute("UPDATE circle_invites SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?", (now, ch, now))
         self.conn.commit()
         if cur.rowcount != 1 or not row:
             return None
         role = row[0] if row[0] in INVITE_ROLES else "verifier"
-        dev, token = self.tokens.mint(name, "phone")
+        preset = (row[1] or "").strip()[:60]
+        dev_name = preset or (name or "Phone").strip()[:60] or "Phone"
+        # Re-pairing a person the admin named on the invite replaces that person's old phone. Only the admin's own
+        # name on the invite can do that: a name typed by whoever redeems the code never removes anyone's device.
+        if preset:
+            old_hashes = [r[0] for r in self.conn.execute(
+                "SELECT token_hash FROM api_devices WHERE kind='phone' AND LOWER(name)=LOWER(?)", (preset,)
+            ).fetchall()]
+            for oh in old_hashes:
+                self.conn.execute("DELETE FROM circle_members WHERE token_hash=?", (oh,))
+                self.conn.execute("DELETE FROM api_devices WHERE token_hash=?", (oh,))
+            self.conn.commit()
+        dev, token = self.tokens.mint(dev_name, "phone")
         self.set_role(dev.id, role)
         return dev, token, role
 
@@ -581,6 +597,46 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         if not any(m["id"] == device_id for m in store.members()) or not tokens.revoke(device_id):
             raise HTTPException(404, "No such phone")
         return {"ok": True}
+
+    @app.get("/pair", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/pair/{code_path}", response_class=HTMLResponse, include_in_schema=False)
+    def pair_landing(request: Request, code_path: str = "", code: str = "", name: str = ""):
+        # The link always pairs with THIS node (the address the page was opened on): a pairing page must never be
+        # usable to send someone's phone to another server. The role comes from the invite itself, on redeem.
+        raw_code = "".join(ch for ch in (code_path or code).strip().upper() if ch.isalnum() or ch == "-")[:24]
+        base_srv = str(request.base_url).rstrip("/")
+        params = {"code": raw_code, "server": base_srv}
+        if name.strip():
+            params["name"] = name.strip()[:60]
+        deep_link = "guardian://pair?" + urllib.parse.urlencode(params)
+        esc_code = html.escape(raw_code)
+        esc_srv = html.escape(base_srv)
+        esc_link = html.escape(deep_link, quote=True)
+        js_link = json.dumps(deep_link).replace("<", "\\u003c")     # a JS string, not HTML: no entity-escaping
+        return HTMLResponse(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link Device · Guardian Security Center</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #070B14; color: #F8FAFC; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 90vh; }}
+  .card {{ max-width: 420px; width: 100%; background: #111A2E; border: 1px solid #2DD4BF55; border-radius: 22px; padding: 28px 24px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }}
+  h1 {{ font-size: 22px; margin: 0 0 8px; color: #2DD4BF; }}
+  p {{ font-size: 14px; color: #94A3B8; line-height: 1.5; margin: 0 0 20px; }}
+  .code {{ font-family: ui-monospace, monospace; font-size: 28px; font-weight: 800; letter-spacing: 3px; background: #070B14; color: #38BDF8; padding: 14px 18px; border-radius: 14px; border: 1px solid #38BDF844; margin: 16px 0; user-select: all; }}
+  .btn {{ display: block; background: #2DD4BF; color: #070B14; font-weight: 800; font-size: 16px; text-decoration: none; padding: 15px 20px; border-radius: 14px; margin-top: 16px; }}
+  .sub {{ font-size: 12px; color: #64748B; margin-top: 16px; word-break: break-all; }}
+</style>
+<script>
+  window.onload = function() {{
+    setTimeout(function() {{ window.location.href = {js_link}; }}, 150);
+  }};
+</script>
+</head><body><div class="card">
+  <h1>Guardian Device Pairing</h1>
+  <p>Opening the Guardian Security Center app automatically to link your device…</p>
+  <div class="code">{esc_code}</div>
+  <a class="btn" href="{esc_link}">Open Guardian App</a>
+  <div class="sub">Node: {esc_srv}<br>If the app does not open automatically, tap the button above or type the pairing code into Guardian → Settings.</div>
+</div></body></html>""")
 
     app.include_router(a)
     return store

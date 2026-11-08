@@ -92,10 +92,10 @@ class TodayTab extends StatelessWidget {
 
       const G2Section('Quick actions'),
       TileGrid(min: 150, children: [
-        _Action(icon: Icons.shopping_cart_checkout, label: "I'm about to buy", color: Level.notify.ink(context), onTap: () => open('money.buy')),
-        _Action(icon: Icons.link, label: 'Check a link', color: cs.primary, onTap: onCheck),
-        _Action(icon: Icons.hearing, label: 'Listen to a call', color: cs.tertiary, onTap: onListen),
-        _Action(icon: Icons.front_hand_outlined, label: 'Ask my circle', color: cs.secondary, onTap: onAsk),
+        _Action(icon: Icons.shopping_cart_checkout, label: "I'm about to buy", sub: 'Check store or price', color: Level.notify.ink(context), onTap: () => open('money.buy')),
+        _Action(icon: Icons.link, label: 'Check a link', sub: 'Scan any web address', color: cs.primary, onTap: onCheck),
+        _Action(icon: Icons.hearing, label: 'Listen to a call', sub: 'Live scam detector', color: cs.tertiary, onTap: onListen),
+        _Action(icon: Icons.front_hand_outlined, label: 'Ask my circle', sub: 'Get a second opinion', color: cs.secondary, onTap: onAsk),
       ]),
     ];
 
@@ -175,28 +175,76 @@ class _Briefing extends StatelessWidget {
         : money.briefing ?? (money.loaded ? 'All quiet. Guardian is checking calls, links and purchases for you.' : null);
     return Container(
       padding: const EdgeInsets.all(Gap.xl - 2),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(26),
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: linked ? kProtected : kSetup),
-          boxShadow: [BoxShadow(color: kProtected.first.withValues(alpha: .25), blurRadius: 18, offset: const Offset(0, 8))]),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: linked ? kProtected : kSetup),
+        border: Border.all(color: Colors.white.withValues(alpha: .16)),
+        boxShadow: [BoxShadow(color: kProtected.first.withValues(alpha: .28), blurRadius: 22, offset: const Offset(0, 10))],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .2), borderRadius: BorderRadius.circular(12)),
-              child: Icon(linked ? Icons.auto_awesome : Icons.link_off, color: Colors.white, size: 20)),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: Colors.white.withValues(alpha: .22)),
+            ),
+            child: Icon(linked ? Icons.shield_rounded : Icons.link_off_rounded, color: Colors.white, size: 19),
+          ),
           const SizedBox(width: Gap.s),
-          Expanded(child: Text(linked ? 'Your briefing' : 'Not linked yet', style: t.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700))),
+          Expanded(
+            child: Text(
+              linked ? 'Your briefing' : 'Not linked yet',
+              style: t.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .2),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: .22),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.white.withValues(alpha: .22)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: linked ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                linked ? 'ACTIVE' : 'SETUP',
+                style: t.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .6),
+              ),
+            ]),
+          ),
         ]),
         const SizedBox(height: Gap.m),
         if (text == null) ...[
           Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8))),
           const SizedBox(height: 8),
           FractionallySizedBox(widthFactor: .6, child: Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8)))),
-        ] else AnimatedSwitcher(duration: motion(context, 300), child: Text(text, key: ValueKey(text),
-            style: t.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.3))),
+        ] else AnimatedSwitcher(duration: motion(context, 200), child: Text(text, key: ValueKey(text),
+            style: t.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.32))),
         const SizedBox(height: Gap.l),
-        FilledButton.icon(onPressed: linked ? onAsk : onSetup, icon: Icon(linked ? Icons.chat_bubble_outline : Icons.settings_outlined),
-            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: kProtected.first, minimumSize: const Size(0, 46)),
-            label: Text(linked ? 'Ask Guardian' : 'Set up this phone')),
-      ]));
+        FilledButton.icon(
+          onPressed: linked ? onAsk : onSetup,
+          icon: Icon(linked ? Icons.chat_bubble_outline_rounded : Icons.settings_outlined, size: 19),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF0A2463),
+            minimumSize: const Size(0, 46),
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          ),
+          label: Text(linked ? 'Ask Guardian' : 'Set up this phone', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
   }
 }
 
@@ -209,13 +257,21 @@ class CertificateChip extends StatefulWidget {
 }
 
 class _CertificateChipState extends State<CertificateChip> {
-  Map<String, dynamic>? card; bool failed = false;
+  static Map<String, dynamic>? _cachedCard;
+  Map<String, dynamic>? card = _cachedCard;
+  bool failed = false;
   @override
   void initState() { super.initState(); _load(); }
   @override
   void didUpdateWidget(CertificateChip old) { super.didUpdateWidget(old); if (old.stamp != widget.stamp) _load(); }
   Future<void> _load() async {
-    try { final r = await widget.api.assuranceCard(); if (mounted) setState(() { card = r; failed = false; }); } catch (_) { if (mounted) setState(() => failed = true); }
+    try {
+      final r = await widget.api.assuranceCard();
+      _cachedCard = r;
+      if (mounted) setState(() { card = r; failed = false; });
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
   }
   @override
   Widget build(BuildContext context) {
@@ -224,16 +280,16 @@ class _CertificateChipState extends State<CertificateChip> {
     final unknown = card == null;
     final color = ok ? Level.auto.ink(context) : unknown ? cs.onSurfaceVariant : Level.confirm.ink(context);
     return Padding(padding: const EdgeInsets.only(top: Gap.m), child: Material(color: Colors.transparent, child: InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(16),
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CertificateScreen(api: widget.api, onOpenTab: widget.onOpenTab))).then((_) => _load()),
-      child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(999), color: color.withValues(alpha: .10), border: Border.all(color: color.withValues(alpha: .4))),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: color.withValues(alpha: .09), border: Border.all(color: color.withValues(alpha: .35))),
         child: Row(children: [
-          Icon(ok ? Icons.workspace_premium_outlined : unknown ? Icons.hourglass_empty : Icons.report_gmailerrorred_outlined, color: color, size: 20),
+          Icon(ok ? Icons.verified_user_rounded : unknown ? Icons.hourglass_empty : Icons.report_gmailerrorred_outlined, color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(child: Text(unknown && failed ? 'Certificate not available right now' : ok ? title : detail.isNotEmpty ? '$title · $detail' : title,
               maxLines: 2, overflow: TextOverflow.ellipsis, style: t.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w700))),
-          Icon(Icons.chevron_right, color: color, size: 20),
+          Icon(Icons.chevron_right_rounded, color: color, size: 20),
         ])))));
   }
 }
@@ -263,13 +319,34 @@ class _PulseRow extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  final IconData icon; final String label; final Color color; final VoidCallback onTap;
-  const _Action({required this.icon, required this.label, required this.color, required this.onTap});
+  final IconData icon; final String label; final String? sub; final Color color; final VoidCallback onTap;
+  const _Action({required this.icon, required this.label, this.sub, required this.color, required this.onTap});
   @override
-  Widget build(BuildContext context) => G2Card(onTap: onTap, padding: const EdgeInsets.symmetric(vertical: Gap.l, horizontal: Gap.m), child: Row(children: [
-    IconTile(icon, color: color, size: 40), const SizedBox(width: Gap.m),
-    Expanded(child: Text(label, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2))),
-  ]));
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return G2Card(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: Gap.m),
+      child: Row(children: [
+        IconTile(icon, color: color, size: 40),
+        const SizedBox(width: Gap.m),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.18), maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (sub != null) ...[
+                const SizedBox(height: 2),
+                Text(sub!, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.15), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 class _TL {

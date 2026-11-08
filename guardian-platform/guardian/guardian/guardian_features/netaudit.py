@@ -5,12 +5,15 @@ give Guardian a read-only API key (env UNIFI_URL, UNIFI_API_KEY). Once a week Gu
 
   * the client list (which SSID / network each device is on, by MAC), so the devices screen can say
     "this camera is on the main network — move it to the IoT/guest network"
-  * the site and network settings, and turns them into five plain-English checks:
+  * the site and network settings, and turns them into plain-English checks:
         guest_isolation_on   guests cannot reach the cameras and PCs
         upnp_off             apps cannot open holes in the router by themselves
         wan_admin_off        the router's settings page is not reachable from the internet
         firmware_current     the router is running the latest firmware
         no_iot_port_forwards nothing is forwarding the internet straight to a camera / NVR
+        dns_backup           (when the router reports its DHCP DNS) the home's DNS has a working backup, so the
+                             internet keeps working when the Guardian PC is off
+A setting the router does not report is shown as "not reported", never guessed.
 
 Unconfigured (no key) is not a failure: the status simply says router auditing is not set up and how to
 set it up. Every HTTP call goes through an injectable client factory so the tests use a fake.
@@ -22,9 +25,12 @@ Module name for AREA_MODULES: "netaudit".
 """
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import logging
 import os
+import socket
 import time
 from typing import Callable
 
@@ -49,6 +55,9 @@ TIMEOUT_S = 8.0
 # A "main" network name that a camera / NVR should not be sitting on. Everything else (IoT, Guest, Cameras)
 # is treated as already-segregated.
 MAIN_NETWORKS = {"lan", "default", "main"}
+# Suggested backup resolver for the router's DHCP DNS 2: Quad9 refuses known malicious domains, so devices that
+# fall back to it while the Guardian PC is off still get some protection.
+BACKUP_DNS = "9.9.9.9"
 
 
 def _unifi_env() -> tuple[str, str, str]:
@@ -62,31 +71,36 @@ def _check(cid: str, ok: bool | None, why: str, fix: str) -> dict:
     return {"id": cid, "ok": ok, "why": why, "fix": fix}
 
 
-def build_checks(settings: dict, port_forwards: list[dict]) -> list[dict]:
-    """Turn the router's settings into five plain-English checks. `settings` and `port_forwards` are the
-    normalised shapes read from the UniFi API (see NetAudit._read)."""
+def build_checks(settings: dict, port_forwards: list[dict], guardian_ips: set[str] | frozenset = frozenset(),
+                 dead_dns: set[str] | frozenset = frozenset()) -> list[dict]:
+    """Turn the router's settings into plain-English checks. `settings` and `port_forwards` are the normalised
+    shapes read from the UniFi API (see NetAudit._read); a setting the router did not report is ok=None.
+    `guardian_ips` are this Guardian PC's own addresses and `dead_dns` the DHCP DNS servers that did not answer."""
     checks: list[dict] = []
 
     guest_iso = settings.get("guest_isolation")
     checks.append(_check(
-        "guest_isolation_on", bool(guest_iso),
+        "guest_isolation_on", guest_iso,
         "Guest Wi-Fi is kept away from your cameras and computers." if guest_iso else
-        "Guests on the guest Wi-Fi can reach your cameras and computers.",
-        "" if guest_iso else "In the router app, turn on Guest Network isolation."))
+        ("Guests on the guest Wi-Fi can reach your cameras and computers." if guest_iso is False else
+         "The router did not report guest isolation (or there is no guest network)."),
+        "" if guest_iso is not False else "In the router app, turn on Guest Network isolation."))
 
     upnp = settings.get("upnp")
     checks.append(_check(
-        "upnp_off", upnp is False,
+        "upnp_off", None if upnp is None else upnp is False,
         "Apps cannot open holes in your router by themselves (UPnP is off)." if upnp is False else
-        "UPnP is on, so any app or device can open your router to the internet.",
-        "" if upnp is False else "In the router app, turn off UPnP unless a game console needs it."))
+        ("UPnP is on, so any app or device can open your router to the internet." if upnp else
+         "The router did not report whether UPnP is on."),
+        "" if upnp is not True else "In the router app, turn off UPnP unless a game console needs it."))
 
     wan_admin = settings.get("wan_admin")
     checks.append(_check(
-        "wan_admin_off", wan_admin is False,
+        "wan_admin_off", None if wan_admin is None else wan_admin is False,
         "The router's settings page cannot be opened from the internet." if wan_admin is False else
-        "The router's settings page can be reached from the internet, which is risky.",
-        "" if wan_admin is False else "In the router app, turn off remote/WAN administration."))
+        ("The router's settings page can be reached from the internet, which is risky." if wan_admin else
+         "The router did not report whether its settings page can be reached from the internet."),
+        "" if wan_admin is not True else "In the router app, turn off remote/WAN administration."))
 
     fw = settings.get("firmware_current")
     checks.append(_check(
@@ -103,7 +117,37 @@ def build_checks(settings: dict, port_forwards: list[dict]) -> list[dict]:
         f"{len(iot_forwards)} port-forward(s) point the internet straight at a camera/NVR.",
         "" if not iot_forwards else
         "In the router app, remove the port-forward(s) to your cameras; use the camera maker's cloud app instead."))
+
+    dhcp = settings.get("dhcp_dns")
+    if dhcp is not None:
+        checks.append(dns_backup_check(dhcp, set(guardian_ips), set(dead_dns)))
     return checks
+
+
+def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -> dict:
+    """Does every network that sends its DNS to Guardian also hand out a working second server? Without one,
+    the whole home loses the internet (names stop resolving) whenever the Guardian PC is off or restarting."""
+    stuck, dead_seen = [], set()
+    for n in dhcp:
+        servers = [x for x in (n.get("servers") or []) if x]
+        if not any(x in guardian_ips for x in servers):
+            continue                                    # this network doesn't use Guardian for DNS
+        dead_seen |= {x for x in servers if x in dead}
+        if not [x for x in servers if x not in guardian_ips and x not in dead]:
+            stuck.append(n.get("network") or "your network")
+    gip = sorted(guardian_ips)[0] if guardian_ips else "this PC's address"
+    dead_txt = (" " + ", ".join(sorted(dead_seen)) + " no longer answers; remove it.") if dead_seen else ""
+    if stuck:
+        return _check(
+            "dns_backup", False,
+            f"If the Guardian PC is off, devices on {', '.join(stuck)} can't open any website: the router hands "
+            f"out only Guardian for DNS.{dead_txt}",
+            f"In the UniFi app: Settings > Networks > {stuck[0]} > DHCP > DNS Server > Manual: DNS 1 = {gip}, "
+            f"DNS 2 = {BACKUP_DNS} (Quad9, which also blocks known malicious sites). Devices pick it up as they "
+            "reconnect.")
+    return _check("dns_backup", True,
+                  "Home DNS has a backup, so the internet keeps working when the Guardian PC is off." + dead_txt,
+                  "")
 
 
 class NetAudit:
@@ -111,8 +155,14 @@ class NetAudit:
                  now=time.time):
         self.store, self.notify, self.now = store, notify, now
         store.ensure(SCHEMA)
-        self.client_factory = client_factory or (lambda: httpx.AsyncClient(timeout=TIMEOUT_S, verify=True))
+        self.client_factory = client_factory or self._default_client
         self._task = None
+
+    @staticmethod
+    def _default_client() -> httpx.AsyncClient:
+        url, _, _ = _unifi_env()
+        private_lan = any(p in url for p in ("//192.168.", "//10.", "//172.", "//127."))
+        return httpx.AsyncClient(timeout=TIMEOUT_S, verify=not private_lan)
 
     # ---------------------------------------------------------------- config
     @staticmethod
@@ -126,15 +176,39 @@ class NetAudit:
         r.raise_for_status()
         return r.json()
 
+    async def _read_classic(self, client: httpx.AsyncClient, url: str, key: str, site: str) -> tuple[list, dict]:
+        """Fallback for UniFi OS gateways without the integration API (/proxy/network/api/s/<site>/...). Read only,
+        like everything here: settings the classic API does not expose (remote admin, firmware) stay unreported."""
+        base = f"/proxy/network/api/s/{site}"
+        sta_raw = await self._api(client, url, key, f"{base}/stat/sta")
+        net_raw = await self._api(client, url, key, f"{base}/rest/networkconf")
+        pf_raw = await self._api(client, url, key, f"{base}/rest/portforward")
+        clients = sta_raw.get("data", []) if isinstance(sta_raw, dict) else []
+        nets = [n for n in (net_raw.get("data", []) if isinstance(net_raw, dict) else []) if isinstance(n, dict)]
+        pfs = pf_raw.get("data", []) if isinstance(pf_raw, dict) else []
+        upnp_on = any(bool(n.get("upnp_lan_enabled")) for n in nets) if nets else None
+        # UniFi isolates guest-purpose networks by design; with no guest network there is nothing to judge.
+        guest_iso = True if any(n.get("purpose") == "guest" for n in nets) else None
+        settings = {
+            "guest_network_isolation": guest_iso,
+            "upnp_enabled": upnp_on,
+            "port_forwards": pfs,
+            "dhcp_dns": _dhcp_dns(nets),
+        }
+        return clients, settings
+
     async def _read(self) -> dict:
         """Read the UniFi API and return {settings, port_forwards, clients}. Normalised shapes only."""
         url, key, site = _unifi_env()
         base = f"/proxy/network/integration/v1/sites/{site}"
         async with self.client_factory() as client:
-            clients_raw = await self._api(client, url, key, f"{base}/clients")
-            settings_raw = await self._api(client, url, key, f"{base}/settings")
-        clients = clients_raw.get("data", clients_raw) if isinstance(clients_raw, dict) else clients_raw
-        settings = settings_raw.get("data", settings_raw) if isinstance(settings_raw, dict) else settings_raw
+            try:
+                clients_raw = await self._api(client, url, key, f"{base}/clients")
+                settings_raw = await self._api(client, url, key, f"{base}/settings")
+                clients = clients_raw.get("data", clients_raw) if isinstance(clients_raw, dict) else clients_raw
+                settings = settings_raw.get("data", settings_raw) if isinstance(settings_raw, dict) else settings_raw
+            except httpx.HTTPError:
+                clients, settings = await self._read_classic(client, url, key, site)
         if isinstance(settings, list):                     # some firmwares return a list of setting sections
             merged: dict = {}
             for sec in settings:
@@ -148,6 +222,7 @@ class NetAudit:
             "wan_admin": _as_bool(settings.get("wan_admin") if "wan_admin" in settings
                                   else settings.get("remote_access_enabled")),
             "firmware_current": _firmware_current(settings),
+            "dhcp_dns": settings.get("dhcp_dns") if isinstance(settings.get("dhcp_dns"), list) else None,
         }
         port_forwards = []
         for pf in (settings.get("port_forwards") or []):
@@ -185,7 +260,9 @@ class NetAudit:
             self.store.x("INSERT OR REPLACE INTO net_audit(id,ts,configured,error,checks_json,gaps_json) "
                          "VALUES(1,?,1,?,?,?)", (now, msg, "[]", "[]"))
             return self.status()
-        checks = build_checks(data["settings"], data["port_forwards"])
+        dhcp = data["settings"].get("dhcp_dns")
+        dead = await self._dead_dns(dhcp) if dhcp else set()
+        checks = build_checks(data["settings"], data["port_forwards"], guardian_ips(), dead)
         self.store.x("DELETE FROM net_clients")
         for c in data["clients"]:
             self.store.x("INSERT OR REPLACE INTO net_clients(mac,name,ssid,network,is_guest,wired,ts) "
@@ -204,6 +281,13 @@ class NetAudit:
                 except Exception:  # noqa: BLE001
                     log.exception("router audit notify failed")
         return self.status()
+
+    async def _dead_dns(self, dhcp: list[dict]) -> set[str]:
+        """Home-network DNS servers handed out by DHCP that don't answer (e.g. a retired node). Public ones are
+        not probed."""
+        servers = {x for n in dhcp for x in (n.get("servers") or []) if x and _private(x)}
+        alive = await asyncio.gather(*(asyncio.to_thread(dns_answers, x) for x in servers))
+        return {x for x, ok in zip(servers, alive) if not ok}
 
     def _gaps(self, clients: list[dict]) -> list[dict]:
         """Devices that look like a camera / NVR but sit on the main network."""
@@ -288,6 +372,49 @@ def _as_bool(v):
     if s in ("0", "false", "no", "off", "disabled"):
         return False
     return None
+
+
+def _dhcp_dns(nets: list[dict]) -> list[dict] | None:
+    """[{network, servers}] for each LAN with a DHCP server. "Auto" DNS means the router itself, listed as the
+    network's gateway address."""
+    out = []
+    for n in nets:
+        if n.get("purpose") not in (None, "corporate") or n.get("dhcpd_enabled") is False:
+            continue
+        if n.get("dhcpd_dns_enabled"):
+            servers = [str(n.get(f"dhcpd_dns_{i}") or "").strip() for i in range(1, 5)]
+        else:
+            servers = [str(n.get("dhcpd_gateway") or n.get("ip_subnet") or "").split("/")[0].strip()]
+        out.append({"network": str(n.get("name") or ""), "servers": [x for x in servers if x]})
+    return out or None
+
+
+def _private(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+
+
+def guardian_ips() -> set[str]:
+    """This PC's own IPv4 addresses (plus GUARDIAN_LAN_IP if set): what the router's DHCP DNS should point at."""
+    ips = {x.strip() for x in (os.environ.get("GUARDIAN_LAN_IP") or "").split(",") if x.strip()}
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    return {x for x in ips if not x.startswith("127.")}
+
+
+def dns_answers(server: str, timeout: float = 1.5) -> bool:
+    """One plain DNS query (A example.com) to `server`; True if anything comes back."""
+    try:
+        from dnslib import DNSRecord
+        DNSRecord.question("example.com").send(server, 53, timeout=timeout)
+        return True
+    except Exception:  # noqa: BLE001 - timeout, refused, unreachable
+        return False
 
 
 def _firmware_current(settings: dict):
