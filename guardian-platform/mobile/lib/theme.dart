@@ -41,7 +41,8 @@ class Risk {
       score >= 75 ? 'danger' : score >= 50 ? 'warning' : score >= 25 ? 'caution' : 'clear';
 }
 
-ThemeData appTheme(Brightness b) {
+/// [money]: Guardian Money's colours (build 17): the same design, with a green primary so the two apps are told apart.
+ThemeData appTheme(Brightness b, {bool money = false}) {
   final dark = b == Brightness.dark;
   final rawScheme = ColorScheme.fromSeed(
     seedColor: kSeed,
@@ -49,10 +50,10 @@ ThemeData appTheme(Brightness b) {
     dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
   );
   final scheme = rawScheme.copyWith(
-    primary: dark ? const Color(0xFF38BDF8) : const Color(0xFF0F52BA),
+    primary: money ? (dark ? const Color(0xFF34D399) : const Color(0xFF0F6B57)) : dark ? const Color(0xFF38BDF8) : const Color(0xFF0F52BA),
     onPrimary: dark ? const Color(0xFF041322) : Colors.white,
-    primaryContainer: dark ? const Color(0xFF112A46) : const Color(0xFFDBEAFE),
-    onPrimaryContainer: dark ? const Color(0xFFE0F2FE) : const Color(0xFF0C2D57),
+    primaryContainer: money ? (dark ? const Color(0xFF0B3328) : const Color(0xFFD1FAE5)) : dark ? const Color(0xFF112A46) : const Color(0xFFDBEAFE),
+    onPrimaryContainer: money ? (dark ? const Color(0xFFD1FAE5) : const Color(0xFF064E3B)) : dark ? const Color(0xFFE0F2FE) : const Color(0xFF0C2D57),
     secondary: dark ? const Color(0xFF2DD4BF) : const Color(0xFF0D9488),
     secondaryContainer: dark ? const Color(0xFF0D3331) : const Color(0xFFCCFBF1),
     onSecondaryContainer: dark ? const Color(0xFF99F6E4) : const Color(0xFF115E59),

@@ -1,13 +1,21 @@
-# build.ps1 - build (and publish) the Security Center Android APK on the home PC (re-runnable).
+# build.ps1 - build (and publish) the Android apps on the home PC (re-runnable).
+# Build 17 split the app in two, built from this one project as Gradle flavors:
+#   Security Center (-App security, lib/main.dart, com.guardian.securitycenter) and
+#   Guardian Money  (-App money,    lib/main_money.dart, com.guardian.money). -App both (the default) builds both.
 #   powershell -File build.ps1                       release APKs -> Downloads\SecurityCenter-<version>[-arm64].apk
-#   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node
-#                                                    (phones update themselves; the Pi gets it on the next peer sync)
-#   powershell -File build.ps1 -Publish -Version 0.2.0   new version number instead of a build bump
-#   powershell -File build.ps1 -Install              also adb-install on the USB-attached phone
+#                                                                   Downloads\GuardianMoney-<version>[-arm64].apk
+#   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node, each app
+#                                                    on its own release channel (phones update themselves; the Pi
+#                                                    gets them on the next peer sync)
+#   powershell -File build.ps1 -Publish -Version 0.3.0   new version number (the build number still goes up: Android
+#                                                    refuses an update whose version code is lower)
+#   powershell -File build.ps1 -Install              also adb-install on the attached phone (USB or wireless adb)
+#   powershell -File build.ps1 -App money -Install   just Guardian Money
 # Toolchain: Flutter SDK in E:\tools\flutter, Android Studio's JDK 21, the Android SDK in %LOCALAPPDATA%.
 # Signing: the debug keystore (~\.android\debug.keystore, backed up to %LOCALAPPDATA%\guardian-sentinel).
 # Every build must use the same key or Android refuses the update; add a real keystore before Play.
 param([switch]$Install, [switch]$Publish, [switch]$Production, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
+      [ValidateSet("both", "security", "money")][string]$App = "both", [string]$Device = "",
       [string]$Flutter = "E:\tools\flutter", [string]$Node = "http://127.0.0.1:8080",
       [string]$PasswordFile = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\data\admin_password.txt")   # the real install (see deploy/windows/ensure-running.ps1)
 $ErrorActionPreference = "Stop"
@@ -25,7 +33,8 @@ $pub = [IO.File]::ReadAllText($pubPath, $utf8)
 $m = [regex]::Match($pub, '(?m)^version:\s*(\S+?)\+(\d+)\s*$')
 $ver = $m.Groups[1].Value; $build = [int]$m.Groups[2].Value
 if ($Publish) {
-    if ($Version) { $ver = $Version; $build = 1 } else { $build += 1 }
+    if ($Version) { $ver = $Version }
+    $build += 1          # always up: the APK's version code comes from the build number
     $pub = [regex]::Replace($pub, '(?m)^version:[ 	]*\S+?(
 ?)$', "version: $ver+$build`$1")
     [IO.File]::WriteAllText($pubPath, $pub, $utf8)
@@ -51,21 +60,36 @@ if ($Production) { Run "python ..\tools\testing_phase.py --check" } else { Write
 Run "flutter pub get"
 Run "flutter analyze --no-fatal-infos --no-fatal-warnings"
 Run "flutter test"
-Run "flutter build apk --release --split-per-abi $define"
-Run "flutter build apk --release $define"
+$apps = if ($App -eq "both") { @("security", "money") } else { @($App) }
+$built = @()
+foreach ($a in $apps) {
+    $entry = if ($a -eq "money") { "lib/main_money.dart" } else { "lib/main.dart" }
+    $name = if ($a -eq "money") { "GuardianMoney" } else { "SecurityCenter" }
+    Run "flutter build apk --release --split-per-abi --flavor $a -t $entry $define"
+    Run "flutter build apk --release --flavor $a -t $entry $define"
+    $ErrorActionPreference = "Stop"
+    $arm = "$env:USERPROFILE\Downloads\$name-$ver-arm64.apk"; $all = "$env:USERPROFILE\Downloads\$name-$ver.apk"
+    Copy-Item "build\app\outputs\flutter-apk\app-arm64-v8a-$a-release.apk" $arm -Force
+    Copy-Item "build\app\outputs\flutter-apk\app-$a-release.apk" $all -Force
+    Write-Output "APK: $arm"; Write-Output "APK: $all"
+    $built += @{ app = $a; arm = $arm; all = $all }
+    $ErrorActionPreference = "Continue"
+}
 $ErrorActionPreference = "Stop"
-$arm = "$env:USERPROFILE\Downloads\SecurityCenter-$ver-arm64.apk"; $all = "$env:USERPROFILE\Downloads\SecurityCenter-$ver.apk"
-Copy-Item build\app\outputs\flutter-apk\app-arm64-v8a-release.apk $arm -Force
-Copy-Item build\app\outputs\flutter-apk\app-release.apk $all -Force
-Write-Output "APK: $arm"; Write-Output "APK: $all"
-if ($Install) { & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r $arm }
+if ($Install) {
+    $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+    $target = if ($Device) { @("-s", $Device) } else { @() }
+    foreach ($b in $built) { & $adb @target install -r $b.arm }
+}
 
 if ($Publish) {
     $pw = (Get-Content $PasswordFile -Raw).Trim()
     Invoke-RestMethod -Uri "$Node/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web | Out-Null
-    foreach ($x in @(@{f=$arm; abi="arm64-v8a"}, @{f=$all; abi="universal"})) {
-        $q = "version=$ver&build=$build&abi=$($x.abi)&mandatory=$([int]$Mandatory.IsPresent)&notes=$([uri]::EscapeDataString($Notes))"
-        $r = Invoke-RestMethod -Uri "$Node/api/admin/app/releases?$q" -Method Put -ContentType "application/octet-stream" -InFile $x.f -WebSession $web
-        Write-Output ("published " + $r.release.version + " build " + $r.release.build + " " + $r.release.abi + " (" + [math]::Round($r.release.size/1MB,1) + " MB)")
+    foreach ($b in $built) {
+        foreach ($x in @(@{f=$b.arm; abi="arm64-v8a"}, @{f=$b.all; abi="universal"})) {
+            $q = "version=$ver&build=$build&abi=$($x.abi)&app=$($b.app)&mandatory=$([int]$Mandatory.IsPresent)&notes=$([uri]::EscapeDataString($Notes))"
+            $r = Invoke-RestMethod -Uri "$Node/api/admin/app/releases?$q" -Method Put -ContentType "application/octet-stream" -InFile $x.f -WebSession $web
+            Write-Output ("published " + $b.app + " " + $r.release.version + " build " + $r.release.build + " " + $r.release.abi + " (" + [math]::Round($r.release.size/1MB,1) + " MB)")
+        }
     }
 }

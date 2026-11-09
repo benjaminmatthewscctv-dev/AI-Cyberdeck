@@ -1,7 +1,7 @@
 name: security_center
 description: Guardian — scam protection and purchase approvals for the whole family. Caller warnings, listen-along, filtered browsing, budgets and family sign-off.
 publish_to: none
-version: 0.2.0+16
+version: 0.3.0+17
 environment:
   sdk: ">=3.6.0 <4.0.0"
 

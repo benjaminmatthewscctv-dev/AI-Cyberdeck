@@ -36,6 +36,23 @@ android {
             if (testingPhase) "@xml/network_security_testing" else "@xml/network_security_production"
     }
 
+    // Build 17: two apps from one codebase. "security" is Security Center (the same applicationId as every earlier
+    // build, so phones update in place); "money" is Guardian Money (purchases, approvals, budget, cards, assistants).
+    // build.ps1 builds each with `flutter build apk --flavor <app> -t lib/main.dart | lib/main_money.dart`.
+    // Each flavor's own manifest (src/<flavor>/AndroidManifest.xml) and app name (src/<flavor>/res/values) are merged
+    // over src/main; the money flavor strips the phone protections it does not run.
+    flavorDimensions += "app"
+    productFlavors {
+        create("security") {
+            dimension = "app"
+            applicationId = "com.guardian.securitycenter"
+        }
+        create("money") {
+            dimension = "app"
+            applicationId = "com.guardian.money"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

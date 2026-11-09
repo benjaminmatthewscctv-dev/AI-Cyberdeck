@@ -25,8 +25,12 @@
          only when that button is tapped. Not required hardware: tablets without a SIM still install the app. -->
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+    <!-- Build 17: Security Center hands this phone's Guardian link to Guardian Money (AppLinks.kt). Only apps signed with
+         the same key hold this permission; both apps declare it so either can be installed first. -->
+    <permission android:name="com.guardian.permission.SHARE_LINK" android:protectionLevel="signature"/>
+    <uses-permission android:name="com.guardian.permission.SHARE_LINK"/>
     <application
-        android:label="Security Center"
+        android:label="@string/app_name"
         android:name=".GuardianApp"
         android:icon="@mipmap/ic_launcher"
         android:networkSecurityConfig="${networkSecurityConfig}">
@@ -159,6 +163,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- build 17: each app checks whether the other is installed and opens it (AppLinks.kt) -->
+        <package android:name="com.guardian.securitycenter"/>
+        <package android:name="com.guardian.money"/>
         <!-- so Connected apps can show which of the supported apps are installed -->
         <package android:name="com.google.android.apps.googlevoice"/>
         <package android:name="com.google.android.apps.messaging"/>

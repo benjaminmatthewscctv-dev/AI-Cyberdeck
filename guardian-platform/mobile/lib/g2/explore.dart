@@ -1,5 +1,6 @@
-// Guardian 2 — Explore: the feature map (Money · Calls & messages · Devices · Family · Assurance), every feature with a
-// three-step guided tour that ends on its screen, Ask Guardian, "How approvals work", Settings and Manage.
+// Guardian 2 — Explore (Security Center): the feature map (Calls & messages · Devices · Family · Assurance), every
+// feature with a three-step guided tour that ends on its screen, Ask Guardian, Settings and Manage. Build 17: the
+// Money features (kMoneyFeatures) live in Guardian Money's More tab; Explore keeps one way there.
 import 'package:flutter/material.dart';
 import 'levels.dart';
 import 'ui.dart';
@@ -20,7 +21,8 @@ Color _devices(BuildContext c) => Theme.of(c).colorScheme.secondary;
 Color _family(BuildContext c) => Level.family.ink(c);
 Color _assure(BuildContext c) => Level.auto.ink(c);
 
-const kFeatureMap = [
+/// Guardian Money's features (its More tab). Build 17 moved them out of Security Center's map.
+const kMoneyFeatures =
   FeatureGroup('Money', Icons.account_balance_wallet_outlined, _money, [
     Feature('approvals', 'Approvals', 'Big or unusual purchases wait for the right OK', Icons.fact_check_outlined, 'money.approvals', [
       ('Every purchase is checked first', 'Before money leaves, Guardian gives the purchase a level from L0 (approved quietly) to L4 (blocked).'),
@@ -47,7 +49,15 @@ const kFeatureMap = [
       ('Get the level', 'Guardian checks the shop, your budget and any scam signs, and answers in seconds.'),
       ('Go ahead, or wait', 'Approved purchases are recognised for 15 minutes. Anything big waits for the right OK.'),
     ]),
-  ]),
+      Feature('levels', 'How approvals work', 'Slide an amount and watch the level change', Icons.tune, 'explore.levels', [
+      ('Five levels', 'From approved quietly to blocked, each with its own colour.'),
+      ('Your limits', 'Your own amounts decide where each level starts.'),
+      ('The AI only raises', 'Guardian\'s AI may raise a level when something looks off. It never lowers one.'),
+    ]),
+  ]);
+
+/// Security Center's feature map.
+const kFeatureMap = [
   FeatureGroup('Calls & messages', Icons.forum_outlined, _calls, [
     Feature('calls', 'Call warnings', 'Known scam numbers stopped before they ring', Icons.phone_in_talk_outlined, 'protect.calls', [
       ('Screening', 'With call screening on, reported scam numbers are rejected and spam is silenced.'),
@@ -140,11 +150,6 @@ const kFeatureMap = [
       ('A daily drill', 'Guardian plants fake scams every day to prove it still catches them.'),
       ('Fix what is missing', 'Anything not covered comes with the next step to fix it.'),
     ]),
-    Feature('levels', 'How approvals work', 'Slide an amount and watch the level change', Icons.tune, 'explore.levels', [
-      ('Five levels', 'From approved quietly to blocked, each with its own colour.'),
-      ('Your limits', 'Your own amounts decide where each level starts.'),
-      ('The AI only raises', 'Guardian\'s AI may raise a level when something looks off. It never lowers one.'),
-    ]),
     Feature('transparency', 'What Guardian keeps', 'The last 30 days, and what is stored', Icons.fact_check_outlined, 'transparency', [
       ('In numbers', 'What was checked, blocked and sent to you in the last 30 days.'),
       ('What is kept', 'Every kind of record and how long it is kept.'),
@@ -176,24 +181,24 @@ class ExploreTab extends StatelessWidget {
           const SizedBox(width: Gap.m),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Ask Guardian', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: cs.onPrimaryContainer)),
-            Text('"How much is left for groceries?" "Why was that blocked?"', style: t.bodyMedium?.copyWith(color: cs.onPrimaryContainer)),
+            Text('"Is this text a scam?" "Why was that site blocked?"', style: t.bodyMedium?.copyWith(color: cs.onPrimaryContainer)),
           ])),
           Icon(Icons.arrow_forward, color: cs.onPrimaryContainer),
         ])),
-        G2Card(onTap: () => open('explore.levels'), child: Row(children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [for (final l in Level.values) Container(width: 8, height: 34, margin: const EdgeInsets.only(right: 3),
-              decoration: BoxDecoration(color: l.accent, borderRadius: BorderRadius.circular(4)))]),
+        G2Card(key: const ValueKey('explore-money'), onTap: () => open('money'), child: Row(children: [
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Level.notify.ink(context), borderRadius: BorderRadius.circular(16)),
+              child: Icon(Icons.account_balance_wallet_outlined, color: cs.surface)),
           const SizedBox(width: Gap.m),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('How approvals work', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-            Text('Slide an amount and watch the level change', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            Text('Guardian Money', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            Text('Approvals, budget, cards and assistants: their own app', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
           ])),
-          const Icon(Icons.chevron_right),
+          const Icon(Icons.open_in_new),
         ])),
       ]),
       for (final g in kFeatureMap) ...[
         G2Section(g.name, trailing: Icon(g.icon, color: g.color(context))),
-        TileGrid(min: 200, children: [for (final f in g.features) _FeatureCard(f: f, color: g.color(context), onTap: () => showTour(context, f, g.color(context), open))]),
+        TileGrid(min: 200, children: [for (final f in g.features) FeatureCard(f: f, color: g.color(context), onTap: () => showTour(context, f, g.color(context), open))]),
       ],
       const G2Section('Your Guardian'),
       G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s), child: Column(children: [
@@ -210,9 +215,9 @@ class ExploreTab extends StatelessWidget {
   }
 }
 
-class _FeatureCard extends StatelessWidget {
+class FeatureCard extends StatelessWidget {
   final Feature f; final Color color; final VoidCallback onTap;
-  const _FeatureCard({required this.f, required this.color, required this.onTap});
+  const FeatureCard({super.key, required this.f, required this.color, required this.onTap});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;

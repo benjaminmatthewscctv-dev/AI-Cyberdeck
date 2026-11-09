@@ -730,7 +730,9 @@ class Api {
   }
 
   // Self-update
-  Future<Map<String, dynamic>> appLatest(String abi) => _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}');
+  /// [app]: "security" (Security Center; left out so an older node answers as before) or "money" (Guardian Money).
+  Future<Map<String, dynamic>> appLatest(String abi, {String app = 'security'}) =>
+      _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}${app == 'security' ? '' : '&app=${Uri.encodeQueryComponent(app)}'}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).
   Future<Map<String, dynamic>> appPubkey() => _get('/api/app/pubkey');
   /// A bare request with the bearer header, for streamed downloads.

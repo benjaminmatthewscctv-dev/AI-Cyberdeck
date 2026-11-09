@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Guardian Money launcher foreground: a wallet with a check mark, inside the 66dp safe zone of the 108dp canvas -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- wallet body -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,38h36a6,6 0,0 1,6 6v24a6,6 0,0 1,-6 6h-36a6,6 0,0 1,-6 -6v-24a6,6 0,0 1,6 -6z"/>
+    <!-- the flap -->
+    <path android:fillColor="#CDEFE5"
+        android:pathData="M34,32h30a4,4 0,0 1,4 4v2h-38v0a6,6 0,0 1,4 -6z"/>
+    <!-- clasp -->
+    <path android:fillColor="#0F6B57"
+        android:pathData="M66,50h12v12h-12a6,6 0,0 1,0 -12z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M68,56m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"/>
+    <!-- check -->
+    <path android:strokeColor="#0F6B57" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000" android:pathData="M39,56l6,6l11,-12"/>
+</vector>

@@ -1,13 +1,17 @@
 """Phone app releases: the node hosts APK revisions and linked phones update themselves.
 
-    GET    /api/app/latest?abi=arm64-v8a        device token   newest release for that ABI (universal as fallback)
+    GET    /api/app/latest?abi=arm64-v8a&app=security   device token   newest release of that app for that ABI
+                                                (universal as fallback; app = security (default) | money)
     GET    /api/app/download/{release_id}       device or peer token   the APK bytes (streamed)
     GET    /api/admin/app/releases              session        list
     PUT    /api/admin/app/releases              session        body = the APK (application/octet-stream);
-           ?version=0.1.0&build=3&abi=arm64-v8a|universal&notes=...&mandatory=0|1
+           ?version=0.1.0&build=3&abi=arm64-v8a|universal&app=security|money&notes=...&mandatory=0|1
     DELETE /api/admin/app/releases/{release_id} session
 
-Storage: DATA_DIR/app/<id>.apk plus the app_releases table (version, build, abi, size, sha256, notes).
+Storage: DATA_DIR/app/<id>.apk plus the app_releases table (app, version, build, abi, size, sha256, notes).
+Two apps share the node since build 17: Security Center (app "security", every older phone) and Guardian Money
+(app "money"). A phone only ever sees releases of its own app; Security Center can also fetch the Money app's latest
+release to install it.
 A phone compares (version, build) with what it runs, downloads over its own bearer token, checks the
 SHA-256, then asks Android to install. Releases ride along in the peer export, so a release published on
 one node reaches the other on the next sync (the binary is pulled with the peer token).
@@ -34,17 +38,24 @@ from fastapi.responses import FileResponse
 log = logging.getLogger("guardian.appupdate")
 
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "universal")
+APPS = ("security", "money")
+DEFAULT_APP = "security"
 MAX_APK = 200 * 1024 * 1024
 _VERSION = re.compile(r"^\d+(\.\d+){0,3}$")
 APK_MAGIC = b"PK\x03\x04"
 
 
 # ---------------------------------------------------------------- #31 signed update manifest
-def manifest_bytes(version: str, build: int, sha256: str) -> bytes:
+def manifest_bytes(version: str, build: int, sha256: str, app: str | None = None) -> bytes:
     """The EXACT bytes the server signs and the phone verifies: canonical JSON of {version, build, sha256}
-    with keys sorted and no whitespace. Sorted order is build, sha256, version. UTF-8, no trailing newline."""
-    return json.dumps({"version": str(version), "build": int(build), "sha256": str(sha256)},
-                      sort_keys=True, separators=(",", ":")).encode("utf-8")
+    with keys sorted and no whitespace. Sorted order is build, sha256, version. UTF-8, no trailing newline.
+    A release of another app than Security Center also signs its app name ({"app":"money","build":...}), so a
+    Security Center release can never be passed off as the Money app's or the other way round. Security Center's own
+    manifest keeps the three keys every phone since #31 verifies."""
+    body: dict[str, Any] = {"version": str(version), "build": int(build), "sha256": str(sha256)}
+    if app and app != DEFAULT_APP:
+        body["app"] = str(app)
+    return json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 class ManifestSigner:
@@ -84,12 +95,15 @@ class ManifestSigner:
     def public_b64(self) -> str:
         return base64.b64encode(self._pub_raw).decode()
 
-    def sign(self, version: str, build: int, sha256: str) -> str:
-        return base64.b64encode(self._priv.sign(manifest_bytes(version, build, sha256))).decode()
+    def sign(self, version: str, build: int, sha256: str, app: str | None = None) -> str:
+        return base64.b64encode(self._priv.sign(manifest_bytes(version, build, sha256, app))).decode()
 
-    def manifest(self, version: str, build: int, sha256: str) -> dict:
-        return {"version": str(version), "build": int(build), "sha256": str(sha256),
-                "signature": self.sign(version, build, sha256), "algorithm": "ed25519"}
+    def manifest(self, version: str, build: int, sha256: str, app: str | None = None) -> dict:
+        m = {"version": str(version), "build": int(build), "sha256": str(sha256),
+             "signature": self.sign(version, build, sha256, app), "algorithm": "ed25519"}
+        if app and app != DEFAULT_APP:
+            m["app"] = app
+        return m
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_releases (
@@ -103,9 +117,11 @@ CREATE TABLE IF NOT EXISTS app_releases (
     mandatory INTEGER NOT NULL DEFAULT 0,
     uploaded_at REAL NOT NULL,
     source TEXT NOT NULL DEFAULT 'upload',
-    downloads INTEGER NOT NULL DEFAULT 0
+    downloads INTEGER NOT NULL DEFAULT 0,
+    app TEXT NOT NULL DEFAULT 'security'
 );
 """
+_COLS = "id, version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, downloads, app"
 
 
 def version_key(version: str, build: int) -> tuple:
@@ -117,45 +133,49 @@ class ReleaseStore:
         self.conn, self.dir = conn, directory
         self.dir.mkdir(parents=True, exist_ok=True)
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(app_releases)").fetchall()}
+        if "app" not in cols:                       # a node from before the Money app: every release is Security Center
+            conn.execute("ALTER TABLE app_releases ADD COLUMN app TEXT NOT NULL DEFAULT 'security'")
         conn.commit()
 
     def path(self, release_id: int) -> Path:
         return self.dir / f"{release_id}.apk"
 
     def _row(self, r) -> dict:
-        cols = ("id", "version", "build", "abi", "size", "sha256", "notes", "mandatory", "uploaded_at", "source", "downloads")
+        cols = ("id", "version", "build", "abi", "size", "sha256", "notes", "mandatory", "uploaded_at", "source", "downloads", "app")
         d = dict(zip(cols, r))
         d["mandatory"] = bool(d["mandatory"])
         d["url"] = f"/api/app/download/{d['id']}"
         return d
 
     def list(self) -> list[dict]:
-        rows = self.conn.execute("SELECT id, version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, downloads "
-                                 "FROM app_releases ORDER BY uploaded_at DESC").fetchall()
+        rows = self.conn.execute(f"SELECT {_COLS} FROM app_releases ORDER BY uploaded_at DESC").fetchall()
         return sorted((self._row(r) for r in rows), key=lambda d: version_key(d["version"], d["build"]), reverse=True)
 
     def get(self, release_id: int) -> dict | None:
-        r = self.conn.execute("SELECT id, version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, downloads "
-                              "FROM app_releases WHERE id=?", (release_id,)).fetchone()
+        r = self.conn.execute(f"SELECT {_COLS} FROM app_releases WHERE id=?", (release_id,)).fetchone()
         return self._row(r) if r else None
 
     def by_sha(self, sha256: str) -> dict | None:
         r = self.conn.execute("SELECT id FROM app_releases WHERE sha256=?", (sha256,)).fetchone()
         return self.get(r[0]) if r else None
 
-    def latest(self, abi: str) -> dict | None:
+    def latest(self, abi: str, app: str = DEFAULT_APP) -> dict | None:
         best = None
         for d in self.list():
-            if d["abi"] not in (abi, "universal"):
+            if d["abi"] not in (abi, "universal") or d["app"] != app:
                 continue
             if best is None or version_key(d["version"], d["build"]) > version_key(best["version"], best["build"]) \
                     or (version_key(d["version"], d["build"]) == version_key(best["version"], best["build"]) and d["abi"] == abi):
                 best = d
         return best
 
-    def add(self, data: bytes, version: str, build: int, abi: str, notes: str, mandatory: bool, source: str = "upload") -> dict:
+    def add(self, data: bytes, version: str, build: int, abi: str, notes: str, mandatory: bool, source: str = "upload",
+            app: str = DEFAULT_APP) -> dict:
         if not _VERSION.match(version):
             raise ValueError("version must look like 0.1.0")
+        if app not in APPS:
+            raise ValueError("app must be one of " + ", ".join(APPS))
         if abi not in ABIS:
             raise ValueError("abi must be one of " + ", ".join(ABIS))
         if len(data) < 1024 or not data.startswith(APK_MAGIC):
@@ -165,8 +185,8 @@ class ReleaseStore:
         if existing:
             return existing
         cur = self.conn.execute(
-            "INSERT INTO app_releases(version, build, abi, size, sha256, notes, mandatory, uploaded_at, source) VALUES (?,?,?,?,?,?,?,?,?)",
-            (version, int(build), abi, len(data), sha, notes[:2000], int(bool(mandatory)), time.time(), source[:60]))
+            "INSERT INTO app_releases(version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, app) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (version, int(build), abi, len(data), sha, notes[:2000], int(bool(mandatory)), time.time(), source[:60], app))
         self.conn.commit()
         self.path(cur.lastrowid).write_bytes(data)
         return self.get(cur.lastrowid)
@@ -185,7 +205,7 @@ class ReleaseStore:
 
     # ---- peer exchange
     def export_meta(self) -> list[dict]:
-        return [{k: d[k] for k in ("id", "version", "build", "abi", "size", "sha256", "notes", "mandatory", "url")} for d in self.list()]
+        return [{k: d[k] for k in ("id", "app", "version", "build", "abi", "size", "sha256", "notes", "mandatory", "url")} for d in self.list()]
 
     async def pull_from_peer(self, http: httpx.AsyncClient, url: str, token: str, releases: list[dict], source: str) -> int:
         """Fetch releases this node does not have yet (matched by SHA-256) with the peer token."""
@@ -201,7 +221,7 @@ class ReleaseStore:
                     log.warning("peer release %s: size or hash mismatch, skipped", r.get("version"))
                     continue
                 self.add(data, str(r.get("version", "")), int(r.get("build", 0)), str(r.get("abi", "universal")),
-                         str(r.get("notes", "")), bool(r.get("mandatory")), source=source)
+                         str(r.get("notes", "")), bool(r.get("mandatory")), source=source, app=str(r.get("app") or DEFAULT_APP))
                 n += 1
             except (httpx.HTTPError, ValueError, TypeError) as exc:
                 log.warning("peer release pull failed: %s", exc)
@@ -244,11 +264,14 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
                              "signature = base64(ed25519 over those bytes)"}
 
     @pub.get("/latest")
-    def latest(abi: str = Query(default="arm64-v8a", max_length=20), d=Depends(device)):
-        r = store.latest(abi if abi in ABIS else "universal")
+    def latest(abi: str = Query(default="arm64-v8a", max_length=20), app: str = Query(default=DEFAULT_APP, max_length=20),
+               d=Depends(device)):
+        if app not in APPS:
+            raise HTTPException(400, "app must be one of " + ", ".join(APPS))
+        r = store.latest(abi if abi in ABIS else "universal", app)
         manifest = None
         if r and signer is not None:
-            manifest = signer.manifest(r["version"], r["build"], r["sha256"])
+            manifest = signer.manifest(r["version"], r["build"], r["sha256"], r["app"])
         return {"release": r, "manifest": manifest}
 
     @pub.get("/download/{release_id}")
@@ -259,7 +282,7 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
             raise HTTPException(404, "No such release")
         store.count_download(release_id)
         return FileResponse(p, media_type="application/vnd.android.package-archive",
-                            filename=f"SecurityCenter-{r['version']}-{r['abi']}.apk",
+                            filename=f"{'GuardianMoney' if r['app'] == 'money' else 'SecurityCenter'}-{r['version']}-{r['abi']}.apk",
                             headers={"X-Sha256": r["sha256"]})
 
     app.include_router(pub)
@@ -268,22 +291,22 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
 
     @adm.get("/releases")
     def releases():
-        return {"releases": store.list(), "abis": list(ABIS)}
+        return {"releases": store.list(), "abis": list(ABIS), "apps": list(APPS)}
 
     @adm.put("/releases")
     async def upload(request: Request, version: str = Query(max_length=20), build: int = Query(ge=0),
                      abi: str = Query(default="universal"), notes: str = Query(default="", max_length=2000),
-                     mandatory: bool = False):
+                     mandatory: bool = False, app: str = Query(default=DEFAULT_APP, max_length=20)):
         data = bytearray()
         async for chunk in request.stream():
             data += chunk
             if len(data) > MAX_APK:
                 raise HTTPException(413, "APK too large")
         try:
-            r = store.add(bytes(data), version, build, abi, notes, mandatory)
+            r = store.add(bytes(data), version, build, abi, notes, mandatory, app=app)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
-        manifest = signer.manifest(r["version"], r["build"], r["sha256"]) if signer is not None else None
+        manifest = signer.manifest(r["version"], r["build"], r["sha256"], r["app"]) if signer is not None else None
         return {"ok": True, "release": r, "manifest": manifest}
 
     @adm.delete("/releases/{release_id}")

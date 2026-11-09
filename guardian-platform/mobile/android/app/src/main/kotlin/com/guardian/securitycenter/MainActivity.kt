@@ -31,10 +31,33 @@ class MainActivity : FlutterFragmentActivity() {
     private var launchVerify: String? = null
     private var launchContact: List<String>? = null
     private var pendingCallPermission: MethodChannel.Result? = null
+    // build 17: Security Center and Guardian Money (AppLinks.kt)
+    private var apps: MethodChannel? = null
+    private var launchRoute: String? = null
+    private var pendingLink: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         UpdateInstaller.register(this, MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/update"))
+        // build 17: which app this is, the other app (installed? open it at a route), and Guardian Money's link handoff
+        val ac = MethodChannel(engine.dartExecutor.binaryMessenger, "guardian/apps")
+        apps = ac
+        launchRoute = intent?.getStringExtra(AppLinks.EXTRA_ROUTE)
+        ac.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "which" -> result.success(if (AppLinks.isMoney(this)) "money" else "security")
+                "installed" -> result.success(AppLinks.installed(this, call.argument<String>("pkg") ?: AppLinks.other(this)))
+                "open" -> result.success(AppLinks.open(this, call.argument<String>("pkg") ?: AppLinks.other(this), call.argument<String>("route")))
+                "launchRoute" -> { result.success(launchRoute); launchRoute = null }
+                "linkFromSecurity" -> {
+                    if (!AppLinks.isMoney(this)) result.success(mapOf("ok" to false, "error" to "not_money"))
+                    else if (!AppLinks.installed(this, AppLinks.SECURITY)) result.success(mapOf("ok" to false, "error" to "not_installed"))
+                    else if (pendingLink != null) result.success(mapOf("ok" to false, "error" to "busy"))
+                    else { pendingLink = result; if (!AppLinks.requestLink(this)) { pendingLink = null; result.success(mapOf("ok" to false, "error" to "not_installed")) } }
+                }
+                else -> result.notImplemented()
+            }
+        }
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/callerid")
         CallerBridge.channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -167,10 +190,12 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
-        if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
-        SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
-        CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
-        InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
+        if (!AppLinks.isMoney(this)) {                          // Guardian Money runs none of the phone protections
+            if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
+            SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
+            CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
+            InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
+        }
         wc.setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> result.success(MessageWatch.enabled(this))
@@ -216,7 +241,7 @@ class MainActivity : FlutterFragmentActivity() {
     /** A scammer's "allow accessibility" is usually granted while the app is in the background: look on every return. */
     override fun onResume() {
         super.onResume()
-        try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
+        if (!AppLinks.isMoney(this)) try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
     }
 
     private fun enableTunnel(result: MethodChannel.Result) =
@@ -237,6 +262,11 @@ class MainActivity : FlutterFragmentActivity() {
             val r = pendingVpn; pendingVpn = null
             if (r == null) return
             if (resultCode == RESULT_OK) enableTunnel(r) else r.success(mapOf("ok" to false, "error" to "consent"))
+            return
+        }
+        if (requestCode == AppLinks.LINK_REQUEST) {
+            val r = pendingLink; pendingLink = null
+            r?.success(AppLinks.linkFromResult(resultCode, data))
             return
         }
         @Suppress("DEPRECATION")
@@ -287,6 +317,7 @@ class MainActivity : FlutterFragmentActivity() {
         IdentityAlerts.sharedEmail(this, intent)?.let { identity?.invokeMethod("sharedEmail", it) }
         intent.getStringExtra(IdentityAlerts.EXTRA_VERIFY_JSON)?.let { identity?.invokeMethod("verify", it) }
         IdentityAlerts.sharedContactNumbers(this, intent)?.let { identity?.invokeMethod("sharedContact", it) }
+        intent.getStringExtra(AppLinks.EXTRA_ROUTE)?.let { apps?.invokeMethod("route", it) }
     }
 
     private fun hasRole(): Boolean {

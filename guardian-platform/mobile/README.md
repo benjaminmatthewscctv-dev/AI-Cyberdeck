@@ -1,5 +1,27 @@
 # Security Center — phone app (Flutter, Android + iOS)
 
+## Two apps, one project (build 17)
+Money got its own app so neither is cluttered. Both are built from this project as Gradle flavors:
+
+| | Security Center | Guardian Money |
+|---|---|---|
+| flavor / entry | `security` / `lib/main.dart` | `money` / `lib/main_money.dart` |
+| Android package | `com.guardian.securitycenter` (unchanged) | `com.guardian.money` |
+| tabs | Today · Protect · Family · Explore | Home · Budget · Family · More |
+| holds | calls, messages, links, photos, identity, devices, away-from-home tunnel, circle, kids' safety, drills | purchase approvals, envelopes, cards and Try a tap, assistants, "I'm about to buy", family sign-off, allowances, the first questions |
+
+- **One link.** Guardian Money borrows this phone's link from Security Center (`AppLinks.kt`: `LinkShareActivity`, guarded
+  by a signature permission and a caller check), so the person is the same family member in both and pairs only once.
+  Without Security Center it links with an invite code like any phone.
+- **Hand-offs.** A money route in Security Center (`money.approvals`, `money.envelope:groceries`…) opens Guardian Money at
+  that screen; anything else asked of Guardian Money opens Security Center (`lib/apps.dart`, `guardian/apps` channel).
+  Security Center keeps one card for waiting purchases and, until Guardian Money is installed, can install it from home
+  and still approve what is waiting.
+- **Notifications.** Guardian Money posts the Approve / Decline purchase notifications. Security Center stops as soon as
+  Guardian Money is on the phone (`MoneyModel.postNotifications`, `PurchaseWatch`), never before.
+- **Updates.** Each app follows its own release channel on the node (`/api/app/latest?app=security|money`); the Money
+  app's signed manifest also signs its app name. `build.ps1 -App security|money|both`.
+
 What it does
 - **Listen along.** Person puts a suspicious call on speaker, taps the button.
   The phone's own speech recogniser produces text; the on-device cue engine
@@ -23,7 +45,7 @@ Why it is built this way (platform limits, not choices)
 
 Build
 ```
-powershell -File build.ps1          # Android: analyze + test + release APK -> Downloads\SecurityCenter-<version>.apk
+powershell -File build.ps1          # Android: analyze + test + both apps' release APKs -> Downloads\SecurityCenter-<version>.apk, GuardianMoney-<version>.apk
 python tools/gen_cues_dart.py       # whenever guardian/guardian_addons/cues.py changes
 python tools/gen_redact_dart.py     # whenever guardian/guardian_addons/redact.py changes
 ```

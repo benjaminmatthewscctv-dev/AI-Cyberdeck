@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:security_center/api.dart';
+import 'package:security_center/apps.dart';
 import 'package:security_center/calls.dart';
 import 'package:security_center/circle.dart';
 import 'package:security_center/g2/agents.dart';
@@ -21,6 +22,7 @@ import 'package:security_center/g2/how_approvals.dart';
 import 'package:security_center/g2/levels.dart';
 import 'package:security_center/g2/models.dart';
 import 'package:security_center/g2/money_hub.dart';
+import 'package:security_center/g2/money_app_screens.dart';
 import 'package:security_center/g2/money_model.dart';
 import 'package:security_center/g2/onboarding.dart';
 import 'package:security_center/g2/protect_grid.dart';
@@ -29,6 +31,7 @@ import 'package:security_center/g2/today.dart';
 import 'package:security_center/g2/unlock.dart';
 import 'package:security_center/messages.dart';
 import 'package:security_center/theme.dart';
+import 'package:security_center/updater.dart';
 
 final _now = DateTime.now().millisecondsSinceEpoch / 1000;
 
@@ -249,8 +252,11 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   await t.pump();                       // the frame that starts any route or sheet animation; the caller's pump then advances it
 }
 
-Widget _inShell(int index, Widget page, {int moneyBadge = 2, int familyBadge = 3}) => GuardianShell(index: index, onSelect: (_) {},
-    pages: [for (var i = 0; i < 5; i++) i == index ? page : const SizedBox.shrink()], tabs: guardianTabs(money: moneyBadge, family: familyBadge));
+/// Security Center's four tabs (Today · Protect · Family · Explore), or Guardian Money's (Home · Budget · Family · More).
+Widget _inShell(int index, Widget page, {int moneyBadge = 2, int familyBadge = 3, bool money = false}) => GuardianShell(index: index, onSelect: (_) {},
+    pages: [for (var i = 0; i < 4; i++) i == index ? page : const SizedBox.shrink()],
+    tabs: money ? moneyTabs(waiting: moneyBadge, family: familyBadge) : guardianTabs(family: familyBadge),
+    mark: money ? Icons.account_balance_wallet_rounded : Icons.shield_rounded);
 
 void main() {
   setUpAll(() async {
@@ -311,11 +317,33 @@ void main() {
     expect(mcpHttpSnippet('https://g.example', 'gag_x'), contains('https://g.example/mcp'));
   });
 
+  test('build 17: money routes belong to Guardian Money, everything else to Security Center', () {
+    for (final r in ['money', 'money.approvals', 'money.envelope:groceries', 'approvals', 'budget', 'cards', 'agents', 'buy', 'explore.levels', 'family.approvals']) {
+      expect(GuardianApps.isMoneyRoute(r), isTrue, reason: r);
+    }
+    for (final r in ['today', 'protect.calls', 'protect.money', 'identity.number:+15551234', 'family', 'family.circle', 'settings', 'ask', 'onboarding']) {
+      expect(GuardianApps.isMoneyRoute(r), isFalse, reason: r);
+    }
+    expect([for (final t in guardianTabs()) t.label], ['Today', 'Protect', 'Family', 'Explore']);
+    expect([for (final t in moneyTabs(waiting: 2)) t.label], ['Home', 'Budget', 'Family', 'More']);
+    expect(moneyTabs(waiting: 2).first.badge, 2);
+    expect(kFeatureMap.any((g) => g.name == 'Money'), isFalse);
+    expect([for (final f in kMoneyFeatures.features) f.route], containsAll(['money.approvals', 'money.envelopes', 'money.cards', 'money.agents', 'money.buy', 'explore.levels']));
+  });
+
+  test('build 17: the Money app update manifest signs its app name; Security Center keeps the three keys', () {
+    expect(UpdateInfo.canonicalManifestFor(version: '0.3.0', build: 17, sha256: 'ab'), '{"build":17,"sha256":"ab","version":"0.3.0"}');
+    expect(UpdateInfo.canonicalManifestFor(version: '0.3.0', build: 17, sha256: 'ab', app: 'money'), '{"app":"money","build":17,"sha256":"ab","version":"0.3.0"}');
+    final old = UpdateInfo.fromJson({'id': 1, 'version': '0.2.0', 'build': 16, 'sha256': 'ab'});
+    expect(old.app, 'security');
+    expect(Updater(FakeApi()).app, 'security');
+    expect(Updater(FakeApi(), app: GuardianApp.money).app, 'money');
+  });
+
   testWidgets('approving asks for the fingerprint first; declining does not', (t) async {
     final api = FakeApi(); final m = _money(api);
     final unlock = Unlock.instance as FakeUnlock; final before = unlock.asked;
-    await _shot(t, 'approve-flow', 'phone', Brightness.light, Scaffold(body: TodayTab(api: api, circle: _circle(api), money: m, calls: CallStore(), messages: MessageStore(),
-        open: (_) {}, onListen: () {}, onCheck: () {}, onAsk: () {})));
+    await _shot(t, 'approve-flow', 'phone', Brightness.light, Scaffold(body: MoneyHub(money: m, open: (_) {})));
     await _tap(t, find.text('Approve'));
     await t.pump(const Duration(milliseconds: 300));
     expect(unlock.asked, before + 1);
@@ -335,11 +363,14 @@ void main() {
         final api = FakeApi();
         await _shot(t, 'today', size, b, _inShell(0, TodayTab(api: api, circle: _circle(api), money: _money(api), calls: _calls(), messages: _messages(),
             open: (_) {}, onListen: () {}, onCheck: () {}, onAsk: () {})), pages: size == 'phone' ? 3 : 1);
-        expect(find.text('Needs your OK'), findsOneWidget);
+        // build 17: purchases live in Guardian Money; Today only points there when something waits
+        expect(find.byKey(const ValueKey('money-waiting')), findsOneWidget);
+        expect(find.text('Needs your OK'), findsNothing);
+        expect(find.text('Budget pulse'), findsNothing);
       });
       testWidgets('Money hub · $tag', (t) async {
         final api = FakeApi();
-        await _shot(t, 'money', size, b, _inShell(1, MoneyHub(money: _money(api), open: (_) {})), pages: size == 'phone' ? 3 : 1);
+        await _shot(t, 'money', size, b, _inShell(0, MoneyHub(money: _money(api), open: (_) {}), money: true), pages: size == 'phone' ? 3 : 1);
       });
       testWidgets('Envelope detail · $tag', (t) async {
         final api = FakeApi();
@@ -406,12 +437,12 @@ void main() {
         expect(opened, ['money.envelope:groceries']);
       });
       testWidgets('Explore map · $tag', (t) async {
-        await _shot(t, 'explore', size, b, _inShell(4, ExploreTab(open: (_) {})), pages: size == 'phone' ? 2 : 1);
+        await _shot(t, 'explore', size, b, _inShell(3, ExploreTab(open: (_) {})), pages: size == 'phone' ? 2 : 1);
       });
       testWidgets('Explore tour · $tag', (t) async {
         final opened = <String>[];
-        await _shot(t, 'explore-tour', size, b, _inShell(4, ExploreTab(open: opened.add)), act: (t) async {
-          await _tap(t, find.text('Cards and Try a tap'));
+        await _shot(t, 'explore-tour', size, b, _inShell(3, ExploreTab(open: opened.add)), act: (t) async {
+          await _tap(t, find.text('Listen along'));
           await t.pump(const Duration(milliseconds: 600));
           await _tap(t, find.text('Next'));
           await t.pump(const Duration(milliseconds: 600));
@@ -432,12 +463,26 @@ void main() {
       });
       testWidgets('Protect grid · $tag', (t) async {
         final api = FakeApi();
-        await _shot(t, 'protect', size, b, _inShell(2, ProtectGrid(api: api, messages: _messages(), open: (_) {},
+        await _shot(t, 'protect', size, b, _inShell(1, ProtectGrid(api: api, messages: _messages(), open: (_) {},
             status: ProtectStatus()..accounts = 'amber'..armed = false..safeword = true..callsOn = true..installGuard = true..devicesAmber = 1)), pages: size == 'phone' ? 2 : 1);
       });
       testWidgets('Family · $tag', (t) async {
         final api = FakeApi();
-        await _shot(t, 'family', size, b, _inShell(3, FamilyTab(api: api, circle: _circle(api), money: _money(api), open: (_) {})), pages: size == 'phone' ? 3 : 1);
+        await _shot(t, 'family', size, b, _inShell(2, FamilyTab(api: api, circle: _circle(api), money: _money(api), open: (_) {})), pages: size == 'phone' ? 3 : 1);
+      });
+      // build 17: Guardian Money's own tabs
+      testWidgets('Money family · $tag', (t) async {
+        final api = FakeApi();
+        await _shot(t, 'money-family', size, b, _inShell(2, MoneyFamilyTab(api: api, circle: _circle(api), money: _money(api), open: (_) {}), money: true),
+            pages: size == 'phone' ? 2 : 1);
+        expect(find.text('Waiting for you'), findsOneWidget);
+      });
+      testWidgets('Money more · $tag', (t) async {
+        final opened = <String>[];
+        await _shot(t, 'money-more', size, b, _inShell(3, MoneyMoreTab(open: opened.add), money: true), pages: size == 'phone' ? 2 : 1);
+        await t.scrollUntilVisible(find.byKey(const ValueKey('open-security')), 200, scrollable: find.byType(Scrollable).first);
+        await _tap(t, find.byKey(const ValueKey('open-security')));
+        expect(opened, ['security']);
       });
     }
   }

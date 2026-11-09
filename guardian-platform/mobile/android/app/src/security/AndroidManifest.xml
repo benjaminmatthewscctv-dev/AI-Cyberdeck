@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Security Center only (build 17). Merged over src/main/AndroidManifest.xml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Hands this phone's Guardian link to Guardian Money (AppLinks.kt): no screen, answers at once. Exported so the
+             Money app can ask, but only an app signed with the same key may (the signature permission), and the activity
+             itself refuses any caller but com.guardian.money. -->
+        <activity
+            android:name=".LinkShareActivity"
+            android:exported="true"
+            android:permission="com.guardian.permission.SHARE_LINK"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    </application>
+</manifest>

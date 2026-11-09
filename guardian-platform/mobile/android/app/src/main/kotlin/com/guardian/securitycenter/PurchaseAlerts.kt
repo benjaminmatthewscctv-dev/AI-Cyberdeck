@@ -145,6 +145,9 @@ class PurchaseActionReceiver : BroadcastReceiver() {
 /** Every 15 minutes (with a network): purchases waiting for this phone, notified once each. */
 class PurchaseWatch(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
+        // build 17: once Guardian Money is on the phone it posts the purchase notifications; Security Center steps back
+        // so nothing is notified twice (it carries on for phones without the Money app, so no approval goes unseen)
+        if (!AppLinks.isMoney(applicationContext) && AppLinks.installed(applicationContext, AppLinks.MONEY)) return Result.success()
         val r = PhoneAlerts.get(applicationContext, "/api/f/purchases/pending") ?: return Result.success()
         val arr: JSONArray? = r.optJSONArray("pending") ?: r.optJSONArray("requests") ?: r.optJSONArray("items")
             ?: r.optString("value").takeIf { it.trim().startsWith("[") }?.let { try { JSONArray(it) } catch (_: Exception) { null } }

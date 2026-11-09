@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'account_health.dart';
 import 'admin_tab.dart';
 import 'api.dart';
+import 'apps.dart';
 import 'assurance.dart';
 import 'caller_id.dart';
 import 'calls.dart';
@@ -16,9 +17,7 @@ import 'corrections.dart';
 import 'cues.dart';
 import 'devices_screen.dart';
 import 'drills.dart';
-import 'g2/agents.dart';
 import 'g2/ask.dart';
-import 'g2/cards.dart';
 import 'g2/covered.dart';
 import 'g2/decision.dart';
 import 'g2/explore.dart';
@@ -28,10 +27,9 @@ import 'g2/exposure.dart';
 import 'g2/exposure_tools.dart';
 import 'g2/optout.dart';
 import 'g2/home_tunnel.dart';
-import 'g2/how_approvals.dart';
 import 'g2/identity.dart';
 import 'g2/identity_tools.dart';
-import 'g2/money_hub.dart';
+import 'g2/money_app.dart';
 import 'g2/money_model.dart';
 import 'g2/onboarding.dart';
 import 'g2/presence.dart';
@@ -56,10 +54,15 @@ import 'protect_screen.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 import 'transparency.dart';
+import 'update_dialog.dart';
 import 'updater.dart';
 import 'voicemail.dart';
 
-void main() => runApp(const SecurityCenterApp());
+/// Security Center (the "security" flavor). Guardian Money is lib/main_money.dart (build 17).
+void main() {
+  GuardianApps.current = GuardianApp.security;
+  runApp(const SecurityCenterApp());
+}
 
 class SecurityCenterApp extends StatelessWidget {
   const SecurityCenterApp({super.key});
@@ -80,8 +83,9 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  // Guardian 2: Today · Money · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens now.
-  static const _today = 0, _money = 1, _family = 3, _explore = 4;
+  // Today · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens. Build 17: Money is its own app
+  // (Guardian Money); money routes open it, or the screen that installs it.
+  static const _today = 0, _protect = 1, _family = 2, _explore = 3;
   final api = Api();
   late final CallerId callerId = CallerId(api);
   late final Updater updater = Updater(api);
@@ -102,7 +106,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() => ready = true); _checkUpdate(); circle.refresh(); money.refresh();
       _maybeOnboard();
       PurchaseAlerts.bind(_approveFromNotification).then((id) { if (id != null) _approveFromNotification(id); });
-      if (api.linked) { PurchaseAlerts.startWatch(); IdentityBridge.startWatch(); }
+      if (api.linked) IdentityBridge.startWatch();
+      _syncMoneyApp();
+      GuardianApps.bind(_open).then((r) { if (r != null && r.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _open(r)); });
       IdentityBridge.bind(onSharedEmail: _openSharedEmail, onVerify: _openVerifyAnswer, onSharedContact: (n) => _open('identity.number:${n.first}')).then((l) {
         if (l.sharedEmail != null) { _openSharedEmail(l.sharedEmail!); } else if (l.verify != null) { _openVerifyAnswer(l.verify!); }
         else if (l.contactNumbers.isNotEmpty) { WidgetsBinding.instance.addPostFrameCallback((_) => _open('identity.number:${l.contactNumbers.first}')); }
@@ -153,8 +159,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); }
+    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); _syncMoneyApp(); }
   }
+
+  /// Build 17: once Guardian Money is on the phone it posts the purchase notifications and Security Center stops
+  /// (PurchaseWatch steps back natively too); until then Security Center carries on, so no approval goes unseen.
+  Future<void> _syncMoneyApp() async {
+    final has = await GuardianApps.installed(GuardianApp.money);
+    MoneyModel.postNotifications = !has;
+    if (!has && api.linked) PurchaseAlerts.startWatch();
+  }
+
+  Future<void> _openMoney(String route) => openMoneyApp(context, api, money, route);
 
   /// Tell the node what is switched on here (call screening, message checking, SIM alerts, the accessibility
   /// watch, child mode). The node measures the "calls" and "messages" layers from this; nothing is assumed.
@@ -194,7 +210,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void _showUpdate(UpdateInfo u, {bool force = false}) {
-    showDialog(context: context, barrierDismissible: !force, builder: (_) => _UpdateDialog(updater: updater, info: u, force: force));
+    showDialog(context: context, barrierDismissible: !force, builder: (_) => UpdateDialog(updater: updater, info: u, force: force));
   }
 
   void _say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -379,7 +395,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         isOn: PhoneGuard.installGuardOn, turnOn: () async { await PhoneGuard.setInstallGuard(true); return PhoneGuard.installGuardOn(); }),
   ];
 
-  /// A fresh install: link → protections → done, once. Then, on a linked phone, the advisor's five questions.
+  /// A fresh install: link → protections → done, once.
   Future<void> _maybeOnboard() async {
     if (await FirstRunScreen.due(api) && mounted) {
       final completer = Completer<void>();
@@ -389,19 +405,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               link: (c) => showPairingDialog(c, api: api, onLinked: () { circle.refresh(); money.refresh(); }))));
           if (mounted) setState(() {});
           _postFlags();
-          if (api.linked) { PurchaseAlerts.startWatch(); IdentityBridge.startWatch(); }
+          if (api.linked) IdentityBridge.startWatch();
+          _syncMoneyApp();
         }
         completer.complete();
       });
       await completer.future;
-      return;                                  // one setup per launch: the money questions wait for the next start
     }
-    if (!await OnboardingScreen.due(api) || !mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => OnboardingScreen(api: api), fullscreenDialog: true));
-      if (done == true) money.refresh();
-    });
+    // build 17: the advisor's five questions (mostly about money) are asked by Guardian Money; "Answer the first
+    // questions again" in Explore still opens them here.
   }
 
   /// "Approve" on an L2/L3 notification opened the app: show that request; approving asks for the fingerprint first.
@@ -418,7 +430,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
       onSaved: () {
         circle.clear(); circle.refresh(); money.clear(); money.refresh(); setState(() {}); _checkUpdate(); _postFlags(); _refreshMoneyTemplates();
-        if (api.linked) PurchaseAlerts.startWatch();
+        _syncMoneyApp();
       },
       onFlagsChanged: _postFlags, caregiver: circle.isCaregiver));
 
@@ -427,10 +439,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onUpdate: () => _showUpdate(update!), onOpenCircle: () => _open('family.circle'), onOpenCalls: () => _open('protect.calls'),
           onOpenSettings: () => _open('settings'), onCheck: _openCheck, onAsk: _ask, onListen: () => _transcribe(calls.manual('')))));
 
-  /// The one router: tabs, screens and sheets by route id ("money.cards", "money.envelope:groceries", "ask"…). Ask
-  /// Guardian's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on Explore.
+  /// The one router: tabs, screens and sheets by route id ("protect.calls", "identity.number:+1…", "ask"…). Ask
+  /// Guardian's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on
+  /// Explore. Money routes ("money.cards", "money.envelope:groceries"…) open Guardian Money at that screen.
   Future<void> _open(String route) async {
     if (!mounted) return;
+    if (GuardianApps.isMoneyRoute(route)) { await _openMoney(route); return; }
     final nav = Navigator.of(context);
     final i = route.indexOf(':');
     final id = (i < 0 ? route : route.substring(0, i)).trim().toLowerCase();
@@ -444,19 +458,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
     switch (id) {
       case 'today' || 'home': tab(_today);
-      case 'money': tab(_money);
-      case 'protect': tab(2);
-      case 'family' || 'family.approvals': tab(_family);
+      case 'protect': tab(_protect);
+      case 'family': tab(_family);
       case 'explore': tab(_explore);
-      case 'money.approvals' || 'approvals' || 'money.pending': go(ApprovalsScreen(money: money));
-      case 'money.history' || 'purchases': go(ApprovalsScreen(money: money, initialTab: 1));
-      case 'money.envelopes' || 'money.budget' || 'budget' || 'envelopes': go(EnvelopesScreen(money: money, open: _open));
-      case 'money.envelope' || 'envelope': go(EnvelopeDetailScreen(money: money, category: arg.isEmpty ? 'other' : arg));
-      case 'money.cards' || 'cards' || 'money.tap' || 'try_a_tap': go(CardsScreen(money: money));
-      case 'money.agents' || 'agents' || 'assistants': go(AgentsScreen(money: money));
-      case 'money.connect' || 'agents.connect': go(ConnectAssistantScreen(money: money));
-      case 'money.buy' || 'buy' || 'about_to_buy': showAboutToBuy(context, money);
-      case 'explore.levels' || 'levels' || 'money.policy' || 'policy' || 'approvals.how': go(HowApprovalsScreen(api: api, policy: money.policy));
       case 'ask' || 'explore.ask' || 'advisor': go(AskGuardianScreen(api: api, open: _open));
       case 'protect.calls' || 'calls':
         go(titled('Calls', CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text),
@@ -535,7 +539,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (gap != null) { go(gap); return; }
         final t = tabForGap(id);
         if (t != null && t != id) { _open(t); return; }
-        tab(id.contains('money') || id.contains('budget') ? _money : id.contains('family') ? _family : _explore);
+        if (id.contains('money') || id.contains('budget')) { await _openMoney(route); return; }
+        tab(id.contains('family') ? _family : _explore);
     }
   }
 
@@ -546,67 +551,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final pages = [
         TodayTab(api: api, circle: circle, money: money, calls: calls, messages: messages, update: update, onUpdate: update == null ? null : () => _showUpdate(update!),
             open: _open, onListen: () => _transcribe(calls.manual('')), onCheck: _openCheck, onAsk: _ask),
-        MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver),
         ProtectGrid(api: api, messages: messages, callerId: callerId, open: _open),
         FamilyTab(api: api, circle: circle, money: money, open: _open),
         ExploreTab(open: _open),
       ];
       return GuardianShell(index: _tab, pages: pages,
-          tabs: guardianTabs(money: money.mine.length, family: circle.attention + money.forFamily.length),
+          tabs: guardianTabs(family: circle.attention + money.forFamily.length),
           onSelect: (i) {
             setState(() => _tab = i);
-            if (i == _today || i == _family) circle.refresh();
-            if (i == _today || i == _money) money.refresh();
+            if (i == _today || i == _family) { circle.refresh(); money.refresh(); }
           });
     });
   }
-}
-
-// ------------------------------------------------------------------ self-update
-class _UpdateDialog extends StatefulWidget {
-  final Updater updater; final UpdateInfo info; final bool force;
-  const _UpdateDialog({required this.updater, required this.info, required this.force});
-  @override
-  State<_UpdateDialog> createState() => _UpdateDialogState();
-}
-
-class _UpdateDialogState extends State<_UpdateDialog> {
-  double? progress; String? error; String? path; ManifestTrust? trust;
-
-  Future<void> _go() async {
-    setState(() { error = null; progress = 0; });
-    try {
-      if (!await widget.updater.canInstall()) {
-        setState(() { error = 'Android needs a one-time permission to let Security Center install its own updates. Allow it, then tap Install again.'; progress = null; });
-        await widget.updater.openInstallSettings();
-        return;
-      }
-      final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); },
-          onTrust: (v) { if (mounted) setState(() => trust = v); });
-      path = p;
-      await widget.updater.install(p);
-      if (mounted) setState(() => progress = null);
-    } catch (e) {
-      if (mounted) setState(() { error = plainError(e); progress = null; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Update to ${widget.info.label}'),
-    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on Guardian at home.'),
-      const SizedBox(height: 8),
-      Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. '
-           '${trust == ManifestTrust.signed ? 'Your node\'s signature on this release checked out, and the file is checked against its checksum before Android installs it.'
-             : trust == ManifestTrust.checksumOnly ? 'Guardian at home does not sign releases yet; the file is checked against its checksum before Android installs it.'
-             : 'Guardian at home\'s signature and checksum are checked before Android installs it.'}',
-           style: Theme.of(context).textTheme.bodySmall),
-      if (progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: progress), const SizedBox(height: 4), Text('Downloading ${(progress! * 100).round()}%')],
-      if (error != null) ...[const SizedBox(height: 12), Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
-    ]),
-    actions: [
-      if (!widget.force) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
-      FilledButton(onPressed: progress == null ? _go : null, child: Text(path == null ? 'Install' : 'Install again')),
-    ]);
 }

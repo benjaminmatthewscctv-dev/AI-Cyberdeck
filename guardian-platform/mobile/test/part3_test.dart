@@ -104,7 +104,7 @@ class FakeApi extends Api {
   @override Future<Map<String, dynamic>> docsSeason() async => {'tax_season': false, 'checklist': []};
   @override Future<Map<String, dynamic>> appPubkey() async { if (pubkeyMissing) throw ApiError('Not Found'); return pubkeyReply ?? {}; }
   Map<String, dynamic>? latestReply;
-  @override Future<Map<String, dynamic>> appLatest(String abi) async => latestReply ?? {'release': null, 'manifest': null};
+  @override Future<Map<String, dynamic>> appLatest(String abi, {String app = 'security'}) async => latestReply ?? {'release': null, 'manifest': null};
 }
 
 class FakeAdmin extends AdminApi {

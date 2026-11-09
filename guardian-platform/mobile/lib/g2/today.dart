@@ -1,5 +1,6 @@
-// Guardian 2 — Today: a greeting with the advisor's one-line briefing, the protection certificate chip, what is
-// waiting for this person's OK (fingerprint approve), the budget pulse and a timeline of the last 20 things.
+// Guardian 2 — Today (Security Center): a greeting with the advisor's one-line briefing, the protection certificate
+// chip, alerts from the circle, quick actions and a timeline of the last 20 things. Build 17: purchases and the budget
+// moved to Guardian Money; Today only shows a card that opens it when something is waiting.
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../assurance.dart';
@@ -9,12 +10,12 @@ import '../computers_screen.dart';
 import '../messages.dart';
 import '../theme.dart';
 import '../updater.dart';
-import 'decision.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
 import 'identity.dart';
 import 'intervention_card.dart';
 import 'levels.dart';
+import 'money_app.dart';
 import 'models.dart';
 import 'money_model.dart';
 import 'optout.dart';
@@ -23,7 +24,7 @@ import 'ui.dart';
 class TodayTab extends StatelessWidget {
   final Api api; final CircleModel circle; final MoneyModel money; final CallStore calls; final MessageStore messages;
   final UpdateInfo? update; final VoidCallback? onUpdate;
-  /// Opens an app route ("money.cards", "ask", "family"…): see the router in main.dart.
+  /// Opens an app route ("protect.calls", "ask", "family"…): see the router in main.dart. Money routes open Guardian Money.
   final void Function(String route) open;
   final VoidCallback onListen, onCheck, onAsk;
   const TodayTab({super.key, required this.api, required this.circle, required this.money, required this.calls, required this.messages,
@@ -75,42 +76,19 @@ class TodayTab extends StatelessWidget {
         onAction: () => open('family.circle'),
       )),
 
-      if (api.linked) ...[
-        G2Section('Needs your OK', action: money.history.isEmpty ? null : 'History', onAction: () => open('money.approvals'),
-            trailing: mine.isEmpty ? null : _CountBubble(mine.length, Level.confirm)),
-        if (!money.loaded && money.loading) Skeleton.card(lines: 2)
-        else if (mine.isEmpty) G2Card(child: Row(children: [
-          IconTile(Icons.check_circle_outline, color: Level.auto.ink(context)), const SizedBox(width: Gap.m),
-          Expanded(child: Text('Nothing is waiting for you. Big or unusual purchases will appear here for a quick fingerprint OK.', style: t.bodyLarge)),
-        ]))
-        else for (final p in mine.take(3)) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: ApprovalCard(p: p, model: money)),
-        if (money.forFamily.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s), child: G2Card(onTap: () => open('family'), child: Row(children: [
-          IconTile(Icons.diversity_3, color: Level.family.ink(context)), const SizedBox(width: Gap.m),
-          Expanded(child: Text('${money.forFamily.length} family purchase${money.forFamily.length == 1 ? '' : 's'} waiting for you as a verifier', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
-          const Icon(Icons.chevron_right),
-        ]))),
-      ],
+      if (api.linked && (mine.isNotEmpty || money.forFamily.isNotEmpty))
+        MoneyWaitingCard(mine: mine.length, family: money.forFamily.length, onOpen: () => open(mine.isNotEmpty ? 'money.approvals' : 'money.family')),
 
       const G2Section('Quick actions'),
       TileGrid(min: 150, children: [
-        _Action(icon: Icons.shopping_cart_checkout, label: "I'm about to buy", sub: 'Check store or price', color: Level.notify.ink(context), onTap: () => open('money.buy')),
+        _Action(icon: Icons.contact_phone_outlined, label: "Who's this number?", sub: 'Before you call back', color: Level.notify.ink(context), onTap: () => open('identity.number')),
         _Action(icon: Icons.link, label: 'Check a link', sub: 'Scan any web address', color: cs.primary, onTap: onCheck),
         _Action(icon: Icons.hearing, label: 'Listen to a call', sub: 'Live scam detector', color: cs.tertiary, onTap: onListen),
         _Action(icon: Icons.front_hand_outlined, label: 'Ask my circle', sub: 'Get a second opinion', color: cs.secondary, onTap: onAsk),
       ]),
     ];
 
-    final pulse = money.budget?.nearest(3) ?? const <Envelope>[];
     final right = <Widget>[
-      if (api.linked) ...[
-        G2Section('Budget pulse', action: 'All envelopes', onAction: () => open('money.envelopes')),
-        if (!money.loaded && money.loading) Skeleton.card()
-        else if (pulse.isEmpty) G2Card(child: EmptyState(icon: Icons.savings_outlined, title: 'No budget yet',
-            body: 'Envelopes keep each kind of spending in its lane. Guardian can suggest them from the last three months.', action: 'Set up my budget', onAction: () => open('money.envelopes')))
-        else G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
-          for (final e in pulse) _PulseRow(e: e, onTap: () => open('money.envelope:${e.category}')),
-        ])),
-      ],
       G2Section('Timeline', action: api.linked ? 'This week in numbers' : null, onAction: () => open('overview')),
       _Timeline(items: _timeline(context)),
     ];
@@ -126,14 +104,6 @@ class TodayTab extends StatelessWidget {
 
   List<_TL> _timeline(BuildContext context) {
     final out = <_TL>[];
-    for (final p in money.history.take(20)) {
-      final l = p.level;
-      out.add(_TL(p.at ?? DateTime(2000), p.declined ? Icons.block : p.pending ? Icons.hourglass_top : p.byAgent ? Icons.smart_toy_outlined : categoryIcon(p.category),
-          p.declined ? Level.block.ink(context) : l?.ink(context) ?? Level.auto.ink(context),
-          '${p.declined ? (l == Level.block ? 'Blocked' : 'Declined') : p.pending ? 'Waiting' : 'Paid'} ${fmtMoney(p.amount, currency: p.currency)} at ${p.merchant.isEmpty ? 'a shop' : p.merchant}',
-          [if (p.reasons.isNotEmpty && !p.approved) p.reasons.first else categoryName(p.category), if (p.byAgent) 'by an assistant'].join(' · '),
-          () => showPurchaseSheet(context, p, model: money), l));
-    }
     for (final e in ((circle.dash?['recent'] as List?) ?? const []).whereType<Map>()) {
       final s = str(e['status']);
       out.add(_TL(whenOf(e['ts']) ?? DateTime(2000), s == 'pending' ? Icons.pause_circle_outline : s == 'approved' ? Icons.check_circle_outline : Icons.gpp_bad_outlined,
@@ -155,14 +125,6 @@ class TodayTab extends StatelessWidget {
 
 }
 
-class _CountBubble extends StatelessWidget {
-  final int n; final Level l;
-  const _CountBubble(this.n, this.l);
-  @override
-  Widget build(BuildContext context) => Container(margin: const EdgeInsets.only(right: 4), padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-      decoration: BoxDecoration(color: l.accent, borderRadius: BorderRadius.circular(999)),
-      child: Text('$n', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800)));
-}
 
 /// The hero: the advisor's line for today, or a "set up" card on an unlinked phone.
 class _Briefing extends StatelessWidget {
@@ -296,28 +258,6 @@ class _CertificateChipState extends State<CertificateChip> {
   }
 }
 
-class _PulseRow extends StatelessWidget {
-  final Envelope e; final VoidCallback onTap;
-  const _PulseRow({required this.e, required this.onTap});
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
-    final l = e.hint;
-    final over = e.remaining < 0;
-    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(14), child: Padding(padding: const EdgeInsets.symmetric(vertical: Gap.m), child: Column(children: [
-      SpreadRow(gap: Gap.s, leading: Icon(categoryIcon(e.category), size: 20, color: l.ink(context)),
-        main: Text(categoryName(e.category), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-        trailing: Text(over ? '${moneyShort(-e.remaining)} over' : '${moneyShort(e.remaining)} left',
-            style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: over || e.ratio >= .8 ? l.ink(context) : null)),
-      ),
-      const SizedBox(height: 8),
-      Bar(value: e.ratio, color: l == Level.auto ? cs.primary : l.accent),
-      const SizedBox(height: 4),
-      Align(alignment: Alignment.centerLeft, child: Text('${moneyShort(e.spent)} of ${moneyShort(e.limit)}${e.estimated ? ' (some estimated)' : ''}',
-          style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-    ])));
-  }
-}
 
 class _Action extends StatelessWidget {
   final IconData icon; final String label; final String? sub; final Color color; final VoidCallback onTap;

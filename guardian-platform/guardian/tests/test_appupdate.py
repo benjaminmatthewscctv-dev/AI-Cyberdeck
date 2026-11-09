@@ -90,3 +90,49 @@ def test_signed_manifest_and_pubkey(tmp_path):
     import pytest
     with pytest.raises(Exception):
         pub.verify(base64.b64decode(man["signature"]), manifest_bytes(man["version"], man["build"], "c" * 64))
+
+
+def test_money_app_releases_are_kept_apart(tmp_path):
+    """Build 17 splits the phone app in two: Security Center (app "security", every older phone) and Guardian Money.
+    A phone only gets its own app's releases, and the Money app's manifest signs its app name too."""
+    import base64
+    import pytest
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from guardian.guardian_addons.appupdate import manifest_bytes
+    c, db, login = _app(tmp_path)
+    login(c)
+    sec = c.put("/api/admin/app/releases?version=0.3.0&build=17&abi=universal", content=APK).json()["release"]
+    mon = c.put("/api/admin/app/releases?version=0.3.0&build=18&abi=universal&app=money", content=APK + b"m").json()["release"]
+    assert sec["app"] == "security" and mon["app"] == "money"
+    assert c.put("/api/admin/app/releases?version=0.3.0&build=1&abi=universal&app=games", content=APK + b"g").status_code == 400
+    tok = c.post("/api/devices/tokens", json={"name": "phone", "kind": "phone"}).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    # an older Security Center asks without app=: it never sees the (newer) Money build
+    old = c.get("/api/app/latest?abi=arm64-v8a", headers=h).json()
+    assert old["release"]["id"] == sec["id"] and "app" not in old["manifest"]
+    got = c.get("/api/app/latest?abi=arm64-v8a&app=money", headers=h).json()
+    assert got["release"]["id"] == mon["id"] and got["manifest"]["app"] == "money"
+    assert c.get("/api/app/latest?app=nope", headers=h).status_code == 400
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(c.get("/api/app/pubkey").json()["public_key"]))
+    sig = base64.b64decode(got["manifest"]["signature"])
+    pub.verify(sig, manifest_bytes("0.3.0", 18, mon["sha256"], "money"))
+    assert manifest_bytes("0.3.0", 18, mon["sha256"], "money") == (
+        '{"app":"money","build":18,"sha256":"%s","version":"0.3.0"}' % mon["sha256"]).encode()
+    with pytest.raises(Exception):                     # the same signature does not pass as a Security Center release
+        pub.verify(sig, manifest_bytes("0.3.0", 18, mon["sha256"]))
+    d = c.get(f"/api/app/download/{mon['id']}", headers=h)
+    assert d.status_code == 200 and "GuardianMoney-0.3.0" in d.headers["content-disposition"]
+    assert c.get("/api/admin/export").json()["app_releases"][0]["app"] in ("security", "money")
+
+
+def test_release_table_from_before_the_split_is_migrated(tmp_path):
+    import sqlite3
+    from guardian.guardian_addons.appupdate import ReleaseStore
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE app_releases (id INTEGER PRIMARY KEY, version TEXT NOT NULL, build INTEGER NOT NULL, abi TEXT NOT NULL,"
+                 " size INTEGER NOT NULL, sha256 TEXT NOT NULL UNIQUE, notes TEXT NOT NULL DEFAULT '', mandatory INTEGER NOT NULL DEFAULT 0,"
+                 " uploaded_at REAL NOT NULL, source TEXT NOT NULL DEFAULT 'upload', downloads INTEGER NOT NULL DEFAULT 0)")
+    conn.execute("INSERT INTO app_releases(version, build, abi, size, sha256, uploaded_at) VALUES ('0.2.0', 16, 'universal', 10, 'aa', 1)")
+    conn.commit()
+    s = ReleaseStore(conn, tmp_path / "app")
+    assert s.list()[0]["app"] == "security" and s.latest("arm64-v8a")["build"] == 16 and s.latest("arm64-v8a", "money") is None

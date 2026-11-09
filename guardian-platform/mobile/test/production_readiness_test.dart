@@ -235,8 +235,9 @@ Future<void> _a11y(WidgetTester t, String what) async {
   handle.dispose();
 }
 
-Widget _shell(int index, Widget page) => GuardianShell(index: index, onSelect: (_) {},
-    pages: [for (var i = 0; i < 5; i++) i == index ? page : const SizedBox.shrink()], tabs: guardianTabs(money: 1, family: 2));
+Widget _shell(int index, Widget page, {bool money = false}) => GuardianShell(index: index, onSelect: (_) {},
+    pages: [for (var i = 0; i < 4; i++) i == index ? page : const SizedBox.shrink()],
+    tabs: money ? moneyTabs(waiting: 1, family: 2) : guardianTabs(family: 2));
 
 void main() {
   setUpAll(() {
@@ -293,7 +294,7 @@ void main() {
 
     testWidgets('Protect · $tag', (t) async {
       final api = FakeApi();
-      await _pump(t, _shell(2, ProtectGrid(api: api, messages: _messages(), open: (_) {},
+      await _pump(t, _shell(1, ProtectGrid(api: api, messages: _messages(), open: (_) {},
           status: ProtectStatus()..accounts = 'amber'..armed = false..safeword = true..callsOn = true..installGuard = true..devicesAmber = 1)), b: b);
       expect(find.byType(AmbientPulseShield), findsOneWidget);
       await _walk(t, 'Protect');
@@ -303,7 +304,7 @@ void main() {
     testWidgets('Money · $tag', (t) async {
       final api = FakeApi();
       final money = await _money(t, api);
-      await _pump(t, _shell(1, MoneyHub(money: money, open: (_) {})), b: b);
+      await _pump(t, _shell(0, MoneyHub(money: money, open: (_) {}), money: true), b: b);
       await _walk(t, 'Money');
       await _a11y(t, 'Money');
     });
@@ -311,7 +312,7 @@ void main() {
     testWidgets('Family · $tag', (t) async {
       final api = FakeApi();
       final money = await _money(t, api);
-      await _pump(t, _shell(3, FamilyTab(api: api, circle: _circle(api), money: money, open: (_) {})), b: b);
+      await _pump(t, _shell(2, FamilyTab(api: api, circle: _circle(api), money: money, open: (_) {})), b: b);
       await _walk(t, 'Family');
       await _a11y(t, 'Family');
     });
@@ -391,7 +392,7 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     await _walk(t, 'Today offline');
 
-    await _pump(t, _shell(2, ProtectGrid(api: api, messages: MessageStore(), open: (_) {})), b: Brightness.dark);
+    await _pump(t, _shell(1, ProtectGrid(api: api, messages: MessageStore(), open: (_) {})), b: Brightness.dark);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text(kOfflineLine), findsOneWidget);

@@ -7,9 +7,9 @@ import '../assurance.dart';
 import '../circle.dart';
 import '../drills.dart';
 import '../theme.dart';
-import 'decision.dart';
 import 'levels.dart';
 import 'models.dart';
+import 'money_app.dart';
 import 'money_model.dart';
 import 'ui.dart';
 
@@ -46,13 +46,8 @@ class FamilyTab extends StatelessWidget {
       for (final p in circle.profiles.where((p) => p['type'] == 'child' || p['type'] == 'teen')) p,
     ];
     final left = <Widget>[
-      if (waiting.isNotEmpty) ...[
-        const G2Section('Waiting for you', trailing: LevelBadge(Level.family, compact: true)),
-        Padding(padding: const EdgeInsets.only(bottom: Gap.s), child: Text(circle.canDecide ? 'A family member wants to make these purchases. You are their second pair of eyes.'
-            : 'A verifier decides these. As a caregiver you can see them, not approve them.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
-        for (final p in waiting) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: circle.canDecide ? ApprovalCard(p: p, model: money)
-            : G2Card(child: PurchaseRow(p: p, model: null))),
-      ],
+      // build 17: family purchases are decided in Guardian Money; this only points there when something waits
+      if (waiting.isNotEmpty) MoneyWaitingCard(mine: 0, family: waiting.length, onOpen: () => open('money.family')),
       if (circle.attention > 0) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(onTap: () => open('family.circle'),
           color: circle.alerts.isNotEmpty ? Level.block.wash(context) : null, child: Row(children: [
         IconTile(circle.alerts.isNotEmpty ? Icons.warning_amber_rounded : Icons.mark_chat_unread_outlined,
@@ -77,7 +72,7 @@ class FamilyTab extends StatelessWidget {
                 Text([switch (people[i].role) { 'verifier' => 'Verifies for the family', 'caregiver' => 'Caregiver, reads only', 'owner' => 'Protected', _ => 'Linked device' },
                     if (people[i].seen != null) 'seen ${timeAgo(people[i].seen as num?)}'].join(' · '), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),
-              trailing: people[i].type == null ? null : _TypeChip(people[i].type!),
+              trailing: people[i].type == null ? null : MemberTypeChip(people[i].type!),
             ),
             if (people[i].cov != null) Padding(padding: const EdgeInsets.only(top: Gap.s, left: 56), child: CoverageBar(member: people[i].cov!)),
           ])),
@@ -90,7 +85,9 @@ class FamilyTab extends StatelessWidget {
         IconTile(Icons.child_care_outlined, color: cs.secondary), const SizedBox(width: Gap.m),
         Expanded(child: Text('No child or teen phones yet. Mark a phone as a child\'s in Settings, or set a person\'s type in the circle.', style: t.bodyMedium)),
       ]))
-      else TileGrid(min: 160, children: [for (final k in kids) _KidTile(api: api, profile: k)]),
+      else TileGrid(min: 160, children: [for (final k in kids) _KidSafetyTile(profile: k, onOpen: () => open('family.kids'))]),
+      if (kids.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Allowances and spending limits are in Guardian Money.',
+          style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
       // Part 8B: household-only lookups (only people who said yes; they are told every time)
       const G2Section('Family checks'),
       G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
@@ -129,9 +126,9 @@ class FamilyTab extends StatelessWidget {
   }
 }
 
-class _TypeChip extends StatelessWidget {
+class MemberTypeChip extends StatelessWidget {
   final String type;
-  const _TypeChip(this.type);
+  const MemberTypeChip(this.type, {super.key});
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -143,15 +140,35 @@ class _TypeChip extends StatelessWidget {
   }
 }
 
-/// A child or teen: their spending this month against their limits; tap for the details.
-class _KidTile extends StatefulWidget {
-  final Api api; final Map<String, dynamic> profile;
-  const _KidTile({required this.api, required this.profile});
+/// Security Center: a child's or teen's phone, by name and type; tap for the child's-phone settings.
+class _KidSafetyTile extends StatelessWidget {
+  final Map<String, dynamic> profile; final VoidCallback onOpen;
+  const _KidSafetyTile({required this.profile, required this.onOpen});
   @override
-  State<_KidTile> createState() => _KidTileState();
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final type = str(profile['type']);
+    return G2Card(padding: const EdgeInsets.all(Gap.l), onTap: onOpen, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        CircleAvatar(backgroundColor: cs.secondaryContainer, child: Icon(type == 'teen' ? Icons.school_outlined : Icons.child_care, color: cs.onSecondaryContainer)),
+        const SizedBox(width: Gap.s), Expanded(child: Align(alignment: Alignment.centerRight, child: MemberTypeChip(type))),
+      ]),
+      const SizedBox(height: Gap.m),
+      Text(str(profile['label'] ?? profile['device']), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+      Text('Calm cards and safe browsing', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+    ]));
+  }
 }
 
-class _KidTileState extends State<_KidTile> {
+/// Guardian Money: a child or teen, their spending this month against their limits; tap for the details.
+class KidMoneyTile extends StatefulWidget {
+  final Api api; final Map<String, dynamic> profile;
+  const KidMoneyTile({super.key, required this.api, required this.profile});
+  @override
+  State<KidMoneyTile> createState() => _KidMoneyTileState();
+}
+
+class _KidMoneyTileState extends State<KidMoneyTile> {
   Budget? b; Policy? p;
   String get device => str(widget.profile['device']);
   @override
@@ -183,7 +200,7 @@ class _KidTileState extends State<_KidTile> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           CircleAvatar(backgroundColor: cs.secondaryContainer, child: Icon(type == 'teen' ? Icons.school_outlined : Icons.child_care, color: cs.onSecondaryContainer)),
-          const SizedBox(width: Gap.s), Expanded(child: Align(alignment: Alignment.centerRight, child: _TypeChip(type))),
+          const SizedBox(width: Gap.s), Expanded(child: Align(alignment: Alignment.centerRight, child: MemberTypeChip(type))),
         ]),
         const SizedBox(height: Gap.m),
         Text(str(widget.profile['label'] ?? device), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),

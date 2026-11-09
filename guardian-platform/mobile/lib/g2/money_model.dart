@@ -12,6 +12,10 @@ class MoneyModel extends ChangeNotifier {
   final Api api;
   MoneyModel(this.api);
 
+  /// Build 17: whether this app posts the Approve / Decline notifications. Guardian Money always does; Security Center
+  /// only while Guardian Money is not on the phone, so a purchase is never notified twice and never missed.
+  static bool postNotifications = true;
+
   List<Purchase> pending = [], history = [];
   Budget? budget;
   List<CardInfo> cards = [];
@@ -56,7 +60,7 @@ class MoneyModel extends ChangeNotifier {
     error = available.isEmpty && errors.isNotEmpty ? errors.first : null;
     loading = false; loaded = true; updated = DateTime.now();
     notifyListeners();
-    for (final p in pending) { PurchaseAlerts.notify(p); }
+    if (postNotifications) { for (final p in pending) { PurchaseAlerts.notify(p); } }
   }
 
   void _readInsights(Map<String, dynamic> r) {
