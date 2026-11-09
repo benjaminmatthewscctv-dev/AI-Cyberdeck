@@ -8,7 +8,7 @@
 // and the app then uses https everywhere, with plain http only to Guardian's tunnel address 10.66.66.1
 // (WireGuard already encrypts it) and loopback; network_security_production.xml says the same to Android,
 // and the Kotlin helpers (NodeAddress.kt) follow the same rule. The node's own https name
-// (https://<home name>.duckdns.org:8443, Part 9) comes from GET /api/f/node and the pairing link.
+// (https://<home name>.duckdns.org:9443, Part 9) comes from GET /api/f/node and the pairing link.
 // tools/testing_phase.py --check verifies the shipped defaults are off before packaging.
 const bool testingPhase = bool.fromEnvironment('TESTING_PHASE', defaultValue: false);
 

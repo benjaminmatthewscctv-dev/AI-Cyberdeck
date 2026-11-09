@@ -225,7 +225,7 @@ async def test_issue_on_a_fake_directory(tmp_path):
     assert m.configured() and not m.active() and m.public_url() is None and m.split_name() is None
     st = await m.ensure()
     assert st["active"] and st["error"] is None and seen == [1]
-    assert m.public_url() == f"https://{NAME}:8443" and m.split_name() == NAME
+    assert m.public_url() == f"https://{NAME}:9443" and m.split_name() == NAME
     assert fake.counts == {"new-acct": 1, "new-order": 1, "finalize": 1}
     assert fake.order["identifiers"] == [{"type": "dns", "value": CERT_NAME}]
     # the TXT record was set for the check and cleared afterwards
@@ -316,7 +316,7 @@ def test_settings_parsing(tmp_path):
     m, _, _ = manager(tmp_path, env={"DUCKDNS_DOMAIN": "Smith-Home.duckdns.org", "HTTPS_PORT": "443", "ACME_DIRECTORY": "staging"})
     assert m.name() == NAME and m.https_port() == 443 and m.directory_url() == cmod.DIRECTORIES["staging"]
     m, _, _ = manager(tmp_path, env={"HTTPS_PORT": "nope", "ACME_DIRECTORY": "http://plain.example/dir"})
-    assert m.https_port() == 8443 and m.directory_url() == cmod.DIRECTORIES["production"]
+    assert m.https_port() == 9443 and m.directory_url() == cmod.DIRECTORIES["production"]
     m, _, _ = manager(tmp_path, env={"ACME_DIRECTORY": ""})
     assert m.directory_url() == cmod.DIRECTORIES["production"]
 
@@ -512,12 +512,12 @@ async def test_node_route_tells_the_app_its_https_address(tmp_path):
     await m.ensure()
     assert c.get("/api/f/node", headers=DEV).json()["https_url"] is None      # not served yet
     m.listening = True
-    assert c.get("/api/f/node", headers=DEV).json() == {"https_url": f"https://{NAME}:8443", "name": NAME}
+    assert c.get("/api/f/node", headers=DEV).json() == {"https_url": f"https://{NAME}:9443", "name": NAME}
     assert c.get("/api/admin/certs").status_code == 401
     st = admin.get("/api/admin/certs").json()
     assert st["active"] and st["listening"] and TOKEN not in json.dumps(st)
     item = m.quick_item({})
-    assert item["ok"] is True and f"https://{NAME}:8443" in item["detail"]
+    assert item["ok"] is True and f"https://{NAME}:9443" in item["detail"]
 
 
 def test_quick_setup_lists_https_for_the_app(tmp_path, monkeypatch):
@@ -543,11 +543,11 @@ def test_pair_link_carries_the_https_name(tmp_path):
     def script(r):
         return r.text.split("<script>")[1].split("</script>")[0]
     assert "server=http%3A%2F%2Ftestserver" in script(c.get("/pair/ABCDE-23456"))
-    c.app.state.certs = SimpleNamespace(serving_url=lambda: f"https://{NAME}:8443")
+    c.app.state.certs = SimpleNamespace(serving_url=lambda: f"https://{NAME}:9443")
     s = script(c.get("/pair/ABCDE-23456", params={"name": "Ben"}))
-    assert f"server=https%3A%2F%2F{NAME}%3A8443" in s and "backup=" not in s and "name=Ben" in s
+    assert f"server=https%3A%2F%2F{NAME}%3A9443" in s and "backup=" not in s and "name=Ben" in s
     s = script(c.get("https://laptop.example.ts.net/pair/ABCDE-23456"))
-    assert f"server=https%3A%2F%2F{NAME}%3A8443" in s and "backup=https%3A%2F%2Flaptop.example.ts.net" in s
+    assert f"server=https%3A%2F%2F{NAME}%3A9443" in s and "backup=https%3A%2F%2Flaptop.example.ts.net" in s
 
 
 

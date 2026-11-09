@@ -161,7 +161,7 @@ class Api {
   static const tunnelServer = 'http://10.66.66.1:8080';
   bool _nodeAsked = false;
 
-  /// Part 9 P1: ask the node for its own https address (https://<home name>:8443 once it holds a certificate,
+  /// Part 9 P1: ask the node for its own https address (https://<home name>:9443 once it holds a certificate,
   /// guardian_features/certs.py) and make that the primary, so production builds (https only) and family phones
   /// without Tailscale keep working. Older nodes answer 404: nothing changes. Never throws.
   Future<bool> learnNodeAddress() async {

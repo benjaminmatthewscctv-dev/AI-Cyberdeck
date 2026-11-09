@@ -1,20 +1,20 @@
 """HTTPS for the app without Tailscale (Part 9, module P1).
 
-Family phones reach Guardian at https://app.<name>.duckdns.org:8443 with a real certificate, so a production app build
+Family phones reach Guardian at https://app.<name>.duckdns.org:9443 with a real certificate, so a production app build
 (no plain http) works at home and through Guardian's own WireGuard tunnel, and nobody needs Tailscale on their phone.
 
 How it works
     * Certificate: ACME v2 (RFC 8555, Let's Encrypt) with the DNS-01 challenge. Guardian puts the challenge value in
       the DuckDNS name's TXT record (https://www.duckdns.org/update?domains=<sub>&token=<t>&txt=<v>), Let's Encrypt
       reads it, and the TXT record is cleared afterwards. Nothing has to be reachable from the internet: no port
-      forward for 8443, no web server on port 80.
+      forward for 9443, no web server on port 80.
     * The client is the small one below (cryptography + httpx). The `acme` package was not used: installing it would
       upgrade the pinned cryptography (46.0.6 -> 50.x) through pyOpenSSL.
     * Off until both DUCKDNS_DOMAIN and DUCKDNS_TOKEN are set (Quick setup, Home network). By turning it on the owner
       accepts the Let's Encrypt Subscriber Agreement (the account is made with termsOfServiceAgreed).
     * Checked once a day (and a minute after start): a certificate with fewer than 30 days left is renewed; a failed
       try waits 6 hours before the next one (Let's Encrypt limits failed validations).
-    * main.py serves the same API + web app over TLS on HTTPS_PORT (default 8443) with this certificate, next to the
+    * main.py serves the same API + web app over TLS on HTTPS_PORT (default 9443) with this certificate, next to the
       plain http :8080 (kept for localhost, the tunnel address and older app builds). A renewed certificate is loaded
       into the running TLS server; nothing restarts.
     * Split-horizon DNS (dns_server.DNSHandler.split_answer): while the certificate is active, Guardian's resolver
@@ -32,11 +32,11 @@ Administrators only)
 Settings (environment / server.env)
     DUCKDNS_DOMAIN   the DuckDNS sub-name (tunnel.clean_duckdns_domain)       required
     DUCKDNS_TOKEN    the DuckDNS account token                                required, never logged or returned
-    HTTPS_PORT       TLS port for the app, default 8443
+    HTTPS_PORT       TLS port for the app, default 9443
     ACME_DIRECTORY   "production" (default), "staging", or a full https:// directory URL
 
 Routes
-    GET  /api/f/node             device   -> {https_url: "https://<name>:8443" | null, name}   (the app's migration)
+    GET  /api/f/node             device   -> {https_url: "https://<name>:9443" | null, name}   (the app's migration)
     GET  /api/admin/certs        admin    -> status()
     POST /api/admin/certs/renew  admin    -> {started: true} (tries now, in the background)
 """
@@ -80,7 +80,7 @@ DUCKDNS_SUFFIX = ".duckdns.org"
 # Guardian's split-horizon answer; the bare DuckDNS name stays public, because it is also the WireGuard endpoint and
 # must never resolve to the tunnel's own address or the LAN while a phone re-dials.
 APP_LABEL = "app"
-DEFAULT_HTTPS_PORT = 8443
+DEFAULT_HTTPS_PORT = 9443          # not 8443: `tailscale serve` commonly holds 8443 on the tailnet address (seen live)
 RENEW_DAYS = 30
 FIRST_CHECK_S = 60
 CHECK_EVERY_S = 86400
