@@ -63,6 +63,8 @@ class FakeAcme:
         self.counts = {"new-acct": 0, "new-order": 0, "finalize": 0}
         self.fail_validation = False
         self.bad_nonce_once = False
+        self.order_lag = 0              # order GETs that still say "pending" after the authorization turned valid
+        self.not_ready_once = False     # the first finalize is refused with orderNotReady (seen live at Let's Encrypt)
         self.ca_key = ec.generate_private_key(ec.SECP256R1())
         now = dt.datetime.now(dt.timezone.utc)
         subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Fake Test CA")])
@@ -165,9 +167,15 @@ class FakeAcme:
                 self.order["status"] = "ready"
             return self._reply(200, ch)
         if path == "/order/1":
+            if self.order_lag > 0 and self.order["status"] == "ready":
+                self.order_lag -= 1
+                return self._reply(200, {**self.order, "status": "pending"})
             return self._reply(200, self.order)
         if path == "/finalize/1":
             self.counts["finalize"] += 1
+            if self.not_ready_once:
+                self.not_ready_once = False
+                return self._problem(403, "orderNotReady", 'Order\'s status ("pending") is not acceptable for finalization')
             assert self.order["status"] == "ready"
             csr = x509.load_der_x509_csr(_b64d(payload["csr"]))
             assert csr.is_signature_valid
@@ -540,3 +548,13 @@ def test_pair_link_carries_the_https_name(tmp_path):
     assert f"server=https%3A%2F%2F{NAME}%3A8443" in s and "backup=" not in s and "name=Ben" in s
     s = script(c.get("https://laptop.example.ts.net/pair/ABCDE-23456"))
     assert f"server=https%3A%2F%2F{NAME}%3A8443" in s and "backup=https%3A%2F%2Flaptop.example.ts.net" in s
+
+
+
+async def test_order_still_pending_after_the_check_is_waited_out(tmp_path):
+    m, fake, _ = manager(tmp_path)
+    fake.order_lag = 3                 # Let's Encrypt still says "pending" for a few reads
+    fake.not_ready_once = True         # and refuses the first finalize anyway
+    st = await m.ensure()
+    assert st["active"] and st["error"] is None
+    assert fake.counts["finalize"] == 2

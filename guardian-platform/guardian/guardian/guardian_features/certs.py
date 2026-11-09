@@ -296,10 +296,22 @@ class AcmeClient:
         raise AcmeError(f"Let's Encrypt took too long to confirm the {what}.")
 
     async def finalize(self, order_url: str, order: dict, csr_der: bytes) -> dict:
-        if order.get("status") not in ("ready", "valid"):
-            order = await self.poll(order_url, {"ready", "valid"}, "order")
+        # Always read the order fresh: the copy from newOrder is stale, and Let's Encrypt can still report "pending"
+        # for a moment after the last authorization turned valid (seen live: 403 orderNotReady). Finalizing then is
+        # refused, so wait for "ready" and retry a refused finalize a few times.
+        order = await self.poll(order_url, {"ready", "valid"}, "order")
         if order.get("status") == "ready":
-            await self.post(order["finalize"], {"csr": b64u(csr_der)})
+            for attempt in range(6):
+                try:
+                    await self.post(order["finalize"], {"csr": b64u(csr_der)})
+                    break
+                except AcmeError as exc:
+                    if "orderNotReady" not in str(exc) or attempt == 5:
+                        raise
+                    await self.sleep(self.poll_every)
+                    order = await self.poll(order_url, {"ready", "valid"}, "order")
+                    if order.get("status") == "valid":
+                        break
         return await self.poll(order_url, {"valid"}, "certificate")
 
     async def download(self, cert_url: str) -> bytes:
