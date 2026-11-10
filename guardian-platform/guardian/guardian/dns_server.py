@@ -91,6 +91,7 @@ class DNSHandler:
         #   on_query(client_ip, registered_domain)   cheap bookkeeping call once the decision is made
         self.is_quarantined = None
         self.on_query = None
+        self.open_count = 0          # lookups passed through for devices left open (OPEN_CLIENT_IPS), since start
         # Split-horizon (Part 9 P1): split_name() -> the home's own HTTPS name ("<sub>.duckdns.org") while Guardian
         # holds a certificate for it, else None (guardian_features.certs.CertManager.split_name; main.py sets it)
         self.split_name = None
@@ -165,6 +166,21 @@ class DNSHandler:
             addr = addr.ipv4_mapped
         return any(addr in net for net in self.s.allowed_client_nets)
 
+    def _client_open(self, ip: str) -> bool:
+        """A device the admin left open (OPEN_CLIENT_IPS): its lookups go straight to the upstream resolvers.
+        Nothing is checked, blocked, paused or recorded for it. A phone linked by token is never "open" this way:
+        the list is about addresses on the home network."""
+        nets = getattr(self.s, "open_client_nets", None)
+        if not nets:
+            return False
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+        except ValueError:
+            return False
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        return any(addr.version == net.version and addr in net for net in nets)
+
     def blocked_reply(self, req: DNSRecord) -> bytes:
         reply = req.reply()
         name, qtype = req.q.qname, req.q.qtype
@@ -217,7 +233,8 @@ class DNSHandler:
             return reply.pack()
         if not req.questions:
             return None
-        quarantined = self.is_quarantined
+        open_client = device is None and self._client_open(client_ip)
+        quarantined = None if open_client else self.is_quarantined
         if quarantined is not None:
             try:
                 paused = bool(quarantined(client_ip))
@@ -236,6 +253,14 @@ class DNSHandler:
             answer = self.split_reply(req, local)
             if answer is not None:
                 return answer
+        if open_client:                                  # left open on purpose: no block lists, no detector, no log
+            self.open_count += 1
+            answer = await self.forward(data, over_tcp)
+            if answer is None:
+                reply = req.reply()
+                reply.header.rcode = RCODE.SERVFAIL
+                return reply.pack()
+            return answer
         device = device or self.registry.for_ip(client_ip)
         if self.connected_only and not self._is_connected_client(client_ip, device):
             answer = await self.forward(data, over_tcp)

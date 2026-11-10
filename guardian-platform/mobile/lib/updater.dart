@@ -193,5 +193,15 @@ class Updater {
     try { return (await _ch.invokeMethod<bool>('canInstall')) ?? false; } catch (_) { return false; }
   }
   Future<void> openInstallSettings() => _ch.invokeMethod('openInstallSettings');
-  Future<void> install(String path) => _ch.invokeMethod('install', {'path': path});
+  /// Hands the file to Android's installer. The native side first checks the file really is [app]'s package
+  /// (a release filed under the wrong app on the node is refused, never installed).
+  Future<void> install(String path, {String? app}) async {
+    final a = (app ?? this.app) == 'money' ? GuardianApp.money : GuardianApp.security;
+    try {
+      await _ch.invokeMethod('install', {'path': path, 'package': GuardianApps.packageOf(a)});
+    } on PlatformException catch (e) {
+      if (e.code == 'wrong_app') throw ApiError('That download is not ${GuardianApps.nameOf(a)}, so it was not installed. Tell the household admin.');
+      rethrow;
+    }
+  }
 }

@@ -15,6 +15,9 @@ class MoneyModel extends ChangeNotifier {
   /// Build 17: whether this app posts the Approve / Decline notifications. Guardian Money always does; Security Center
   /// only while Guardian Money is not on the phone, so a purchase is never notified twice and never missed.
   static bool postNotifications = true;
+  /// Part 10: false in Security Center when the household does not run the Money app (GuardianApps.has): nothing
+  /// about purchases is fetched or shown there.
+  static bool enabled = true;
 
   List<Purchase> pending = [], history = [];
   Budget? budget;
@@ -35,8 +38,14 @@ class MoneyModel extends ChangeNotifier {
   List<Purchase> get mine => pending.where((p) => p.level != Level.family).toList();
   List<Purchase> get forFamily => pending.where((p) => p.level == Level.family).toList();
 
+  /// Post the Approve / Decline notification for everything waiting (each request once), when this app is the one
+  /// that posts them. Also called the moment this app takes over, without waiting for the next refresh.
+  void notifyPending() {
+    if (postNotifications && enabled) { for (final p in pending) { PurchaseAlerts.notify(p); } }
+  }
+
   Future<void> refresh() async {
-    if (!api.linked || loading) return;
+    if (!api.linked || loading || !enabled) return;
     loading = true;
     notifyListeners();
     final errors = <String>[];
@@ -60,7 +69,7 @@ class MoneyModel extends ChangeNotifier {
     error = available.isEmpty && errors.isNotEmpty ? errors.first : null;
     loading = false; loaded = true; updated = DateTime.now();
     notifyListeners();
-    if (postNotifications) { for (final p in pending) { PurchaseAlerts.notify(p); } }
+    notifyPending();
   }
 
   void _readInsights(Map<String, dynamic> r) {

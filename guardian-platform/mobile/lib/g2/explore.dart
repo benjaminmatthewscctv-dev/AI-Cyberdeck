@@ -166,7 +166,9 @@ const kFeatureMap = [
 class ExploreTab extends StatelessWidget {
   final void Function(String route) open;
   final bool canManage;
-  const ExploreTab({super.key, required this.open, this.canManage = true});
+  /// Part 10: false when the household does not run the Money app; the card that opens it is left out.
+  final bool showMoney;
+  const ExploreTab({super.key, required this.open, this.canManage = true, this.showMoney = true});
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +187,7 @@ class ExploreTab extends StatelessWidget {
           ])),
           Icon(Icons.arrow_forward, color: cs.onPrimaryContainer),
         ])),
-        G2Card(key: const ValueKey('explore-money'), onTap: () => open('money'), child: Row(children: [
+        if (showMoney) G2Card(key: const ValueKey('explore-money'), onTap: () => open('money'), child: Row(children: [
           Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Level.notify.ink(context), borderRadius: BorderRadius.circular(16)),
               child: Icon(Icons.account_balance_wallet_outlined, color: cs.surface)),
           const SizedBox(width: Gap.m),

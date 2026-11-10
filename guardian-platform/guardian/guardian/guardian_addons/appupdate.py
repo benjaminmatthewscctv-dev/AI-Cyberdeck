@@ -2,6 +2,10 @@
 
     GET    /api/app/latest?abi=arm64-v8a&app=security   device token   newest release of that app for that ABI
                                                 (universal as fallback; app = security (default) | money)
+    GET    /api/app/catalog                     device token   the household's apps: [{app, name, package, about,
+                                                enabled, latest: {version, build} | null}] (names from brand.py,
+                                                enabled from GUARDIAN_APPS); each app shows or hides its pointers
+                                                to the other from this
     GET    /api/app/download/{release_id}       device or peer token   the APK bytes (streamed)
     GET    /api/admin/app/releases              session        list
     PUT    /api/admin/app/releases              session        body = the APK (application/octet-stream);
@@ -37,9 +41,11 @@ from fastapi.responses import FileResponse
 
 log = logging.getLogger("guardian.appupdate")
 
+from .. import brand
+
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "universal")
-APPS = ("security", "money")
-DEFAULT_APP = "security"
+APPS = brand.APP_IDS
+DEFAULT_APP = brand.DEFAULT_APP
 MAX_APK = 200 * 1024 * 1024
 _VERSION = re.compile(r"^\d+(\.\d+){0,3}$")
 APK_MAGIC = b"PK\x03\x04"
@@ -124,6 +130,10 @@ CREATE TABLE IF NOT EXISTS app_releases (
 _COLS = "id, version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, downloads, app"
 
 
+class ReleaseConflict(ValueError):
+    """The same APK is already published under another app."""
+
+
 def version_key(version: str, build: int) -> tuple:
     return tuple(int(x) for x in version.split(".")) + (int(build),)
 
@@ -183,6 +193,9 @@ class ReleaseStore:
         sha = hashlib.sha256(data).hexdigest()
         existing = self.by_sha(sha)
         if existing:
+            if existing["app"] != app:              # the same file filed under another app would be offered to the wrong phones
+                raise ReleaseConflict(f"This file is already published as {brand.name(existing['app'])} "
+                                      f"{existing['version']} (build {existing['build']}). Remove that release first if it was filed under the wrong app.")
             return existing
         cur = self.conn.execute(
             "INSERT INTO app_releases(version, build, abi, size, sha256, notes, mandatory, uploaded_at, source, app) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -268,11 +281,25 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
                d=Depends(device)):
         if app not in APPS:
             raise HTTPException(400, "app must be one of " + ", ".join(APPS))
-        r = store.latest(abi if abi in ABIS else "universal", app)
+        # an app this household does not run (GUARDIAN_APPS) is not offered, whatever was uploaded
+        r = store.latest(abi if abi in ABIS else "universal", app) if brand.enabled(app) else None
         manifest = None
         if r and signer is not None:
             manifest = signer.manifest(r["version"], r["build"], r["sha256"], r["app"])
-        return {"release": r, "manifest": manifest}
+        return {"release": r, "manifest": manifest, "enabled": brand.enabled(app)}
+
+    @pub.get("/catalog")
+    def catalog(abi: str = Query(default="arm64-v8a", max_length=20), d=Depends(device)):
+        """The household's apps, for the apps themselves: what each is called, whether this household runs it, and
+        the newest release a phone could install."""
+        names = brand.names()
+        out = []
+        for a in APPS:
+            on = brand.enabled(a)
+            r = store.latest(abi if abi in ABIS else "universal", a) if on else None
+            out.append({"app": a, "name": names[a], "package": brand.APPS[a]["package"], "about": brand.APPS[a]["about"],
+                        "enabled": on, "latest": {"version": r["version"], "build": r["build"]} if r else None})
+        return {"apps": out, "enabled": list(brand.enabled_apps()), "tier": brand.tier(), "platform": names["platform"]}
 
     @pub.get("/download/{release_id}")
     def download(release_id: int, who=Depends(device_or_peer)):
@@ -282,7 +309,7 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
             raise HTTPException(404, "No such release")
         store.count_download(release_id)
         return FileResponse(p, media_type="application/vnd.android.package-archive",
-                            filename=f"{'GuardianMoney' if r['app'] == 'money' else 'SecurityCenter'}-{r['version']}-{r['abi']}.apk",
+                            filename=f"{brand.file_stem(r['app'])}-{r['version']}-{r['abi']}.apk",
                             headers={"X-Sha256": r["sha256"]})
 
     app.include_router(pub)
@@ -291,7 +318,8 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
 
     @adm.get("/releases")
     def releases():
-        return {"releases": store.list(), "abis": list(ABIS), "apps": list(APPS)}
+        return {"releases": store.list(), "abis": list(ABIS), "apps": list(APPS), "names": brand.names(),
+                "enabled": list(brand.enabled_apps())}
 
     @adm.put("/releases")
     async def upload(request: Request, version: str = Query(max_length=20), build: int = Query(ge=0),
@@ -304,6 +332,8 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
                 raise HTTPException(413, "APK too large")
         try:
             r = store.add(bytes(data), version, build, abi, notes, mandatory, app=app)
+        except ReleaseConflict as exc:
+            raise HTTPException(409, str(exc))
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         manifest = signer.manifest(r["version"], r["build"], r["sha256"], r["app"]) if signer is not None else None

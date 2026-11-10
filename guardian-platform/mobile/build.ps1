@@ -5,8 +5,7 @@
 #   powershell -File build.ps1                       release APKs -> Downloads\SecurityCenter-<version>[-arm64].apk
 #                                                                   Downloads\GuardianMoney-<version>[-arm64].apk
 #   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node, each app
-#                                                    on its own release channel (phones update themselves; the Pi
-#                                                    gets them on the next peer sync)
+#                                                    on its own release channel (phones update themselves)
 #   powershell -File build.ps1 -Publish -Version 0.3.0   new version number (the build number still goes up: Android
 #                                                    refuses an update whose version code is lower)
 #   powershell -File build.ps1 -Install              also adb-install on the attached phone (USB or wireless adb)
@@ -24,7 +23,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 Set-Location $PSScriptRoot
 
-# ---- version: pubspec "version: X.Y.Z+N"; -Publish bumps N (or sets X.Y.Z and resets N to 1)
+# ---- version: pubspec "version: X.Y.Z+N"; -Publish bumps N (and sets X.Y.Z with -Version; N never goes back down)
 # read and write as UTF-8 without a BOM: Windows PowerShell 5.1 otherwise reads it as ANSI (mangling any non-ASCII
 # character) and writes a BOM, and pub refuses the result (seen when 0.2.0 was published)
 $pubPath = Join-Path $PSScriptRoot "pubspec.yaml"
@@ -79,13 +78,18 @@ $ErrorActionPreference = "Stop"
 if ($Install) {
     $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
     $target = if ($Device) { @("-s", $Device) } else { @() }
-    foreach ($b in $built) { & $adb @target install -r $b.arm }
+    foreach ($b in $built) {
+        & $adb @target install -r $b.arm
+        if ($LASTEXITCODE -ne 0) { throw "adb could not install $($b.arm) (is the phone attached? wireless debugging on?)" }
+    }
 }
 
 if ($Publish) {
     $pw = (Get-Content $PasswordFile -Raw).Trim()
     Invoke-RestMethod -Uri "$Node/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web | Out-Null
-    foreach ($b in $built) {
+    # Guardian Money first: a phone that updates Security Center and is sent to the Money app must find it there.
+    # A run that stops half way can simply be repeated: a file that is already published is not published twice.
+    foreach ($b in ($built | Sort-Object { if ($_.app -eq "money") { 0 } else { 1 } })) {
         foreach ($x in @(@{f=$b.arm; abi="arm64-v8a"}, @{f=$b.all; abi="universal"})) {
             $q = "version=$ver&build=$build&abi=$($x.abi)&app=$($b.app)&mandatory=$([int]$Mandatory.IsPresent)&notes=$([uri]::EscapeDataString($Notes))"
             $r = Invoke-RestMethod -Uri "$Node/api/admin/app/releases?$q" -Method Put -ContentType "application/octet-stream" -InFile $x.f -WebSession $web

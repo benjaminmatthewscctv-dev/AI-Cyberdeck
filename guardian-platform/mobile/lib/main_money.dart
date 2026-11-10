@@ -18,6 +18,7 @@ import 'g2/money_hub.dart';
 import 'g2/money_model.dart';
 import 'g2/onboarding.dart';
 import 'g2/shell.dart';
+import 'pairing.dart';
 import 'g2/ui.dart' show say;
 import 'g2/unlock.dart';
 import 'theme.dart';
@@ -66,15 +67,20 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
     MoneyModel.postNotifications = true;
     WidgetsBinding.instance.addObserver(this);
     api.load().then((_) async {
-      // first launch on a phone with Security Center: borrow its link quietly, so there is nothing to set up
+      // first launch on a phone with Security Center: borrow its link quietly, so there is nothing to set up.
+      // Later launches keep a borrowed link in step with Security Center (it may have been linked again).
       if (!api.linked && !_triedBorrow) { _triedBorrow = true; await linkFromSecurityCenter(api); }
+      else if (api.linked) { await resyncLinkFromSecurity(api); }
+      await GuardianApps.refreshCatalog(api);
       if (!mounted) return;
       setState(() => ready = true);
       _afterLink();
       PurchaseAlerts.bind(_approveFromNotification).then((id) { if (id != null) _approveFromNotification(id); });
       final r = await GuardianApps.bind(_open);
       if (r != null && r.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _open(r));
-      if (await Permission.notification.isDenied) await Permission.notification.request();
+      // a household that has not switched the Money app on gets the plain "not switched on" screen: no questions, no prompts
+      if (api.linked && GuardianApps.has(GuardianApp.money) && await Permission.notification.isDenied) await Permission.notification.request();
+      _reportReady();
     });
     _poll = Timer.periodic(const Duration(seconds: 30), (_) { if (_foreground) { money.refresh(); circle.refresh(); } });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) => _checkUpdate());
@@ -86,19 +92,40 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground && api.linked) { money.refresh(); circle.refresh(); }
+    if (_foreground && api.linked) { money.refresh().then((_) => _healLink()); circle.refresh(); _reportReady(); }
   }
 
   /// Linked (now or at launch): load everything, start the 15-minute purchase check, offer the first questions once.
   void _afterLink() {
     if (!api.linked) return;
+    if (!GuardianApps.has(GuardianApp.money)) { _reportReady(); return; }      // not this household's app (yet): nothing starts
     money.clear(); circle.clear();
-    money.refresh(); circle.refresh();
+    money.refresh().then((_) => _healLink()); circle.refresh();
+    GuardianApps.refreshCatalog(api).then((_) { if (mounted) setState(() {}); _reportReady(); });
     PurchaseAlerts.startWatch();
+    _reportReady();
     _checkUpdate();
     _maybeOnboard();
     final r = _pendingRoute; _pendingRoute = null;
     if (r != null) WidgetsBinding.instance.addPostFrameCallback((_) => _open(r));
+  }
+
+  /// Tell Security Center whether this app now posts the purchase notifications: linked, switched on for the
+  /// household, and allowed to notify. Until it says yes (and whenever it says no) Security Center keeps posting them.
+  Future<void> _reportReady() async {
+    var ok = false;
+    try { ok = api.linked && GuardianApps.has(GuardianApp.money) && await Permission.notification.isGranted; } catch (_) {}
+    await GuardianApps.reportReady(ok);
+  }
+
+  /// The node no longer knows this app's token (Security Center was linked again): fetch its link once more.
+  bool _healing = false;
+  Future<void> _healLink() async {
+    if (_healing || !mounted || !(money.error ?? '').contains('not linked')) return;
+    _healing = true;
+    try {
+      if (await resyncLinkFromSecurity(api) && mounted) { money.clear(); circle.clear(); await money.refresh(); circle.refresh(); }
+    } finally { _healing = false; }
   }
 
   Future<void> _maybeOnboard() async {
@@ -145,7 +172,7 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
       case 'money' || 'home' || 'today' || 'money.home': tab(_home);
       case 'money.envelopes' || 'money.budget' || 'budget' || 'envelopes': tab(_budget);
       case 'money.family' || 'family' || 'family.approvals' || 'budget.family': tab(_family);
-      case 'more' || 'explore': tab(_more);
+      case 'more' || 'explore' || 'money.more': tab(_more);
       case 'money.approvals' || 'approvals' || 'money.pending': go(ApprovalsScreen(money: money));
       case 'money.history' || 'purchases': go(ApprovalsScreen(money: money, initialTab: 1));
       case 'money.envelope' || 'envelope': go(EnvelopeDetailScreen(money: money, category: arg.isEmpty ? 'other' : arg));
@@ -154,15 +181,22 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
       case 'money.connect' || 'agents.connect': go(ConnectAssistantScreen(money: money));
       case 'money.buy' || 'buy' || 'about_to_buy': showAboutToBuy(context, money);
       case 'explore.levels' || 'levels' || 'money.policy' || 'policy' || 'approvals.how': go(HowApprovalsScreen(api: api, policy: money.policy));
-      case 'ask' || 'advisor': go(AskGuardianScreen(api: api, open: _open));
-      case 'settings' || 'link' || 'money.settings': go(_settings());
+      case 'ask' || 'advisor' || 'explore.ask': go(AskGuardianScreen(api: api, open: _open));
+      case 'settings' || 'link' || 'money.settings' || 'explore.settings': go(_settings());
       case 'onboarding':
         final done = await go<bool>(OnboardingScreen(api: api));
         if (done == true) money.refresh();
-      case 'security': await GuardianApps.open(GuardianApp.security);
+      // who signs off: Security Center's circle screen when it is on the phone, the same screen here when it is not
+      case 'family.circle' || 'circle' || 'people':
+        if (GuardianApps.has(GuardianApp.security) && await GuardianApps.open(GuardianApp.security, 'family.circle')) return;
+        go(Scaffold(appBar: AppBar(), body: ListenableBuilder(listenable: circle, builder: (_, __) => CircleTab(api: api, model: circle,
+            onJoin: () => showPairingDialog(context, api: api, onLinked: () { setLinkSource('code'); _afterLink(); })))));
+      case 'security': if (GuardianApps.has(GuardianApp.security)) await GuardianApps.open(GuardianApp.security);
       default:
-        if (!GuardianApps.isMoneyRoute(route) && await GuardianApps.open(GuardianApp.security, route)) return;
-        tab(_home);
+        // exactly the routes Security Center would not send back here (GuardianApps.isMoneyRoute), so nothing bounces
+        if (GuardianApps.isMoneyRoute(route)) { tab(_home); return; }
+        if (GuardianApps.has(GuardianApp.security) && await GuardianApps.open(GuardianApp.security, route)) return;
+        if (mounted) say(context, GuardianApps.has(GuardianApp.security) ? 'That is in Security Center, which is not on this phone.' : 'That is not part of Guardian Money.');
     }
   }
 
@@ -175,16 +209,29 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!api.linked) return MoneyLinkScreen(api: api, onLinked: () { setState(() {}); _afterLink(); });
+    if (!GuardianApps.has(GuardianApp.money)) {
+      return MoneyNotEnabledScreen(onRetry: () async {
+        await GuardianApps.refreshCatalog(api);
+        if (!mounted) return;
+        setState(() {});
+        if (GuardianApps.has(GuardianApp.money)) {                      // switched on at home: start like a fresh link
+          _afterLink();
+          if (await Permission.notification.isDenied) await Permission.notification.request();
+          _reportReady();
+        }
+      });
+    }
     return ListenableBuilder(listenable: Listenable.merge([money, circle]), builder: (context, _) {
       final pages = <Widget>[
-        Column(children: [
-          if (update != null) MaterialBanner(content: Text('Update available: ${update!.label}'), leading: const Icon(Icons.system_update),
-              actions: [TextButton(onPressed: () => _showUpdate(update!), child: const Text('Install'))]),
-          Expanded(child: MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver)),
+        update == null ? MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver) : Column(children: [
+          // the banner sits under the status bar; the page below it must not leave that gap a second time
+          SafeArea(bottom: false, child: MaterialBanner(content: Text('Update available: ${update!.label}'), leading: const Icon(Icons.system_update),
+              actions: [TextButton(onPressed: () => _showUpdate(update!), child: const Text('Install'))])),
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver))),
         ]),
         EnvelopesScreen(money: money, open: _open),
         MoneyFamilyTab(api: api, circle: circle, money: money, open: _open),
-        MoneyMoreTab(open: _open),
+        MoneyMoreTab(open: _open, showSecurity: GuardianApps.has(GuardianApp.security)),
       ];
       return GuardianShell(index: _tab, pages: pages, mark: Icons.account_balance_wallet_rounded,
           tabs: moneyTabs(waiting: money.mine.length, family: money.forFamily.length),

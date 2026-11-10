@@ -133,7 +133,7 @@ def test_settings_allow_list_refuses_everything_else(env):
     assert env.path.read_bytes() == before
     assert not list(env.path.parent.glob("server.env.bak-*"))
     keys = [s["key"] for s in env.c.get("/api/admin/quick/settings").json()]
-    assert keys == list(qmod.ALLOWED) and len(keys) == 32
+    assert keys == list(qmod.ALLOWED) and len(keys) == 34      # Part 10 added GUARDIAN_APPS and OPEN_CLIENT_IPS
 
 
 @pytest.mark.parametrize("key,value", [

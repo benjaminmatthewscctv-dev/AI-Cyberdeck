@@ -31,6 +31,14 @@ object UpdateInstaller {
                     if (file == null || !file.exists() || !file.canonicalPath.startsWith(ctx.cacheDir.canonicalPath)) {
                         result.error("bad_path", "update file is not in the app cache", null); return@setMethodCallHandler
                     }
+                    // the file must really be the app it was downloaded as: a release filed under the wrong app on
+                    // the node (or anything else in that file) is refused before Android's installer ever sees it
+                    val expected = call.argument<String>("package") ?: ctx.packageName
+                    val actual = AppLinks.apkPackage(ctx, file.absolutePath)
+                    if ((expected != AppLinks.SECURITY && expected != AppLinks.MONEY) || actual != expected) {
+                        try { file.delete() } catch (_: Exception) { }
+                        result.error("wrong_app", "That download is not the app it should be, so it was not installed.", null); return@setMethodCallHandler
+                    }
                     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
                     ctx.startActivity(Intent(Intent.ACTION_VIEW)
                         .setDataAndType(uri, "application/vnd.android.package-archive")

@@ -55,9 +55,21 @@ TIMEOUT_S = 8.0
 # A "main" network name that a camera / NVR should not be sitting on. Everything else (IoT, Guest, Cameras)
 # is treated as already-segregated.
 MAIN_NETWORKS = {"lan", "default", "main"}
-# Suggested backup resolver for the router's DHCP DNS 2: Quad9 refuses known malicious domains, so devices that
-# fall back to it while the Guardian PC is off still get some protection.
+# The backup for the router's DHCP DNS 2 is the ROUTER ITSELF (a private address), with the router's own internet DNS
+# set to Quad9: devices that fall back while the Guardian PC is off still get Quad9's blocking of known malicious
+# domains. A public resolver must not be handed out directly as DNS 2: Android's default "Private DNS: Automatic"
+# upgrades to encrypted DNS with any listed server that offers it (Quad9, Cloudflare, Google all do; Guardian and a
+# home router don't), and then sends EVERY lookup there, skipping Guardian (seen on the owner's phone, 2026-11-09).
 BACKUP_DNS = "9.9.9.9"
+BACKUP_DNS_2 = "149.112.112.112"
+
+
+def _public(ip: str) -> bool:
+    import ipaddress
+    try:
+        return ipaddress.ip_address(ip.split("%")[0]).is_global
+    except ValueError:
+        return False
 
 
 def _unifi_env() -> tuple[str, str, str]:
@@ -127,7 +139,7 @@ def build_checks(settings: dict, port_forwards: list[dict], guardian_ips: set[st
 def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -> dict:
     """Does every network that sends its DNS to Guardian also hand out a working second server? Without one,
     the whole home loses the internet (names stop resolving) whenever the Guardian PC is off or restarting."""
-    stuck, dead_seen = [], set()
+    stuck, dead_seen, skipped = [], set(), []
     for n in dhcp:
         servers = [x for x in (n.get("servers") or []) if x]
         if not any(x in guardian_ips for x in servers):
@@ -135,6 +147,9 @@ def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -
         dead_seen |= {x for x in servers if x in dead}
         if not [x for x in servers if x not in guardian_ips and x not in dead]:
             stuck.append(n.get("network") or "your network")
+        public = [x for x in servers if x not in guardian_ips and _public(x)]
+        if public:
+            skipped.append((n.get("network") or "your network", public))
     gip = sorted(guardian_ips)[0] if guardian_ips else "this PC's address"
     dead_txt = (" " + ", ".join(sorted(dead_seen)) + " no longer answers; remove it.") if dead_seen else ""
     if stuck:
@@ -143,8 +158,20 @@ def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -
             f"If the Guardian PC is off, devices on {', '.join(stuck)} can't open any website: the router hands "
             f"out only Guardian for DNS.{dead_txt}",
             f"In the UniFi app: Settings > Networks > {stuck[0]} > DHCP > DNS Server > Manual: DNS 1 = {gip}, "
-            f"DNS 2 = {BACKUP_DNS} (Quad9, which also blocks known malicious sites). Devices pick it up as they "
-            "reconnect.")
+            "DNS 2 = the router's own address (usually 192.168.1.1). Then Settings > Internet > your connection > "
+            f"DNS Server: {BACKUP_DNS} and {BACKUP_DNS_2} (Quad9, which also blocks known malicious sites). Devices "
+            "pick it up as they reconnect.")
+    if skipped:
+        net, public = skipped[0]
+        return _check(
+            "dns_backup", False,
+            f"Android phones on {net} skip Guardian: the router also hands out {', '.join(public)}, which offers "
+            "encrypted DNS, and Android prefers that and sends every lookup there. Other devices are filtered."
+            + dead_txt,
+            f"In the UniFi app: Settings > Networks > {net} > DHCP > DNS Server: keep DNS 1 = {gip} and change DNS 2 "
+            "to the router's own address (usually 192.168.1.1). Then Settings > Internet > your connection > DNS "
+            f"Server: {BACKUP_DNS} and {BACKUP_DNS_2} (Quad9), so the internet still works, with Quad9's blocking, "
+            "when the Guardian PC is off.")
     return _check("dns_backup", True,
                   "Home DNS has a backup, so the internet keeps working when the Guardian PC is off." + dead_txt,
                   "")

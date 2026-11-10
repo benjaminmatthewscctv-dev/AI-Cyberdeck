@@ -83,10 +83,18 @@ The Anthropic API is also supported (`LLM_PROVIDER=anthropic`).
 
 ## Protect everything on the home network
 
-Set your router's DHCP DNS server 1 to `LAN_BIND_IP` and DNS server 2 to a public filtering resolver such as
-`9.9.9.9` (Quad9). Every device at home is then filtered without installing anything, and the home keeps its
-internet when the Guardian machine is off: devices fall back to DNS 2 only when Guardian doesn't answer. Don't hand
-out Guardian alone. Name devices in the dashboard to give them their own settings.
+Set your router's DHCP DNS server 1 to `LAN_BIND_IP` and DNS server 2 to **the router itself** (for example
+`192.168.1.1`), and set the router's own internet (WAN) DNS to a public filtering resolver such as Quad9 (`9.9.9.9`,
+`149.112.112.112`). Every device at home is then filtered without installing anything, and the home keeps its internet
+when the Guardian machine is off: devices fall back to the router, which asks Quad9. Don't hand out Guardian alone.
+Don't hand out `9.9.9.9` itself as DNS 2: Android's default "Private DNS: Automatic" switches to encrypted DNS with
+any server that offers it, Quad9 does and Guardian doesn't, so Android phones would send every lookup to Quad9 and
+skip Guardian. Name devices in the dashboard to give them their own settings.
+
+**Leaving a device open.** A machine that should not be filtered at all (a work PC, a games console that misbehaves)
+goes in Quick setup → Apps and devices → "Devices left open" (`OPEN_CLIENT_IPS`, single addresses, at most 16).
+Guardian passes its lookups straight through: nothing is blocked, paused or recorded for it, and the status list
+always shows which devices are open. Give the device a fixed address on the router first.
 
 On Docker Desktop, lookups from LAN devices arrive from Docker's gateway address, so per-device
 naming only works for WireGuard devices on Windows. On a Linux host it works for both.

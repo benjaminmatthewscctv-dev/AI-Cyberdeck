@@ -63,6 +63,14 @@ class PurchaseAlerts {
   /// Start the background check (Android WorkManager, every 15 minutes while linked).
   static Future<void> startWatch() async { try { await _ch.invokeMethod('startWatch'); } catch (_) {} }
 
+  /// Stop the background check and take down what this app already posted (the other app notifies purchases now,
+  /// or this household does not run the Money app).
+  static Future<void> stopWatch() async { try { await _ch.invokeMethod('stopWatch'); } catch (_) {} }
+
+  /// Take down what this app posted (and forget it), keeping the background check: Guardian Money is posting them
+  /// now, but this app's check goes on deciding on every run, so it takes over again by itself if Money goes quiet.
+  static Future<void> withdraw() async { try { await _ch.invokeMethod('withdraw'); } catch (_) {} }
+
   /// Approve taps from the notification. Returns the request id the app was launched for, if any.
   static Future<String?> bind(void Function(String id) onApprove) async {
     _ch.setMethodCallHandler((call) async { if (call.method == 'approve' && call.arguments != null) onApprove(call.arguments.toString()); return null; });

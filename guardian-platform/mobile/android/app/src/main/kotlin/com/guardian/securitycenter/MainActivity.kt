@@ -42,18 +42,24 @@ class MainActivity : FlutterFragmentActivity() {
         // build 17: which app this is, the other app (installed? open it at a route), and Guardian Money's link handoff
         val ac = MethodChannel(engine.dartExecutor.binaryMessenger, "guardian/apps")
         apps = ac
-        launchRoute = intent?.getStringExtra(AppLinks.EXTRA_ROUTE)
+        launchRoute = AppLinks.takeRoute(this)          // handed over by the other app through RouteActivity, taken once
         ac.setMethodCallHandler { call, result ->
             when (call.method) {
                 "which" -> result.success(if (AppLinks.isMoney(this)) "money" else "security")
                 "installed" -> result.success(AppLinks.installed(this, call.argument<String>("pkg") ?: AppLinks.other(this)))
                 "open" -> result.success(AppLinks.open(this, call.argument<String>("pkg") ?: AppLinks.other(this), call.argument<String>("route")))
-                "launchRoute" -> { result.success(launchRoute); launchRoute = null }
+                "launchRoute" -> { result.success(launchRoute ?: AppLinks.takeRoute(this)); launchRoute = null }
+                // who posts purchase notifications (AppLinks.moneyReady / reportReady)
+                "moneyReady" -> result.success(AppLinks.moneyReady(this))
+                "reportReady" -> { AppLinks.reportReady(this, call.argument<Boolean>("ready") ?: false); result.success(null) }
                 "linkFromSecurity" -> {
                     if (!AppLinks.isMoney(this)) result.success(mapOf("ok" to false, "error" to "not_money"))
-                    else if (!AppLinks.installed(this, AppLinks.SECURITY)) result.success(mapOf("ok" to false, "error" to "not_installed"))
                     else if (pendingLink != null) result.success(mapOf("ok" to false, "error" to "busy"))
-                    else { pendingLink = result; if (!AppLinks.requestLink(this)) { pendingLink = null; result.success(mapOf("ok" to false, "error" to "not_installed")) } }
+                    else {
+                        pendingLink = result
+                        val err = AppLinks.requestLink(this)
+                        if (err != null) { pendingLink = null; result.success(mapOf("ok" to false, "error" to err)) }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -112,6 +118,8 @@ class MainActivity : FlutterFragmentActivity() {
                     call.argument<String>("title") ?: "A purchase is waiting", call.argument<String>("text") ?: ""))
                 "cancel" -> { PurchaseAlerts.cancel(this, call.argument<String>("id") ?: ""); result.success(null) }
                 "startWatch" -> { try { PurchaseWatch.schedule(this) } catch (_: Throwable) { }; result.success(null) }
+                "stopWatch" -> { PurchaseAlerts.stop(this); result.success(null) }
+                "withdraw" -> { PurchaseAlerts.withdraw(this); result.success(null) }
                 "launch" -> { result.success(launchApprove); launchApprove = null }
                 else -> result.notImplemented()
             }
@@ -317,7 +325,7 @@ class MainActivity : FlutterFragmentActivity() {
         IdentityAlerts.sharedEmail(this, intent)?.let { identity?.invokeMethod("sharedEmail", it) }
         intent.getStringExtra(IdentityAlerts.EXTRA_VERIFY_JSON)?.let { identity?.invokeMethod("verify", it) }
         IdentityAlerts.sharedContactNumbers(this, intent)?.let { identity?.invokeMethod("sharedContact", it) }
-        intent.getStringExtra(AppLinks.EXTRA_ROUTE)?.let { apps?.invokeMethod("route", it) }
+        AppLinks.takeRoute(this)?.let { apps?.invokeMethod("route", it) }
     }
 
     private fun hasRole(): Boolean {

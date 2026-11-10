@@ -13,10 +13,11 @@ import 'money_model.dart';
 import 'ui.dart';
 
 /// Opens Guardian Money at [route] when it is installed; otherwise the screen that installs it.
-Future<void> openMoneyApp(BuildContext context, Api api, MoneyModel money, [String route = '']) async {
+/// [canDecide] false (a caregiver): waiting purchases are shown there, read only.
+Future<void> openMoneyApp(BuildContext context, Api api, MoneyModel money, [String route = '', bool canDecide = true]) async {
   if (await GuardianApps.open(GuardianApp.money, route)) return;
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GetMoneyAppScreen(api: api, money: money)));
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GetMoneyAppScreen(api: api, money: money, route: route, canDecide: canDecide)));
 }
 
 /// "N purchases waiting · Open Guardian Money": shown on Security Center's Today and Family only when something waits.
@@ -56,12 +57,15 @@ class MoneyAppRow extends StatelessWidget {
 
 class GetMoneyAppScreen extends StatefulWidget {
   final Api api; final MoneyModel money;
-  const GetMoneyAppScreen({super.key, required this.api, required this.money});
+  /// Where the person was going; Guardian Money opens there once it is installed.
+  final String route;
+  final bool canDecide;
+  const GetMoneyAppScreen({super.key, required this.api, required this.money, this.route = '', this.canDecide = true});
   @override
   State<GetMoneyAppScreen> createState() => _GetMoneyAppScreenState();
 }
 
-class _GetMoneyAppScreenState extends State<GetMoneyAppScreen> {
+class _GetMoneyAppScreenState extends State<GetMoneyAppScreen> with WidgetsBindingObserver {
   late final Updater updater = Updater(widget.api, app: GuardianApp.money);
   UpdateInfo? release; bool checking = true;
 
@@ -69,18 +73,35 @@ class _GetMoneyAppScreenState extends State<GetMoneyAppScreen> {
   void initState() {
     super.initState();
     widget.money.addListener(_c);
+    WidgetsBinding.instance.addObserver(this);
     updater.latest().then((r) { if (mounted) setState(() { release = r; checking = false; }); });
   }
   @override
-  void dispose() { widget.money.removeListener(_c); super.dispose(); }
+  void dispose() { widget.money.removeListener(_c); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   void _c() { if (mounted) setState(() {}); }
 
   Future<void> _install() async {
     final r = release;
     if (r == null) return;
     await showDialog(context: context, builder: (_) => UpdateDialog(updater: updater, info: r, installing: true));
-    if (await GuardianApps.installed(GuardianApp.money) && mounted) Navigator.of(context).pop();
+    await _continueIfInstalled();
   }
+
+  /// Installed (Android's installer runs outside this app, so this is also checked when the screen comes back):
+  /// open Guardian Money where the person was going. Opening it is what links it and starts its notifications.
+  Future<void> _continueIfInstalled() async {
+    if (_left || !await GuardianApps.installed(GuardianApp.money) || !mounted) return;
+    _left = true;
+    final nav = Navigator.of(context);
+    final mine = ModalRoute.of(context);
+    if (mine != null) nav.popUntil((r) => r == mine || r.isFirst);        // the install dialog, if it is still up
+    await GuardianApps.open(GuardianApp.money, widget.route);
+    if (mounted && mine != null && mine.isCurrent && nav.canPop()) nav.pop();
+  }
+  bool _left = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) _continueIfInstalled(); }
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +120,9 @@ class _GetMoneyAppScreenState extends State<GetMoneyAppScreen> {
             'messages, links, devices and family safety. Guardian Money uses this phone\'s link, so there is nothing to set up again.',
             style: t.bodyLarge?.copyWith(color: cs.onPrimaryContainer)),
         const SizedBox(height: Gap.l),
-        if (checking) const LinearProgressIndicator()
+        if (!widget.api.linked) Text('Link this phone to Guardian at home first (Explore, Settings). Guardian Money is installed from there.',
+            style: t.bodyMedium?.copyWith(color: cs.onPrimaryContainer))
+        else if (checking) const LinearProgressIndicator()
         else if (release == null) Text('Guardian at home does not have Guardian Money yet. Ask the household admin to publish it.',
             style: t.bodyMedium?.copyWith(color: cs.onPrimaryContainer))
         else FilledButton.icon(key: const ValueKey('install-money'), onPressed: _install, icon: const Icon(Icons.download),
@@ -107,9 +130,11 @@ class _GetMoneyAppScreenState extends State<GetMoneyAppScreen> {
       ])),
       if (waiting.isNotEmpty) ...[
         const G2Section('Waiting now'),
-        Padding(padding: const EdgeInsets.only(bottom: Gap.s), child: Text('Until Guardian Money is installed you can still decide these here.',
+        Padding(padding: const EdgeInsets.only(bottom: Gap.s), child: Text(widget.canDecide ? 'Until Guardian Money is installed you can still decide these here.'
+            : 'A verifier decides family purchases. As a caregiver you can see them, not approve them.',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
-        for (final p in waiting) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: ApprovalCard(p: p, model: widget.money)),
+        for (final p in waiting) Padding(padding: const EdgeInsets.only(bottom: Gap.m),
+            child: widget.canDecide || p.level != Level.family ? ApprovalCard(p: p, model: widget.money) : G2Card(child: PurchaseRow(p: p, model: null))),
       ],
     ]));
   }

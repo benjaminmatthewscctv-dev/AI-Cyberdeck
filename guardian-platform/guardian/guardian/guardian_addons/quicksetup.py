@@ -125,6 +125,14 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "CARD_PARTNER_KEYS": ("Bank and cards", "Card partner keys",
                           "One or more id:secret pairs, separated by commas, given to your card processor.", "partner"),
     "CARD_ADAPTER": ("Bank and cards", "Card connection", "\"sandbox\" for testing, \"processor\" for a real card processor.", "choice"),
+    # Part 10: which phone apps this household runs, and devices left out of the filter on purpose
+    "GUARDIAN_APPS": ("Apps and devices", "Apps for this household",
+                      "\"both\" (the security app and Guardian Money), \"security\" or \"money\". Each app works on its own; "
+                      "the one you leave out is not offered to phones.", "choice"),
+    "OPEN_CLIENT_IPS": ("Apps and devices", "Devices left open",
+                        "IP addresses of devices Guardian should not filter at all, separated by commas, for example "
+                        "192.168.1.50. Nothing is blocked, paused or recorded for them. Give each one a fixed address "
+                        "on the router first, or the opening moves to whichever device gets that address next.", "ips"),
     "MCP_ALLOWED_ORIGINS": ("Assistants", "Assistant web pages allowed",
                             "Web addresses (origins) of assistant pages that may talk to Guardian, separated by commas.", "urls"),
     # Part 8 Identity Shield: the owner's own optional keys (shield_tools.py); each one only adds a check
@@ -154,7 +162,7 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "TRAIL_GMAIL_CLIENT_SECRET": ("Email Trail", "Watch mailbox client secret", "Shown next to the watch mailbox client ID.", "secret"),
 }
 ALLOWED = tuple(SETTINGS)
-CHOICES = {"CARD_ADAPTER": ("sandbox", "processor")}
+CHOICES = {"CARD_ADAPTER": ("sandbox", "processor"), "GUARDIAN_APPS": ("both", "security", "money")}
 
 # optional integrations shown on the checklist: id -> (title, keys needed together, alternative key sets)
 INTEGRATIONS: list[tuple[str, str, list[tuple[str, ...]]]] = [
@@ -339,6 +347,10 @@ def validate(key: str, value: str) -> str:
         value = value.lower()
         if value not in CHOICES[key]:
             raise ValueError("Choose " + " or ".join(CHOICES[key]) + ".")
+    elif kind == "ips":
+        from ..config import parse_open_clients
+        nets = parse_open_clients(value)             # ValueError carries the plain reason
+        value = ",".join(str(n.network_address) if n.num_addresses == 1 else str(n) for n in nets)
     elif kind == "host":
         from ..guardian_features.tunnel import validate_endpoint
         value = validate_endpoint(value)            # ValueError carries the plain reason
@@ -371,6 +383,8 @@ def hint_of(key: str, value: str) -> str:
         return ""
     kind = SETTINGS[key][3]
     if kind == "host":                              # a home address is a host name already, never a secret
+        return value
+    if kind in ("ips", "choice"):                   # a device list or a choice is no secret: show what is set
         return value
     if kind == "duckdns":
         return value + ".duckdns.org"
@@ -514,6 +528,21 @@ def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
         ok, detail = True, f"Last copy {_ago(now - float(last))}. {keep}"
     out.append({"id": "backups", "title": "Nightly backup", "ok": ok,
                 "detail": detail + " To put one back: stop Guardian, then python -m guardian.backup restore <day>."})
+    # Part 10: devices left open are easy to forget, so they are always shown; and which apps this household runs
+    from .. import brand
+    open_nets = list(getattr(s, "open_client_nets", None) or [])
+    shown = ", ".join(str(n.network_address) if n.num_addresses == 1 else str(n) for n in open_nets)
+    out.append({"id": "open_devices", "title": "Devices left open", "ok": True,
+                "detail": (f"Not filtered at all: {shown}. Nothing is blocked, paused or recorded for "
+                           f"{'this device' if len(open_nets) == 1 else 'these devices'}. Change the list in Quick setup, "
+                           "Apps and devices." if open_nets else "None: every device that uses Guardian is filtered.")
+                + (" The saved list is different; restart Guardian to apply it."
+                   if "OPEN_CLIENT_IPS" in saved and saved["OPEN_CLIENT_IPS"].strip().strip('"') != shown else "")})
+    names = brand.names()
+    on = brand.enabled_apps()
+    out.append({"id": "apps", "title": "Apps for this household", "ok": True,
+                "detail": " and ".join(names[a] for a in on) + ("." if len(on) > 1 else
+                          f" only. {names[[a for a in brand.APP_IDS if a not in on][0]]} is not offered to phones.")})
     return out
 
 

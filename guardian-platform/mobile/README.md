@@ -11,16 +11,24 @@ Money got its own app so neither is cluttered. Both are built from this project 
 | holds | calls, messages, links, photos, identity, devices, away-from-home tunnel, circle, kids' safety, drills | purchase approvals, envelopes, cards and Try a tap, assistants, "I'm about to buy", family sign-off, allowances, the first questions |
 
 - **One link.** Guardian Money borrows this phone's link from Security Center (`AppLinks.kt`: `LinkShareActivity`, guarded
-  by a signature permission and a caller check), so the person is the same family member in both and pairs only once.
-  Without Security Center it links with an invite code like any phone.
+  by a signature permission, a caller check and a signer check), so the person is the same family member in both and
+  pairs only once. A borrowed link is re-read at every start, so linking Security Center again carries over; a link
+  made with Guardian Money's own invite code is left alone. Without Security Center it links with an invite code.
 - **Hand-offs.** A money route in Security Center (`money.approvals`, `money.envelope:groceries`…) opens Guardian Money at
-  that screen; anything else asked of Guardian Money opens Security Center (`lib/apps.dart`, `guardian/apps` channel).
-  Security Center keeps one card for waiting purchases and, until Guardian Money is installed, can install it from home
-  and still approve what is waiting.
-- **Notifications.** Guardian Money posts the Approve / Decline purchase notifications. Security Center stops as soon as
-  Guardian Money is on the phone (`MoneyModel.postNotifications`, `PurchaseWatch`), never before.
+  that screen; anything else asked of Guardian Money opens Security Center (`lib/apps.dart`; one rule, `isMoneyRoute`,
+  in both routers, so nothing bounces). Routes travel through `RouteActivity` (signature permission) and are taken
+  once from private storage; the launcher intent carries nothing. Security Center keeps one card for waiting purchases
+  and, until Guardian Money is installed, can install it from home and still approve what is waiting.
+- **Notifications.** Guardian Money posts the Approve / Decline purchase notifications. Security Center stops only when
+  Guardian Money answers that it is linked, allowed to notify and recently reached the node (`MoneyStatusProvider`),
+  and starts again when it stops answering yes. Installing Guardian Money never silences anything by itself.
 - **Updates.** Each app follows its own release channel on the node (`/api/app/latest?app=security|money`); the Money
-  app's signed manifest also signs its app name. `build.ps1 -App security|money|both`.
+  app's signed manifest also signs its app name, and the installer is only handed a file whose real package matches.
+  `build.ps1 -App security|money|both`.
+- **Tiers.** The node's `GUARDIAN_APPS` (`both` | `security` | `money`) says which apps a household runs
+  (`/api/app/catalog`); each app hides its pointers to one that is off. Each app works alone.
+- **Names.** `../brand.json` + `python ../tools/rebrand.py --security "New Name" --apply` rename an app everywhere
+  people read it. Packages and ids never change. See `E:\Guardian\six-areas\CONTRACT-PART10.md`.
 
 What it does
 - **Listen along.** Person puts a suspicious call on speaker, taps the button.

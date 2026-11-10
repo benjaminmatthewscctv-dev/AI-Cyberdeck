@@ -730,6 +730,8 @@ class Api {
   }
 
   // Self-update
+  /// The household's apps: [{app, name, package, enabled, latest}] (Part 10). A node from before it answers 404.
+  Future<Map<String, dynamic>> appCatalog() => _get('/api/app/catalog');
   /// [app]: "security" (Security Center; left out so an older node answers as before) or "money" (Guardian Money).
   Future<Map<String, dynamic>> appLatest(String abi, {String app = 'security'}) =>
       _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}${app == 'security' ? '' : '&app=${Uri.encodeQueryComponent(app)}'}');

@@ -88,15 +88,21 @@ def test_dns_backup_check():
     gip = {"192.168.1.32"}
     only = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32"]}]}, [], gip)
     c = {x["id"]: x for x in only}["dns_backup"]
-    assert c["ok"] is False and "can't open any website" in c["why"] and "DNS 2 = 9.9.9.9" in c["fix"]
+    assert c["ok"] is False and "can't open any website" in c["why"] and "DNS 2 = the router's own address" in c["fix"]
+    assert "9.9.9.9 and 149.112.112.112" in c["fix"]              # Quad9 goes on the router's internet side
     assert "DNS 1 = 192.168.1.32" in c["fix"] and "Default" in c["fix"]
     # a retired node listed as the other server doesn't count as a backup, and is named
     dead = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.238", "192.168.1.32"]}]}, [], gip,
                         {"192.168.1.238"})
     c = {x["id"]: x for x in dead}["dns_backup"]
     assert c["ok"] is False and "192.168.1.238 no longer answers" in c["why"]
-    ok = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "9.9.9.9"]}]}, [], gip)
+    ok = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "192.168.1.1"]}]}, [], gip)
     assert {x["id"]: x for x in ok}["dns_backup"]["ok"] is True
+    # a public resolver handed out next to Guardian: Android's Private DNS upgrades to it and skips Guardian
+    pub = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "9.9.9.9"]}]}, [], gip)
+    c = {x["id"]: x for x in pub}["dns_backup"]
+    assert c["ok"] is False and "Android phones on Default skip Guardian" in c["why"] and "9.9.9.9" in c["why"]
+    assert "change DNS 2 to the router's own address" in c["fix"]
     # a network that doesn't use Guardian at all isn't this check's business
     other = build_checks({"dhcp_dns": [{"network": "IoT", "servers": ["192.168.1.1"]}]}, [], gip)
     assert {x["id"]: x for x in other}["dns_backup"]["ok"] is True

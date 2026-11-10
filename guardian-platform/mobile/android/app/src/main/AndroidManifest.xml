@@ -102,6 +102,16 @@
             <!-- No http(s) /pair filter: it matched /pair on every website. The node's /pair page hands over to
                  guardian://pair itself. -->
         </activity>
+        <!-- Build 17: "open at this screen" from the other app (AppLinks.kt). Exported, but only an app signed with the same
+             key holds the permission; the route is kept privately and MainActivity takes it once. -->
+        <activity
+            android:name=".RouteActivity"
+            android:exported="true"
+            android:permission="com.guardian.permission.SHARE_LINK"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay"/>
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.fileprovider"
                   android:exported="false"

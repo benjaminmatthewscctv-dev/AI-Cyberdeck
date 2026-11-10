@@ -3,6 +3,7 @@
 // MoneyHub and Budget is EnvelopesScreen, shared with the code Security Center used before the split.
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../apps.dart';
 import '../circle.dart';
@@ -16,16 +17,53 @@ import 'levels.dart';
 import 'money_model.dart';
 import 'ui.dart';
 
+/// How this app got its link: 'security' (borrowed from Security Center: kept in step with it) or 'code' (its own
+/// invite code: left alone, even with Security Center on the phone).
+const kLinkSourcePref = 'link_source';
+Future<String> linkSource() async {
+  try { return (await SharedPreferences.getInstance()).getString(kLinkSourcePref) ?? ''; } catch (_) { return ''; }
+}
+Future<void> setLinkSource(String v) async {
+  try { await (await SharedPreferences.getInstance()).setString(kLinkSourcePref, v); } catch (_) {}
+}
+
 /// Borrow this phone's link from Security Center and save it. Null on success, else the words to show.
+/// Security Center may hold addresses this build can't use (plain http from a testing build); only the usable ones
+/// are kept, with the built-in home address as the way home (Api.migrateServers).
 Future<String?> linkFromSecurityCenter(Api api) async {
   final r = await GuardianApps.linkFromSecurity();
   if (r.error != null || r.servers.isEmpty || r.token.isEmpty) return GuardianApps.linkErrorWords(r.error);
+  final usable = Api.migrateServers(r.servers);
+  if (usable.isEmpty) return 'Security Center is linked to an address this app cannot use. Link with an invite code instead.';
   try {
-    await api.save(r.servers.first, r.token, backupAddr: r.servers.length > 1 ? r.servers[1] : '');
+    await api.save(usable.first, r.token, backupAddr: usable.length > 1 ? usable[1] : '');
+    await setLinkSource('security');
     return null;
   } catch (e) {
     return plainError(e);
   }
+}
+
+/// Keep a borrowed link in step with Security Center (it was linked again, or to another home). True when the link
+/// changed. Never touches a link this app made with its own invite code.
+Future<bool> resyncLinkFromSecurity(Api api) async {
+  if (await linkSource() != 'security') return false;
+  final before = '${api.token}|${api.servers.join(',')}';
+  if (await linkFromSecurityCenter(api) != null) return false;
+  return before != '${api.token}|${api.servers.join(',')}';
+}
+
+/// This household does not run the Money app (the node's "Apps for this household").
+class MoneyNotEnabledScreen extends StatelessWidget {
+  final Future<void> Function() onRetry;
+  const MoneyNotEnabledScreen({super.key, required this.onRetry});
+  @override
+  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: PageBody(maxWidth: 560, onRefresh: onRetry, children: [
+    const SizedBox(height: Gap.xl),
+    G2Card(child: EmptyState(icon: Icons.account_balance_wallet_outlined, title: 'Not switched on for this household',
+        body: 'Guardian Money is linked, but this household does not use it yet. The household admin can turn it on at home: '
+            'Quick setup, Apps for this household.', action: 'Check again', onAction: onRetry)),
+  ])));
 }
 
 /// Shown instead of the tabs until this app is linked.
@@ -54,8 +92,10 @@ class _MoneyLinkScreenState extends State<MoneyLinkScreen> {
   }
 
   Future<void> _code() async {
-    final ok = await showPairingDialog(context, api: widget.api, onLinked: widget.onLinked);
-    if (ok && mounted) widget.onLinked();
+    final ok = await showPairingDialog(context, api: widget.api);
+    if (!ok) return;
+    await setLinkSource('code');
+    if (mounted) widget.onLinked();
   }
 
   @override
@@ -104,7 +144,7 @@ class MoneyFamilyTab extends StatelessWidget {
       if (waiting.isEmpty) G2Card(child: Row(children: [
         IconTile(Icons.task_alt, color: Level.auto.ink(context)), const SizedBox(width: Gap.m),
         Expanded(child: Text(circle.verifiers == 0 && !circle.isVerifier
-            ? 'Nobody verifies for this family yet. A trusted person is added in Security Center, under Family.'
+            ? 'Nobody verifies for this family yet. Add a trusted person under "People who sign off".'
             : 'No family purchase is waiting. When one needs a second pair of eyes, it shows here and on your lock screen.', style: t.bodyLarge)),
       ]))
       else ...[
@@ -113,6 +153,15 @@ class MoneyFamilyTab extends StatelessWidget {
         for (final p in waiting) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: circle.canDecide ? ApprovalCard(p: p, model: money)
             : G2Card(child: PurchaseRow(p: p, model: null))),
       ],
+      Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: G2Card(key: const ValueKey('money-circle'), onTap: () => open('family.circle'), child: Row(children: [
+        IconTile(Icons.diversity_3_outlined, color: Level.family.ink(context)), const SizedBox(width: Gap.m),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('People who sign off', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          Text(circle.verifiers == 0 ? 'Invite someone you trust to approve the big purchases'
+              : '${circle.verifiers} trusted ${circle.verifiers == 1 ? 'person verifies' : 'people verify'} for this household', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        ])),
+        const Icon(Icons.chevron_right),
+      ]))),
       G2Card(onTap: () => open('explore.levels'), child: Row(children: [
         Row(mainAxisSize: MainAxisSize.min, children: [for (final l in Level.values) Container(width: 8, height: 34, margin: const EdgeInsets.only(right: 3),
             decoration: BoxDecoration(color: l.accent, borderRadius: BorderRadius.circular(4)))]),
@@ -128,7 +177,7 @@ class MoneyFamilyTab extends StatelessWidget {
       const G2Section('Allowances'),
       if (kids.isEmpty) G2Card(child: Row(children: [
         IconTile(Icons.child_care_outlined, color: cs.secondary), const SizedBox(width: Gap.m),
-        Expanded(child: Text("No child or teen phones yet. Mark a phone as a child's in Security Center; its allowance shows here.", style: t.bodyMedium)),
+        Expanded(child: Text("No child or teen phones yet. Set a person's type to child or teen in the circle; their allowance shows here.", style: t.bodyMedium)),
       ]))
       else TileGrid(min: 160, children: [for (final k in kids) KidMoneyTile(api: api, profile: k)]),
     ];
@@ -145,7 +194,9 @@ class MoneyFamilyTab extends StatelessWidget {
 /// to Security Center.
 class MoneyMoreTab extends StatelessWidget {
   final void Function(String route) open;
-  const MoneyMoreTab({super.key, required this.open});
+  /// Part 10: false when the household does not run Security Center; the row that opens it is left out.
+  final bool showSecurity;
+  const MoneyMoreTab({super.key, required this.open, this.showSecurity = true});
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +216,7 @@ class MoneyMoreTab extends StatelessWidget {
             subtitle: 'Who this phone is for, your goals, who signs off', trailing: const Icon(Icons.chevron_right), onTap: () => open('onboarding')),
         G2Row(key: const ValueKey('money-settings'), leading: IconTile(Icons.tune, color: cs.primary, size: 40), title: 'Settings',
             subtitle: 'The link to Guardian at home, notifications, updates', trailing: const Icon(Icons.chevron_right), onTap: () => open('settings')),
-        G2Row(key: const ValueKey('open-security'), leading: IconTile(Icons.shield_outlined, color: cs.tertiary, size: 40), title: 'Security Center',
+        if (showSecurity) G2Row(key: const ValueKey('open-security'), leading: IconTile(Icons.shield_outlined, color: cs.tertiary, size: 40), title: 'Security Center',
             subtitle: 'Calls, messages, links, devices and family safety', trailing: const Icon(Icons.open_in_new), onTap: () => open('security')),
       ])),
     ]));
@@ -216,8 +267,11 @@ class _MoneySettingsScreenState extends State<MoneySettingsScreen> {
         Wrap(spacing: Gap.s, runSpacing: Gap.s, children: [
           FilledButton.tonalIcon(onPressed: busy ? null : _refreshLink, icon: const Icon(Icons.sync), label: const Text("Use Security Center's link")),
           OutlinedButton.icon(onPressed: busy ? null : () async {
-            final ok = await showPairingDialog(context, api: widget.api, onLinked: widget.onLinked);
-            if (ok && mounted) setState(() => note = 'Linked.');
+            final ok = await showPairingDialog(context, api: widget.api);
+            if (!ok) return;
+            await setLinkSource('code');
+            widget.onLinked();
+            if (mounted) setState(() => note = 'Linked with its own invite code. It no longer follows Security Center\'s link.');
           }, icon: const Icon(Icons.qr_code_scanner), label: const Text('Invite code')),
         ]),
         if (note != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(note!, style: t.bodyMedium)),

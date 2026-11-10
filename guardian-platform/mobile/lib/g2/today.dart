@@ -136,7 +136,10 @@ class _Briefing extends StatelessWidget {
     final linked = api.linked;
     final text = !linked ? 'Link this phone to your Guardian at home, or join a family member\'s circle.'
         : offline ? 'Protection on this phone keeps working while Guardian at home is not answering.'
-        : money.briefing ?? (money.loaded ? 'All quiet. Guardian is checking calls, links and purchases for you.' : null);
+        // build 17: the advisor's line is about money (budgets, purchases) and lives in Guardian Money now; here the
+        // briefing says what Security Center is doing, and never "nothing is waiting" while a purchase is
+        : money.pending.isNotEmpty ? 'Guardian is checking calls, links and messages. ${money.pending.length == 1 ? 'A purchase is' : 'Purchases are'} waiting in Guardian Money.'
+        : 'All quiet. Guardian is checking calls, links and messages for you.';
     return Container(
       padding: const EdgeInsets.all(Gap.xl - 2),
       decoration: BoxDecoration(
@@ -188,11 +191,7 @@ class _Briefing extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: Gap.m),
-        if (text == null) ...[
-          Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8))),
-          const SizedBox(height: 8),
-          FractionallySizedBox(widthFactor: .6, child: Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8)))),
-        ] else AnimatedSwitcher(duration: motion(context, 200), child: Text(text, key: ValueKey(text),
+        AnimatedSwitcher(duration: motion(context, 200), child: Text(text, key: ValueKey(text),
             style: t.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.32))),
         const SizedBox(height: Gap.l),
         FilledButton.icon(

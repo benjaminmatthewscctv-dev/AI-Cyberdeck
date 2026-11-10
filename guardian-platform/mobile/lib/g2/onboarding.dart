@@ -47,7 +47,19 @@ class OnboardingScreen extends StatefulWidget {
   /// Whether to show it on this launch: linked, and not answered (or skipped) yet.
   static Future<bool> due(Api api) async {
     if (!api.linked) return false;
-    try { return !((await SharedPreferences.getInstance()).getBool(kOnboardedPref) ?? false); } catch (_) { return false; }
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(kOnboardedPref) ?? false) return false;
+      // build 17: answered already in the other app (or before the apps were split)? The node remembers; don't ask twice.
+      try {
+        final r = await api.advisorProfile();
+        if (r['onboarded'] == true || (r['profile'] is Map && (r['profile'] as Map)['onboarded'] == true)) {
+          await p.setBool(kOnboardedPref, true);
+          return false;
+        }
+      } catch (_) { /* node not answering: ask as before */ }
+      return true;
+    } catch (_) { return false; }
   }
 
   @override

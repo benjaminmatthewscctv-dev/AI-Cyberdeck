@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Security app launcher foreground: a shield with a check mark, inside the 66dp safe zone of the 108dp canvas -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,25l23,8.5v18.5c0,14.5 -9.5,25.5 -23,31c-13.5,-5.5 -23,-16.5 -23,-31v-18.5z"/>
+    <path android:strokeColor="#0F52BA" android:strokeWidth="5.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000" android:pathData="M43,54l8,8l14.5,-16"/>
+</vector>

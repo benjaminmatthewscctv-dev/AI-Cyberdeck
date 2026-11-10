@@ -28,7 +28,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); },
           onTrust: (v) { if (mounted) setState(() => trust = v); });
       path = p;
-      await widget.updater.install(p);
+      await widget.updater.install(p, app: widget.info.app);
       if (mounted) setState(() => progress = null);
     } catch (e) {
       if (mounted) setState(() { error = plainError(e); progress = null; });
@@ -39,7 +39,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.installing ? 'Install ${widget.info.app == 'money' ? 'Guardian Money' : 'Security Center'} ${widget.info.label}' : 'Update to ${widget.info.label}'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on Guardian at home.'),
+      Text(widget.installing ? 'Guardian at home has it ready for this phone. It uses the link this phone already has.'
+          : widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on Guardian at home.'),
       const SizedBox(height: 8),
       Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. '
            '${trust == ManifestTrust.signed ? 'Your node\'s signature on this release checked out, and the file is checked against its checksum before Android installs it.'

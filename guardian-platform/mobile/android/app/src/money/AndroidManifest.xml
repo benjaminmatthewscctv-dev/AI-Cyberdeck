@@ -39,6 +39,15 @@
             </intent-filter>
         </activity>
 
+        <!-- "Are you ready to post the purchase notifications?" (AppLinks.kt, MoneyStatusProvider): Security Center asks,
+             and only an app signed with the same key can read the answer. Read-only; holds no data. -->
+        <provider
+            android:name=".MoneyStatusProvider"
+            android:authorities="com.guardian.money.status"
+            android:exported="true"
+            android:readPermission="com.guardian.permission.SHARE_LINK"
+            android:writePermission="com.guardian.permission.SHARE_LINK"/>
+
         <service android:name=".ScreeningService" tools:node="remove"/>
         <service android:name=".MessageWatch" tools:node="remove"/>
         <receiver android:name=".IdentityAnswerReceiver" tools:node="remove"/>

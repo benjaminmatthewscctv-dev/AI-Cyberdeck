@@ -63,6 +63,33 @@ def parse_nets(raw: str) -> list[ipaddress._BaseNetwork]:
     return [ipaddress.ip_network(p.strip(), strict=False) for p in raw.split(",") if p.strip()]
 
 
+OPEN_MAX_ENTRIES = 16
+OPEN_MIN_PREFIX = {4: 28, 6: 124}          # at most 16 addresses per entry: single devices, never a whole network
+
+
+def parse_open_clients(raw: str) -> list[ipaddress._BaseNetwork]:
+    """OPEN_CLIENT_IPS: devices the admin left open (dns_server: nothing filtered, paused or recorded for them).
+    Single addresses or tiny ranges only. Raises ValueError with a plain reason; the caller decides what a bad
+    value means (Quick setup refuses it; at start-up it is ignored, so a typo never switches filtering off)."""
+    out: list[ipaddress._BaseNetwork] = []
+    for part in (raw or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            net = ipaddress.ip_network(part, strict=False)
+        except ValueError:
+            raise ValueError(f"\"{part}\" is not an IP address. Write addresses like 192.168.1.50, separated by commas.")
+        if net.prefixlen < OPEN_MIN_PREFIX[net.version]:
+            raise ValueError(f"\"{part}\" covers too many devices. List single addresses (at most 16 in one range).")
+        if net.is_loopback or net.is_unspecified or net.is_multicast:
+            raise ValueError(f"\"{part}\" is not a device on your network.")
+        out.append(net)
+    if len(out) > OPEN_MAX_ENTRIES:
+        raise ValueError(f"At most {OPEN_MAX_ENTRIES} devices can be left open.")
+    return out
+
+
 @dataclass
 class Settings:
     data_dir: Path = Path("/data")
@@ -104,6 +131,8 @@ class Settings:
     feeds_refresh_hours: float = 6.0
     offline: bool = False
     block_dns_bypass: bool = False       # refuse lookups of public encrypted-DNS services (see dns_server.DOH_HOSTS)
+    # OPEN_CLIENT_IPS: devices left open on purpose; their lookups are passed straight through (parse_open_clients)
+    open_client_nets: list = field(default_factory=list)
 
     # LLM adjudication (optional)
     llm_provider: str = "none"  # none | openai | anthropic
@@ -175,6 +204,12 @@ def load_settings() -> Settings:
     s.feeds_refresh_hours = _float("FEEDS_REFRESH_HOURS", s.feeds_refresh_hours)
     s.offline = _bool("OFFLINE", False)
     s.block_dns_bypass = _bool("BLOCK_DNS_BYPASS", False)
+    try:
+        s.open_client_nets = parse_open_clients(_env("OPEN_CLIENT_IPS", ""))
+    except ValueError as exc:                # fail safe: a bad list leaves every device filtered
+        import logging
+        logging.getLogger("guardian.config").warning("OPEN_CLIENT_IPS ignored: %s", exc)
+        s.open_client_nets = []
 
     s.llm_provider = _env("LLM_PROVIDER", "none").lower()
     s.llm_base_url = _env("LLM_BASE_URL", s.llm_base_url).rstrip("/")

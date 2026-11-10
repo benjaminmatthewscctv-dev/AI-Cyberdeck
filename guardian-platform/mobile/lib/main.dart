@@ -61,6 +61,7 @@ import 'voicemail.dart';
 /// Security Center (the "security" flavor). Guardian Money is lib/main_money.dart (build 17).
 void main() {
   GuardianApps.current = GuardianApp.security;
+  MoneyModel.postNotifications = false;       // until _syncMoneyApp knows whether Guardian Money posts them (no doubles at start)
   runApp(const SecurityCenterApp());
 }
 
@@ -164,13 +165,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// Build 17: once Guardian Money is on the phone it posts the purchase notifications and Security Center stops
   /// (PurchaseWatch steps back natively too); until then Security Center carries on, so no approval goes unseen.
+  /// Part 10: a household that does not run the Money app (the node's GUARDIAN_APPS) sees nothing about purchases.
   Future<void> _syncMoneyApp() async {
-    final has = await GuardianApps.installed(GuardianApp.money);
-    MoneyModel.postNotifications = !has;
-    if (!has && api.linked) PurchaseAlerts.startWatch();
+    await GuardianApps.refreshCatalog(api);
+    final on = GuardianApps.has(GuardianApp.money);
+    // "ready" is more than installed: Guardian Money is linked, may notify, and checked in recently (AppLinks.moneyReady).
+    // Until then Security Center keeps posting purchase notifications, so none goes unseen in between.
+    final ready = on && await GuardianApps.moneyReady();
+    final posted = MoneyModel.postNotifications;
+    MoneyModel.enabled = on;
+    MoneyModel.postNotifications = on && !ready;
+    // The 15-minute check stays scheduled whenever the household runs the Money app: each run asks Guardian Money
+    // again, so Security Center takes over by itself if Money goes quiet, even when nobody opens this app.
+    if (on && api.linked) { PurchaseAlerts.startWatch(); if (ready) PurchaseAlerts.withdraw(); } else { PurchaseAlerts.stopWatch(); }
+    if (!on) { money.clear(); } else if (MoneyModel.postNotifications && !posted) { money.notifyPending(); money.refresh(); }   // post what is waiting, now
+    if (mounted) setState(() {});
   }
 
-  Future<void> _openMoney(String route) => openMoneyApp(context, api, money, route);
+  Future<void> _openMoney(String route) async {
+    if (!GuardianApps.has(GuardianApp.money)) { _say("${GuardianApps.nameOf(GuardianApp.money)} is not switched on for this household."); return; }
+    await openMoneyApp(context, api, money, route, circle.canDecide);
+  }
 
   /// Tell the node what is switched on here (call screening, message checking, SIM alerts, the accessibility
   /// watch, child mode). The node measures the "calls" and "messages" layers from this; nothing is assumed.
@@ -539,8 +554,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (gap != null) { go(gap); return; }
         final t = tabForGap(id);
         if (t != null && t != id) { _open(t); return; }
-        if (id.contains('money') || id.contains('budget')) { await _openMoney(route); return; }
-        tab(id.contains('family') ? _family : _explore);
+        tab(id.contains('family') ? _family : _explore);     // money routes left at the top (GuardianApps.isMoneyRoute)
     }
   }
 
@@ -553,7 +567,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             open: _open, onListen: () => _transcribe(calls.manual('')), onCheck: _openCheck, onAsk: _ask),
         ProtectGrid(api: api, messages: messages, callerId: callerId, open: _open),
         FamilyTab(api: api, circle: circle, money: money, open: _open),
-        ExploreTab(open: _open),
+        ExploreTab(open: _open, showMoney: GuardianApps.has(GuardianApp.money)),
       ];
       return GuardianShell(index: _tab, pages: pages,
           tabs: guardianTabs(family: circle.attention + money.forFamily.length),
