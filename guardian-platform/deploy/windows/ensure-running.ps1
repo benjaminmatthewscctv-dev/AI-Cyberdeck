@@ -36,8 +36,11 @@ Note ("--- start: interactive={0} home={1} script={2}" -f $interactive, $Home_, 
 function Running([string]$what) {
     # match the argument right after launch.py: the install folder is itself called "guardian-sentinel".
     # The venv's python.exe or pythonw.exe may be the launcher (hand starts use python.exe): accept both.
+    # Only THIS install's copy counts (its folder is on the command line): a second node started from the same
+    # launcher, such as a throwaway test node on another port, is not "already running" (2026-11-10: it was counted,
+    # and the live server was not started again after a restart until the test node was stopped).
     if (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
-        Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" }) { return $true }
+        Where-Object { $_.CommandLine -match "launch\.py`"?\s+$what\b" -and $_.CommandLine -like "*$Home_*" }) { return $true }
     # a server started by the SYSTEM boot task hides its command line from the signed-in user: the API port
     # listening is proof enough (a second copy would only fail to bind and die)
     if ($what -eq "server") {
