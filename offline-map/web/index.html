@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline Map</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+
+<aside id="panel">
+  <header>
+    <div class="brand"><span class="dot"></span>OFFLINE MAP <span id="region"></span></div>
+    <button id="collapse" title="Hide / show the panel" aria-label="Hide or show the panel">&#9776;</button>
+  </header>
+  <div id="body">
+    <div class="searchbox">
+      <input id="q" type="search" placeholder="Search address, place or waypoint  ( / )" autocomplete="off" spellcheck="false">
+      <button id="clear" title="Clear" aria-label="Clear search">&times;</button>
+    </div>
+    <nav class="tabs">
+      <button data-tab="results" class="on">Results</button>
+      <button data-tab="waypoints">Waypoints <span id="wpcount"></span></button>
+    </nav>
+    <section id="results" class="tab on">
+      <ul id="resultlist" class="list"></ul>
+      <p id="hint" class="muted">Type an address ("1200 main st dallas"), a place, a business, a street, a waypoint name, or coordinates ("32.78, -96.80"). Click anywhere on the map to see the nearest address and save a waypoint.</p>
+    </section>
+    <section id="waypoints" class="tab">
+      <input id="wpfilter" type="search" placeholder="Filter waypoints" autocomplete="off">
+      <ul id="wplist" class="list"></ul>
+      <div class="row">
+        <button id="addcenter">+ Waypoint at map centre</button>
+      </div>
+      <div class="row">
+        <a id="export" class="btn" href="api/waypoints.gpx" download>Export GPX</a>
+        <label class="btn">Import GPX<input id="import" type="file" accept=".gpx,application/gpx+xml" hidden></label>
+      </div>
+    </section>
+  </div>
+  <footer>
+    <span id="stats" class="muted"></span>
+    <select id="theme" aria-label="Map colours">
+      <option value="dark">dark</option><option value="black">black</option><option value="light">light</option>
+      <option value="white">white</option><option value="grayscale">grayscale</option>
+    </select>
+  </footer>
+</aside>
+
+<div id="banner" hidden></div>
+<div id="coords" class="muted"></div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="vendor/basemaps.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
