@@ -282,7 +282,7 @@ UBLOCK = {"id": "u1", "name": "uBlock Origin", "perms": ["<all_urls>", "webReque
 SIDELOAD = {"id": "s1", "name": "Free PDF Helper", "perms": ["<all_urls>", "tabs"], "installType": "sideload", "enabled": True}
 NATIVE = {"id": "n1", "name": "Support Connector", "perms": ["*://*/*", "nativeMessaging"], "installType": "normal", "enabled": True}
 DISABLED = {**NATIVE, "id": "n2", "name": "Old Connector", "enabled": False}
-OURS = {"id": "g1", "name": "Security Center", "perms": ["storage", "tabs", "webNavigation", "<all_urls>"], "installType": "development", "enabled": True}
+OURS = {"id": "g1", "name": "Harbor", "perms": ["storage", "tabs", "webNavigation", "<all_urls>"], "installType": "development", "enabled": True}
 
 
 def test_extension_scoring():

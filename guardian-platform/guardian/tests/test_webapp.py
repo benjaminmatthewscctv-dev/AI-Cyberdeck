@@ -68,7 +68,7 @@ AREA_ROUTES = [
     ("POST", "/api/f/devices/{ip}/consent"), ("POST", "/api/f/devices/{ip}/firmware"), ("POST", "/api/f/devices/{ip}/offboard"),
     ("POST", "/api/f/ios/profile"),
     ("GET", "/api/f/downloads"), ("POST", "/api/f/downloads/{id}/decision"), ("POST", "/api/f/downloads/{id}/final"),
-    # Part 4 (Guardian 2): purchase approvals, budget, cards, agents, advisor. The fixed paths come before the {id} ones
+    # Part 4 (Harbor 2): purchase approvals, budget, cards, agents, advisor. The fixed paths come before the {id} ones
     # so a stub never shadows a sibling (FastAPI matches in order).
     ("GET", "/api/f/purchases/pending"), ("GET", "/api/f/purchases/levels"),
     ("GET", "/api/f/purchases/policy"), ("POST", "/api/f/purchases/policy"),
@@ -234,12 +234,12 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/drill/scripts": ("GET", "/api/f/drill/scripts"),                   # the verifier's practice scripts
     "/api/f/drill/start": ("POST", "/api/f/drill/start"),                      # {script, member}: checks the member's consent
     "/api/f/drill/result": ("POST", "/api/f/drill/result"),                    # {script, member, outcome}
-    "/api/f/transparency": ("GET", "/api/f/transparency"),                     # what Guardian did and keeps, last 30 days
+    "/api/f/transparency": ("GET", "/api/f/transparency"),                     # what Harbor did and keeps, last 30 days
     "/api/f/net/audit": ("GET", "/api/f/net/audit"),                            # admin cookie: router checklist
     "/api/f/ios/profile": ("POST", "/api/f/ios/profile"),                      # one-time link to /app/guardian-dns.mobileconfig
     "/api/f/downloads": ("GET", "/api/f/downloads"),                           # downloads and new apps with verdicts
     "/api/f/downloads/": ("POST", "/api/f/downloads/1/decision"),               # keep|delete; also .../final (keep|uninstall)
-    # Part 4 (Guardian 2): the Money tab and Ask Guardian
+    # Part 4 (Harbor 2): the Money tab and Ask Harbor
     "/api/f/purchases/pending": ("GET", "/api/f/purchases/pending"),           # requests this phone may decide
     "/api/f/purchases/levels": ("GET", "/api/f/purchases/levels"),             # the five levels in plain words
     "/api/f/purchases/policy": ("GET", "/api/f/purchases/policy"),             # also POST (the three lines + never-allow)
@@ -252,7 +252,7 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/cards/": ("POST", "/api/f/cards/1/simulate"),                      # Try a tap; also .../controls
     "/api/f/agents": ("GET", "/api/f/agents"),                                 # assistants; also POST (token shown once)
     "/api/f/agents/": ("POST", "/api/f/agents/1/limits"),                      # also DELETE (switch off)
-    "/api/f/advisor/ask": ("POST", "/api/f/advisor/ask"),                      # Ask Guardian on Home
+    "/api/f/advisor/ask": ("POST", "/api/f/advisor/ask"),                      # Ask Harbor on Home
     # Part 7: Protect -> My exposure (the member's OWN details only; counts only on family.html)
     "/api/f/exposure": ("GET", "/api/f/exposure"),                             # score, summary, masked identifiers, findings, next steps
     "/api/f/exposure/identifiers": ("POST", "/api/f/exposure/identifiers"),    # {kind, value}: email starts verification
@@ -275,7 +275,7 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/identity/verify": ("POST", "/api/f/identity/verify-contact"),         # {claimed, channel, note?}; also GET .../people, .../{id}
     "/api/f/identity/official": ("GET", "/api/f/identity/official?q=irs"),        # official contact directory (hang up and call them)
     "/api/f/identity/vault": ("GET", "/api/f/identity/vault"),                    # masked items, reminders, freezes (view only on the web)
-    "/api/f/identity/ledger": ("GET", "/api/f/identity/ledger"),                  # what Guardian did for you
+    "/api/f/identity/ledger": ("GET", "/api/f/identity/ledger"),                  # what Harbor did for you
     "/api/f/identity/presence/request": ("POST", "/api/f/identity/presence/request"),      # admin: "Approve on your phone"
     "/api/f/identity/presence/request/": ("GET", "/api/f/identity/presence/request/x"),    # admin: poll -> presence token once
     "/api/f/identity/presence/password": ("POST", "/api/f/identity/presence/password"),    # admin: password re-entry -> presence token
@@ -287,8 +287,8 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/shield/lookat/": ("GET", "/api/f/shield/lookat/x"),                   # poll the scan
     "/api/f/shield/aliases": ("GET", "/api/f/shield/aliases"),                    # also POST (presence token)
     "/api/f/shield/aliases/": ("POST", "/api/f/shield/aliases/1"),                # {enabled}; also DELETE (presence token)
-    "/api/f/shield/catalog": ("GET", "/api/f/shield/catalog"),                    # image / canary link-outs, what Guardian won't do
-    "/api/f/advisor/act": ("POST", "/api/f/advisor/act"),                         # Ask Guardian's "Do it"
+    "/api/f/shield/catalog": ("GET", "/api/f/shield/catalog"),                    # image / canary link-outs, what Harbor won't do
+    "/api/f/advisor/act": ("POST", "/api/f/advisor/act"),                         # Ask Harbor's "Do it"
     # Part 8B: Identity -> the safe look is the scam-watch report; lookalikes; who may check me; Email Trail. The admin ones use
     # the admin session cookie (a 401/403 with a phone token is fine here).
     "/api/f/scamwatch/report": ("POST", "/api/f/scamwatch/report"),               # {url} -> 202 pending | 200 finished
@@ -418,7 +418,7 @@ def test_exposure_surfaces_in_the_page():
     assert "Let my circle check my exposure" in html and "I did this" in html and "Not me" in html and "Ignore" in html
     for word in ("Found me", "Removal requested", "Not listed", "Check again"):
         assert word in html, word
-    # the password check is k-anonymous and local: only the first 5 characters of the SHA-1 go to Pwned Passwords, never to Guardian
+    # the password check is k-anonymous and local: only the first 5 characters of the SHA-1 go to Pwned Passwords, never to Harbor
     assert 'crypto.subtle.digest("SHA-1"' in html and '"https://api.pwnedpasswords.com/range/" + h.slice(0, 5)' in html
     assert '"Add-Padding": "true"' in html
     pw_js = html[html.index("Is my password leaked? Pwned Passwords"):html.index("Check a photo before you post it: a small EXIF")]
@@ -543,14 +543,14 @@ def test_identity_surfaces_in_the_page():
     assert "262144" in js                                                                       # headers / .eml cut at 256 KB, read in the browser
     assert 'target: "_blank", rel: "noopener noreferrer"' in js
     assert ".submit(" not in js and "innerHTML" not in js                                       # no form submits, no HTML injection
-    assert "What Guardian won't do" in html and "Approve on my phone" in html
+    assert "What Harbor won't do" in html and "Approve on my phone" in html
     assert "onclick=" not in html.split("<script>")[0]                                          # CSP: no inline handlers in the markup
 
 
 def test_identity_action_cards_in_ask_guardian():
-    """Part 8: Ask Guardian's answer shows the action cards; a sensitive one asks for the step-up before /act."""
+    """Part 8: Ask Harbor's answer shows the action cards; a sensitive one asks for the step-up before /act."""
     html = (STATIC / "app.html").read_text(encoding="utf-8")
-    js = html[html.index("// Part 8: Ask Guardian's action cards"):html.index("// ---------------------------------------------------------------- Identity (Part 8)")]
+    js = html[html.index("// Part 8: Ask Harbor's action cards"):html.index("// ---------------------------------------------------------------- Identity (Part 8)")]
     assert "actionCards(r)" in html and "if (a.sensitive)" in js and "webPresence(" in js
     assert js.index("webPresence(") < js.index('"/api/f/advisor/act"')                             # the step-up comes first
 

@@ -45,11 +45,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Part 6 — "Home protection when away": Guardian's own WireGuard tunnel to the home PC, built on the official
+ * Part 6 — "Home protection when away": Harbor's own WireGuard tunnel to the home PC, built on the official
  * WireGuard Android library (GoBackend, the audited wireguard-go).
  *
  * The phone's internet must never depend on the home PC being on:
- *  * Split tunnel (default, "direct" on): only Guardian's service subnet (10.66.66.0/24: the scam-filtering DNS and the
+ *  * Split tunnel (default, "direct" on): only Harbor's service subnet (10.66.66.0/24: the scam-filtering DNS and the
  *    API at 10.66.66.1, plus guardian_lan_ip/32 when away) goes through WireGuard; all other traffic goes straight out
  *    over the phone's own Wi-Fi / mobile data.
  *  * DNS: 10.66.66.1 first, then Quad9 (9.9.9.9, 149.112.112.112) outside the tunnel, so names still resolve if the
@@ -77,7 +77,7 @@ object HomeTunnel {
     private const val AWAY_VERIFY_MS = 15_000L
     /** Standby before the next try, by how many tries in a row found the home PC not answering. */
     private val STANDBY_STEPS_MS = longArrayOf(60_000L, 2 * 60_000L, 5 * 60_000L, 10 * 60_000L)
-    /** Outside the tunnel, after Guardian: Quad9 (refuses known malicious domains). */
+    /** Outside the tunnel, after Harbor: Quad9 (refuses known malicious domains). */
     private val FALLBACK_DNS = listOf("9.9.9.9", "149.112.112.112")
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -147,7 +147,7 @@ object HomeTunnel {
             try {
                 if (!enrolled(ctx)) {
                     PhoneAlerts.notify(ctx, 7303, "Home protection isn't set up yet",
-                        "Android's Always-on VPN started Security Center, but this phone isn't set up for home protection. Open Security Center → Protect → Away from home.")
+                        "Android's Always-on VPN started Harbor, but this phone isn't set up for home protection. Open Harbor → Protect → Away from home.")
                     return@execute
                 }
                 if (!prefs(ctx).getBoolean("enabled", false)) prefs(ctx).edit().putBoolean("enabled", true).apply()
@@ -215,10 +215,10 @@ object HomeTunnel {
         val body = JSONObject().put("public_key", kp.publicKey.toBase64())
         if (!name.isNullOrBlank()) body.put("name", name.trim().take(60))
         val r = PhoneAlerts.request(ctx, "POST", "/api/f/tunnel/enroll", body)
-            ?: return fail("Guardian at home did not answer. Try again when this phone can reach it.")
+            ?: return fail("Harbor at home did not answer. Try again when this phone can reach it.")
         if (r.code != 200) {
             val detail = r.json.optString("detail").ifBlank { r.json.optString("message") }
-            return fail(detail.ifBlank { if (r.code == 401) "This phone is not linked to Security Center." else "Guardian at home said no (${r.code})." })
+            return fail(detail.ifBlank { if (r.code == 401) "This phone is not linked to Harbor." else "Harbor at home said no (${r.code})." })
         }
         val j = r.json
         val psk = j.optString("preshared_key")
@@ -238,9 +238,9 @@ object HomeTunnel {
             .put("local_endpoint", cleanLocalEndpoint(j.optString("local_endpoint")) ?: cleanLocalEndpoint(lanIp) ?: "")
             .put("lan_ok", j.optBoolean("lan_ok", true))
         if (cfg.optString("address").isBlank() || cfg.optString("endpoint").isBlank() || cfg.optString("server_public_key").isBlank())
-            return fail("Guardian at home is not ready for this yet. Finish the setup on the home PC first.")
+            return fail("Harbor at home is not ready for this yet. Finish the setup on the home PC first.")
         val sealedPsk = try { if (psk.isBlank()) "" else seal(psk.toByteArray()) } catch (_: Exception) { return fail("This phone could not store its tunnel key safely.") }
-        if (build(kp, cfg, psk, AWAY, false) == null) return fail("Guardian at home sent a setting this phone could not use. Ask for help with the setup.")
+        if (build(kp, cfg, psk, AWAY, false) == null) return fail("Harbor at home sent a setting this phone could not use. Ask for help with the setup.")
         prefs(ctx).edit().putString("cfg", cfg.toString()).putString("psk", sealedPsk).apply()
         appliedKey = null; localFailUntil = 0L; awayStandbyUntil = 0L
         return mapOf("ok" to true)
@@ -270,7 +270,7 @@ object HomeTunnel {
         cleanLocalEndpoint(cfg.optString("local_endpoint")) ?: cleanLocalEndpoint(cfg.optString("guardian_lan_ip"))
 
     /** AllowedIPs for a profile.
-     *  When [direct] is true (the split tunnel): only Guardian's service subnet (10.66.66.0/24), its DNS and, away, the
+     *  When [direct] is true (the split tunnel): only Harbor's service subnet (10.66.66.0/24), its DNS and, away, the
      *  home PC's own LAN address go into the tunnel; everything else (including the fallback DNS) goes straight out. */
     private fun allowedFor(cfg: JSONObject, direct: Boolean, profile: String = AWAY): String {
         if (!direct) return cfg.optString("allowed_ips").ifBlank { TunnelRoutes.FULL }
@@ -283,7 +283,7 @@ object HomeTunnel {
         return TunnelRoutes.serviceOnlyIps(keep)
     }
 
-    /** Guardian's resolver first; with the split tunnel also [FALLBACK_DNS] (outside the tunnel), so lookups keep
+    /** Harbor's resolver first; with the split tunnel also [FALLBACK_DNS] (outside the tunnel), so lookups keep
      *  working if the home PC stops answering. A full tunnel sends every address home, so a fallback there would only
      *  go through the same dead tunnel and is left out. */
     private fun dnsServersFor(cfg: JSONObject, direct: Boolean): String {
@@ -343,9 +343,9 @@ object HomeTunnel {
         if (now - p.getLong("ld_warned", 0L) < 7 * 86_400_000L) return
         p.edit().putLong("ld_warned", now).apply()
         PhoneAlerts.notify(ctx, 7304, "This phone's internet depends on your home PC",
-            "\"Block connections without VPN\" is on for Security Center, so if the home PC is off this phone has no internet. " +
+            "\"Block connections without VPN\" is on for Harbor, so if the home PC is off this phone has no internet. " +
             "To avoid that, keep Always-on VPN but turn off Block connections without VPN: Settings → Connections → " +
-            "More connection settings → VPN → Security Center ⚙.")
+            "More connection settings → VPN → Harbor ⚙.")
     }
 
     // ------------------------------------------------------------------ switches
@@ -375,7 +375,7 @@ object HomeTunnel {
             if (now - lastConsentNote > 6 * 3600_000L) {
                 lastConsentNote = now
                 PhoneAlerts.notify(ctx, 7302, "Home protection when away is paused",
-                    "Another VPN app is on, or Android needs your OK again. Open Security Center → Protect → Away from home to turn it back on.")
+                    "Another VPN app is on, or Android needs your OK again. Open Harbor → Protect → Away from home to turn it back on.")
             }
             return false
         }

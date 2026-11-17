@@ -1,4 +1,4 @@
-// Guardian 2 UI kit: sleek, high-contrast, security-focused building blocks with instant tactile feedback,
+// Harbor 2 UI kit: sleek, high-contrast, security-focused building blocks with instant tactile feedback,
 // smooth 120Hz scrolling, and large-type readability; animations shrink to nothing under "reduce motion".
 import 'dart:async';
 import 'dart:io';
@@ -22,7 +22,7 @@ bool reduceMotion(BuildContext context) => MediaQuery.maybeOf(context)?.disableA
 Duration motion(BuildContext context, int ms) => reduceMotion(context) ? Duration.zero : Duration(milliseconds: ms);
 
 /// The one sentence for "the node at home can't be reached". Every screen says it the same way.
-const kOfflineLine = "Guardian at home isn't answering right now. Your internet still works.";
+const kOfflineLine = "Harbor at home isn't answering right now. Your internet still works.";
 const _kGenericError = 'That did not work just now. Try again in a minute.';
 
 /// True when [e] means the node did not answer (no network path, a timeout, the PC is off or restarting).
@@ -77,7 +77,7 @@ class ErrorState extends StatelessWidget {
       child: EmptyState(
         icon: offline ? Icons.cloud_off_outlined : Icons.info_outline,
         title: offline ? kOfflineLine : plainError(error),
-        body: offline ? 'Protection on this phone keeps working. Guardian will catch up when the PC at home is back.' : null,
+        body: offline ? 'Protection on this phone keeps working. Harbor will catch up when the PC at home is back.' : null,
         action: onRetry == null ? null : 'Try again',
         onAction: onRetry,
       ),

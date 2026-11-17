@@ -3,7 +3,7 @@ import 'api.dart';
 import 'theme.dart';
 import 'updater.dart';
 
-/// Corrections: tell the people running Security Center when it got something wrong, straight from where it
+/// Corrections: tell the people running Harbor when it got something wrong, straight from where it
 /// happened. A report carries what the engine saw (kind, score, cue names, matched phrases), an optional
 /// note and the app build. Never a phone number, a sender or a transcript.
 Future<bool> sendCorrection(BuildContext context, Api api, {required String kind, required String verdict, int score = 0,
@@ -48,7 +48,7 @@ class _ReportSheetState extends State<_ReportSheet> {
         Text(missed ? 'A scam got through' : 'Something went wrong', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text(missed ? 'What did they say or ask for? A few of their words help most. Leave out names and numbers; they are removed anyway.'
-            : 'What were you doing, and what happened? It goes to the person who looks after your Security Center.', style: t.bodyMedium),
+            : 'What were you doing, and what happened? It goes to the person who looks after your Harbor.', style: t.bodyMedium),
         if (missed) ...[
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -97,7 +97,7 @@ class _CorrectionsScreenState extends State<CorrectionsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Corrections')),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-        Text('Security Center gets better from what really happens to you. Tell it when it was wrong.', style: t.bodyLarge),
+        Text('Harbor gets better from what really happens to you. Tell it when it was wrong.', style: t.bodyLarge),
         const SizedBox(height: 14),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           ListTile(leading: const Icon(Icons.report_gmailerrorred, color: Risk.danger), title: const Text('A scam got through', style: TextStyle(fontWeight: FontWeight.w600)),

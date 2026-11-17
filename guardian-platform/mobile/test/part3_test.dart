@@ -61,7 +61,7 @@ class FakeApi extends Api {
   @override Future<Map<String, dynamic>> drillConsent(bool on) async { log.add('consent:$on'); return {'ok': true}; }
   @override Future<Map<String, dynamic>> drillStart(String script, String member) async { log.add('start:$script:$member'); return {'ok': true}; }
   @override Future<Map<String, dynamic>> drillResult(String script, String member, String outcome) async { log.add('result:$script:$member:$outcome'); return {'ok': true, 'message': 'They asked for the family safe word. Perfect.', 'passed': true}; }
-  @override Future<Map<String, dynamic>> transparency() async => {'days': 30, 'plain': ['In the last 30 days Guardian ran 29 checks for the family and sent 4 serious alerts.'],
+  @override Future<Map<String, dynamic>> transparency() async => {'days': 30, 'plain': ['In the last 30 days Harbor ran 29 checks for the family and sent 4 serious alerts.'],
     'blocked': {'phishing': 14, 'gaming_scams': 3, 'tv_scams': 1},
     'holds': {'approved': 2, 'denied': 5, 'expired': 1},
     'alerts': {'pushed': 4, 'refuted': 2, 'verified': 4},
@@ -201,7 +201,7 @@ void main() {
     final old = Updater(FakeApi()..pubkeyMissing = true);
     expect(await old.verifyRelease(unsigned), ManifestTrust.checksumOnly);
     // the node puts the signature in latest.manifest, next to the release row: check() carries it over
-    PackageInfo.setMockInitialValues(appName: 'Security Center', packageName: 'com.guardian.securitycenter', version: '0.1.0', buildNumber: '16', buildSignature: '');
+    PackageInfo.setMockInitialValues(appName: 'Harbor', packageName: 'com.guardian.securitycenter', version: '0.1.0', buildNumber: '16', buildSignature: '');
     final n = FakeApi()..latestReply = {'release': {'id': 9, 'version': '9.9.9', 'build': 999, 'abi': 'arm64-v8a', 'sha256': sha, 'url': '/api/app/download/9', 'size': 10},
         'manifest': {'version': '9.9.9', 'build': 999, 'sha256': sha, 'signature': sig, 'algorithm': 'ed25519'}};
     final got = await Updater(n).check();
@@ -391,7 +391,7 @@ void main() {
     await _settle(t);
     expect(a.log, ['firmware:192.168.1.40:12.5.0']);
     // the TV's consent tile is the one still offering the check (the camera's already ran); bring all of it on screen first
-    final consentWords = await _reach(t, find.textContaining("Lets Guardian at home try the maker's factory login"));
+    final consentWords = await _reach(t, find.textContaining("Lets Harbor at home try the maker's factory login"));
     await t.ensureVisible(consentWords);
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(consentWords);

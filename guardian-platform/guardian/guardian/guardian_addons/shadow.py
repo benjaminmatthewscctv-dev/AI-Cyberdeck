@@ -1,9 +1,9 @@
 """Shadow mode — score everything, block nothing, and keep the receipts.
 
-Stage two of the testing flow: run Guardian on your own PC and phone for a week with SHADOW=1.
+Stage two of the testing flow: run Harbor on your own PC and phone for a week with SHADOW=1.
 Every lookup and every extension check still goes through the real detector, but nothing is
 blocked, nothing is held, and the trusted contact is never pinged. Instead each would-be block
-lands in `shadow_verdicts`, and the Security Center shows them with two buttons:
+lands in `shadow_verdicts`, and the Harbor shows them with two buttons:
 
     "That was fine"   -> adds a permanent allow override for the registered domain and marks
                          every shadow row for it as a false positive

@@ -1,4 +1,4 @@
-"""Guardian desktop sentinel.
+"""Harbor desktop sentinel.
 
     python -m sentinel link --server https://your-box --password <admin>   mint an agent token, fetch the analysis key
     python -m sentinel run                                                  start watching (shadow by default)

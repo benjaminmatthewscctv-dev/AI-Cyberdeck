@@ -86,7 +86,7 @@ class MessageStore extends ChangeNotifier {
   Future<void> remove(FlaggedMessage m) async { messages.remove(m); await _save(); }
   Future<void> clear() async { messages = []; await _save(); }
 
-  /// Wire notification taps and "Share to Security Center" (text, a picture or a voicemail recording). Returns what the
+  /// Wire notification taps and "Share to Harbor" (text, a picture or a voicemail recording). Returns what the
   /// app was launched with: a flagged message id, shared text, the path of a shared image or audio file, the child's
   /// card (with its kind: "purchase" or "pattern"), or an app-install verdict card (Part 3 #11).
   static Future<({String? message, String? shared, String? sharedImage, String? sharedAudio, bool kidCard, String kidCardKind, Map<String, dynamic>? kidCardData, Map<String, dynamic>? installCard})> bind({
@@ -140,9 +140,9 @@ class ConnectedAppsScreen extends StatelessWidget {
                 style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
           ]),
           const SizedBox(height: 8),
-          Text('With notification access, Security Center reads the message notifications of the apps below as they arrive and '
+          Text('With notification access, Harbor reads the message notifications of the apps below as they arrive and '
               'warns you when one reads like a scam. It also adds internet calls from unknown numbers to your Calls list.\n\n'
-              'Everything is checked on this phone. A link is sent to Guardian at home only when the wording already '
+              'Everything is checked on this phone. A link is sent to Harbor at home only when the wording already '
               'looks wrong. Ordinary messages leave no trace; for a flagged one only the app, the time and the scam phrases are kept, '
               'never who sent it or what it said.', style: t.bodyMedium),
           const SizedBox(height: 12),
@@ -154,7 +154,7 @@ class ConnectedAppsScreen extends StatelessWidget {
         const SectionHeader('Not sure about one message?'),
         Panel(child: Row(children: [
           Icon(Icons.ios_share, color: cs.primary), const SizedBox(width: 14),
-          Expanded(child: Text('In any app, select the message or link, tap Share and choose Security Center. It is checked on the spot.', style: t.bodyMedium)),
+          Expanded(child: Text('In any app, select the message or link, tap Share and choose Harbor. It is checked on the spot.', style: t.bodyMedium)),
         ])),
 
         if (installed.isNotEmpty) const SectionHeader('Apps on this phone'),

@@ -10,7 +10,7 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/** A FragmentActivity so local_auth can show the fingerprint / face prompt (Guardian 2 approvals). */
+/** A FragmentActivity so local_auth can show the fingerprint / face prompt (Harbor 2 approvals). */
 class MainActivity : FlutterFragmentActivity() {
     private var calls: MethodChannel? = null
     private var launchedFor: String? = null
@@ -31,7 +31,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var launchVerify: String? = null
     private var launchContact: List<String>? = null
     private var pendingCallPermission: MethodChannel.Result? = null
-    // build 17: Security Center and Guardian Money (AppLinks.kt)
+    // build 17: Harbor and Harbor Money (AppLinks.kt)
     private var apps: MethodChannel? = null
     private var launchRoute: String? = null
     private var pendingLink: MethodChannel.Result? = null
@@ -39,7 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         UpdateInstaller.register(this, MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/update"))
-        // build 17: which app this is, the other app (installed? open it at a route), and Guardian Money's link handoff
+        // build 17: which app this is, the other app (installed? open it at a route), and Harbor Money's link handoff
         val ac = MethodChannel(engine.dartExecutor.binaryMessenger, "guardian/apps")
         apps = ac
         launchRoute = AppLinks.takeRoute(this)          // handed over by the other app through RouteActivity, taken once
@@ -107,7 +107,7 @@ class MainActivity : FlutterFragmentActivity() {
         launchKidCardKind = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"
         launchKidCardJson = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)
         launchInstallCard = intent?.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)
-        // Guardian 2: L2/L3 purchase notifications (PurchaseAlerts.kt). Approve opens the app for the fingerprint check;
+        // Harbor 2: L2/L3 purchase notifications (PurchaseAlerts.kt). Approve opens the app for the fingerprint check;
         // decline is handled by PurchaseActionReceiver straight from the notification.
         val pc = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/purchases")
         purchases = pc
@@ -198,7 +198,7 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
-        if (!AppLinks.isMoney(this)) {                          // Guardian Money runs none of the phone protections
+        if (!AppLinks.isMoney(this)) {                          // Harbor Money runs none of the phone protections
             if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
             SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
             CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
@@ -289,7 +289,7 @@ class MainActivity : FlutterFragmentActivity() {
         else -> null
     }
 
-    /** A picture shared in ("Share" → Security Center): copied into this app's cache so Flutter can read it after the grant lapses. */
+    /** A picture shared in ("Share" → Harbor): copied into this app's cache so Flutter can read it after the grant lapses. */
     private fun sharedImage(i: Intent?): String? = sharedFile(i, "image/", "img", 12L * 1024 * 1024)   // the phone shrinks it, but not a 40 MB RAW
 
     /** Part 3 #9: a voicemail recording shared in, copied the same way for VoicemailPlayer. */

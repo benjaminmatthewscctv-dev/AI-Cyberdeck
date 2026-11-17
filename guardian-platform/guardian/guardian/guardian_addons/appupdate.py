@@ -13,8 +13,8 @@
     DELETE /api/admin/app/releases/{release_id} session
 
 Storage: DATA_DIR/app/<id>.apk plus the app_releases table (app, version, build, abi, size, sha256, notes).
-Two apps share the node since build 17: Security Center (app "security", every older phone) and Guardian Money
-(app "money"). A phone only ever sees releases of its own app; Security Center can also fetch the Money app's latest
+Two apps share the node since build 17: Harbor (app "security", every older phone) and Harbor Money
+(app "money"). A phone only ever sees releases of its own app; Harbor can also fetch the Money app's latest
 release to install it.
 A phone compares (version, build) with what it runs, downloads over its own bearer token, checks the
 SHA-256, then asks Android to install. Releases ride along in the peer export, so a release published on
@@ -55,8 +55,8 @@ APK_MAGIC = b"PK\x03\x04"
 def manifest_bytes(version: str, build: int, sha256: str, app: str | None = None) -> bytes:
     """The EXACT bytes the server signs and the phone verifies: canonical JSON of {version, build, sha256}
     with keys sorted and no whitespace. Sorted order is build, sha256, version. UTF-8, no trailing newline.
-    A release of another app than Security Center also signs its app name ({"app":"money","build":...}), so a
-    Security Center release can never be passed off as the Money app's or the other way round. Security Center's own
+    A release of another app than Harbor also signs its app name ({"app":"money","build":...}), so a
+    Harbor release can never be passed off as the Money app's or the other way round. Harbor's own
     manifest keeps the three keys every phone since #31 verifies."""
     body: dict[str, Any] = {"version": str(version), "build": int(build), "sha256": str(sha256)}
     if app and app != DEFAULT_APP:
@@ -144,7 +144,7 @@ class ReleaseStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         conn.executescript(SCHEMA)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(app_releases)").fetchall()}
-        if "app" not in cols:                       # a node from before the Money app: every release is Security Center
+        if "app" not in cols:                       # a node from before the Money app: every release is Harbor
             conn.execute("ALTER TABLE app_releases ADD COLUMN app TEXT NOT NULL DEFAULT 'security'")
         conn.commit()
 
@@ -256,7 +256,7 @@ def mount_appupdate(app: FastAPI, *, conn: sqlite3.Connection, data_dir: Path, r
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok) if tokens else None
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         return d
 
     async def device_or_peer(request: Request, authorization: str | None = Header(default=None)):

@@ -21,7 +21,7 @@ class FakeApi extends Api {
     return status ?? {'ready': true, 'endpoint': 'home.example.ui.com', 'endpoint_is_dns': true, 'port': 51820, 'me': null, 'service_installed': true, 'listening': true,
         'local_endpoint': '192.168.1.32:51820', 'lan_ok': true, 'lan_ok_checked': true};
   }
-  @override Future<void> tunnelRemove() async { log.add('remove'); if (removeFails) throw ApiError('Security Center did not answer.'); }
+  @override Future<void> tunnelRemove() async { log.add('remove'); if (removeFails) throw ApiError('Harbor did not answer.'); }
 }
 
 class FakeUnlock implements Unlock {
@@ -178,7 +178,7 @@ void main() {
     fake.decide();
     await _show(t, HomeTunnelScreen(api: FakeApi()));
     await _reveal(t, find.byKey(const ValueKey('tunnel-always-on')));
-    expect(find.textContaining('Settings → Connections → More connection settings → VPN → Security Center ⚙ → Always-on VPN'), findsOneWidget);
+    expect(find.textContaining('Settings → Connections → More connection settings → VPN → Harbor ⚙ → Always-on VPN'), findsOneWidget);
     expect(find.textContaining('Leave "Block connections without VPN" off'), findsOneWidget);
     expect(find.textContaining('Not detected yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('tunnel-lockdown-note'), skipOffstage: false), findsNothing);
@@ -211,7 +211,7 @@ void main() {
   });
 
   testWidgets('an enrol error from the home PC is shown in its own words and nothing switches on', (t) async {
-    final fake = FakeTunnel()..enrollError = 'Guardian at home did not answer. Try again when this phone can reach it.'..install();
+    final fake = FakeTunnel()..enrollError = 'Harbor at home did not answer. Try again when this phone can reach it.'..install();
     await _show(t, HomeTunnelScreen(api: FakeApi()));
     await _tap(t, find.byKey(const ValueKey('tunnel-switch')));
     expect(fake.calls, isNot(contains('enable')));

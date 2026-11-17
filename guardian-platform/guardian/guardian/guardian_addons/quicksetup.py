@@ -76,7 +76,7 @@ BACK_IN_S = 15
 RESTART_EVERY_S = 60
 TEST_ALERT_EVERY_S = 5
 BACKUPS_KEPT = 5
-TEST_MESSAGE = "Test from Guardian: alerts reach this phone."
+TEST_MESSAGE = "Test from Harbor: alerts reach this phone."
 BOM = b"\xef\xbb\xbf"
 
 SCHEMA = """
@@ -106,7 +106,7 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
                         "Dynamic DNS), for example home.example.ui.com, or your home's public internet address. "
                         "Phones use it to reach home through the tunnel.", "host"),
     "DUCKDNS_DOMAIN": ("Home network", "Free home name (DuckDNS)",
-                       "The name you picked at duckdns.org, for example smith-home (Guardian adds .duckdns.org). Guardian keeps it pointed at your home, so phones can find home through the tunnel, and gets a free https certificate for it (Let's Encrypt) so family phones reach the app without Tailscale. Needs the DuckDNS token too.",
+                       "The name you picked at duckdns.org, for example smith-home (Harbor adds .duckdns.org). Harbor keeps it pointed at your home, so phones can find home through the tunnel, and gets a free https certificate for it (Let's Encrypt) so family phones reach the app without Tailscale. Needs the DuckDNS token too.",
                        "duckdns"),
     "DUCKDNS_TOKEN": ("Home network", "DuckDNS token", "Shown at the top of duckdns.org after you sign in.", "secret"),
     "GMAIL_CLIENT_ID": ("Mail", "Gmail client ID", "From the Google Cloud console, OAuth client for a web application.", "secret"),
@@ -118,7 +118,7 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "HIBP_API_KEY": ("Threat lookups", "Have I Been Pwned key", "Turns on breach alerts for the family's email addresses.", "secret"),
     "MALWAREBAZAAR_KEY": ("Threat lookups", "abuse.ch key",
                           "Free key from auth.abuse.ch. Turns on the URLhaus and ThreatFox scam-site lists and lets "
-                          "Guardian look up downloaded files (MalwareBazaar).", "secret"),
+                          "Harbor look up downloaded files (MalwareBazaar).", "secret"),
     "FTC_API_KEY": ("Threat lookups", "FTC data key", "Reads the FTC's do-not-call complaints at the full rate (api.data.gov).", "secret"),
     "BANK_PARTNER_KEYS": ("Bank and cards", "Bank partner keys",
                           "One or more id:secret pairs, separated by commas, given to your bank's alert service.", "partner"),
@@ -127,14 +127,14 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "CARD_ADAPTER": ("Bank and cards", "Card connection", "\"sandbox\" for testing, \"processor\" for a real card processor.", "choice"),
     # Part 10: which phone apps this household runs, and devices left out of the filter on purpose
     "GUARDIAN_APPS": ("Apps and devices", "Apps for this household",
-                      "\"both\" (the security app and Guardian Money), \"security\" or \"money\". Each app works on its own; "
+                      "\"both\" (the security app and Harbor Money), \"security\" or \"money\". Each app works on its own; "
                       "the one you leave out is not offered to phones.", "choice"),
     "OPEN_CLIENT_IPS": ("Apps and devices", "Devices left open",
-                        "IP addresses of devices Guardian should not filter at all, separated by commas, for example "
+                        "IP addresses of devices Harbor should not filter at all, separated by commas, for example "
                         "192.168.1.50. Nothing is blocked, paused or recorded for them. Give each one a fixed address "
                         "on the router first, or the opening moves to whichever device gets that address next.", "ips"),
     "MCP_ALLOWED_ORIGINS": ("Assistants", "Assistant web pages allowed",
-                            "Web addresses (origins) of assistant pages that may talk to Guardian, separated by commas.", "urls"),
+                            "Web addresses (origins) of assistant pages that may talk to Harbor, separated by commas.", "urls"),
     # Part 8 Identity Shield: the owner's own optional keys (shield_tools.py); each one only adds a check
     "METADEFENDER_KEY": ("Identity Shield", "MetaDefender key",
                          "Checks downloaded files against many virus scanners by their fingerprint (metadefender.com, free key).", "secret"),
@@ -152,10 +152,10 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     # Part 8B Email Trail (trail.py): the alias domain added to Google Workspace and its one watch mailbox user
     "TRAIL_DOMAIN": ("Email Trail", "Alias domain",
                      "The domain (or subdomain) added to Google Workspace for sign-up aliases, for example trail.example.com. "
-                     "Every alias Guardian makes ends in it.", "domain"),
+                     "Every alias Harbor makes ends in it.", "domain"),
     "TRAIL_MAILBOX": ("Email Trail", "Watch mailbox",
                       "The Workspace user that the alias domain's catch-all delivers to, for example trail@example.com. "
-                      "Link it in Security Center after saving.", "email"),
+                      "Link it in Harbor after saving.", "email"),
     "TRAIL_GMAIL_CLIENT_ID": ("Email Trail", "Watch mailbox client ID",
                               "Optional: the Internal OAuth client from the Workspace's own Cloud project. Without it the "
                               "Gmail client ID above is used.", "secret"),
@@ -496,15 +496,15 @@ def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
 
     def later(key: str, running: bool) -> str:
         if key in saved and _on(saved[key]) != running:
-            return f" server.env now says {key}={saved[key]}; restart Guardian to apply it."
+            return f" server.env now says {key}={saved[key]}; restart Harbor to apply it."
         return ""
 
     out = []
     shadow = shadow_enabled()
     out.append({"id": "shadow", "title": "Blocking", "ok": not shadow,
-                "detail": ("Shadow mode: Guardian only watches \u2014 it never blocks. What it would have stopped is "
-                           "listed in Security Center. To start blocking, set SHADOW=0 in server.env on the PC and restart."
-                           if shadow else "On: Guardian blocks the scam sites it finds.") + later("SHADOW", shadow)})
+                "detail": ("Shadow mode: Harbor only watches \u2014 it never blocks. What it would have stopped is "
+                           "listed in Harbor. To start blocking, set SHADOW=0 in server.env on the PC and restart."
+                           if shadow else "On: Harbor blocks the scam sites it finds.") + later("SHADOW", shadow)})
     testing = bool(getattr(s, "testing_phase", False))
     out.append({"id": "testing", "title": "Test allowances", "ok": not testing,
                 "detail": ("Test allowances on: Tailscale devices may use the home filter directly, http:// links and "
@@ -520,14 +520,14 @@ def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
     if b.get("last_error"):
         ok, detail = False, f"The last backup failed ({b['last_error']}). {keep}"
     elif not last:
-        ok, detail = False, (f"No backup yet. Guardian copies its databases when it starts and every night at "
+        ok, detail = False, (f"No backup yet. Harbor copies its databases when it starts and every night at "
                              f"{b.get('hour', 3)}:00.")
     elif now - float(last) > 36 * 3600:
         ok, detail = False, f"The last good copy is from {_ago(now - float(last))}. {keep}"
     else:
         ok, detail = True, f"Last copy {_ago(now - float(last))}. {keep}"
     out.append({"id": "backups", "title": "Nightly backup", "ok": ok,
-                "detail": detail + " To put one back: stop Guardian, then python -m guardian.backup restore <day>."})
+                "detail": detail + " To put one back: stop Harbor, then python -m guardian.backup restore <day>."})
     # Part 10: devices left open are easy to forget, so they are always shown; and which apps this household runs
     from .. import brand
     open_nets = list(getattr(s, "open_client_nets", None) or [])
@@ -535,8 +535,8 @@ def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
     out.append({"id": "open_devices", "title": "Devices left open", "ok": True,
                 "detail": (f"Not filtered at all: {shown}. Nothing is blocked, paused or recorded for "
                            f"{'this device' if len(open_nets) == 1 else 'these devices'}. Change the list in Quick setup, "
-                           "Apps and devices." if open_nets else "None: every device that uses Guardian is filtered.")
-                + (" The saved list is different; restart Guardian to apply it."
+                           "Apps and devices." if open_nets else "None: every device that uses Harbor is filtered.")
+                + (" The saved list is different; restart Harbor to apply it."
                    if "OPEN_CLIENT_IPS" in saved and saved["OPEN_CLIENT_IPS"].strip().strip('"') != shown else "")})
     names = brand.names()
     on = brand.enabled_apps()
@@ -608,7 +608,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
     async def default_push(title: str, message: str) -> tuple[bool, str | None]:
         n = ctx.notifier
         if not getattr(n, "enabled", False):
-            return False, "Alerts are not set up yet. Add the alert address under Settings and keys, then restart Guardian."
+            return False, "Alerts are not set up yet. Add the alert address under Settings and keys, then restart Harbor."
         params = {"title": title, "priority": "high", "tags": "white_check_mark"}
         if s.dashboard_url:
             params["click"] = s.dashboard_url
@@ -640,7 +640,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         if d.kind != "agent":
             raise HTTPException(403, "Only the desktop sentinel can register its hook.")
         return d
@@ -730,13 +730,13 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             raise HTTPException(400, str(exc))
         path = qs.env_path()
         if path is None:
-            raise HTTPException(503, "Guardian could not find its server.env file on this machine, so nothing was saved.")
+            raise HTTPException(503, "Harbor could not find its server.env file on this machine, so nothing was saved.")
         with qs.lock:
             try:
                 write_env(path, key, value)
             except (OSError, UnicodeDecodeError):
                 log.exception("Saving a setting to server.env failed")
-                raise HTTPException(500, "Guardian could not save the settings file. Nothing was changed.")
+                raise HTTPException(500, "Harbor could not save the settings file. Nothing was changed.")
         log.info("Admin panel %s %s in server.env", "set" if value else "cleared", key)   # the key only
         return {"ok": True, "key": key, "set": bool(value), "restart_needed": True}
 
@@ -747,7 +747,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             raise HTTPException(429, "A test alert was just sent. Wait a few seconds.")
         qs.last_test_try = now
         try:
-            sent, error = await qs.send_push("Security Center test", TEST_MESSAGE)
+            sent, error = await qs.send_push("Harbor test", TEST_MESSAGE)
         except Exception as exc:   # noqa: BLE001 - a broken notifier is a result, not an outage
             sent, error = False, f"Sending failed ({type(exc).__name__})."
         db.kv_set("quick:last_test", json.dumps({"ts": now, "sent": bool(sent), "error": None if sent else (error or "")}))
@@ -758,19 +758,19 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         if body.confirm != "restart":
             raise HTTPException(400, "Confirm the restart first.")
         if not qs.windows:
-            raise HTTPException(501, "Restarting from the panel works only on the Windows PC that runs Guardian. "
+            raise HTTPException(501, "Restarting from the panel works only on the Windows PC that runs Harbor. "
                                      "Restart it by hand on this machine.")
         now = time.time()
         with qs.lock:
             if now - qs.last_restart < RESTART_EVERY_S:
-                raise HTTPException(429, "Guardian is already restarting. Wait a minute and try again.")
+                raise HTTPException(429, "Harbor is already restarting. Wait a minute and try again.")
             qs.last_restart = now
         try:
             qs.spawn(restart_command())
         except OSError as exc:
             qs.last_restart = 0.0
             log.warning("Could not start the restart helper: %s", exc)
-            raise HTTPException(500, "Guardian could not start the restart. It is still running as before.")
+            raise HTTPException(500, "Harbor could not start the restart. It is still running as before.")
         log.warning("Restart requested from the admin panel; this server exits in about a second")
 
         def leave_soon() -> None:
@@ -807,12 +807,12 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         if qs.commit:
             bits.append(f"Code version {qs.commit}.")
         bits.append("Settings file found." if from_file else "Settings file not found, so settings can't be saved from here.")
-        items.append({"id": "server", "title": "Guardian server", "ok": True, "detail": " ".join(bits),
-                      "action": {"kind": "restart", "label": "Restart Guardian"}})
+        items.append({"id": "server", "title": "Harbor server", "ok": True, "detail": " ".join(bits),
+                      "action": {"kind": "restart", "label": "Restart Harbor"}})
         if pend:
             items.append({"id": "restart", "title": "Saved changes waiting", "ok": False,
                           "detail": f"{len(pend)} saved setting{'s' if len(pend) != 1 else ''} take effect after a restart.",
-                          "action": {"kind": "restart", "label": "Restart Guardian"}})
+                          "action": {"kind": "restart", "label": "Restart Harbor"}})
 
         # ---- DNS listeners
         h = getattr(app.state, "dns_handler", None)
@@ -828,7 +828,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                       f"{up} of {total} DNS listeners are answering." + (f" Not answering: {', '.join(down)}." if down else ""))
             item = {"id": "dns", "title": "Home DNS filter", "ok": ok, "detail": detail}
             if not ok:
-                item["action"] = {"kind": "restart", "label": "Restart Guardian"}
+                item["action"] = {"kind": "restart", "label": "Restart Harbor"}
             items.append(item)
 
         # ---- notifications
@@ -841,8 +841,8 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                           "action": {"kind": "settings", "key": "NTFY_URL", "label": "Add the alert address"}})
         elif file_set and not running:
             items.append({"id": "notifications", "title": "Alerts to your phone", "ok": False,
-                          "detail": "The alert address is saved. Restart Guardian to start sending alerts.",
-                          "action": {"kind": "restart", "label": "Restart Guardian"}})
+                          "detail": "The alert address is saved. Restart Harbor to start sending alerts.",
+                          "action": {"kind": "restart", "label": "Restart Harbor"}})
         else:
             if lt and lt.get("sent"):
                 ok, detail = True, f"Set up. The last test alert went out {_ago(now - float(lt['ts']))}."
@@ -911,7 +911,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         items.append({"id": "phones", "title": "Phones", "ok": bool(fresh) if phones else False, "detail": " ".join(parts),
                       "action": {"kind": "open", "href": "/admin#circle", "label": "Open Circle"}})
 
-        # ---- home protection when away (Part 6: Guardian's own WireGuard tunnel)
+        # ---- home protection when away (Part 6: Harbor's own WireGuard tunnel)
         tunnel = getattr(app.state, "tunnel", None)
         if tunnel is not None:
             items.append(await tunnel.quick_item())
@@ -934,7 +934,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         ai = getattr(features, "ai", None)
         if ai is None or not getattr(ai, "configured", False):
             items.append({"id": "ai", "title": "AI reader on the home PC", "ok": None,
-                          "detail": "Not set up. Guardian's rules answer on their own."})
+                          "detail": "Not set up. Harbor's rules answer on their own."})
         else:
             try:
                 alive = bool(await asyncio.wait_for(ai.health(), 6))
@@ -946,7 +946,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                 where = "the AI node"
             items.append({"id": "ai", "title": "AI reader on the home PC", "ok": alive,
                           "detail": (f"Answering at {where} with model {ai.model}." if alive else
-                                     f"Not answering at {where} (model {ai.model}). Guardian's rules keep working; check that Ollama is running.")})
+                                     f"Not answering at {where} (model {ai.model}). Harbor's rules keep working; check that Ollama is running.")})
 
         # ---- optional integrations
         for iid, title, sets in INTEGRATIONS:

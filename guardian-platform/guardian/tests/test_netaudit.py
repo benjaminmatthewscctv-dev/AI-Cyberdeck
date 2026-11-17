@@ -98,12 +98,12 @@ def test_dns_backup_check():
     assert c["ok"] is False and "192.168.1.238 no longer answers" in c["why"]
     ok = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "192.168.1.1"]}]}, [], gip)
     assert {x["id"]: x for x in ok}["dns_backup"]["ok"] is True
-    # a public resolver handed out next to Guardian: Android's Private DNS upgrades to it and skips Guardian
+    # a public resolver handed out next to Harbor: Android's Private DNS upgrades to it and skips Harbor
     pub = build_checks({"dhcp_dns": [{"network": "Default", "servers": ["192.168.1.32", "9.9.9.9"]}]}, [], gip)
     c = {x["id"]: x for x in pub}["dns_backup"]
-    assert c["ok"] is False and "Android phones on Default skip Guardian" in c["why"] and "9.9.9.9" in c["why"]
+    assert c["ok"] is False and "Android phones on Default skip Harbor" in c["why"] and "9.9.9.9" in c["why"]
     assert "change DNS 2 to the router's own address" in c["fix"]
-    # a network that doesn't use Guardian at all isn't this check's business
+    # a network that doesn't use Harbor at all isn't this check's business
     other = build_checks({"dhcp_dns": [{"network": "IoT", "servers": ["192.168.1.1"]}]}, [], gip)
     assert {x["id"]: x for x in other}["dns_backup"]["ok"] is True
 

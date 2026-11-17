@@ -1,5 +1,5 @@
 // Part 8 (CONTRACT-PART8.md, Module D): "is it really you?" before anything that changes the member's identity
-// protection (an email alias, the vault, the opt-out details, circle roles, payees, a sensitive Ask Guardian action).
+// protection (an email alias, the vault, the opt-out details, circle roles, payees, a sensitive Ask Harbor action).
 //
 //   Presence      - the one step-up every sensitive action goes through: a hardware-backed key in the Android Keystore
 //                   (PresenceKey.kt) signs the node's nonce after BiometricPrompt, and the node hands back a single-use,
@@ -18,7 +18,7 @@ import 'ui.dart';
 import 'unlock.dart';
 
 /// Plain words for the actions a presence token can be asked for (the node's action ids).
-/// (identity.py ACTIONS; "ai_action:<intent>" is an Ask Guardian card.)
+/// (identity.py ACTIONS; "ai_action:<intent>" is an Ask Harbor card.)
 const kPresenceActions = {
   'vault_edit': 'Change your identity vault',
   'optout_profile': 'Change your opt-out details',
@@ -27,10 +27,10 @@ const kPresenceActions = {
   'purchase_approve': 'Approve a purchase',
   'alias_create': 'Make a new email alias',
   'alias_delete': 'Turn off or delete an email alias',
-  'ai_action': 'Let Guardian do this for you',
+  'ai_action': 'Let Harbor do this for you',
   'identity_key': 'Change your fingerprint key',
   'identity_settings': 'Change your Identity Shield settings',
-  'web_stepup': 'Change how Security Center confirms admin changes',
+  'web_stepup': 'Change how Harbor confirms admin changes',
   // Part 8B (covered.py, trail.py)
   'covered_consent': 'Change who may check your exposure',
   'covered_lookup': "Check a family member's exposure",
@@ -42,15 +42,15 @@ String presenceWords(String action) => kPresenceActions[action] ?? kPresenceActi
 /// Why a step-up could not happen, in plain words (null = it was simply cancelled).
 String? presenceProblem(String code) => switch (code) {
   'cancelled' => null,
-  'none_enrolled' => 'Set up a fingerprint, face or screen lock on this phone first (Android Settings, Security). Guardian uses it to make sure it is really you.',
-  'no_hardware' || 'unsupported' => 'This phone cannot check a fingerprint or screen lock for Guardian. Ask a family member to do this from their phone, or use the web app with the admin sign-in.',
+  'none_enrolled' => 'Set up a fingerprint, face or screen lock on this phone first (Android Settings, Security). Harbor uses it to make sure it is really you.',
+  'no_hardware' || 'unsupported' => 'This phone cannot check a fingerprint or screen lock for Harbor. Ask a family member to do this from their phone, or use the web app with the admin sign-in.',
   'unavailable' => 'The fingerprint reader is busy. Try again in a moment.',
   'update' => 'This phone needs a security update before it can confirm it is you.',
   'lockout' => 'Too many tries. Unlock the phone with your PIN, then try again.',
   'keystore' => 'This phone could not make its security key. Restart the phone and try again.',
-  'not_linked' => 'Link this phone to your Guardian at home first.',
+  'not_linked' => 'Link this phone to your Harbor at home first.',
   'lost_key' => "This phone's old fingerprint key was removed. Open Identity Shield to set up a new one.",
-  _ => 'Guardian could not confirm it is you just now. Try again.',
+  _ => 'Harbor could not confirm it is you just now. Try again.',
 };
 
 abstract class Presence {
@@ -123,8 +123,8 @@ class KeystorePresence implements Presence {
     if (lost == null || !context.mounted) return;
     final go = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Set up a new fingerprint key?'),
-      content: const Text("This phone's old key was removed, usually because a fingerprint was added. Guardian can switch to a "
-          'new key after a 24-hour wait, and your family is told. For a faster switch, ask the Security Center admin to '
+      content: const Text("This phone's old key was removed, usually because a fingerprint was added. Harbor can switch to a "
+          'new key after a 24-hour wait, and your family is told. For a faster switch, ask the Harbor admin to '
           'remove the old key.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
@@ -147,7 +147,7 @@ class KeystorePresence implements Presence {
     final err = await enrol(api);
     if (err == null) return true;
     if (err == 'lost_key') { if (context.mounted) await offerRecovery(context, api); return false; }
-    if (context.mounted) say(context, err.startsWith('server:') ? 'Guardian at home did not take this phone\'s key: ${err.substring(7)}' : (presenceProblem(err) ?? 'Cancelled.'));
+    if (context.mounted) say(context, err.startsWith('server:') ? 'Harbor at home did not take this phone\'s key: ${err.substring(7)}' : (presenceProblem(err) ?? 'Cancelled.'));
     return false;
   }
 
@@ -166,7 +166,7 @@ class KeystorePresence implements Presence {
   }
 
   /// A phone with no fingerprint or screen lock cannot hold a key. The node accepts such a phone without a token (it has no
-  /// key enrolled), so Guardian asks for the plain unlock / a confirm and goes ahead with an empty token ("").
+  /// key enrolled), so Harbor asks for the plain unlock / a confirm and goes ahead with an empty token ("").
   Future<String?> _noKeyFallback(BuildContext context, Api api, String why) async {
     try { if ((await api.identityKeys())['enrolled'] == true) return null; } catch (_) { return null; }
     if (!context.mounted) return null;
@@ -207,7 +207,7 @@ class KeystorePresence implements Presence {
           final v = await api.identityVerify(str(ch['challenge_id'] ?? ch['id']), str(r['signature_b64']));
           final t = str(v['presence_token'] ?? v['token']);
           if (t.isNotEmpty) return t;
-          if (context.mounted) say(context, 'Guardian at home did not confirm it. Try again.');
+          if (context.mounted) say(context, 'Harbor at home did not confirm it. Try again.');
         } catch (e) { if (context.mounted) say(context, plainError(e)); }
         return null;
       }

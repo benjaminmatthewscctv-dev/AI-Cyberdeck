@@ -1,4 +1,4 @@
-"""Guardian desktop sentinel — baseline learning, hard-rule capture, sealed push."""
+"""Harbor desktop sentinel — baseline learning, hard-rule capture, sealed push."""
 import os
 import sys
 from pathlib import Path

@@ -58,10 +58,10 @@ import 'update_dialog.dart';
 import 'updater.dart';
 import 'voicemail.dart';
 
-/// Security Center (the "security" flavor). Guardian Money is lib/main_money.dart (build 17).
+/// Harbor (the "security" flavor). Harbor Money is lib/main_money.dart (build 17).
 void main() {
   GuardianApps.current = GuardianApp.security;
-  MoneyModel.postNotifications = false;       // until _syncMoneyApp knows whether Guardian Money posts them (no doubles at start)
+  MoneyModel.postNotifications = false;       // until _syncMoneyApp knows whether Harbor Money posts them (no doubles at start)
   runApp(const SecurityCenterApp());
 }
 
@@ -69,7 +69,7 @@ class SecurityCenterApp extends StatelessWidget {
   const SecurityCenterApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Security Center',
+    title: 'Harbor',
     debugShowCheckedModeBanner: false,
     theme: appTheme(Brightness.light),
     darkTheme: appTheme(Brightness.dark),
@@ -85,7 +85,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   // Today · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens. Build 17: Money is its own app
-  // (Guardian Money); money routes open it, or the screen that installs it.
+  // (Harbor Money); money routes open it, or the screen that installs it.
   static const _today = 0, _protect = 1, _family = 2, _explore = 3;
   final api = Api();
   late final CallerId callerId = CallerId(api);
@@ -163,20 +163,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); _syncMoneyApp(); }
   }
 
-  /// Build 17: once Guardian Money is on the phone it posts the purchase notifications and Security Center stops
-  /// (PurchaseWatch steps back natively too); until then Security Center carries on, so no approval goes unseen.
+  /// Build 17: once Harbor Money is on the phone it posts the purchase notifications and Harbor stops
+  /// (PurchaseWatch steps back natively too); until then Harbor carries on, so no approval goes unseen.
   /// Part 10: a household that does not run the Money app (the node's GUARDIAN_APPS) sees nothing about purchases.
   Future<void> _syncMoneyApp() async {
     await GuardianApps.refreshCatalog(api);
     final on = GuardianApps.has(GuardianApp.money);
-    // "ready" is more than installed: Guardian Money is linked, may notify, and checked in recently (AppLinks.moneyReady).
-    // Until then Security Center keeps posting purchase notifications, so none goes unseen in between.
+    // "ready" is more than installed: Harbor Money is linked, may notify, and checked in recently (AppLinks.moneyReady).
+    // Until then Harbor keeps posting purchase notifications, so none goes unseen in between.
     final ready = on && await GuardianApps.moneyReady();
     final posted = MoneyModel.postNotifications;
     MoneyModel.enabled = on;
     MoneyModel.postNotifications = on && !ready;
-    // The 15-minute check stays scheduled whenever the household runs the Money app: each run asks Guardian Money
-    // again, so Security Center takes over by itself if Money goes quiet, even when nobody opens this app.
+    // The 15-minute check stays scheduled whenever the household runs the Money app: each run asks Harbor Money
+    // again, so Harbor takes over by itself if Money goes quiet, even when nobody opens this app.
     if (on && api.linked) { PurchaseAlerts.startWatch(); if (ready) PurchaseAlerts.withdraw(); } else { PurchaseAlerts.stopWatch(); }
     if (!on) { money.clear(); } else if (MoneyModel.postNotifications && !posted) { money.notifyPending(); money.refresh(); }   // post what is waiting, now
     if (mounted) setState(() {});
@@ -247,7 +247,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       onAsk: (text) { Navigator.of(c).pop(); _ask(kind: text.contains(' ') ? 'message' : 'site', text: 'Is this safe? $text'); },
       onSafeLook: (url) => _open('identity.safelook:$url'))));
 
-  /// Text shared in from another app ("Share" -> Security Center). Raw email headers ("Show original") go to the header check.
+  /// Text shared in from another app ("Share" -> Harbor). Raw email headers ("Show original") go to the header check.
   void _openShared(String text) {
     if (!mounted || !ready) { _pendingShared = text; return; }
     final pair = parsePairingInput(text, defaultServer: api.primary);
@@ -257,7 +257,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         circle.refresh();
         money.refresh();
         _postFlags();
-        _say('Device linked to Guardian Security Center.');
+        _say('Device linked to Harbor.');
       });
       return;
     }
@@ -315,17 +315,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } catch (_) { /* no web approvals on this node */ }
   }
 
-  /// "Approve on your phone": Security Center on the web wants an identity-sensitive change. Approving signs the node's
+  /// "Approve on your phone": Harbor on the web wants an identity-sensitive change. Approving signs the node's
   /// challenge with this phone's key after the fingerprint; "No" turns it down.
   Future<void> _approveWeb(Map<String, dynamic> q) async {
-    final what = str(q['label']).isNotEmpty ? str(q['label']) : 'Security Center on the web wants to: ${presenceWords(str(q['action']))}';
+    final what = str(q['label']).isNotEmpty ? str(q['label']) : 'Harbor on the web wants to: ${presenceWords(str(q['action']))}';
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(icon: const Icon(Icons.fingerprint),
         title: const Text('Approve on this phone?'),
         content: Text('$what.\n\nOnly approve if you are the one doing this right now. If not, tell your family.'),
         actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No, deny')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Approve'))]));
     if (!mounted) return;
     if (ok != true) { try { await api.presenceApprovalDeny(str(q['challenge_id'])); _say('Turned down. Nothing was changed.'); } catch (_) {} return; }
-    if (await Presence.instance.approve(context, api, q)) _say('Approved. Go back to Security Center on the web.');
+    if (await Presence.instance.approve(context, api, q)) _say('Approved. Go back to Harbor on the web.');
   }
   String? _pendingShared;
 
@@ -387,7 +387,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final cat = r['category'] as String;
       final conf = (r['confidence'] as num).toInt();
       return {'action': cat == 'scam' && conf >= 70 ? 'reject' : (cat == 'spam' || cat == 'robocall') ? 'silence' : 'allow',
-              'label': cat == 'unknown' ? '' : 'Security Center: reported $cat', 'category': cat};
+              'label': cat == 'unknown' ? '' : 'Harbor: reported $cat', 'category': cat};
     } catch (_) { return {'action': 'allow', 'label': '', 'category': 'unknown'}; }
   }
 
@@ -400,13 +400,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         what: 'Looks at links in texts, WhatsApp and other chat apps on this phone, and warns you about scam messages. Nothing about ordinary messages is kept.',
         isOn: () async { await messages.sync(); return messages.enabled; }, turnOn: () async { await messages.openSettings(); await messages.sync(); return messages.enabled; }),
     SetupProtection(id: 'alerts', icon: Icons.notifications_active_outlined, title: 'Warnings on this phone',
-        what: 'Lets Guardian show a warning straight away when a call, message or payment looks wrong.',
+        what: 'Lets Harbor show a warning straight away when a call, message or payment looks wrong.',
         isOn: () => Permission.notification.isGranted, turnOn: () async => (await Permission.notification.request()).isGranted),
     SetupProtection(id: 'sim', icon: Icons.sim_card_outlined, title: 'SIM swap alerts',
         what: 'Warns you and your family if someone moves your phone number to another phone.',
         isOn: () async { final s = await PhoneGuard.simStatus(); return s.on && s.permitted; }, turnOn: () => PhoneGuard.setSimWatch(true)),
     SetupProtection(id: 'apps', icon: Icons.install_mobile_outlined, title: 'Check new apps',
-        what: 'When an app is installed, Guardian checks what it is allowed to do and where it came from, and tells you if it looks risky.',
+        what: 'When an app is installed, Harbor checks what it is allowed to do and where it came from, and tells you if it looks risky.',
         isOn: PhoneGuard.installGuardOn, turnOn: () async { await PhoneGuard.setInstallGuard(true); return PhoneGuard.installGuardOn(); }),
   ];
 
@@ -427,7 +427,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       });
       await completer.future;
     }
-    // build 17: the advisor's five questions (mostly about money) are asked by Guardian Money; "Answer the first
+    // build 17: the advisor's five questions (mostly about money) are asked by Harbor Money; "Answer the first
     // questions again" in Explore still opens them here.
   }
 
@@ -455,8 +455,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onOpenSettings: () => _open('settings'), onCheck: _openCheck, onAsk: _ask, onListen: () => _transcribe(calls.manual('')))));
 
   /// The one router: tabs, screens and sheets by route id ("protect.calls", "identity.number:+1…", "ask"…). Ask
-  /// Guardian's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on
-  /// Explore. Money routes ("money.cards", "money.envelope:groceries"…) open Guardian Money at that screen.
+  /// Harbor's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on
+  /// Explore. Money routes ("money.cards", "money.envelope:groceries"…) open Harbor Money at that screen.
   Future<void> _open(String route) async {
     if (!mounted) return;
     if (GuardianApps.isMoneyRoute(route)) { await _openMoney(route); return; }
@@ -505,7 +505,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       case 'trail.choice': go(TrailChoiceScreen(api: api));
       case 'identity.whatis' || 'identity.identify' || 'what_is_this': go(WhatIsThisScreen(api: api, initial: arg));
       case 'identity.ledger' || 'ledger' || 'what_guardian_did': go(LedgerScreen(api: api));
-      case 'identity.wontdo': go(titled("What Guardian won't do", ListView(padding: const EdgeInsets.all(20), children: [WontDoNote(api: api)])));
+      case 'identity.wontdo': go(titled("What Harbor won't do", ListView(padding: const EdgeInsets.all(20), children: [WontDoNote(api: api)])));
       case 'protect.check' || 'check': _openCheck();
       case 'protect.photo' || 'photo':
         final bytes = await pickPhoto(context, title: 'Photograph a text, email or letter');

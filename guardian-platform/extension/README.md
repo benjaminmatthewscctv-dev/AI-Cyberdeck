@@ -1,4 +1,4 @@
-# Security Center — browser extension (Chrome, Edge, Firefox)
+# Harbor — browser extension (Chrome, Edge, Firefox)
 
 Fixes the two DNS blind spots: it sees the full URL, and it shows a friendly
 block page instead of a browser error.
@@ -22,9 +22,9 @@ Install (developer mode)
 Then open the extension's Settings, paste the server address and the link code
 from the dashboard (Devices → Link a browser), and Save and test.
 
-Link from the admin panel (no pasting): with the extension loaded, open the Guardian admin panel in the same
+Link from the admin panel (no pasting): with the extension loaded, open the Harbor admin panel in the same
 browser (`http://127.0.0.1:8080/admin`, or the tailnet address), go to **Quick setup** and press **Link this browser**.
-`link.js` runs only on the Guardian origins (`http://127.0.0.1:8080`, `http://localhost:8080`, `http://192.168.1.32:8080`,
+`link.js` runs only on the Harbor origins (`http://127.0.0.1:8080`, `http://localhost:8080`, `http://192.168.1.32:8080`,
 `https://laptop-r4uvue36.tail06adb8.ts.net`, paths `/admin*` and `/app*`), marks the page
 (`document.documentElement.dataset.guardianExtension = <version>`) and carries one same-origin message each way:
 page → `{source: "guardian-admin", type: "link", payload: {server, token, agent}}`, answer →
@@ -52,7 +52,7 @@ list of installed extensions (`chrome.management.getAll()`: id, name, permission
 — the `management` permission) so the sentinel can report the risky ones. The sentinel scores them;
 names of ordinary extensions never leave the PC.
 
-## Checkout guard: "Check purchases before I pay" (Guardian 2)
+## Checkout guard: "Check purchases before I pay" (Harbor 2)
 On by default; the switch is in the options page. `checkout.js` (loaded after `carthash.js`) runs on every page but
 does nothing unless the page looks like a checkout: the address contains checkout / cart / basket / payment /
 order review, or the page has a card-number field or a "Place order" button. On a checkout page it reads:
@@ -79,7 +79,7 @@ Tests: `node extension/test/carthash.test.js` (expected hashes produced by the P
   declarativeNetRequest ruleset `gpc`, `gpc_rules.json`) and pages see `navigator.globalPrivacyControl === true`
   (`gpc.js`, registered by the background worker in the page's own world at document_start). Turning the switch off
   disables the ruleset and unregisters the script. Permissions added: `declarativeNetRequest`, `scripting`.
-- **Offer a Guardian alias on sign-up forms** (options, on by default): `trailalias.js` puts a small "Use a Guardian
+- **Offer a Harbor alias on sign-up forms** (options, on by default): `trailalias.js` puts a small "Use a Harbor
   alias for this site" button under the email field of a sign-up form (not on sign-in forms). Only when it is clicked
   does the background worker post `{site: <the tab's registered domain>, source: "extension", privacy_url?: <the page's
   own privacy link, same site, no query>}` to `/api/f/trail/aliases` with the device token; the alias that comes back

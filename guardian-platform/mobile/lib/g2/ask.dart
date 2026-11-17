@@ -1,4 +1,4 @@
-// Guardian 2 — Ask Guardian (POST /api/f/advisor/ask): questions about the member's own budget, approvals,
+// Harbor 2 — Ask Harbor (POST /api/f/advisor/ask): questions about the member's own budget, approvals,
 // protections and "what does this feature do". The answer's suggestions open the screen they name.
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -10,7 +10,7 @@ import 'ui.dart';
 
 class ChatTurn {
   final bool mine; final String text; final List<({String label, String action})> suggestions; final bool error;
-  /// Part 8: actions Guardian can carry out for the member, each only after their tap (and fingerprint when sensitive).
+  /// Part 8: actions Harbor can carry out for the member, each only after their tap (and fingerprint when sensitive).
   final List<AdvisorAction> actions;
   const ChatTurn({required this.mine, required this.text, this.suggestions = const [], this.error = false, this.actions = const []});
 }
@@ -37,7 +37,7 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
   final input = TextEditingController();
   final scroll = ScrollController();
   bool thinking = false;
-  /// Part 8: an email, its headers or a message pasted with the next question. Guardian treats it as untrusted data: it can
+  /// Part 8: an email, its headers or a message pasted with the next question. Harbor treats it as untrusted data: it can
   /// only offer to CHECK what is in it, never to act on instructions inside it.
   String? pasted;
 
@@ -66,8 +66,8 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
       turns.add(ChatTurn(mine: false, text: a.isEmpty ? 'I do not have an answer for that yet.' : a, suggestions: sugg, actions: AdvisorAction.fromReply(r)));
     } catch (e) {
       turns.add(ChatTurn(mine: false, error: true, text: e is TimeoutException
-          ? 'Guardian is taking longer than usual (the PC at home may be busy). Try again in a minute.'
-          : isOffline(e) ? kOfflineLine : 'Guardian could not answer just now. ${plainError(e)}'));
+          ? 'Harbor is taking longer than usual (the PC at home may be busy). Try again in a minute.'
+          : isOffline(e) ? kOfflineLine : 'Harbor could not answer just now. ${plainError(e)}'));
     }
     if (mounted) setState(() => thinking = false);
     _toEnd();
@@ -81,7 +81,7 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Ask Guardian')),
+      appBar: AppBar(title: const Text('Ask Harbor')),
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: Column(children: [
         Expanded(child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.l), children: [
           if (turns.isEmpty) ...[
@@ -91,7 +91,7 @@ class _AskGuardianScreenState extends State<AskGuardianScreen> {
             const SizedBox(height: Gap.l),
             Text('Ask about your money and protection', textAlign: TextAlign.center, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: Gap.xs),
-            Text('Guardian answers from your own budget, approvals and protections. It runs on your PC at home.', textAlign: TextAlign.center,
+            Text('Harbor answers from your own budget, approvals and protections. It runs on your PC at home.', textAlign: TextAlign.center,
                 style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
             const SizedBox(height: Gap.xl),
           ],

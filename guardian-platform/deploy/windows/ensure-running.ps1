@@ -1,6 +1,6 @@
-# ensure-running.ps1 - start the Guardian server and the sentinel if they are not already running.
+# ensure-running.ps1 - start the Harbor server and the sentinel if they are not already running.
 # Safe to run any number of times: it only starts what is missing. Run by the "guardian-server" scheduled
-# task at boot (as SYSTEM, no sign-in needed - since 2026-10-12 this PC is the only Security Center host and
+# task at boot (as SYSTEM, no sign-in needed - since 2026-10-12 this PC is the only Harbor host and
 # the house's only resolver), by the Startup-folder shortcut at sign-in as a second line, and by hand after
 # the PC wakes from a long sleep:
 #   powershell -ExecutionPolicy Bypass -File ensure-running.ps1            start what is missing
@@ -71,13 +71,13 @@ try {
     elseif (-not $interactive) { Note "sentinel left to the sign-in shortcut (session 0)" }
 
     if ($Install) {
-        $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Guardian Security Center.lnk"
+        $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Harbor.lnk"
         $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
         $s.TargetPath = "powershell.exe"
         # a short wait lets the boot/logon tasks go first, so this only fills in for a task that did not fire
         $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"Start-Sleep 45; & '$PSCommandPath'`""
         $s.WindowStyle = 7
-        $s.Description = "Starts the Guardian server and sentinel if they are not running"
+        $s.Description = "Starts the Harbor server and sentinel if they are not running"
         $s.Save()
         Note "startup shortcut: $lnk"
     }

@@ -9,11 +9,11 @@ STATIC = Path(__file__).resolve().parents[1] / "guardian" / "static"
 def test_lan_device_with_strict_mode_is_listed_and_drives_the_registry(client):
     c, db = client
     login(c)
-    r = c.post("/api/devices/lan", json={"name": "Ospree TV (Guardian Hub)", "ip": "192.168.1.85", "mode": "strict"})
+    r = c.post("/api/devices/lan", json={"name": "Ospree TV (Harbor Hub)", "ip": "192.168.1.85", "mode": "strict"})
     assert r.status_code == 200 and r.json()["device_id"]
     devs = c.get("/api/overview").json()["devices"]
     row = next(d for d in devs if d["ip"] == "192.168.1.85")
-    assert row["name"] == "Ospree TV (Guardian Hub)" and row["mode"] == "strict" and row["kind"] == "lan"
+    assert row["name"] == "Ospree TV (Harbor Hub)" and row["mode"] == "strict" and row["kind"] == "lan"
     ctx = c.app.state.ctx if hasattr(c.app.state, "ctx") else None
     registry = getattr(ctx, "registry", None) if ctx else None
     if registry is None:                               # the registry is reachable through the app's context in create_app
@@ -22,7 +22,7 @@ def test_lan_device_with_strict_mode_is_listed_and_drives_the_registry(client):
         registry = DeviceRegistry(db, Settings(data_dir=Path("."), offline=True, admin_password="x", session_secret="x" * 64))
         registry.reload()
     assert registry.for_ip("192.168.1.85").mode == "strict"
-    assert registry.for_ip("192.168.1.85").name == "Ospree TV (Guardian Hub)"
+    assert registry.for_ip("192.168.1.85").name == "Ospree TV (Harbor Hub)"
     # mode can be changed afterwards, the way the Network section's select does it
     assert c.patch(f"/api/devices/{row['id']}", json={"mode": "standard"}).status_code == 200
     assert next(d for d in c.get("/api/overview").json()["devices"] if d["ip"] == "192.168.1.85")["mode"] == "standard"

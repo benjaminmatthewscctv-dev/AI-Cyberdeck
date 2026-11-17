@@ -1,4 +1,4 @@
-// Guardian 2 — Family: the trusted circle with each person's type and coverage, purchases waiting for this phone as a
+// Harbor 2 — Family: the trusted circle with each person's type and coverage, purchases waiting for this phone as a
 // verifier (L3), the kids and teens, family drills and the caregiver's log. The full circle screen (questions, held
 // sites, invites) stays one tap away.
 import 'package:flutter/material.dart';
@@ -46,7 +46,7 @@ class FamilyTab extends StatelessWidget {
       for (final p in circle.profiles.where((p) => p['type'] == 'child' || p['type'] == 'teen')) p,
     ];
     final left = <Widget>[
-      // build 17: family purchases are decided in Guardian Money; this only points there when something waits
+      // build 17: family purchases are decided in Harbor Money; this only points there when something waits
       if (waiting.isNotEmpty) MoneyWaitingCard(mine: 0, family: waiting.length, onOpen: () => open('money.family')),
       if (circle.attention > 0) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(onTap: () => open('family.circle'),
           color: circle.alerts.isNotEmpty ? Level.block.wash(context) : null, child: Row(children: [
@@ -86,7 +86,7 @@ class FamilyTab extends StatelessWidget {
         Expanded(child: Text('No child or teen phones yet. Mark a phone as a child\'s in Settings, or set a person\'s type in the circle.', style: t.bodyMedium)),
       ]))
       else TileGrid(min: 160, children: [for (final k in kids) _KidSafetyTile(profile: k, onOpen: () => open('family.kids'))]),
-      if (kids.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Allowances and spending limits are in Guardian Money.',
+      if (kids.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Allowances and spending limits are in Harbor Money.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
       // Part 8B: household-only lookups (only people who said yes; they are told every time)
       const G2Section('Family checks'),
@@ -140,7 +140,7 @@ class MemberTypeChip extends StatelessWidget {
   }
 }
 
-/// Security Center: a child's or teen's phone, by name and type; tap for the child's-phone settings.
+/// Harbor: a child's or teen's phone, by name and type; tap for the child's-phone settings.
 class _KidSafetyTile extends StatelessWidget {
   final Map<String, dynamic> profile; final VoidCallback onOpen;
   const _KidSafetyTile({required this.profile, required this.onOpen});
@@ -160,7 +160,7 @@ class _KidSafetyTile extends StatelessWidget {
   }
 }
 
-/// Guardian Money: a child or teen, their spending this month against their limits; tap for the details.
+/// Harbor Money: a child or teen, their spending this month against their limits; tap for the details.
 class KidMoneyTile extends StatefulWidget {
   final Api api; final Map<String, dynamic> profile;
   const KidMoneyTile({super.key, required this.api, required this.profile});

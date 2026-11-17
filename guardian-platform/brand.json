@@ -1,6 +1,6 @@
 {
   "_": "Product names in one place. Change a name with: python tools/rebrand.py --security \"New Name\" (see tools/rebrand.py). The Android package names never change: a phone would treat a new package as a different app.",
-  "platform": "Guardian",
-  "security": "Security Center",
-  "money": "Guardian Money"
+  "platform": "Harbor",
+  "security": "Harbor",
+  "money": "Harbor Money"
 }

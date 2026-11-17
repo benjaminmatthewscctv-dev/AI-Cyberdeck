@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guardian on the Pi 5 (deckhub), re-runnable. The Pi becomes the second detection node: it answers
+# Harbor on the Pi 5 (deckhub), re-runnable. The Pi becomes the second detection node: it answers
 # DNS for the deck, judges grey-zone pages through deckrouter (the Pi's own coder model for small
 # requests, the home PC's Ollama over Tailscale for big ones), and exchanges what it learns with the
 # home PC through the admin panel's peer sync.
@@ -26,7 +26,7 @@ if [ ! -f "$INST/guardian.env" ]; then
   BINDS="$LAN${TS:+,$TS},127.0.0.1"          # systemd-resolved owns 127.0.0.53:53; bind the real addresses
   PUB="$(cat "$SRC/deploy/pi/analysis.pub" 2>/dev/null || true)"
   cat > "$INST/guardian.env" <<EOF
-# Guardian on $(hostname) - EnvironmentFile for guardian.service
+# Harbor on $(hostname) - EnvironmentFile for guardian.service
 DATA_DIR=$INST/data
 GUARDIAN_NODE_NAME=$(hostname)
 DNS_BIND=$BINDS
@@ -49,7 +49,7 @@ CALLER_SALT=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 ANALYSIS_PUBLIC_KEY=$PUB
 INGEST_RETENTION_DAYS=7
 INGEST_REQUIRE_CLIENT_CERT=0
-REPORTER_NAME=Guardian Security Center (deckhub)
+REPORTER_NAME=Harbor (deckhub)
 TRUSTED_PROXIES=127.0.0.1
 EOF
   chmod 600 "$INST/guardian.env"

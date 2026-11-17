@@ -188,7 +188,7 @@ class CategoryStore:
 
     async def refresh(self, key: str) -> dict:
         url = CATEGORIES[key].get("url")
-        if not url:                                              # bundled: re-read the file shipped with Guardian
+        if not url:                                              # bundled: re-read the file shipped with Harbor
             self._load_file(key)
             self.info[key]["error"] = ""
             return {"ok": True, "entries": self.info[key]["entries"]}
@@ -278,7 +278,7 @@ class CategoryStore:
             out.append({"key": k, "label": c["label"], "note": c["note"], "enabled": k in self.enabled,
                         "entries": self.info[k]["entries"], "updated": self.info[k]["updated"],
                         "error": self.info[k]["error"], "blocked_7d": t[k],
-                        "source": c.get("url") or "bundled with Guardian",
+                        "source": c.get("url") or "bundled with Harbor",
                         "pin": ({"sha256": pin["sha256"][:16], "entries": pin["entries"], "ts": pin["ts"],
                                  "refused": bool(pin["refused"]), "reason": pin["reason"]} if pin else None)})
         return out

@@ -48,10 +48,10 @@ class SettingsTabState extends State<SettingsTab> {
     final unknownCode = each.values.any((v) => v != null && v.contains('link code'));
     if (!mounted) return;
     // Plain words, no addresses or status codes: the address is under "Type the address in" for whoever needs it.
-    setState(() => status = ok == each.length && ok > 0 ? 'Linked to Guardian at home.'
-        : ok > 0 ? 'Linked to Guardian at home. The backup address is not answering right now, which is fine.'
-        : unknownCode ? 'Guardian at home does not know this link code yet. Wait a few minutes and try again.'
-        : 'This phone could not reach Guardian at home. Check that the computer at home is on, then try again.');
+    setState(() => status = ok == each.length && ok > 0 ? 'Linked to Harbor at home.'
+        : ok > 0 ? 'Linked to Harbor at home. The backup address is not answering right now, which is fine.'
+        : unknownCode ? 'Harbor at home does not know this link code yet. Wait a few minutes and try again.'
+        : 'This phone could not reach Harbor at home. Check that the computer at home is on, then try again.');
     widget.onSaved();
   }
 
@@ -69,7 +69,7 @@ class SettingsTabState extends State<SettingsTab> {
       // dashboard payload: {"server": "...", "servers": ["primary", "backup"], "token": "gd_..."}
       s.text = list.first; b.text = list.length > 1 ? list[1] : ''; k.text = j['token'].toString();
       await _save();
-    } catch (_) { setState(() => status = 'That is not a Security Center code.'); }
+    } catch (_) { setState(() => status = 'That is not a Harbor code.'); }
   }
 
   /// Join someone's circle as a verifier with their invite code.
@@ -85,7 +85,7 @@ class SettingsTabState extends State<SettingsTab> {
             decoration: const InputDecoration(labelText: 'Your name (they will see it)')),
         TextField(controller: c, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Invite code')),
         const SizedBox(height: 12),
-        TextField(controller: a, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Security Center address')),
+        TextField(controller: a, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Harbor address')),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                 FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Join'))]));
@@ -127,7 +127,7 @@ class SettingsTabState extends State<SettingsTab> {
           Icon(api.linked ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, color: api.linked ? Risk.ok : Risk.caution), const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(api.linked ? 'Linked' : 'Not linked yet', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            if (api.linked) Text(api.backup.isNotEmpty ? 'Linked to Guardian at home, with a backup address' : 'Linked to Guardian at home',
+            if (api.linked) Text(api.backup.isNotEmpty ? 'Linked to Harbor at home, with a backup address' : 'Linked to Harbor at home',
                 style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
             if (api.linked && manual) Text(api.server, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ])),
@@ -170,7 +170,7 @@ class SettingsTabState extends State<SettingsTab> {
         ]),
         if (manual) ...[
           const SizedBox(height: 14),
-          TextField(controller: s, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Security Center address')),
+          TextField(controller: s, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Harbor address')),
           const SizedBox(height: 10),
           TextField(controller: b, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Backup address (optional, the other node)')),
           const SizedBox(height: 10),
@@ -206,9 +206,9 @@ class SettingsTabState extends State<SettingsTab> {
       const SectionHeader("Child's phone"),
       ChildPhonePanel(api: api, onChanged: widget.onFlagsChanged),
 
-      const SectionHeader('What Guardian keeps'),
+      const SectionHeader('What Harbor keeps'),
       Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: ListTile(leading: const Icon(Icons.fact_check_outlined),
-          title: const Text('What Guardian did and keeps', style: TextStyle(fontWeight: FontWeight.w600)),
+          title: const Text('What Harbor did and keeps', style: TextStyle(fontWeight: FontWeight.w600)),
           subtitle: const Text('The last 30 days in numbers, and exactly what is stored and for how long'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TransparencyScreen(api: api))))),
@@ -223,7 +223,7 @@ class SettingsTabState extends State<SettingsTab> {
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FutureBuilder<String>(future: Updater.installedLabel(), builder: (_, v) => Text('Installed: ${v.data ?? '…'}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
         const SizedBox(height: 4),
-        Text('New builds come from Guardian at home; the phone checks on start and every six hours.'
+        Text('New builds come from Harbor at home; the phone checks on start and every six hours.'
             '${testingPhase ? ' Testing-phase build: plain http to home nodes is allowed.' : ''}', style: t.bodyMedium),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: () async { await widget.onCheck(); if (mounted) setState(() => status = 'Checked for updates.'); },
@@ -338,9 +338,9 @@ class _DnsDialog extends StatelessWidget {
       content: SingleChildScrollView(child: Text(CallerId.isAndroid
         ? 'Android: on your home Wi-Fi, Settings → Wi-Fi → your network → IP settings "Static" → DNS 1:\n\n$host\n\n'
           '(or set that address as the DNS server in your router, which covers every device at once). '
-          'Away from home, install the WireGuard profile from the Security Center dashboard; Android "Private DNS" '
+          'Away from home, install the WireGuard profile from the Harbor dashboard; Android "Private DNS" '
           'needs a DNS-over-TLS name, which a home node does not serve.'
-        : 'iPhone: install the DNS profile from the Security Center dashboard (Devices → this phone → "Install profile"). '
+        : 'iPhone: install the DNS profile from the Harbor dashboard (Devices → this phone → "Install profile"). '
           'It points Safari and every app at:\n\n$doh\n\nNothing else needs configuring.')),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it'))]);
   }

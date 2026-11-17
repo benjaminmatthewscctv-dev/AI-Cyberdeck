@@ -93,7 +93,7 @@ def test_signed_manifest_and_pubkey(tmp_path):
 
 
 def test_money_app_releases_are_kept_apart(tmp_path):
-    """Build 17 splits the phone app in two: Security Center (app "security", every older phone) and Guardian Money.
+    """Build 17 splits the phone app in two: Harbor (app "security", every older phone) and Harbor Money.
     A phone only gets its own app's releases, and the Money app's manifest signs its app name too."""
     import base64
     import pytest
@@ -107,7 +107,7 @@ def test_money_app_releases_are_kept_apart(tmp_path):
     assert c.put("/api/admin/app/releases?version=0.3.0&build=1&abi=universal&app=games", content=APK + b"g").status_code == 400
     tok = c.post("/api/devices/tokens", json={"name": "phone", "kind": "phone"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
-    # an older Security Center asks without app=: it never sees the (newer) Money build
+    # an older Harbor asks without app=: it never sees the (newer) Money build
     old = c.get("/api/app/latest?abi=arm64-v8a", headers=h).json()
     assert old["release"]["id"] == sec["id"] and "app" not in old["manifest"]
     got = c.get("/api/app/latest?abi=arm64-v8a&app=money", headers=h).json()
@@ -118,10 +118,10 @@ def test_money_app_releases_are_kept_apart(tmp_path):
     pub.verify(sig, manifest_bytes("0.3.0", 18, mon["sha256"], "money"))
     assert manifest_bytes("0.3.0", 18, mon["sha256"], "money") == (
         '{"app":"money","build":18,"sha256":"%s","version":"0.3.0"}' % mon["sha256"]).encode()
-    with pytest.raises(Exception):                     # the same signature does not pass as a Security Center release
+    with pytest.raises(Exception):                     # the same signature does not pass as a Harbor release
         pub.verify(sig, manifest_bytes("0.3.0", 18, mon["sha256"]))
     d = c.get(f"/api/app/download/{mon['id']}", headers=h)
-    assert d.status_code == 200 and "GuardianMoney-0.3.0" in d.headers["content-disposition"]
+    assert d.status_code == 200 and "HarborMoney-0.3.0" in d.headers["content-disposition"]
     assert c.get("/api/admin/export").json()["app_releases"][0]["app"] in ("security", "money")
 
 

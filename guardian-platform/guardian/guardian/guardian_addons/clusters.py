@@ -348,7 +348,7 @@ class ClusterStore:
                 lines += ["", "Remote-control tooling: " + ", ".join(i["value"] for i in by_kind["tool"])]
             lines += ["", "These indicators were observed together in victim-side sessions; we hold no victim data "
                       "in this report. Please suspend the listed resources. We can provide timestamps on request.", "",
-                      f"— {reporter.get('name', 'Guardian Security Center')} {reporter.get('email', '')}".strip()]
+                      f"— {reporter.get('name', 'Harbor')} {reporter.get('email', '')}".strip()]
             self.audit(reporter.get("name", "dashboard"), "export_abuse", str(cluster_id))
             return "\n".join(lines)
         return None

@@ -1,4 +1,4 @@
-// Guardian 2: the two things an approval needs from the phone itself.
+// Harbor 2: the two things an approval needs from the phone itself.
 //   • Unlock         — "is it really you?" before an approval: fingerprint / face (local_auth), the phone's PIN as the
 //                       fallback Android offers, and a plain confirm only when the phone has no screen lock at all.
 //   • PurchaseAlerts — the "securitycenter/purchases" channel to PurchaseAlerts.kt: an L2/L3 notification with
@@ -67,7 +67,7 @@ class PurchaseAlerts {
   /// or this household does not run the Money app).
   static Future<void> stopWatch() async { try { await _ch.invokeMethod('stopWatch'); } catch (_) {} }
 
-  /// Take down what this app posted (and forget it), keeping the background check: Guardian Money is posting them
+  /// Take down what this app posted (and forget it), keeping the background check: Harbor Money is posting them
   /// now, but this app's check goes on deciding on every run, so it takes over again by itself if Money goes quiet.
   static Future<void> withdraw() async { try { await _ch.invokeMethod('withdraw'); } catch (_) {} }
 

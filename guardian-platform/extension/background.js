@@ -1,5 +1,5 @@
 import { call, settings, registeredDomain } from "./api.js";
-import "./check-menu.js";                 // right-click "Check with Guardian"
+import "./check-menu.js";                 // right-click "Check with Harbor"
 import { trustedLinkSender, validateLinkPayload } from "./linkcheck.js";
 
 // ---------------------------------------------------------------- cache
@@ -143,7 +143,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------------------------------------------------------------- "Link this browser" (link.js, admin panel)
 // The admin panel hands over the server address, a fresh link code and (when the desktop sentinel has registered)
-// its loopback port and secret. link.js only runs on the Guardian origins; trustedLinkSender() checks the sender
+// its loopback port and secret. link.js only runs on the Harbor origins; trustedLinkSender() checks the sender
 // again here. The values go into the same storage keys options.js uses, then the usual "Save and test" check runs;
 // if it fails, the earlier settings are put back. Nothing here is logged.
 const LINK_KEYS = ["server", "token", "agentEnabled", "agentPort", "agentSecret", "linkedAt", "linkedFrom"];
@@ -165,14 +165,14 @@ async function linkFromAdmin(payload, origin) {
       if (gone.length) await chrome.storage.local.remove(gone);
       await chrome.storage.local.set(before);
       return { ok: false, detail: e && e.message === "not-linked"
-        ? "Guardian did not accept the new link code. Press Link this browser again."
-        : "The extension could not reach Guardian at that address. Check the PC is on and try again." };
+        ? "Harbor did not accept the new link code. Press Link this browser again."
+        : "The extension could not reach Harbor at that address. Check the PC is on and try again." };
     }
     cache.clear();
     policy.exp = 0;
     refreshPolicy();
     const helper = v.agent ? ` It also tells the desktop helper${v.agent.machine ? " on " + v.agent.machine : ""} what it sees.` : "";
-    return { ok: true, detail: "This browser is linked to Guardian." + helper };
+    return { ok: true, detail: "This browser is linked to Harbor." + helper };
   } finally {
     linking = false;
   }
@@ -227,12 +227,12 @@ async function purchaseMessage(msg, sender) {
     if (msg.type === "purchase-ask-family") {
       const req = cleanPurchase(msg.req, sender.tab.url);
       if (!req) return { ok: false, error: "bad-request" };
-      // The member asks the circle to look at a purchase Guardian stopped. purchases.py has no "ask the family about
+      // The member asks the circle to look at a purchase Harbor stopped. purchases.py has no "ask the family about
       // a stopped purchase" request yet (re-posting the same cart would only log a second L4 and notify everyone
       // again), so it goes to the circle in words: no card numbers, no address. The page stays covered meanwhile.
       const reason = String(msg.reason || "").slice(0, 160);
       await call("/api/circle/ask", { kind: "other", score: 70,
-        summary: `Guardian stopped a purchase of $${req.amount.toFixed(2)} at ${req.merchant.domain}${reason ? " (" + reason + ")" : ""}. Can you take a look before I pay?` });
+        summary: `Harbor stopped a purchase of $${req.amount.toFixed(2)} at ${req.merchant.domain}${reason ? " (" + reason + ")" : ""}. Can you take a look before I pay?` });
       return { ok: true, asked_circle: true };
     }
   } catch (e) {
@@ -246,9 +246,9 @@ async function purchaseMessage(msg, sender) {
 }
 
 // ---------------------------------------------------------------- Email Trail aliases (trailalias.js)
-// "Offer a Guardian alias on sign-up forms" (options, default on). Only after the person clicks the offer does this ask
-// Guardian for an alias; the site is always taken from the tab's own address, never from the page. The page's
-// privacy-policy link is passed along only when it is on the same site (Guardian saves a copy of the policy).
+// "Offer a Harbor alias on sign-up forms" (options, default on). Only after the person clicks the offer does this ask
+// Harbor for an alias; the site is always taken from the tab's own address, never from the page. The page's
+// privacy-policy link is passed along only when it is on the same site (Harbor saves a copy of the policy).
 async function trailOfferOn() {
   const s = await chrome.storage.local.get({ server: "", token: "", enabled: true, trailOffer: true });
   return !!(s.server && s.token && s.enabled && s.trailOffer);

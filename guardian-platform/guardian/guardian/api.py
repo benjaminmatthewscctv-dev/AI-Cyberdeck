@@ -1,4 +1,4 @@
-"""Security Center API and dashboard. Keep port 8080 on your LAN / VPN only."""
+"""Harbor API and dashboard. Keep port 8080 on your LAN / VPN only."""
 from __future__ import annotations
 
 import hashlib
@@ -88,7 +88,7 @@ def _pw_tag(password: str) -> str:
 
 
 def create_app(ctx: Context) -> FastAPI:
-    app = FastAPI(title="Guardian Security Center", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Harbor", docs_url=None, redoc_url=None, openapi_url=None)
     s = ctx.settings
     hardening.install(app)                 # size limits, CSRF origin check, page headers, plain error replies
     guard = hardening.LoginGuard()
@@ -153,7 +153,7 @@ def create_app(ctx: Context) -> FastAPI:
 
     @app.get("/api/health")
     def health(request: Request):
-        """Public: only that Guardian answers and which version. Signed in as the admin: a few more facts."""
+        """Public: only that Harbor answers and which version. Signed in as the admin: a few more facts."""
         out: dict = {"ok": True, "version": __version__}
         try:
             require_auth(request)
@@ -281,7 +281,7 @@ def create_app(ctx: Context) -> FastAPI:
             if str(exc).startswith("No free"):
                 raise HTTPException(400, str(exc))
             log.warning("WireGuard device could not be created: %s", type(exc).__name__)
-            raise HTTPException(500, "Guardian could not create the WireGuard device on this machine. "
+            raise HTTPException(500, "Harbor could not create the WireGuard device on this machine. "
                                      "The server log has the details.")
         ctx.registry.reload()
         result["warning"] = None if s.public_host else (

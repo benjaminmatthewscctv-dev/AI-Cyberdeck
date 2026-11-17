@@ -42,7 +42,7 @@ class Notifier:
         headers = {}
         if self.s.ntfy_token:
             headers["Authorization"] = f"Bearer {self.s.ntfy_token}"
-        body = f"{label}. It stays blocked until you approve or deny it in Security Center."
+        body = f"{label}. It stays blocked until you approve or deny it in Harbor."
         try:
             await self.client.post(self.s.ntfy_url, content=body.encode(), params=params,
                                    headers=headers, timeout=5)

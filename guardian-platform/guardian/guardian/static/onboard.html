@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Security Center — Set up</title>
+<title>Harbor — Set up</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
@@ -105,7 +105,7 @@ ol { padding-left: 1.2em; } ol li { margin: 6px 0; }
 
   <section id="s-devices" hidden>
     <h1>Link the devices to protect</h1>
-    <p class="muted">Each phone or browser gets its own link code. Scan the QR with the Security Center app, or paste the code into the browser extension's settings.</p>
+    <p class="muted">Each phone or browser gets its own link code. Scan the QR with the Harbor app, or paste the code into the browser extension's settings.</p>
     <form id="f-device" class="row">
       <input id="d-name" placeholder="Mom's iPhone" maxlength="60" required style="flex:1 1 200px">
       <select id="d-kind" style="width:auto"><option value="phone">Phone app</option><option value="extension">Browser extension</option><option value="agent">Desktop sentinel</option></select>
@@ -124,7 +124,7 @@ ol { padding-left: 1.2em; } ol li { margin: 6px 0; }
     <details open><summary>Android phone or tablet</summary><ol>
       <li>Settings → Network &amp; internet → Private DNS</li><li>Choose <em>Private DNS provider hostname</em></li><li>Enter <span class="code" id="dns-host"></span></li></ol></details>
     <details><summary>iPhone or iPad</summary><ol><li>Open <a id="dns-ios" href="#">this profile link</a> in Safari and install it</li><li>Settings → General → VPN &amp; Device Management → install</li></ol>
-      <p class="small muted">Or use the WireGuard option in the Security Center app for full coverage away from home.</p></details>
+      <p class="small muted">Or use the WireGuard option in the Harbor app for full coverage away from home.</p></details>
     <details><summary>Windows or Mac with the browser extension</summary><ol><li>Install the extension and paste the link code</li><li>Optional: Settings → Network → DNS → <em>Encrypted (DNS over HTTPS)</em> → template <span class="code" id="dns-doh"></span></li></ol></details>
     <details><summary>Whole home (router)</summary><p>Point the router's DHCP DNS at the box's WireGuard or LAN address from the household dashboard. Every device on the Wi-Fi is then covered without touching it.</p></details>
     <div class="row"><button class="primary" id="dns-go">Done — I've set it up</button><button id="dns-skip">I'll do this later</button></div>

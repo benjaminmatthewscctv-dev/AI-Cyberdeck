@@ -301,13 +301,13 @@ def restore(data_dir: Path, snapshot: Path, stamp: str | None = None) -> list[st
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m guardian.backup", description="Guardian database copies")
-    ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", ""), help="Guardian's data folder (DATA_DIR)")
+    ap = argparse.ArgumentParser(prog="python -m guardian.backup", description="Harbor database copies")
+    ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", ""), help="Harbor's data folder (DATA_DIR)")
     ap.add_argument("--backup-dir", default="", help="where the copies are (BACKUP_DIR, default DATA_DIR\\backups)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="show the copies")
     sub.add_parser("now", help="make today's copy now")
-    r = sub.add_parser("restore", help="put a copy back (stop Guardian first)")
+    r = sub.add_parser("restore", help="put a copy back (stop Harbor first)")
     r.add_argument("name", help="a day (2026-11-08), a week (2026-W45) or a folder")
     r.add_argument("--force", action="store_true", help="restore even though something answers on API_PORT")
     a = ap.parse_args(argv)
@@ -330,12 +330,12 @@ def main(argv: list[str] | None = None) -> int:
         print(("Copied " + ", ".join(f["name"] for f in st["files"]) + f" to {dest}") if st["ok"] else f"Failed: {st['error']}")
         return 0 if st["ok"] else 1
     if server_running() and not a.force:
-        print("Guardian is still running. Stop it first (schtasks /End /TN guardian-server, and end its python "
+        print("Harbor is still running. Stop it first (schtasks /End /TN guardian-server, and end its python "
               "process), then run this again.", file=sys.stderr)
         return 3
     snap = resolve_snapshot(dest, a.name)
     done = restore(data_dir, snap)
-    print(f"Restored {', '.join(done)} from {snap}. The replaced files were kept as *.pre-restore-*. Start Guardian again.")
+    print(f"Restored {', '.join(done)} from {snap}. The replaced files were kept as *.pre-restore-*. Start Harbor again.")
     return 0
 
 

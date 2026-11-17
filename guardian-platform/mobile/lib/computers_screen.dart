@@ -63,14 +63,14 @@ class _ProtectedComputersScreenState extends State<ProtectedComputersScreen> {
           ])),
         ]))),
         Panel(child: Text('Scammers talk people into installing a remote-control tool, then watch the screen while a bank site is open. '
-            'Each family computer running the Security Center sentinel reports here, and a risky session pauses payments for 24 hours.', style: t.bodyLarge)),
+            'Each family computer running the Harbor sentinel reports here, and a risky session pauses payments for 24 hours.', style: t.bodyLarge)),
         if (err != null) ErrorNote(err),
         const SectionHeader('Computers'),
         if (loaded && computers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(
-            'No computer has reported yet. Install the sentinel from the Security Center dashboard on each family PC.', style: t.bodyLarge, textAlign: TextAlign.center)),
+            'No computer has reported yet. Install the sentinel from the Harbor dashboard on each family PC.', style: t.bodyLarge, textAlign: TextAlign.center)),
         for (final c in computers) Padding(padding: const EdgeInsets.only(bottom: 10), child: _ComputerRow(c: c, onClear: () => _clear(c['machine'].toString()))),
         const SizedBox(height: 8),
-        Text('"Clear" tells Guardian at home the session is over and understood. It does not uninstall anything: remove any remote tool you did not set up yourself.',
+        Text('"Clear" tells Harbor at home the session is over and understood. It does not uninstall anything: remove any remote tool you did not set up yourself.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ])));
   }

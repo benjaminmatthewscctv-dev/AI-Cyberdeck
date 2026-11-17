@@ -8,7 +8,7 @@ import 'package:cryptography/cryptography.dart';
 import 'cues.dart';
 import 'testing_phase.dart';
 
-/// Client for the Security Center API. Bearer token minted from the dashboard.
+/// Client for the Harbor API. Bearer token minted from the dashboard.
 ///
 /// Redundant nodes: the phone knows a primary and optional backup node (the home PC and the deck hub).
 /// Both hold the same token and the same data (they replicate), so any request that cannot reach the
@@ -60,7 +60,7 @@ class Api {
   /// GET /api/f/node or a pairing link) goes first, every address this build may not use is dropped (a production
   /// build keeps plain http only for the tunnel address 10.66.66.1 and loopback; see testing_phase.dart), and
   /// duplicates go. When nothing usable is left the tunnel address stays, so the phone can still reach home through
-  /// Guardian's tunnel and learn the https name there instead of being silently unlinked.
+  /// Harbor's tunnel and learn the https name there instead of being silently unlinked.
   /// The home node's https address, built in by build.ps1 from the node's /app/nodes.json (--dart-define=HOME_NODE).
   /// A production build drops plain-http addresses, so a phone linked over http still has a way home.
   static const homeNode = String.fromEnvironment('HOME_NODE', defaultValue: '');
@@ -157,7 +157,7 @@ class Api {
   DateTime _primaryRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _stickyBase;
 
-  /// Guardian's address inside its own WireGuard tunnel (10.66.66.1 is the PC; see tunnel.py).
+  /// Harbor's address inside its own WireGuard tunnel (10.66.66.1 is the PC; see tunnel.py).
   static const tunnelServer = 'http://10.66.66.1:8080';
   bool _nodeAsked = false;
 
@@ -184,7 +184,7 @@ class Api {
   /// Try the last-known working path first (configured servers or the WireGuard tunnel 10.66.66.1),
   /// then fail over rapidly across the remaining candidates and latch onto whichever path answers.
   Future<http.Response> _send(Future<http.Response> Function(String base) f, {Duration timeout = const Duration(seconds: 5)}) async {
-    if (servers.isEmpty) throw ApiError('This phone is not linked to Security Center.');
+    if (servers.isEmpty) throw ApiError('This phone is not linked to Harbor.');
     var start = _active;
     if ((_active != 0 || _stickyBase == tunnelServer) && DateTime.now().isAfter(_primaryRetryAt)) {
       start = 0;
@@ -213,11 +213,11 @@ class Api {
         return r;
       } on SocketException { continue; } on TimeoutException { continue; } on http.ClientException { continue; } on HandshakeException { continue; }
     }
-    throw ApiError(servers.length > 1 ? 'Neither Security Center node answered.' : 'Security Center did not answer.');
+    throw ApiError(servers.length > 1 ? 'Neither Harbor node answered.' : 'Harbor did not answer.');
   }
 
   Map<String, dynamic> _decode(http.Response r) {
-    if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
+    if (r.statusCode == 401) throw ApiError('This phone is not linked to Harbor.');
     if (r.statusCode >= 400) {
       String? detail;
       Map<String, dynamic>? info;
@@ -331,10 +331,10 @@ class Api {
           return;
         }
         try { last = (jsonDecode(r.body) as Map)['detail']?.toString(); } catch (_) { last = 'Server error ${r.statusCode}'; }
-      } on SocketException { last ??= 'Security Center did not answer.'; } on TimeoutException { last ??= 'Security Center did not answer.'; }
-        on http.ClientException { last ??= 'Security Center did not answer.'; } on HandshakeException { last ??= 'Security Center did not answer.'; }
+      } on SocketException { last ??= 'Harbor did not answer.'; } on TimeoutException { last ??= 'Harbor did not answer.'; }
+        on http.ClientException { last ??= 'Harbor did not answer.'; } on HandshakeException { last ??= 'Harbor did not answer.'; }
     }
-    throw ApiError(last ?? 'Security Center did not answer.');
+    throw ApiError(last ?? 'Harbor did not answer.');
   }
 
   // Corrections: report a false alarm, a missed scam or an app problem; see what became of it.
@@ -436,7 +436,7 @@ class Api {
   Future<Map<String, dynamic>> drillStart(String script, String member) => _post('/api/f/drill/start', {'script': script, 'member': member});
   Future<Map<String, dynamic>> drillResult(String script, String member, String outcome) =>
       _post('/api/f/drill/result', {'script': script, 'member': member, 'outcome': outcome});
-  // #32 what Guardian did and what it keeps, the last 30 days.
+  // #32 what Harbor did and what it keeps, the last 30 days.
   Future<Map<String, dynamic>> transparency() => _get('/api/f/transparency');
   // #25 kids message patterns: ids only ever leave the phone, and only with the parent's consent.
   Future<Map<String, dynamic>> kidsPatterns() => _get('/api/f/kids/patterns');
@@ -449,7 +449,7 @@ class Api {
   Future<Map<String, dynamic>> offboardDevice(String ip) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/offboard', {});
   Future<Map<String, dynamic>> deviceFirmware(String ip, String version) => _post('/api/f/devices/${Uri.encodeComponent(ip)}/firmware', {'version': version});
 
-  // ---- Part 4 / Guardian 2 (CONTRACT-PART4.md): approvals, budget, cards, agents and the advisor. One method per
+  // ---- Part 4 / Harbor 2 (CONTRACT-PART4.md): approvals, budget, cards, agents and the advisor. One method per
   // endpoint; the screens read every reply defensively because the server modules are built in parallel.
   static String _q(Map<String, Object?> q) {
     final parts = [for (final e in q.entries) if (e.value != null && e.value.toString().isNotEmpty) '${e.key}=${Uri.encodeQueryComponent(e.value.toString())}'];
@@ -496,7 +496,7 @@ class Api {
   // advisor.py: the AI that understands the member
   Future<Map<String, dynamic>> advisorProfile({String? member}) => _get('/api/f/advisor/profile${_q({'member': member})}');
   Future<Map<String, dynamic>> setAdvisorProfile(Map<String, dynamic> profile, {String? member}) => _post('/api/f/advisor/profile${_q({'member': member})}', profile);
-  /// "Ask Guardian": {answer, suggestions: [{label, action}]}. The model runs on the home PC's GPU and can take ~13 s when
+  /// "Ask Harbor": {answer, suggestions: [{label, action}]}. The model runs on the home PC's GPU and can take ~13 s when
   /// it reloads, so it gets a 25 s wait. `action` is one of the advisor's route ids (today, money.approvals, money.budget…).
   /// [pasted] (Part 8): content pasted with the question (an email, its headers, a message). The advisor treats it as untrusted
   /// data and can only propose CHECKS of what is in it.
@@ -551,9 +551,9 @@ class Api {
   /// The catalog of tools and playbooks (breach, paste, broker, profile, search, credit, gov, account, phone, google).
   Future<Map<String, dynamic>> exposureCatalog() => _get('/api/f/exposure/catalog');
 
-  // Part 7B: "Opt me out" (CONTRACT-PART7B.md) — removal requests for the member's OWN data. Guardian writes the letters;
+  // Part 7B: "Opt me out" (CONTRACT-PART7B.md) — removal requests for the member's OWN data. Harbor writes the letters;
   // the member sends them from their own mail app (mailto), fills guided forms themselves, and taps what happened.
-  // Guardian never sends mail for them, never fills or submits a form, and never needs their mail password.
+  // Harbor never sends mail for them, never fills or submits a form, and never needs their mail password.
   /// The letter profile, masked: {full_name, state, city?, email_for_replies} (possibly under "profile").
   Future<Map<String, dynamic>> optoutProfile() => _get('/api/f/exposure/optout/profile');
   /// {full_name?, state, city?, email_for_replies?} — a blank field is left out so the node reuses what it already has.
@@ -623,7 +623,7 @@ class Api {
   Future<Map<String, dynamic>> setFreeze(String bureau, String status) => _post('/api/f/identity/freezes', {'bureau': bureau, 'status': status});
   /// [item] is ip_pin | port_out_pin.
   Future<Map<String, dynamic>> identityChecklist(String item, bool done) => _post('/api/f/identity/checklist', {'item': item, 'done': done});
-  /// What Guardian did for the member (human and AI), newest first: {entries: [{id, ts, actor, action, label, target, status, presence}], counts}.
+  /// What Harbor did for the member (human and AI), newest first: {entries: [{id, ts, actor, action, label, target, status, presence}], counts}.
   Future<Map<String, dynamic>> identityLedger() => _get('/api/f/identity/ledger');
   /// Web-app changes waiting for this phone's fingerprint ("Approve on your phone"): {approvals: [{challenge_id, action, message, label}]}.
   /// Approving = signing that challenge's message and posting it to [identityVerify].
@@ -656,7 +656,7 @@ class Api {
   /// How long a site has been online: {domain, first_seen, days_online, registered_days?, score, reasons, links: {wayback, archive_today}}.
   Future<Map<String, dynamic>> shieldSiteHistory(String url) => _postP('/api/f/shield/site-history', {'url': url}, null, timeout: const Duration(seconds: 15));
   // Part 8B (CONTRACT-PART8B.md). scamwatch.py: the safe-look report (urlscan.io's unlisted scan read by rules: what the
-  // page asks for, where it sends it, brand vs domain, age) and the lookalike sites Guardian blocks at home.
+  // page asks for, where it sends it, brand vs domain, age) and the lookalike sites Harbor blocks at home.
   /// 202 {id, status: pending, poll, message} or 200 a finished report (an official site, a reused household report, or
   /// a domain-only look when no urlscan key is set). 400 a bad / private link, 429 too many today.
   Future<Map<String, dynamic>> scamwatchReport(String url) => _postP('/api/f/scamwatch/report', {'url': url}, null, timeout: const Duration(seconds: 20));
@@ -691,7 +691,7 @@ class Api {
   Future<Map<String, dynamic>> coveredPhotos({String? member, String? presence}) => _getP('/api/f/covered/photos${_q({'member': member})}', presence);
 
   // trail.py: Email Trail ("Who has my email"). One alias per site; every company that later emails it shows who the
-  // site shared or sold the address to. Guardian never sends, deletes or opens mail for the member.
+  // site shared or sold the address to. Harbor never sends, deletes or opens mail for the member.
   /// {configured, domain, watch: {linked, address_ok, last_scan, can_link}, aliases, limits, choice}.
   Future<Map<String, dynamic>> trailStatus() => _get('/api/f/trail/status');
   /// {configured, presence_required, aliases: [{id, alias, site, site_domain, kind, created, enabled, privacy_url,
@@ -716,13 +716,13 @@ class Api {
   Future<Map<String, dynamic>> trailSetChoice(String choice, String? presence, {String? forwardTo}) =>
       _postP('/api/f/trail/choice', {'choice': choice, if (forwardTo != null && forwardTo.isNotEmpty) 'forward_to': forwardTo}, presence);
 
-  // advisor_actions.py: Ask Guardian's action cards. A sensitive card carries a presence token for its presence_action
+  // advisor_actions.py: Ask Harbor's action cards. A sensitive card carries a presence token for its presence_action
   // ("ai_action:<intent>"). The reply comes back with its HTTP status under "_status" instead of being thrown, so a card can
   // tell "needs your fingerprint" (428), "expired" (404) and "won't do that" (403) apart.
   Future<Map<String, dynamic>> advisorAct(String actionId, {String? presence}) async {
     final r = await _send((b) => http.post(Uri.parse('$b/api/f/advisor/act'), headers: _hp(presence),
         body: jsonEncode({'action_id': actionId, if (presence != null) 'presence_token': presence})), timeout: const Duration(seconds: 30));
-    if (r.statusCode == 401) throw ApiError('This phone is not linked to Security Center.');
+    if (r.statusCode == 401) throw ApiError('This phone is not linked to Harbor.');
     var m = <String, dynamic>{};
     try { final v = jsonDecode(r.body); if (v is Map) m = v.cast<String, dynamic>(); } catch (_) {}
     if (r.statusCode >= 400 && m.isEmpty) throw ApiError('Server error ${r.statusCode}');
@@ -732,7 +732,7 @@ class Api {
   // Self-update
   /// The household's apps: [{app, name, package, enabled, latest}] (Part 10). A node from before it answers 404.
   Future<Map<String, dynamic>> appCatalog() => _get('/api/app/catalog');
-  /// [app]: "security" (Security Center; left out so an older node answers as before) or "money" (Guardian Money).
+  /// [app]: "security" (Harbor; left out so an older node answers as before) or "money" (Harbor Money).
   Future<Map<String, dynamic>> appLatest(String abi, {String app = 'security'}) =>
       _get('/api/app/latest?abi=${Uri.encodeQueryComponent(abi)}${app == 'security' ? '' : '&app=${Uri.encodeQueryComponent(app)}'}');
   /// #31 the Ed25519 public key the node signs release manifests with ({public_key: base64}).

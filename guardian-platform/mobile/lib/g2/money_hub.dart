@@ -1,4 +1,4 @@
-// Guardian 2 — Money: envelopes (rings and bars, tap for the category), approvals (waiting + history with the level
+// Harbor 2 — Money: envelopes (rings and bars, tap for the category), approvals (waiting + history with the level
 // and "why"), the sandbox cards with Try a tap, connected assistants, and "I'm about to buy".
 import 'package:flutter/material.dart';
 import '../api.dart';
@@ -27,7 +27,7 @@ class MoneyHub extends StatelessWidget {
       return SafeArea(child: PageBody(children: [
         const PageHeader('Money', subtitle: 'Approvals, budget, cards and assistants'),
         const SizedBox(height: Gap.l),
-        G2Card(child: EmptyState(icon: Icons.link_off, title: 'Link this phone first', body: 'Money needs your Guardian at home: it checks every purchase before it happens.',
+        G2Card(child: EmptyState(icon: Icons.link_off, title: 'Link this phone first', body: 'Money needs your Harbor at home: it checks every purchase before it happens.',
             action: 'Open Settings', onAction: () => open('settings'))),
       ]));
     }
@@ -47,7 +47,7 @@ class MoneyHub extends StatelessWidget {
       G2Section('Recent purchases', action: money.history.isEmpty ? null : 'History', onAction: () => open('money.approvals')),
       if (loading) Skeleton.card()
       else if (money.history.isEmpty) const G2Card(child: EmptyState(icon: Icons.receipt_long_outlined, title: 'No purchases yet',
-          body: 'Every purchase Guardian checks shows here with its level and the reason.'))
+          body: 'Every purchase Harbor checks shows here with its level and the reason.'))
       else G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s), child: Column(children: [
         for (final p in money.history.take(5)) PurchaseRow(p: p, model: money),
       ])),
@@ -55,7 +55,7 @@ class MoneyHub extends StatelessWidget {
     final right = <Widget>[
       G2Section('Cards', action: money.cards.isEmpty ? null : 'Manage', onAction: () => open('money.cards')),
       if (loading) const Skeleton(height: 190, radius: 22)
-      else if (money.cards.isEmpty) G2Card(child: EmptyState(icon: Icons.credit_card, title: 'Try a Guardian card',
+      else if (money.cards.isEmpty) G2Card(child: EmptyState(icon: Icons.credit_card, title: 'Try a Harbor card',
           body: 'A practice card shows how every tap is checked before it is approved. No real money moves.',
           action: 'Create a practice card', onAction: () => open('money.cards')))
       else Semantics(button: true, label: 'Your practice card. Open cards', child: GestureDetector(onTap: () => open('money.cards'), child: CardArt(card: money.cards.first, index: 0))),
@@ -69,14 +69,14 @@ class MoneyHub extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(money.agents.isEmpty ? 'Connect an assistant' : '${money.agents.length} assistant${money.agents.length == 1 ? '' : 's'} connected',
               style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          Text(money.agents.isEmpty ? 'Let an AI assistant shop for you inside limits you set. Every purchase still asks Guardian first.'
+          Text(money.agents.isEmpty ? 'Let an AI assistant shop for you inside limits you set. Every purchase still asks Harbor first.'
               : money.agents.map((a) => a.name).take(3).join(', '), style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
         ])),
         const Icon(Icons.chevron_right),
       ])),
 
       if (money.insights.isNotEmpty) ...[
-        const G2Section('Guardian noticed'),
+        const G2Section('Harbor noticed'),
         G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final i in money.insights.take(4)) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.auto_awesome_outlined, size: 18, color: cs.primary), const SizedBox(width: 10),
@@ -179,13 +179,13 @@ class _EnvelopesScreenState extends State<EnvelopesScreen> {
       body: PageBody(onRefresh: widget.money.refresh, maxWidth: 820, children: [
         G2Card(child: Row(children: [
           IconTile(Icons.auto_awesome, color: Theme.of(context).colorScheme.primary), const SizedBox(width: Gap.m),
-          Expanded(child: Text('Guardian can suggest monthly amounts from what you spent in the last three months. You accept each one.',
+          Expanded(child: Text('Harbor can suggest monthly amounts from what you spent in the last three months. You accept each one.',
               style: Theme.of(context).textTheme.bodyLarge)),
         ])),
         const SizedBox(height: Gap.s),
         FilledButton.tonalIcon(onPressed: suggesting ? null : _suggest, icon: const Icon(Icons.auto_awesome_outlined), label: Text(suggesting ? 'Thinking…' : 'Suggest my budget')),
         const SizedBox(height: Gap.m),
-        if (b == null || b.envelopes.isEmpty) const G2Card(child: EmptyState(icon: Icons.savings_outlined, title: 'No envelopes yet', body: 'Add one, or let Guardian suggest them.'))
+        if (b == null || b.envelopes.isEmpty) const G2Card(child: EmptyState(icon: Icons.savings_outlined, title: 'No envelopes yet', body: 'Add one, or let Harbor suggest them.'))
         else for (final e in b.envelopes) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: _EnvelopeLine(e: e, onTap: () => widget.open('money.envelope:${e.category}'))),
         const SizedBox(height: 72),
       ]));
@@ -429,7 +429,7 @@ class _AboutToBuySheetState extends State<AboutToBuySheet> {
     return SafeArea(child: SingleChildScrollView(padding: EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl + MediaQuery.of(context).viewInsets.bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text("I'm about to buy", style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-        Text('Ask Guardian first. You get the level and the reason, and anything big waits for the right OK.', style: t.bodyMedium),
+        Text('Ask Harbor first. You get the level and the reason, and anything big waits for the right OK.', style: t.bodyMedium),
         const SizedBox(height: Gap.l),
         TextField(controller: merchant, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Where (shop or website)', prefixIcon: Icon(Icons.storefront_outlined))),
         const SizedBox(height: Gap.m),
@@ -441,7 +441,7 @@ class _AboutToBuySheetState extends State<AboutToBuySheet> {
         const SizedBox(height: Gap.m),
         TextField(controller: note, decoration: const InputDecoration(labelText: 'What is it? (optional)')),
         const SizedBox(height: Gap.l),
-        FilledButton.icon(onPressed: busy ? null : _ask, icon: const Icon(Icons.shield_outlined), label: Text(busy ? 'Checking…' : 'Check with Guardian')),
+        FilledButton.icon(onPressed: busy ? null : _ask, icon: const Icon(Icons.shield_outlined), label: Text(busy ? 'Checking…' : 'Check with Harbor')),
         if (err != null) ErrorNote(err),
         AnimatedSwitcher(duration: motion(context, 350), transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SizeTransition(sizeFactor: a, child: c)),
           child: r == null ? const SizedBox.shrink() : Padding(key: ValueKey(r.id), padding: const EdgeInsets.only(top: Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -450,7 +450,7 @@ class _AboutToBuySheetState extends State<AboutToBuySheet> {
                 icon: const Icon(Icons.fingerprint), label: const Text('Approve it now'),
                 onPressed: () async { final m = await widget.money.decide(context, r, true); if (context.mounted && m != null) { say(context, m); Navigator.pop(context); } })),
             if (r.pending && r.level == Level.family) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text('Your circle has been asked. You will see their answer in Money.', style: t.bodyMedium)),
-            if (r.approved) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text('Go ahead. Guardian will recognise this purchase for the next 15 minutes.', style: t.bodyMedium)),
+            if (r.approved) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text('Go ahead. Harbor will recognise this purchase for the next 15 minutes.', style: t.bodyMedium)),
           ]))),
       ])));
   }

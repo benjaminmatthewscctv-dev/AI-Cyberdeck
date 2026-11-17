@@ -254,7 +254,7 @@ class _SafeWordState extends State<_SafeWord> {
           ? "A caller says they're family and need money? Ask them your family safe word, then type what they said."
           : _set == null
               ? 'Checking…'
-              : 'No family safe word is set yet. Ask whoever looks after Security Center to set one on the dashboard.',
+              : 'No family safe word is set yet. Ask whoever looks after Harbor to set one on the dashboard.',
           style: t.bodyMedium),
       const SizedBox(height: 10),
       TextField(controller: _word, enabled: ready, autocorrect: false, enableSuggestions: false,

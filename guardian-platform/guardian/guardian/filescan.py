@@ -226,7 +226,7 @@ def combine_reputation(*reps: Optional[dict]) -> Optional[dict]:
 
 
 def hash_reputation(sha256: str, timeout: float = 8.0) -> Optional[dict]:
-    """Every hash lookup Guardian has keys for: MalwareBazaar, plus MetaDefender when METADEFENDER_KEY is set
+    """Every hash lookup Harbor has keys for: MalwareBazaar, plus MetaDefender when METADEFENDER_KEY is set
     (Part 8, the owner's optional key). {known_bad, suspicious, family, detections, engines, sources} or None."""
     return combine_reputation(malwarebazaar_reputation(sha256, timeout), metadefender_reputation(sha256, timeout))
 

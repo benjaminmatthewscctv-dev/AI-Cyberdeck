@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Part 3 #11 install guard (InstallGuard.kt): "Delete" opens Android's own uninstall confirmation -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
-    <!-- Guardian 2: approving a purchase asks for the fingerprint / face first (local_auth) -->
+    <!-- Harbor 2: approving a purchase asks for the fingerprint / face first (local_auth) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Part 6: Home protection when away (HomeTunnel.kt). The quiet "watching for when you leave home" notification is a
          foreground service so the tunnel can come up after the app is closed; it restarts after a reboot or an update. -->
@@ -25,7 +25,7 @@
          only when that button is tapped. Not required hardware: tablets without a SIM still install the app. -->
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
-    <!-- Build 17: Security Center hands this phone's Guardian link to Guardian Money (AppLinks.kt). Only apps signed with
+    <!-- Build 17: Harbor hands this phone's Harbor link to Harbor Money (AppLinks.kt). Only apps signed with
          the same key hold this permission; both apps declare it so either can be installed first. -->
     <permission android:name="com.guardian.permission.SHARE_LINK" android:protectionLevel="signature"/>
     <uses-permission android:name="com.guardian.permission.SHARE_LINK"/>
@@ -90,7 +90,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="audio/*"/>
             </intent-filter>
-            <!-- Invite & Pairing Links: clicking guardian://pair?code=... or /pair in Email or SMS opens Guardian directly -->
+            <!-- Invite & Pairing Links: clicking guardian://pair?code=... or /pair in Email or SMS opens Harbor directly -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -127,14 +127,14 @@
         </service>
         <!-- Connected apps (MessageWatch.kt): off until the person turns on notification access in system settings -->
         <service android:name=".MessageWatch"
-                 android:label="Security Center message check"
+                 android:label="Harbor message check"
                  android:exported="true"
                  android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
-        <!-- Guardian 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
+        <!-- Harbor 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
         <receiver android:name=".PurchaseActionReceiver" android:exported="false"/>
         <!-- Part 8: Yes / No / Not me on "is it really you contacting them?" (IdentityAlerts.kt); only this app's own PendingIntents reach it -->
         <receiver android:name=".IdentityAnswerReceiver" android:exported="false"/>

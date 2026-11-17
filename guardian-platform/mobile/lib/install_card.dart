@@ -89,7 +89,7 @@ class _AppInstallCardScreenState extends State<AppInstallCardScreen> {
           Expanded(child: OutlinedButton(onPressed: busy ? null : () => _decide('keep'), child: const Text('Keep it'))),
         ]) else Panel(color: Risk.ok.withValues(alpha: .13), child: Text(decided == 'delete'
             ? 'Android is asking you to confirm the removal. If you changed your mind, just cancel there.'
-            : 'Kept. Guardian at home notes it and watches what it reaches out to for a day.', style: t.bodyLarge)),
+            : 'Kept. Harbor at home notes it and watches what it reaches out to for a day.', style: t.bodyLarge)),
         const SizedBox(height: 8),
         TextButton.icon(onPressed: () => PhoneGuard.openAppInfo(_s(c['package'])), icon: const Icon(Icons.info_outline), label: const Text('Open Android\'s app info')),
       ]));

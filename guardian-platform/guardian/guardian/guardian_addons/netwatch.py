@@ -120,7 +120,7 @@ class NetWatch:
         self.last_scan = now
         for ip in new[:3]:                                             # a burst (guests arriving) is one or two alerts, not twenty
             self.notify("New device on your network", f"A device not seen before joined at {ip}. "
-                        "If you do not recognise it, look at Network in Security Center.")
+                        "If you do not recognise it, look at Network in Harbor.")
         return {"ok": True, "seen": len(pairs), "new": len(new)}
 
     def devices(self) -> list[dict]:

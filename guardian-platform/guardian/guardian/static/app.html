@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Security Center</title>
-<meta name="description" content="Security Center for your household: check links, numbers and messages, and ask your trusted circle.">
+<title>Harbor</title>
+<meta name="description" content="Harbor for your household: check links, numbers and messages, and ask your trusted circle.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -117,7 +117,7 @@
   .steps { margin: 8px 0 0; padding-left: 22px; } .steps li { margin: 6px 0; }
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0 0; font-size: 15px; } .kv b { text-align: right; }
   .extra { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
-  /* Guardian 2: approvals, budget, cards, assistants */
+  /* Harbor 2: approvals, budget, cards, assistants */
   .lvl { display: inline-block; font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 99px; color: #fff; background: var(--muted); white-space: nowrap; }
   .lvl.L0 { background: var(--ok); } .lvl.L1 { background: #2b6cb0; } .lvl.L2 { background: var(--warn); } .lvl.L3 { background: #c05621; } .lvl.L4 { background: var(--bad); }
   @media (prefers-color-scheme: dark) { .lvl { color: #0f1720; } .lvl.L1 { background: #63a4ff; } .lvl.L3 { background: #f6893b; } }
@@ -143,13 +143,13 @@
 </style>
 </head>
 <body>
-<header><h1 id="title">Security Center</h1><p id="subtitle">Your household's scam protection</p></header>
+<header><h1 id="title">Harbor</h1><p id="subtitle">Your household's scam protection</p></header>
 
 <!-- not linked yet -->
 <main id="v-link" class="hidden">
   <div class="card">
     <h2>Link this phone</h2>
-    <p class="muted small">Use the link code from the Security Center admin panel, or an invite code someone in your trusted circle sent you.</p>
+    <p class="muted small">Use the link code from the Harbor admin panel, or an invite code someone in your trusted circle sent you.</p>
     <label for="link-kind">I have</label>
     <select id="link-kind">
       <option value="invite">An invite code from my trusted circle</option>
@@ -163,7 +163,7 @@
     <p id="link-err" class="small" style="color:var(--bad)"></p>
   </div>
   <div class="card small muted">
-    Tip: in Safari, tap the Share button, then <b>Add to Home Screen</b>, so Security Center opens like an app.
+    Tip: in Safari, tap the Share button, then <b>Add to Home Screen</b>, so Harbor opens like an app.
   </div>
 </main>
 
@@ -179,9 +179,9 @@
   </div>
   <div class="card status" id="home-status"></div>
   <div class="card" id="ask-guardian-card">
-    <h2>Ask Guardian</h2>
+    <h2>Ask Harbor</h2>
     <p class="muted small">Ask about your budget, a purchase that is waiting, or what something in this app does. For example: "How much is left for groceries?"</p>
-    <div class="inline"><input id="ag-q" autocomplete="off" maxlength="500" placeholder="Type your question" aria-label="Your question for Guardian"><button id="ag-go">Ask</button></div>
+    <div class="inline"><input id="ag-q" autocomplete="off" maxlength="500" placeholder="Type your question" aria-label="Your question for Harbor"><button id="ag-go">Ask</button></div>
     <div id="ag-out" aria-live="polite"></div>
   </div>
   <div class="card">
@@ -195,11 +195,11 @@
   <div class="card row">
     <button id="home-check">Check something</button>
     <button class="ghost" id="home-ask">Ask my circle</button>
-    <button class="ghost" id="home-transparency">What Guardian did and keeps</button>
+    <button class="ghost" id="home-transparency">What Harbor did and keeps</button>
   </div>
 </main>
 
-<!-- money: purchase approvals, budget, cards, assistants (Guardian 2) -->
+<!-- money: purchase approvals, budget, cards, assistants (Harbor 2) -->
 <main id="v-money" class="hidden">
   <div class="jump" role="navigation" aria-label="Parts of this page">
     <button data-jump="money-pending-card">Waiting</button>
@@ -216,7 +216,7 @@
   </div>
   <div class="card" id="levels-card" tabindex="-1">
     <h2>How approvals work</h2>
-    <p class="muted small">Every purchase gets one of five levels, from "fine" to "stopped". Guardian's helper can make a level stricter, never looser.</p>
+    <p class="muted small">Every purchase gets one of five levels, from "fine" to "stopped". Harbor's helper can make a level stricter, never looser.</p>
     <ul class="list" id="levels-list"></ul>
   </div>
   <div class="card" id="budget-card" tabindex="-1">
@@ -235,7 +235,7 @@
   </div>
   <div class="card" id="cards-card" tabindex="-1">
     <h2>Cards</h2>
-    <p class="muted small">These are practice cards: no real card number and no real money. Use <b>Try a tap</b> to see what Guardian would decide at a shop. When the card partner is connected, real cards appear here and every charge goes through the same check.</p>
+    <p class="muted small">These are practice cards: no real card number and no real money. Use <b>Try a tap</b> to see what Harbor would decide at a shop. When the card partner is connected, real cards appear here and every charge goes through the same check.</p>
     <div id="cards-list"></div>
     <div id="card-add-form">
       <label for="card-label">Make a practice card</label>
@@ -244,7 +244,7 @@
   </div>
   <div class="card" id="agents-card" tabindex="-1">
     <h2>Assistants that buy for you</h2>
-    <p class="muted small">An AI assistant can ask Guardian before it buys anything for you. Each one gets its own key and its own limits, and you can switch it off at any time.</p>
+    <p class="muted small">An AI assistant can ask Harbor before it buys anything for you. Each one gets its own key and its own limits, and you can switch it off at any time.</p>
     <ul class="list" id="agents-list"></ul>
     <div id="agent-add-form">
       <h2 style="margin-top:18px">Connect an assistant</h2>
@@ -258,7 +258,7 @@
       <p class="muted small">Untick everything to allow any everyday kind of shopping. Gift cards, crypto and sending money always wait for your family, even when ticked.</p>
       <label for="agent-shops">Shops it may use (optional)</label>
       <input id="agent-shops" autocomplete="off" placeholder="e.g. kroger.com, target.com" aria-describedby="agent-shops-note">
-      <p class="muted small" id="agent-shops-note">Leave this empty to allow any shop Guardian trusts.</p>
+      <p class="muted small" id="agent-shops-note">Leave this empty to allow any shop Harbor trusts.</p>
       <label class="switch"><input type="checkbox" id="agent-newshop" checked><span>Ask me first when it buys from a shop it hasn't used before</span></label>
       <div class="row tight"><button id="agent-add">Connect this assistant</button></div>
       <div id="agent-out" aria-live="polite"></div>
@@ -280,7 +280,7 @@
   </div>
   <div class="card" id="history-card" tabindex="-1">
     <h2>Purchase history</h2>
-    <p class="muted small">The last 30 days. Guardian keeps the shop, the amount and the kind of spending for 13 months for your budget. It never keeps card numbers.</p>
+    <p class="muted small">The last 30 days. Harbor keeps the shop, the amount and the kind of spending for 13 months for your budget. It never keeps card numbers.</p>
     <ul class="list" id="history-list"></ul>
   </div>
 </main>
@@ -289,7 +289,7 @@
 <main id="v-check" class="hidden">
   <div class="card">
     <h2>Is this safe?</h2>
-    <p class="muted small">Paste a link, a phone number, or a whole text message or email. Security Center checks every link and number in it.</p>
+    <p class="muted small">Paste a link, a phone number, or a whole text message or email. Harbor checks every link and number in it.</p>
     <p class="small hidden" id="share-note" role="status">Shared from another app. It's in the box below: tap <b>Check</b>.</p>
     <textarea id="check-text" placeholder="Paste here"></textarea>
     <div class="row" style="margin-top:10px">
@@ -318,7 +318,7 @@
   </div>
   <div class="card">
     <h2>Paste a letter or bill</h2>
-    <p class="muted small">Type or paste what a letter, bill or notice says, including any phone number or payment instructions. Security Center compares it with how the real agency or company works.</p>
+    <p class="muted small">Type or paste what a letter, bill or notice says, including any phone number or payment instructions. Harbor compares it with how the real agency or company works.</p>
     <label for="doc-kind">It looks like</label>
     <select id="doc-kind">
       <option value="letter">A letter or notice (IRS, Social Security, Medicare, DMV…)</option>
@@ -380,7 +380,7 @@
 <main id="v-more" class="hidden">
   <div class="card">
     <h2>Report a mistake</h2>
-    <p class="muted small">Something was blocked that shouldn't be, or a scam got through? Tell Security Center so it learns.</p>
+    <p class="muted small">Something was blocked that shouldn't be, or a scam got through? Tell Harbor so it learns.</p>
     <label for="fix-verdict">What went wrong</label>
     <select id="fix-verdict">
       <option value="missed">A scam got through</option>
@@ -411,8 +411,8 @@
     <div id="breach-out"></div>
   </div>
   <div class="card" id="transparency-card">
-    <h2>What Guardian did and keeps</h2>
-    <p class="muted small">The last 30 days in plain numbers: what was blocked, what your circle decided, which alerts a separate judge confirmed or threw out, and exactly what Security Center stores and for how long. Nothing here names a site, a message or a person.</p>
+    <h2>What Harbor did and keeps</h2>
+    <p class="muted small">The last 30 days in plain numbers: what was blocked, what your circle decided, which alerts a separate judge confirmed or threw out, and exactly what Harbor stores and for how long. Nothing here names a site, a message or a person.</p>
     <div class="row tight"><button class="ghost" id="tr-go">Show the report</button></div>
     <div id="tr-out" aria-live="polite"></div>
   </div>
@@ -464,7 +464,7 @@
   </div>
   <div class="card" id="money-card">
     <h2>Money watch</h2>
-    <p class="muted small">When a bank, Zelle, Venmo or store app on a linked phone mentions money going to someone new, a big gift-card purchase or a Bitcoin ATM nearby, Security Center notices and tells your circle if it looks wrong. It never sees account numbers or names, only what kind of thing happened.</p>
+    <p class="muted small">When a bank, Zelle, Venmo or store app on a linked phone mentions money going to someone new, a big gift-card purchase or a Bitcoin ATM nearby, Harbor notices and tells your circle if it looks wrong. It never sees account numbers or names, only what kind of thing happened.</p>
     <div class="grid" id="money-week"></div>
     <ul class="list" id="money-recent"></ul>
     <h2 style="margin-top:18px">People allowed near the money</h2>
@@ -482,7 +482,7 @@
       <div class="row tight"><button id="auth-go">Add this person</button></div>
     </div>
     <h2 style="margin-top:18px">Link my bank</h2>
-    <p class="muted small" id="bank-state">If your bank works with Security Center, it can ask "is this transfer safe?" before money leaves your account. Linking makes a code your bank asks for once. The code is shown one time only, so write it down or share it straight away.</p>
+    <p class="muted small" id="bank-state">If your bank works with Harbor, it can ask "is this transfer safe?" before money leaves your account. Linking makes a code your bank asks for once. The code is shown one time only, so write it down or share it straight away.</p>
     <div class="row tight"><button id="bank-link">Link my bank</button><button class="ghost hidden" id="bank-revoke">Unlink my bank</button></div>
     <div id="bank-out" aria-live="polite"></div>
   </div>
@@ -499,11 +499,11 @@
     <h2>Account health</h2>
     <div id="acct-status" class="status" style="margin-bottom:8px"></div>
     <div id="acct-list"></div>
-    <p class="muted small" id="acct-sim">If this phone suddenly loses service while the Wi-Fi still works, someone may have moved your number to their SIM card. Security Center warns your circle; call your carrier from another phone straight away.</p>
+    <p class="muted small" id="acct-sim">If this phone suddenly loses service while the Wi-Fi still works, someone may have moved your number to their SIM card. Harbor warns your circle; call your carrier from another phone straight away.</p>
   </div>
   <div class="card" id="mail-card">
     <h2>Watch my mailbox</h2>
-    <p class="muted small" id="mail-state">Security Center can watch your email for "reset your password" and "new sign-in" messages that arrive in a bunch: the sign that someone is taking over your accounts. It reads only the subject lines of those messages, on the home PC, and keeps counts, never the mail itself.</p>
+    <p class="muted small" id="mail-state">Harbor can watch your email for "reset your password" and "new sign-in" messages that arrive in a bunch: the sign that someone is taking over your accounts. It reads only the subject lines of those messages, on the home PC, and keeps counts, never the mail itself.</p>
     <div class="grid" id="mail-week"></div>
     <div class="row tight" id="mail-actions"></div>
     <div id="mail-out" aria-live="polite"></div>
@@ -511,7 +511,7 @@
   <h2 class="sect" id="sect-exposure" tabindex="-1">My exposure</h2>
   <div class="card" id="exp-card">
     <h2>What's out there about you</h2>
-    <p class="muted small">Security Center checks your own email addresses and usernames against public breach lists, and keeps a list of the people-search sites to remove yourself from. Only your own details: nobody can add them for someone else.</p>
+    <p class="muted small">Harbor checks your own email addresses and usernames against public breach lists, and keeps a list of the people-search sites to remove yourself from. Only your own details: nobody can add them for someone else.</p>
     <div class="status" id="exp-score" style="margin-top:8px"></div>
     <div class="counts" id="exp-counts"></div>
     <div class="row tight"><button id="exp-scan">Scan now</button></div>
@@ -538,7 +538,7 @@
         <label for="exp-city">Your city and state</label>
         <input id="exp-city" autocomplete="address-level2" placeholder="e.g. Madison, AL">
       </div>
-      <p class="muted small" id="exp-add-note">Checked against public breach lists. Security Center first makes sure it is yours.</p>
+      <p class="muted small" id="exp-add-note">Checked against public breach lists. Harbor first makes sure it is yours.</p>
       <div class="row tight"><button id="exp-add-go">Add</button></div>
       <div id="exp-verify" class="hidden">
         <label for="exp-code" id="exp-code-label">The 6-digit code from the email</label>
@@ -550,13 +550,13 @@
   </div>
   <div class="card" id="exp-brokers-card">
     <h2>People-search sites</h2>
-    <p class="muted small">These sites list names, addresses, phone numbers and relatives. Open each search yourself (Security Center never searches them for you), mark what you found, and ask them to remove you.</p>
+    <p class="muted small">These sites list names, addresses, phone numbers and relatives. Open each search yourself (Harbor never searches them for you), mark what you found, and ask them to remove you.</p>
     <div id="exp-brokers-progress"></div>
     <ul class="list" id="exp-brokers"></ul>
   </div>
   <div class="card" id="optout-card">
     <h2>Opt me out</h2>
-    <p class="muted small">Security Center writes one removal letter for each data broker, using your state's privacy law where there is one. You send each letter from your own email, so replies come straight to you. Some sites only take a web form: Security Center opens it and hands you each detail to paste. It never sends mail for you, never fills in or submits a form, and never needs your mail password.</p>
+    <p class="muted small">Harbor writes one removal letter for each data broker, using your state's privacy law where there is one. You send each letter from your own email, so replies come straight to you. Some sites only take a web form: Harbor opens it and hands you each detail to paste. It never sends mail for you, never fills in or submits a form, and never needs your mail password.</p>
     <div id="optout-progress"></div>
     <div class="row tight"><button id="optout-start">Opt me out</button><button class="ghost hidden" id="optout-edit">Change my details</button></div>
     <div id="optout-setup" class="hidden">
@@ -568,7 +568,7 @@
       <input id="optout-city" autocomplete="address-level2">
       <label for="optout-email">Email for their replies</label>
       <input id="optout-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
-      <p class="muted small" id="optout-setup-note">These details go into the letters only. Kept encrypted at home; never sent to any site by Security Center.</p>
+      <p class="muted small" id="optout-setup-note">These details go into the letters only. Kept encrypted at home; never sent to any site by Harbor.</p>
       <div class="row tight"><button id="optout-save">Write my letters</button></div>
       <div id="optout-setup-out" aria-live="polite"></div>
     </div>
@@ -577,7 +577,7 @@
   </div>
   <div class="card" id="exp-pw-card">
     <h2>Is my password leaked?</h2>
-    <p class="muted small">Your password never leaves this browser and never goes to Security Center. The browser turns it into a scrambled fingerprint and sends only its first 5 characters to Have I Been Pwned, which sends back hundreds of possible matches for the browser to compare.</p>
+    <p class="muted small">Your password never leaves this browser and never goes to Harbor. The browser turns it into a scrambled fingerprint and sends only its first 5 characters to Have I Been Pwned, which sends back hundreds of possible matches for the browser to compare.</p>
     <label for="exp-pw">A password you use</label>
     <div class="inline"><input id="exp-pw" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="exp-pw-go">Check</button></div>
     <div id="exp-pw-out" aria-live="polite"></div>
@@ -595,7 +595,7 @@
     <ul class="steps">
       <li>Open the Phone app, type <b>*#21#</b> and press call. The answer says whether your calls are forwarded.</li>
       <li>To turn all forwarding off, type <b>##002#</b> and press call. On Verizon the code is <b>*73</b>.</li>
-      <li>On an Android phone with the Security Center app, Protect → My exposure → Call forwarding checks it for you.</li>
+      <li>On an Android phone with the Harbor app, Protect → My exposure → Call forwarding checks it for you.</li>
     </ul>
   </div>
   <div class="card" id="exp-guides-card">
@@ -606,7 +606,7 @@
   <h2 class="sect" id="sect-people" tabindex="-1">People</h2>
   <div class="card" id="watch-card">
     <h2>Someone pretending to be me</h2>
-    <p class="muted small">Scammers copy a real person's name and photos to fool their friends and family. With your say-so, Security Center looks for posts using your name and town, and asks your circle "is this really you?" when it finds one. Only your own name, please.</p>
+    <p class="muted small">Scammers copy a real person's name and photos to fool their friends and family. With your say-so, Harbor looks for posts using your name and town, and asks your circle "is this really you?" when it finds one. Only your own name, please.</p>
     <label for="watch-name">Your name as people know it</label>
     <input id="watch-name" autocomplete="name" placeholder="e.g. Mary Johnson">
     <label for="watch-town">Your town</label>
@@ -675,14 +675,14 @@
   <h2 class="sect" id="sect-devices" tabindex="-1">Devices</h2>
   <div class="card">
     <h2>Protected computers</h2>
-    <p class="muted small">Family computers running Guardian. If a remote-control tool starts during a phone call, the screen is interrupted and payments pause for a day.</p>
+    <p class="muted small">Family computers running Harbor. If a remote-control tool starts during a phone call, the screen is interrupted and payments pause for a day.</p>
     <ul class="list" id="comp-list"></ul>
   </div>
   <div class="card">
     <h2>Home devices</h2>
-    <p class="muted small">Everything on your home network that Security Center can see: TVs, cameras, speakers, plugs. Green means normal. Give each one a name you'll recognise.</p>
+    <p class="muted small">Everything on your home network that Harbor can see: TVs, cameras, speakers, plugs. Green means normal. Give each one a name you'll recognise.</p>
     <ul class="list" id="dev-list"></ul>
-    <p class="muted small hidden" id="dev-admin-note">Sign in to the Security Center admin page on this device to cut a device off from the internet, or to let Security Center check a camera's factory password.</p>
+    <p class="muted small hidden" id="dev-admin-note">Sign in to the Harbor admin page on this device to cut a device off from the internet, or to let Harbor check a camera's factory password.</p>
   </div>
   <div class="card hidden" id="net-card">
     <h2>Router checklist</h2>
@@ -691,14 +691,14 @@
   </div>
   <div class="card" id="ios-card">
     <h2>Protect an iPhone</h2>
-    <p class="muted small">iPhones can't run the Guardian app, but they can send their web lookups through the home PC's scam filter wherever they are. Tap below, then open the link on the iPhone.</p>
+    <p class="muted small">iPhones can't run the Harbor app, but they can send their web lookups through the home PC's scam filter wherever they are. Tap below, then open the link on the iPhone.</p>
     <div class="row tight"><button id="ios-go">Protect an iPhone</button></div>
     <div id="ios-out" aria-live="polite"></div>
   </div>
   <h2 class="sect" id="sect-downloads" tabindex="-1">Downloads</h2>
   <div class="card" id="dl-card">
     <h2>Downloads and new apps</h2>
-    <p class="muted small">Files downloaded on family computers, and apps installed on linked phones, are checked first. Anything doubtful waits here for a keep-or-remove decision. For a day after you keep a program, Security Center watches where it talks to.</p>
+    <p class="muted small">Files downloaded on family computers, and apps installed on linked phones, are checked first. Anything doubtful waits here for a keep-or-remove decision. For a day after you keep a program, Harbor watches where it talks to.</p>
     <ul class="list" id="dl-list"></ul>
   </div>
 </main>
@@ -723,11 +723,11 @@
     <button data-jump="id-vault-card">Vault</button>
     <button data-jump="id-freeze-card">Credit freezes</button>
     <button data-jump="id-photo-card">A photo</button>
-    <button data-jump="id-ledger-card">What Guardian did</button>
+    <button data-jump="id-ledger-card">What Harbor did</button>
   </div>
   <div class="card" id="id-verify-card" tabindex="-1">
     <h2>Verify a contact</h2>
-    <p class="muted small">Someone says they are family and needs help? Guardian asks their own phone whether it is really them. They answer with one tap.</p>
+    <p class="muted small">Someone says they are family and needs help? Harbor asks their own phone whether it is really them. They answer with one tap.</p>
     <label for="id-vc-member">Who do they say they are?</label>
     <select id="id-vc-member"></select>
     <label for="id-vc-channel">How are they in touch?</label>
@@ -745,7 +745,7 @@
   </div>
   <div class="card" id="id-number-card" tabindex="-1">
     <h2>Who's this number?</h2>
-    <p class="muted small">Type a number that called or texted you. Guardian works out what kind of line it is and where it is from, on the home PC. It does not look up who owns it.</p>
+    <p class="muted small">Type a number that called or texted you. Harbor works out what kind of line it is and where it is from, on the home PC. It does not look up who owns it.</p>
     <label for="id-num">The number</label>
     <input id="id-num" type="tel" inputmode="tel" autocomplete="off" placeholder="e.g. (256) 555-0100">
     <label for="id-num-claim">Who did they say they were?</label>
@@ -784,7 +784,7 @@
   </div>
   <div class="card" id="id-look-card" tabindex="-1">
     <h2>Safe look at a link</h2>
-    <p class="muted small">See what a page really is before you open it. A scanning service opens it privately on its own computers (never a public scan, never from your home), and Guardian reads what it found: what the page asks for, where it sends what you type, the brand it shows against its real address, and how old the site is. Nothing is typed into the page.</p>
+    <p class="muted small">See what a page really is before you open it. A scanning service opens it privately on its own computers (never a public scan, never from your home), and Harbor reads what it found: what the page asks for, where it sends what you type, the brand it shows against its real address, and how old the site is. Nothing is typed into the page.</p>
     <label for="id-look">The link</label>
     <input id="id-look" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false">
     <div class="row tight"><button id="id-look-go">Take a safe look</button></div>
@@ -792,7 +792,7 @@
   </div>
   <div class="card" id="id-lookalikes-card" tabindex="-1">
     <h2>Lookalikes blocked</h2>
-    <p class="muted small">Fake copies of your family's real websites, with names that look almost the same. Guardian blocks new ones on your home network before anyone gets there. Only the owner can unblock one.</p>
+    <p class="muted small">Fake copies of your family's real websites, with names that look almost the same. Harbor blocks new ones on your home network before anyone gets there. Only the owner can unblock one.</p>
     <ul class="list" id="sw-lookalikes"></ul>
     <p class="muted small" id="sw-watching"></p>
   </div>
@@ -807,7 +807,7 @@
   </div>
   <div class="card" id="id-trail-card" tabindex="-1">
     <h2>Who has my email</h2>
-    <p class="muted small">Sign up to a website with its own Guardian address. If any other company ever emails that address, you know the site shared or sold it, and Guardian writes the letters to make them stop.</p>
+    <p class="muted small">Sign up to a website with its own Harbor address. If any other company ever emails that address, you know the site shared or sold it, and Harbor writes the letters to make them stop.</p>
     <div id="et-status"></div>
     <div id="et-make-box" class="hidden">
       <label for="et-site">Make an address for a site</label>
@@ -815,7 +815,7 @@
       <label for="et-privacy">Its privacy page (optional)</label>
       <input id="et-privacy" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…">
       <div class="row tight"><button id="et-make">Make it</button></div>
-      <p class="muted small">Making or deleting an address needs "is it really you?". Guardian saves a copy of the site's privacy policy as it is today.</p>
+      <p class="muted small">Making or deleting an address needs "is it really you?". Harbor saves a copy of the site's privacy policy as it is today.</p>
     </div>
     <div id="et-make-out" aria-live="polite"></div>
     <ul class="list" id="et-aliases"></ul>
@@ -825,7 +825,7 @@
   </div>
   <div class="card" id="id-covered-card" tabindex="-1">
     <h2>Who may check me</h2>
-    <p class="muted small">Choose who in your family circle may run an exposure check for you. You are told every time they do. Saying yes needs "is it really you?"; switching off never does. Checking someone else is done in the Guardian phone app, with its fingerprint check.</p>
+    <p class="muted small">Choose who in your family circle may run an exposure check for you. You are told every time they do. Saying yes needs "is it really you?"; switching off never does. Checking someone else is done in the Harbor phone app, with its fingerprint check.</p>
     <ul class="list" id="cv-consent"></ul>
     <div class="row tight"><button class="ghost" id="cv-all-off">Switch everyone off</button></div>
     <div id="cv-out" aria-live="polite"></div>
@@ -836,7 +836,7 @@
   </div>
   <div class="card" id="id-vault-card" tabindex="-1">
     <h2>Identity vault</h2>
-    <p class="muted small">The minimum about your identity documents: only the last few digits, the issuer and the expiry date. Add or change items in the Guardian app on your phone, where your fingerprint confirms it is you.</p>
+    <p class="muted small">The minimum about your identity documents: only the last few digits, the issuer and the expiry date. Add or change items in the Harbor app on your phone, where your fingerprint confirms it is you.</p>
     <ul class="list" id="id-vault"></ul>
     <ul class="list" id="id-reminders"></ul>
   </div>
@@ -847,20 +847,20 @@
   </div>
   <div class="card" id="id-photo-card" tabindex="-1">
     <h2>Photo someone sent you</h2>
-    <p class="muted small">Scammers use photos of other people. Open one of these and upload the photo there yourself: if the same face turns up under another name, the profile is fake. Security Center sends your photo nowhere.</p>
+    <p class="muted small">Scammers use photos of other people. Open one of these and upload the photo there yourself: if the same face turns up under another name, the profile is fake. Harbor sends your photo nowhere.</p>
     <div class="row tight" id="id-photo-links"></div>
     <h2 style="margin-top:18px">Canary tripwires</h2>
     <p class="muted small">A tripwire is a harmless file that emails you the moment someone opens it. Make one at canarytokens.org with YOUR OWN email for the alert, and save it where a snoop would look, like a folder called "Bank".</p>
     <div class="row tight" id="id-canary-links"></div>
   </div>
   <div class="card" id="id-ledger-card" tabindex="-1">
-    <h2>What Guardian did for you</h2>
-    <p class="muted small">Every action taken for you, by you or by Guardian's helper after you said "Do it". A fingerprint mark means it was confirmed on your phone.</p>
+    <h2>What Harbor did for you</h2>
+    <p class="muted small">Every action taken for you, by you or by Harbor's helper after you said "Do it". A fingerprint mark means it was confirmed on your phone.</p>
     <ul class="list" id="id-ledger"></ul>
   </div>
   <div class="card hidden" id="et-admin-card">
     <h2>Email Trail setup (owner)</h2>
-    <p class="muted small">You are signed in to Security Center as the owner. These are the exact Google Workspace steps Guardian worked out; you do every Admin console step and the Google sign-in yourself.</p>
+    <p class="muted small">You are signed in to Harbor as the owner. These are the exact Google Workspace steps Harbor worked out; you do every Admin console step and the Google sign-in yourself.</p>
     <div class="row tight"><button id="et-watch-connect">Link the watch mailbox</button><button class="ghost" id="et-watch-disconnect">Unlink it</button><button class="ghost" id="et-scan">Read it now</button></div>
     <div id="et-admin-out" aria-live="polite"></div>
     <div id="et-routing"></div>
@@ -869,7 +869,7 @@
   </div>
   <div class="card hidden" id="sw-admin-card">
     <h2>Scam watch (owner)</h2>
-    <p class="muted small">Lookalike sites Guardian blocked at home. Unblock one only if you are sure it is a real site.</p>
+    <p class="muted small">Lookalike sites Harbor blocked at home. Unblock one only if you are sure it is a real site.</p>
     <ul class="list" id="sw-admin-list"></ul>
     <label for="sw-watch-domains">Your household's own websites to watch, one per line (a credit union, a school, a local bank)</label>
     <textarea id="sw-watch-domains" spellcheck="false" placeholder="e.g. mycreditunion.org"></textarea>
@@ -885,8 +885,8 @@
     <div id="id-presence-out" aria-live="polite"></div>
   </div>
   <div class="card" id="id-wontdo-card">
-    <h2>What Guardian won't do</h2>
-    <p class="muted small" id="id-wontdo-lead">Guardian checks what someone sent you and protects your own details. It does not investigate people.</p>
+    <h2>What Harbor won't do</h2>
+    <p class="muted small" id="id-wontdo-lead">Harbor checks what someone sent you and protects your own details. It does not investigate people.</p>
     <ul class="list" id="id-wontdo"></ul>
   </div>
 </main>
@@ -975,7 +975,7 @@
       headers: { "content-type": "application/json" }, body: o.body ? JSON.stringify(o.body) : undefined });
     let data = {};
     try { data = await r.json(); } catch (e) {}
-    if (!r.ok) { const err = new Error(r.status === 401 || r.status === 403 ? "Sign in to the Security Center admin page first." : errMsg(data, r.status)); err.status = r.status; throw err; }
+    if (!r.ok) { const err = new Error(r.status === 401 || r.status === 403 ? "Sign in to the Harbor admin page first." : errMsg(data, r.status)); err.status = r.status; throw err; }
     return data;
   }
   async function api(path, opts) {
@@ -1008,7 +1008,7 @@
       return data;
     }
     if (reached && authFailedEverywhere) { unlink(true); throw new Error("This phone is no longer linked."); }
-    throw new Error("Security Center can't be reached. Check that Tailscale is connected.");
+    throw new Error("Harbor can't be reached. Check that Tailscale is connected.");
   }
 
   // ---------------------------------------------------------------- views
@@ -1021,7 +1021,7 @@
       b.classList.toggle("on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
-    const titles = { link: "Security Center", home: "Security Center", money: "Money", check: "Check", protect: "Protect", identity: "Identity Shield", circle: "Trusted circle", more: "More" };
+    const titles = { link: "Harbor", home: "Harbor", money: "Money", check: "Check", protect: "Protect", identity: "Identity Shield", circle: "Trusted circle", more: "More" };
     $("title").textContent = titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
     window.scrollTo(0, 0);
@@ -1064,7 +1064,7 @@
     show("link");
     if (!silent) toast("This phone is unlinked.");
   }
-  $("more-unlink").addEventListener("click", () => { if (confirm("Unlink this phone from Security Center?")) unlink(false); });
+  $("more-unlink").addEventListener("click", () => { if (confirm("Unlink this phone from Harbor?")) unlink(false); });
 
   // ---------------------------------------------------------------- home
   async function loadHome() {
@@ -1548,7 +1548,7 @@
     const role = $("invite-role").value === "caregiver" ? "caregiver" : "verifier";
     try {
       const r = await api("/api/circle/invite", { method: "POST", body: { name, role } });
-      const msg = "Join my Security Center circle as a " + role + ": open " + location.origin + "/app , choose “invite code” and enter " + r.code;
+      const msg = "Join my Harbor circle as a " + role + ": open " + location.origin + "/app , choose “invite code” and enter " + r.code;
       $("invite-out").replaceChildren(el("p", { class: "small" }, "Give " + name + " this code. It works once, for a day, and makes them a " + role + ":"), el("div", { class: "code" }, r.code),
         navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: msg }).catch(() => {}) }, "Send it") : null);
       $("invite-name").value = "";
@@ -1620,7 +1620,7 @@
       const s = await api("/api/f/safeword");
       $("sw-state").textContent = s.set
         ? "A caller says they're family and need money? Ask them your family safe word, then type what they said."
-        : "No family safe word is set yet. Ask whoever looks after Security Center to set one on the dashboard.";
+        : "No family safe word is set yet. Ask whoever looks after Harbor to set one on the dashboard.";
       $("sw-go").disabled = !s.set;
       $("sw-word").disabled = !s.set;
     } catch (e) {}
@@ -1840,7 +1840,7 @@
             el("div", { class: "muted small" }, (c.last_kind ? (KIND_WORDS[c.last_kind] || String(c.last_kind).replace(/_/g, " ")) : "no events") + (c.last_event ? " · " + stamp(c.last_event) : "") + (c.cleared ? " · cleared" : "")),
             hot ? el("div", { class: "small", style: "color:var(--bad)" }, "Someone may be controlling this computer. If nobody in the family started it, turn it off.") : null),
           !c.cleared && Number(c.score) > 0 ? el("button", { class: "ghost", style: "flex:0 0 auto", "aria-label": "Clear " + c.machine, onclick: () => clearComputer(c) }, "Clear") : null);
-      }) : [el("li", { class: "muted" }, "No computers are reporting yet. Install Guardian's sentinel on a family PC to add it.")]));
+      }) : [el("li", { class: "muted" }, "No computers are reporting yet. Install Harbor's sentinel on a family PC to add it.")]));
     } catch (e) { oops("comp-list", e); }
   }
   async function clearComputer(c) {
@@ -1879,12 +1879,12 @@
     // Part 3 (#18, #19): the less-used controls sit behind one button so the list stays calm.
     const extra = el("div", { class: "extra hidden" });
     const fw = el("input", { value: str(d.firmware), placeholder: "Software version, e.g. 4.36.9", "aria-label": "Software version of " + label, maxlength: "40" });
-    extra.append(el("div", { class: "small" }, el("b", {}, "Software version. "), "You'll find it in the device's own app, usually under About. Security Center compares it with known problems."),
+    extra.append(el("div", { class: "small" }, el("b", {}, "Software version. "), "You'll find it in the device's own app, usually under About. Harbor compares it with known problems."),
       el("div", { class: "inline" }, fw, el("button", { class: "ghost", onclick: () => setFirmware(d, fw.value) }, "Save")));
     if (devAdmin) {
       const consented = d.consent === true || d.checks_consent === true || (d.consent && typeof d.consent === "object" && d.consent.checks === true);
       const cb = el("input", Object.assign({ type: "checkbox", onchange: ev => consentDevice(d, ev.target.checked) }, consented ? { checked: "checked" } : {}));
-      extra.append(el("label", { class: "switch" }, cb, el("span", {}, "Let Security Center try the factory password once",
+      extra.append(el("label", { class: "switch" }, cb, el("span", {}, "Let Harbor try the factory password once",
         el("div", { class: "muted small" }, "Only the maker's published default, only on this device, only once. If it still works, the password must be changed."))));
       if (d.default_login_works === true) extra.append(el("div", { class: "small", style: "color:var(--bad)" }, "The factory password still works on this device. Change it in the device's app today."));
       else if (d.default_login_works === false) extra.append(el("div", { class: "muted small" }, "Checked: the factory password does not work. Good."));
@@ -2005,7 +2005,7 @@
     try {
       const b = await api("/api/f/bank/link");
       linked = b.linked === true || b.active === true || (Array.isArray(b.links) && b.links.length > 0);
-      if (linked) $("bank-state").textContent = "Your bank is linked" + (b.created ? " (since " + stamp(b.created) + ")" : "") + ". It can ask Security Center before a transfer goes through. Unlinking stops that until you link again.";
+      if (linked) $("bank-state").textContent = "Your bank is linked" + (b.created ? " (since " + stamp(b.created) + ")" : "") + ". It can ask Harbor before a transfer goes through. Unlinking stops that until you link again.";
     } catch (e) {}
     $("bank-revoke").classList.toggle("hidden", !linked);
     $("bank-link").textContent = linked ? "Make a new code" : "Link my bank";
@@ -2016,15 +2016,15 @@
       const r = await api("/api/f/bank/link", { method: "POST", body: {} });
       const code = str(pick(r.household_token, r.token, r.code));
       $("bank-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Your bank code"),
-        el("div", { class: "small" }, "Give this to your bank's app or online banking when it asks for your Security Center code. It is shown only this once. It is not a password, and it does not let anyone move money."),
+        el("div", { class: "small" }, "Give this to your bank's app or online banking when it asks for your Harbor code. It is shown only this once. It is not a password, and it does not let anyone move money."),
         code ? el("div", { class: "code", style: "margin-top:8px" }, code) : el("div", { class: "small" }, str(r.message) || "The code was created but could not be shown."),
-        code && navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "My Security Center bank code: " + code }).catch(() => {}) }, "Send it to myself") : null));
+        code && navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "My Harbor bank code: " + code }).catch(() => {}) }, "Send it to myself") : null));
       $("bank-revoke").classList.remove("hidden");
       $("bank-link").textContent = "Make a new code";
     } catch (e) { toast(e.message); } finally { $("bank-link").disabled = false; }
   });
   $("bank-revoke").addEventListener("click", async () => {
-    if (!confirm("Unlink your bank? It stops asking Security Center before transfers until you link it again.")) return;
+    if (!confirm("Unlink your bank? It stops asking Harbor before transfers until you link it again.")) return;
     try { await api("/api/f/bank/link", { method: "DELETE" }); toast("Your bank is unlinked."); $("bank-out").replaceChildren(); } catch (e) { toast(e.message); }
     loadBank();
   });
@@ -2038,7 +2038,7 @@
     catch (e) { acts.replaceChildren(); week.replaceChildren(); st.textContent = e.status === 404 ? "Mailbox watching isn't set up on the home PC yet." : e.message; return; }
     if (m.configured === false) {
       acts.replaceChildren(); week.replaceChildren();
-      st.textContent = str(m.how) || "Mailbox watching isn't set up on the home PC yet. Whoever looks after Security Center can turn it on.";
+      st.textContent = str(m.how) || "Mailbox watching isn't set up on the home PC yet. Whoever looks after Harbor can turn it on.";
       return;
     }
     if (m.connected) {
@@ -2051,7 +2051,7 @@
         week.replaceChildren(...tiles.map(([k, n]) => tile(n, k)));
       } catch (e) { week.replaceChildren(); }
     } else {
-      st.textContent = "Not connected. Connecting asks Google or Microsoft for read-only access to your mail. You can stop it any time, and Security Center never asks for permission to send or delete anything.";
+      st.textContent = "Not connected. Connecting asks Google or Microsoft for read-only access to your mail. You can stop it any time, and Harbor never asks for permission to send or delete anything.";
       week.replaceChildren();
       acts.replaceChildren(...MAIL_PROVIDERS.map(([p, label]) => el("button", { class: "ghost", onclick: () => connectMail(p) }, label)));
     }
@@ -2076,7 +2076,7 @@
   // ---------------------------------------------------------------- My exposure (Part 7): a self-check of your OWN exposed information
   // Only your own details (the node ties every identifier to this link's member), shown masked; no free-text person
   // search anywhere; people-search sites are links you open and mark; the circle switch is yours alone. The password and
-  // photo checks run in this browser and send nothing to Security Center.
+  // photo checks run in this browser and send nothing to Harbor.
   const EXP_KIND = { paste: ["Posted publicly", 0], breach: ["Data breaches", 1], profile: ["Accounts using your username or email", 2],
     broker: ["People-search sites", 3], search: ["Search results", 4], account: ["Your accounts", 5], phone: ["Your phone number", 6],
     google: ["Google", 7], credit: ["Credit", 8], gov: ["Government records", 9] };
@@ -2157,7 +2157,7 @@
     $("exp-next").replaceChildren(...(next.length ? [el("h2", { style: "font-size:16px;margin-top:14px" }, "Most important first"),
       el("ol", { class: "steps" }, ...next.map(n => el("li", {}, str(n.text || n.title), " ", nextStepAction(n, ids))))] : []));
     const box = [];
-    if (!open.length) box.push(el("p", { class: "muted small", style: "margin-top:12px" }, ids.length ? "Nothing open. Security Center checks again every month and tells you if something new turns up." : "Add what to check below, then press Scan now."));
+    if (!open.length) box.push(el("p", { class: "muted small", style: "margin-top:12px" }, ids.length ? "Nothing open. Harbor checks again every month and tells you if something new turns up." : "Add what to check below, then press Scan now."));
     const kinds = [...new Set(open.map(f => str(f.kind)))].sort((a, b) => (EXP_KIND[a] || ["", 99])[1] - (EXP_KIND[b] || ["", 99])[1]);
     const rank = f => ["high", "medium", "low"].indexOf(expSeverity(f.severity));
     for (const k of kinds) {
@@ -2222,21 +2222,21 @@
     return el("li", {}, row);
   }
   async function removeIdentifier(id, label) {
-    if (!confirm("Stop checking " + label + "? Security Center forgets it, and what was found for it.")) return;
+    if (!confirm("Stop checking " + label + "? Harbor forgets it, and what was found for it.")) return;
     try { await api("/api/f/exposure/identifiers/" + encodeURIComponent(id), { method: "DELETE" }); toast("Removed."); } catch (e) { toast(e.message); }
     loadExposure();
   }
   function askCode(id, label, message) {
     expPendingCode = id;
-    $("exp-code-label").textContent = message || ("Security Center sent a 6-digit code to " + (label || "that address") + ". Type it here.");
+    $("exp-code-label").textContent = message || ("Harbor sent a 6-digit code to " + (label || "that address") + ". Type it here.");
     $("exp-code").value = "";
     $("exp-verify").classList.remove("hidden");
     try { $("exp-code").focus(); } catch (e) {}
   }
   const EXP_ADD = {
-    email: ["Your email address", "email", "email", "Checked against public breach lists. Security Center first makes sure it is yours."],
+    email: ["Your email address", "email", "email", "Checked against public breach lists. Harbor first makes sure it is yours."],
     phone: ["Your phone number", "tel", "tel", "Never sent anywhere. It only fills in the people-search links you open yourself."],
-    username: ["A username you use, like on Instagram", "text", "username", "Security Center looks for public accounts with this name, so you can delete old ones you no longer use."],
+    username: ["A username you use, like on Instagram", "text", "username", "Harbor looks for public accounts with this name, so you can delete old ones you no longer use."],
     name: ["Your name as people know it", "text", "name", "Never sent anywhere. Your name and city only fill in the people-search links you open yourself."],
   };
   function expValidate(kind, v) {
@@ -2270,7 +2270,7 @@
       const label = maskId(kind, v);
       if (kind === "email" && !(r.verified === true || inner.verified === true || ver.verified === true)) {
         if (how.includes("self")) $("exp-add-out").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Checked for breaches only"),
-          el("div", { class: "small" }, msg || "Security Center at home cannot send email yet, so it cannot confirm that " + label + " is yours. It checks it against breach lists, but does not look for accounts that use it.")));
+          el("div", { class: "small" }, msg || "Harbor at home cannot send email yet, so it cannot confirm that " + label + " is yours. It checks it against breach lists, but does not look for accounts that use it.")));
         else if (str(r.id || inner.id)) { askCode(str(r.id || inner.id), label, msg); $("exp-add-out").replaceChildren(); }
       } else if (kind === "email") {
         $("exp-add-out").replaceChildren(el("div", { class: "verdict ok" }, msg || label + " is confirmed as yours."));
@@ -2597,7 +2597,7 @@
     return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip" }, "To send")),
       b.to || b.drafts[0].to ? el("div", { class: "muted small" }, "To " + (b.to || b.drafts[0].to) + (b.law ? " · " + b.law : "")) : null,
       el("div", { class: "row tight" }, ...b.drafts.map((d, i) => mailBtn(d.href, b.drafts.length === 1 ? "Open the letter" : "Letter " + (i + 1) + " of " + b.drafts.length)),
-        el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Sent. Security Center watches for their reply.") }, "Sent")),
+        el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Sent. Harbor watches for their reply.") }, "Sent")),
       letterBlock(b.drafts[0]),
       b.method === "both" && b.form ? el("div", { class: "small", style: "margin-top:6px" }, "Or use their web form instead: ", linkBtn(b.form, "Open the form", true)) : null);
   }
@@ -2618,7 +2618,7 @@
       b.requires.length ? el("div", { class: "small" }, el("b", {}, "The site will ask you for: "), b.requires.map(r => OPTOUT_REQUIRES[r] || r.replace(/_/g, " ")).join("; ") + ".") : null,
       el("div", { class: "row tight" }, b.form ? linkBtn(b.form, "Open the form") : null),
       ol,
-      el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setOptout(b, b.requires.includes("email_confirm") ? "awaiting_confirmation" : "sent", "Noted. Security Center keeps track.") }, "I sent the form")));
+      el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setOptout(b, b.requires.includes("email_confirm") ? "awaiting_confirmation" : "sent", "Noted. Harbor keeps track.") }, "I sent the form")));
   }
   function confirmItem(b) {
     return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 60%" }, b.name), el("span", { class: "chip warn" }, "Confirm")),
@@ -2643,7 +2643,7 @@
       if (!drafts.length) { toast(str(m.message) || "The follow-up letter is not ready yet."); return; }
       box.replaceChildren(el("p", { class: "small" }, "Their time to answer has passed. This letter reminds them of your request and asks again. Send it from the same email."),
         el("div", { class: "row tight" }, ...drafts.map((d, i) => mailBtn(d.href, drafts.length === 1 ? "Open the follow-up" : "Letter " + (i + 1) + " of " + drafts.length)),
-          el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Follow-up sent. Security Center starts a new deadline.") }, "Sent")),
+          el("button", { class: "ghost", onclick: () => setOptout(b, "sent", "Follow-up sent. Harbor starts a new deadline.") }, "Sent")),
         letterBlock(drafts[0], "Read the follow-up"));
     } catch (e) { toast(e.message); }
   }
@@ -2654,7 +2654,7 @@
     const b = optFlow.list[optFlow.i];
     if (!b) {
       box.replaceChildren(el("div", { class: "verdict ok" }, el("b", {}, optFlow.sent ? optFlow.sent + " request" + (optFlow.sent === 1 ? "" : "s") + " sent" : "Nothing sent this time"),
-        el("div", { class: "small" }, "Security Center keeps track of the replies and tells you if a site misses its deadline."),
+        el("div", { class: "small" }, "Harbor keeps track of the replies and tells you if a site misses its deadline."),
         el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => { optFlow = null; renderFlow(); } }, "Close"))));
       return;
     }
@@ -2684,7 +2684,7 @@
     prog.replaceChildren(el("b", {}, total ? "Removed from " + removed + " of " + total + " site" + (total === 1 ? "" : "s") : "No sites on the list yet"),
       total ? el("div", { class: "bar", role: "img", "aria-label": pct + "% removed" }, el("i", { style: "width:" + pct + "%" })) : null,
       el("p", { class: "muted small" }, [wait.length + conf.length ? (wait.length + conf.length) + " sent" : "", late.length ? late.length + " overdue" : "", send.length + fill.length ? (send.length + fill.length) + " to do" : ""].filter(Boolean).join(" · ")
-        || (total ? "All requests are on their way." : "Security Center at home has not sent its list yet.")),
+        || (total ? "All requests are on their way." : "Harbor at home has not sent its list yet.")),
       el("p", { class: "muted small" }, "Letters sign as " + (who || "you") + "."));
     const out = [];
     const head = (t, n) => el("h2", { style: "font-size:16px;margin-top:14px" }, t + " (" + n + ")");
@@ -2988,7 +2988,7 @@
         checks = Object.entries(r.router_checks).map(([id, v]) => Object.assign({ id }, v && typeof v === "object" ? v : { ok: v === true }));
       $("net-card").classList.remove("hidden");
       if (r.configured === false) {
-        $("net-state").textContent = str(r.how || r.message) || "Router checking isn't set up. It works with a UniFi router; whoever looks after Security Center can connect it.";
+        $("net-state").textContent = str(r.how || r.message) || "Router checking isn't set up. It works with a UniFi router; whoever looks after Harbor can connect it.";
         $("net-list").replaceChildren();
         return;
       }
@@ -3018,7 +3018,7 @@
           el("li", {}, "Open Settings. Near the top it says Profile Downloaded: tap it, then Install, and enter the iPhone's passcode."),
           el("li", {}, "Done. The iPhone now checks every website against the home PC, at home and away.")),
         el("a", { class: "btn", style: "margin-top:10px", href: url }, "Open the link on this iPhone"),
-        navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "Protect your iPhone with our home Security Center: open this in Safari and install the profile. " + url }).catch(() => {}) }, "Send the link to the iPhone")
+        navigator.share ? el("button", { class: "ghost", style: "margin-top:10px;width:100%", onclick: () => navigator.share({ text: "Protect your iPhone with our home Harbor: open this in Safari and install the profile. " + url }).catch(() => {}) }, "Send the link to the iPhone")
           : el("div", { class: "gist", style: "user-select:all" }, url),
         el("div", { class: "muted small", style: "margin-top:8px" }, "The link works once" + (exp ? ", until " + exp : "") + ". Tap the button again for a new one.")));
     } catch (e) { toast(e.message); } finally { $("ios-go").disabled = false; }
@@ -3069,14 +3069,14 @@
     loadDownloads();
   }
 
-  // ---------------------------------------------------------------- what Guardian did and keeps (#32): the last 30 days, in numbers
+  // ---------------------------------------------------------------- what Harbor did and keeps (#32): the last 30 days, in numbers
   const CAT_WORDS = { toll_smishing: "Fake toll texts", delivery_smishing: "Fake delivery texts", tech_support: "Fake tech support", gift_card: "Gift card demands",
     account_takeover: "Requests for login codes", impersonation: "Impersonators", family_emergency: "'Family emergency' calls", job_scam: "Job scams", prize: "Fake prizes",
     payment_scam: "Payment pressure", marketplace_scam: "Fake sellers", rental_scam: "Fake rentals", callback_scam: "One-ring calls", phishing: "Fake sign-in pages",
     gaming_scams: "Gaming scam sites", tv_scams: "Fake TV activation sites", ads: "Ads and trackers", malware: "Malware sites", medical_identity: "Medical identity theft" };
   const TR_TITLES = { blocked: "Blocked, by kind", blocked_by_category: "Blocked, by kind", holds: "Held sites your circle decided", holds_decided: "Held sites your circle decided",
     alerts: "Serious alerts", checks: "Checks run, by kind", checks_by_kind: "Checks run, by kind", drills: "Practice drills",
-    stores: "What Guardian keeps, and for how long", retention: "What Guardian keeps, and for how long", keeps: "What Guardian keeps, and for how long" };
+    stores: "What Harbor keeps, and for how long", retention: "What Harbor keeps, and for how long", keeps: "What Harbor keeps, and for how long" };
   const TR_SKIP = new Set(["days", "period", "since", "from", "to", "household", "generated", "generated_at", "ts", "ok", "message", "device"]);
   const words = k => { const w = str(k); return CAT_WORDS[w] || (w.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase())); };
   const plain = v => typeof v === "boolean" ? (v ? "yes" : "no") : Array.isArray(v) ? String(v.length) : String(v);
@@ -3131,7 +3131,7 @@
     setTimeout(() => $("transparency-card").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   });
 
-  // ---------------------------------------------------------------- Guardian 2: Money (approvals, budget, cards, assistants, rules, history)
+  // ---------------------------------------------------------------- Harbor 2: Money (approvals, budget, cards, assistants, rules, history)
   // One check approves every purchase before it happens: web checkouts (the browser extension), cards, assistants
   // (AI agents) and "I'm about to buy". Five levels: L0 approved by itself, L1 approved and you're told, L2 waits for
   // your own OK, L3 waits for your family, L4 stopped. The server modules (purchases, budget, cards, agents, advisor)
@@ -3203,7 +3203,7 @@
       } catch (e) { /* the built-in words below are used */ }
     }
     const FALLBACK = { auto: "Inside your budget and rules at a shop you know: it goes through, and is counted in your budget.",
-      notify: "Ordinary, but worth knowing about: it goes through and Guardian tells you, with what's left in that budget.",
+      notify: "Ordinary, but worth knowing about: it goes through and Harbor tells you, with what's left in that budget.",
       confirm: "Bigger than usual, over a budget, or a new shop for an assistant: it waits until you tap Approve on your phone.",
       family: "Big, or the kind scammers ask for (gift cards, crypto, wires): it waits for someone in your trusted circle to say yes.",
       block: "Clear signs of a scam, a cart that changed after it was approved, or something your rules never allow: it is turned down, with the reason." };
@@ -3244,7 +3244,7 @@
       el("div", { style: "margin-top:4px" }, levelBadge(p.level)),
       who ? el("div", { class: "muted small", style: "margin-top:4px" }, who) : null,
       rs.length ? el("ul", { class: "small", style: "margin:6px 0 0; padding-left:20px" }, rs.map(x => el("li", {}, x))) : null,
-      str(p.advice) ? el("div", { class: "small", style: "margin-top:6px" }, el("b", {}, "Guardian suggests: "), str(p.advice)) : null,
+      str(p.advice) ? el("div", { class: "small", style: "margin-top:6px" }, el("b", {}, "Harbor suggests: "), str(p.advice)) : null,
       el("div", { class: "muted small", style: "margin-top:4px" }, (isFamily ? "Waiting for your family" : "Waiting for an OK") + (ends ? " · turned down by itself at " + ends + " if nobody answers" : "")),
       can.length ? el("div", { class: "row", style: "margin-top:8px" },
         can.includes("decline") ? el("button", { class: "bad", onclick: () => decidePurchase(p, id, "decline") }, mine ? "Cancel this purchase" : "No, turn it down") : null,
@@ -3279,7 +3279,7 @@
     const envs = listOf(b, "envelopes").filter(x => x && typeof x === "object");
     const loose = listOf(b, "unbudgeted").filter(x => x && typeof x === "object" && num(x.spent) > 0);
     $("budget-list").replaceChildren(...(envs.length ? envs.map(envelopeItem)
-      : [el("li", { class: "muted" }, "No budgets yet. Set one below, or tap “Suggest my budget” and Guardian proposes some from the last three months.")]),
+      : [el("li", { class: "muted" }, "No budgets yet. Set one below, or tap “Suggest my budget” and Harbor proposes some from the last three months.")]),
       ...(loose.length ? [el("li", { class: "muted small" }, "Also spent this month without a budget: " + loose.slice(0, 6).map(x => (str(x.label) || catWord(x.category)) + " " + dollars(x.spent)).join(", ") + ".")] : []));
     const t = b && b.total;
     const tl = t && typeof t === "object" ? t : null;
@@ -3333,7 +3333,7 @@
     try {
       const r = await api("/api/f/budget/suggest", { method: "POST", body: {} });
       const rows = (listOf(r, "envelopes").length ? listOf(r, "envelopes") : listOf(r, "suggestions")).filter(x => x && typeof x === "object" && x.category);
-      if (!rows.length) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "No suggestion yet"), el("div", { class: "small" }, str(r && r.message) || "Guardian needs a few weeks of purchases before it can suggest a budget."))); return; }
+      if (!rows.length) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "No suggestion yet"), el("div", { class: "small" }, str(r && r.message) || "Harbor needs a few weeks of purchases before it can suggest a budget."))); return; }
       out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Suggested budgets"),
         el("div", { class: "small" }, "Pick the ones you want. Nothing changes until you tap “Use this”."),
         el("ul", { class: "list", style: "margin-top:6px" }, ...rows.map(x => {
@@ -3397,7 +3397,7 @@
       cg ? null : el("div", { class: "row tight" }, el("button", { class: "ghost", onclick: () => setControls(id,
         { per_txn_max: numOrNull(per.value), monthly_max: numOrNull(month.value) }, "Card limits saved.") }, "Save limits")),
       el("h2", { style: "font-size:16px; margin-top:14px" }, "Try a tap"),
-      el("p", { class: "muted small", style: "margin:0" }, "Pretend to pay with this card and see what Guardian decides, live. Practice only: no money moves."),
+      el("p", { class: "muted small", style: "margin:0" }, "Pretend to pay with this card and see what Harbor decides, live. Practice only: no money moves."),
       el("div", { class: "row tight" }, shop),
       el("div", { class: "row tight" }, kind, amount),
       el("div", { class: "row tight" }, tap),
@@ -3454,7 +3454,7 @@
     try { r = await api("/api/f/agents"); }
     catch (e) { return oops("agents-list", e.status === 404 ? { message: "Assistants aren't switched on yet on the home PC." } : e); }
     const agents = listOf(r, "agents").filter(a => a && typeof a === "object" && !a.revoked);
-    $("agents-list").replaceChildren(...(agents.length ? agents.map(agentItem) : [el("li", { class: "muted" }, "No assistants connected. If an AI assistant shops for you, connect it below so it has to ask Guardian first.")]));
+    $("agents-list").replaceChildren(...(agents.length ? agents.map(agentItem) : [el("li", { class: "muted" }, "No assistants connected. If an AI assistant shops for you, connect it below so it has to ask Harbor first.")]));
   }
   function agentItem(a) {
     const l = a.limits && typeof a.limits === "object" ? a.limits : {};
@@ -3484,7 +3484,7 @@
       editor);
   }
   async function revokeAgent(a) {
-    if (!confirm("Switch off " + (str(a.name) || "this assistant") + "? Its key stops working straight away, and it can't buy anything through Guardian again.")) return;
+    if (!confirm("Switch off " + (str(a.name) || "this assistant") + "? Its key stops working straight away, and it can't buy anything through Harbor again.")) return;
     try { await api("/api/f/agents/" + encodeURIComponent(a.id), { method: "DELETE" }); toast((str(a.name) || "The assistant") + " is switched off."); }
     catch (e) { toast(e.message); }
     loadAgents();
@@ -3519,11 +3519,11 @@
       if (!key) { out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, name + " is connected"), el("div", { class: "small" }, str(r.message) || "The key could not be shown."))); loadAgents(); return; }
       const sn = mcpSnippets(key, r.mcp);
       out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, name + " is connected"),
-        el("div", { class: "small" }, "This is its key. It is shown only this once: copy it into the assistant's settings now. Anyone with the key can ask Guardian to buy within these limits, so don't share it."),
+        el("div", { class: "small" }, "This is its key. It is shown only this once: copy it into the assistant's settings now. Anyone with the key can ask Harbor to buy within these limits, so don't share it."),
         el("div", { class: "snippet" }, key), copyButton(key, "Key"),
         el("div", { class: "small", style: "margin-top:12px" }, el("b", {}, "For an assistant that connects over the internet (MCP):")),
         el("div", { class: "snippet" }, sn.http), copyButton(sn.http, "Settings"),
-        el("div", { class: "small", style: "margin-top:12px" }, el("b", {}, "For a desktop assistant (runs Guardian's small helper):")),
+        el("div", { class: "small", style: "margin-top:12px" }, el("b", {}, "For a desktop assistant (runs Harbor's small helper):")),
         el("div", { class: "snippet" }, sn.stdio), copyButton(sn.stdio, "Desktop settings"),
         el("button", { class: "ghost", style: "margin-top:12px;width:100%", onclick: () => $("agent-out").replaceChildren() }, "I've saved it: hide the key")));
       $("agent-name").value = ""; $("agent-per").value = ""; $("agent-daily").value = ""; $("agent-shops").value = "";
@@ -3583,7 +3583,7 @@
       : [el("li", { class: "muted" }, "No purchases in the last 30 days.")]));
   }
 
-  // ---------------------------------------------------------------- Ask Guardian (Home): the advisor answers about your own money and protections
+  // ---------------------------------------------------------------- Ask Harbor (Home): the advisor answers about your own money and protections
   const VIEW_ALIASES = { today: "home", family: "circle", people: "circle", settings: "more", explore: "more", manage: "more", approvals: "money", budget: "money",
     vault: "identity", aliases: "identity", ledger: "identity", freezes: "identity", headers: "identity", verify: "identity" };
   const MONEY_SECTIONS = { approvals: "money-pending-card", approval: "money-pending-card", pending: "money-pending-card", waiting: "money-pending-card",
@@ -3608,18 +3608,18 @@
     try {
       const r = await api("/api/f/advisor/ask", { method: "POST", body: { question } });
       const sug = listOf(r, "suggestions").filter(s => s && typeof s === "object" && str(s.label));
-      out.replaceChildren(el("div", { class: "answer" }, str(r && r.answer) || "Guardian doesn't have an answer for that yet."),
+      out.replaceChildren(el("div", { class: "answer" }, str(r && r.answer) || "Harbor doesn't have an answer for that yet."),
         sug.length ? el("div", { class: "row tight" }, ...sug.slice(0, 4).map(s => el("button", { class: "ghost", onclick: () => openRoute(s.action) }, str(s.label)))) : null,
         actionCards(r));
     } catch (e) {
-      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, e.status === 503 ? "Guardian's helper is resting" : "Couldn't get an answer"),
+      out.replaceChildren(el("div", { class: "verdict none" }, el("b", {}, e.status === 503 ? "Harbor's helper is resting" : "Couldn't get an answer"),
         el("div", { class: "small" }, e.status === 503 ? "The helper on the home PC is asleep. Try again in a minute; your protections keep working meanwhile." : e.message)));
     } finally { $("ag-go").disabled = false; }
   }
   $("ag-go").addEventListener("click", askGuardian);
   $("ag-q").addEventListener("keydown", ev => { if (ev.key === "Enter") askGuardian(); });
 
-  // Part 8: Ask Guardian's action cards. Nothing happens until "Do it" is tapped; a sensitive card first needs "is it really
+  // Part 8: Ask Harbor's action cards. Nothing happens until "Do it" is tapped; a sensitive card first needs "is it really
   // you?" (approved on the phone, or the admin password, since a browser has no hardware key). Every tap is on the record.
   const ACT_ROUTES = { "protect.exposure": "protect", "protect.exposure.optout": "protect", "identity.photo": "identity", "identity.verify": "identity",
     "identity.freezes": "identity", "identity.vault.add": "identity", "identity.ledger": "identity" };
@@ -3641,7 +3641,7 @@
           const open = str(v.open);
           const alias = v.alias && typeof v.alias === "object" ? (v.alias.alias && typeof v.alias.alias === "object" ? v.alias.alias : v.alias) : null;
           out.replaceChildren(el("p", { class: "small" }, alias && str(alias.alias) ? "Made " + str(alias.alias) + ". Use it to sign up there."
-            : str(v.note) || "Done. It is on the record in Identity, What Guardian did for you."),
+            : str(v.note) || "Done. It is on the record in Identity, What Harbor did for you."),
             open ? el("button", { class: "ghost", onclick: () => show(ACT_ROUTES[open] || "identity") }, "Open it") : null);
         } catch (e) { out.replaceChildren(el("p", { class: "small", style: "color:var(--bad)" }, e.message)); go.disabled = false; }
       } }, a.sensitive ? "Do it (confirm it's you)" : "Do it");
@@ -3705,7 +3705,7 @@
       const card = $("id-presence-card");
       document.body.append(card);                                       // shown over whatever view asked
       card.classList.add("overlay"); card.classList.remove("hidden");
-      $("id-presence-what").textContent = (why ? why + ". " : "") + "Guardian needs to be sure it is really you before this changes anything.";
+      $("id-presence-what").textContent = (why ? why + ". " : "") + "Harbor needs to be sure it is really you before this changes anything.";
       $("id-presence-out").replaceChildren();
       $("id-presence-pw").value = "";
       try { $("id-presence-phone").focus(); } catch (e) {}
@@ -3716,8 +3716,8 @@
     try {
       const r = await adminApi("/api/f/identity/presence/request", { method: "POST", body: { action: presence.action } });
       const rid = str(r && (r.request_id || r.id));
-      if (!rid) throw new Error("Guardian at home could not send the request to your phone.");
-      $("id-presence-out").replaceChildren(el("p", { class: "small" }, "Sent. Open the Guardian app on your phone and approve with your fingerprint. Waiting…"));
+      if (!rid) throw new Error("Harbor at home could not send the request to your phone.");
+      $("id-presence-out").replaceChildren(el("p", { class: "small" }, "Sent. Open the Harbor app on your phone and approve with your fingerprint. Waiting…"));
       let tries = 0;
       if (presence.wait) clearInterval(presence.wait);
       presence.wait = setInterval(async () => {
@@ -3753,7 +3753,7 @@
     let r;
     try { r = await api("/api/f/identity/summary"); } catch (e) {
       $("id-score").replaceChildren(el("div", { class: "dot", style: "background:var(--muted)" }, "–"),
-        el("div", {}, el("b", {}, "Not measured yet"), el("span", { class: "muted small" }, e.status === 404 ? "The Identity Shield is not set up on this Guardian yet." : e.message)));
+        el("div", {}, el("b", {}, "Not measured yet"), el("span", { class: "muted small" }, e.status === 404 ? "The Identity Shield is not set up on this Harbor yet." : e.message)));
       return;
     }
     const s = r && r.summary && typeof r.summary === "object" ? Object.assign({}, r, r.summary) : (r || {});
@@ -3803,7 +3803,7 @@
     try {
       const r = await api("/api/f/identity/verify-contact", { method: "POST", body: Object.assign({ claimed, channel }, note ? { note } : {}) });
       const id = str(r && (r.id || r.request_id || r.verify_id));
-      if (!id) throw new Error("Guardian at home did not start the check.");
+      if (!id) throw new Error("Harbor at home did not start the check.");
       out.replaceChildren(el("p", { class: "small" }, "Asking " + who + " on their own phone… Most people answer within a minute."));
       const started = Date.now();
       if (vcTimer) clearInterval(vcTimer);
@@ -3884,7 +3884,7 @@
       const v = await api("/api/f/shield/identify", { method: "POST", body: { text } });
       const ms = listOf(v, "matches").filter(m => m && typeof m === "object");
       $("id-what-out").replaceChildren(...(ms.length ? ms.map(m => idVerdict(ID_SENSITIVE.has(str(m.type)) ? "warn" : "none", str(m.label) || str(m.type),
-        str(m.value) ? [str(m.value)] : [], str(m.advice))) : [el("p", { class: "small" }, str(v && v.advice) || "Guardian does not recognise this. If someone is asking you for it, ask your circle first.")]));
+        str(m.value) ? [str(m.value)] : [], str(m.advice))) : [el("p", { class: "small" }, str(v && v.advice) || "Harbor does not recognise this. If someone is asking you for it, ask your circle first.")]));
     } catch (e) { idOut("id-what-out", e); }
   });
   // ---------------------------------------------------------------- Part 8B: scam watch (safe-look report + lookalikes)
@@ -3927,7 +3927,7 @@
         const x = el("a", { class: "btn ghost", href: str(l.url), target: "_blank", rel: "noopener noreferrer" }, str(l.label) || "Report it");
         if (str(l.paste)) x.addEventListener("click", () => { try { navigator.clipboard.writeText(str(l.paste)); toast("The link is copied: paste it into their form."); } catch (e) {} });
         return x;
-      })), el("p", { class: "muted small" }, str(links[0].note) || "Guardian doesn't send these for you: you open each one, check it and press send yourself."));
+      })), el("p", { class: "muted small" }, str(links[0].note) || "Harbor doesn't send these for you: you open each one, check it and press send yourself."));
     }
     return el("div", {}, ...parts.filter(Boolean));
   }
@@ -3971,7 +3971,7 @@
       return el("li", {}, el("div", { class: "row" }, el("span", { class: "light " + st[0], style: "flex:none" }), el("b", { style: "flex:1 1 auto" }, str(l.domain)),
           el("span", { class: "chip" + (st[0] === "bad" ? " bad" : ""), style: "flex:none" }, st[1])),
         el("div", { class: "muted small" }, [str(l.looks_like) ? "Looks like " + str(l.looks_like) : "", str(l.reason), l.found ? "found " + stamp(l.found) : ""].filter(Boolean).join(" · ")));
-    }) : [el("li", { class: "muted small" }, "No lookalikes found yet. Guardian looks once a day.")]));
+    }) : [el("li", { class: "muted small" }, "No lookalikes found yet. Harbor looks once a day.")]));
     const w = r && r.watching && typeof r.watching === "object" ? r.watching : {};
     $("sw-watching").textContent = [w.sites != null ? "Watching " + (Array.isArray(w.sites) ? w.sites.length : num(w.sites)) + " of your family's sites." : "",
       r && r.last_run ? "Last looked " + stamp(r.last_run) + "." : ""].filter(Boolean).join(" ");
@@ -4054,7 +4054,7 @@
   }
 
   // ---------------------------------------------------------------- Part 8B: Email Trail ("Who has my email")
-  // One Guardian address per site; every other company that emails it shows who the site passed it to. Guardian never sends,
+  // One Harbor address per site; every other company that emails it shows who the site passed it to. Harbor never sends,
   // opens or deletes mail: letters are mailto: drafts the member sends, and block rules are text for the owner to add.
   const ET_CAT = { first_party: ["ok", "From the site itself"], shared: ["warn", "Shared with a partner"], sold: ["bad", "Passed on or sold"],
     spam: ["", "Junk mail"], breach_notice: ["bad", "A data-breach notice"], phishing: ["bad", "A phishing attempt"] };
@@ -4083,13 +4083,13 @@
     $("et-limits").replaceChildren(...textsOf(s && s.limits).map(t => el("li", {}, t)));
     if (!on) {
       $("et-status").replaceChildren(el("div", { class: "verdict none" }, el("b", {}, "Not set up at home yet"), el("div", { class: "small" },
-        "Email Trail needs a little setup first: whoever runs Guardian adds the alias domain and the family's watch mailbox in Security Center (Quick setup, Email Trail). Then you can make addresses here.")));
+        "Email Trail needs a little setup first: whoever runs Harbor adds the alias domain and the family's watch mailbox in Harbor (Quick setup, Email Trail). Then you can make addresses here.")));
       $("et-aliases").replaceChildren(); $("et-choice").replaceChildren(); $("et-detail").replaceChildren();
       return;
     }
     const w = s.watch && typeof s.watch === "object" ? s.watch : {};
-    $("et-status").replaceChildren(el("p", { class: "small muted" }, w.linked ? (w.last_scan ? "Guardian last read the family's watch mailbox " + stamp(w.last_scan) + "." : "The watch mailbox is linked; Guardian has not read it yet.")
-      : "The watch mailbox is not linked yet, so senders are not shown. The owner links it in Security Center."));
+    $("et-status").replaceChildren(el("p", { class: "small muted" }, w.linked ? (w.last_scan ? "Harbor last read the family's watch mailbox " + stamp(w.last_scan) + "." : "The watch mailbox is linked; Harbor has not read it yet.")
+      : "The watch mailbox is not linked yet, so senders are not shown. The owner links it in Harbor."));
     etAliases(); etChoice();
   }
   async function etAliases() {
@@ -4138,7 +4138,7 @@
             el("span", { class: "chip" + (c[0] ? " " + c[0] : ""), style: "flex:none" }, c[1])),
           el("div", { class: "muted small" }, [str(x.category_text), etDate(x.first_seen) ? "first " + etDate(x.first_seen) : "", num(x.emails) + " email" + (num(x.emails) === 1 ? "" : "s"),
             str(x.source_found), str(x.evidence_label) ? "kept in Gmail as " + str(x.evidence_label) : ""].filter(Boolean).join(" · ")));
-      })) : el("p", { class: "small muted" }, "No mail to this address yet. Guardian keeps watching."),
+      })) : el("p", { class: "small muted" }, "No mail to this address yet. Harbor keeps watching."),
       el("div", { class: "row tight" }, el("button", { onclick: () => etOptout(id) }, "Ask them to stop and delete it"))));
     try { out.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
   }
@@ -4148,7 +4148,7 @@
     let v;
     try { v = await api("/api/f/trail/aliases/" + encodeURIComponent(id) + "/optout"); } catch (e) { return idOut("et-detail", e); }
     const parts = [el("b", {}, "Ask " + (str(v.site) || "them") + " and every company since to stop"),
-      el("p", { class: "small" }, "Guardian wrote these for you. You send each one yourself, from your own mail, and you can read every word first.")];
+      el("p", { class: "small" }, "Harbor wrote these for you. You send each one yourself, from your own mail, and you can read every word first.")];
     const send = v.send_from && typeof v.send_from === "object" ? v.send_from : {};
     if (str(send.how)) parts.push(el("p", { class: "small" }, str(send.how)));
     if (v.law && str(v.law.name)) parts.push(el("p", { class: "small" }, "These letters use " + str(v.law.name) + "." + (v.deadline_days ? " Companies should answer within " + num(v.deadline_days) + " days." : "")));
@@ -4158,7 +4158,7 @@
       const drafts = maps(l.drafts).filter(d => /^mailto:/i.test(str(d.mailto)));
       parts.push(el("div", { class: "cardbox" }, el("b", {}, str(l.company) || str(l.domain)), el("div", { class: "small" }, ET_LETTER[str(l.kind)] || str(l.subject)),
         str(l.why) ? el("div", { class: "muted small" }, str(l.why)) : null,
-        el("div", { class: "small" }, l.missing_to || !str(l.to) ? "Guardian didn't find their privacy address. Look on their privacy page and type it into your mail app." : "To: " + str(l.to)),
+        el("div", { class: "small" }, l.missing_to || !str(l.to) ? "Harbor didn't find their privacy address. Look on their privacy page and type it into your mail app." : "To: " + str(l.to)),
         el("div", { class: "row tight" }, ...drafts.map((d, i) => el("a", { class: "btn" + (i ? " ghost" : ""), href: str(d.mailto) }, drafts.length === 1 ? "Open in my mail app" : "Part " + (i + 1) + " of " + drafts.length)),
           httpsOnly(l.web_form) ? linkBtn(httpsOnly(l.web_form), "Their privacy form", true) : null,
           el("button", { class: "ghost", onclick: () => copyText(str(l.body), "Letter") }, "Copy the letter"))));
@@ -4169,7 +4169,7 @@
     const dont = maps(v.dont_unsubscribe);
     if (dont.length) parts.push(subHead("Don't unsubscribe from these"), el("ul", { class: "list" }, ...dont.map(d => el("li", {}, el("b", {}, str(d.company)), el("div", { class: "muted small" }, str(d.why))))));
     const kill = etKill(v.kill_switch);
-    if (kill.length) parts.push(subHead("Block this address"), el("p", { class: "small" }, "Send these to whoever runs Guardian at home:"), ...kill);
+    if (kill.length) parts.push(subHead("Block this address"), el("p", { class: "small" }, "Send these to whoever runs Harbor at home:"), ...kill);
     const comp = v.complaint && typeof v.complaint === "object" ? v.complaint : null;
     if (comp) parts.push(subHead("Make a complaint"), el("div", { class: "verdict warn" }, el("div", { class: "small", style: "font-weight:600" }, str(comp.why)),
       el("div", { class: "row tight" }, httpsOnly(comp.ftc_url) ? linkBtn(httpsOnly(comp.ftc_url), "FTC", true) : null, httpsOnly(comp.ag_url) ? linkBtn(httpsOnly(comp.ag_url), "State attorney general", true) : null,
@@ -4179,12 +4179,12 @@
     try { out.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
   }
   async function etDelete(x) {
-    if (!confirm("Stop tracking " + (str(x.alias) || "this address") + "? Mail sent to it keeps arriving until the owner adds the block rule Guardian shows next.")) return;
+    if (!confirm("Stop tracking " + (str(x.alias) || "this address") + "? Mail sent to it keeps arriving until the owner adds the block rule Harbor shows next.")) return;
     const tok = await webPresence("alias_delete", "Delete the Email Trail address for " + (str(x.site) || "this site"));
     if (!tok) return;
     try {
       const r = await api("/api/f/trail/aliases/" + encodeURIComponent(x.id), { method: "DELETE", headers: { "x-guardian-presence": tok } });
-      $("et-detail").replaceChildren(el("div", { class: "cardbox" }, el("b", {}, "Deleted"), el("p", { class: "small" }, str(r && r.message) || "Guardian stopped tracking this address."), ...etKill(r && r.kill_switch)));
+      $("et-detail").replaceChildren(el("div", { class: "cardbox" }, el("b", {}, "Deleted"), el("p", { class: "small" }, str(r && r.message) || "Harbor stopped tracking this address."), ...etKill(r && r.kill_switch)));
       etAliases();
     } catch (e) { idOut("et-detail", e); }
   }
@@ -4202,7 +4202,7 @@
     }));
     const to = el("input", { type: "email", autocomplete: "email", "aria-label": "Your own email address",
       placeholder: str(c.forward_to) ? "Now going to " + str(c.forward_to) + " (type a new one to change it)" : "Your own email address" });
-    const note = el("p", { class: "muted small" }, c.mailbox_linked ? "" : "Link your own Gmail in Guardian so it can read only the alias mail there. Until then, your trail shows your sign-ups but not who emailed them.");
+    const note = el("p", { class: "muted small" }, c.mailbox_linked ? "" : "Link your own Gmail in Harbor so it can read only the alias mail there. Until then, your trail shows your sign-ups but not who emailed them.");
     const toggle = () => { to.classList.toggle("hidden", sel.value !== "forward"); note.classList.toggle("hidden", sel.value !== "forward" || !!c.mailbox_linked); };
     sel.addEventListener("change", toggle); toggle();
     const save = el("button", { onclick: async () => {
@@ -4212,7 +4212,7 @@
       if (!tok) return;
       try {
         await api("/api/f/trail/choice", { method: "POST", body: Object.assign({ choice }, choice === "forward" && forward_to ? { forward_to } : {}), headers: { "x-guardian-presence": tok } });
-        toast("Saved. Whoever runs Guardian at home is told to update the mail routing.");
+        toast("Saved. Whoever runs Harbor at home is told to update the mail routing.");
         etChoice();
       } catch (e) { toast(e.message); }
     } }, "Save");
@@ -4247,11 +4247,11 @@
       const r = await adminApi("/api/f/trail/watch/connect");
       const u = httpsOnly(r && (r.url || r.auth_url));
       $("et-admin-out").replaceChildren(u ? el("p", { class: "small" }, "Sign in to Google as " + (str(r.sign_in_as) || "the watch mailbox") + " and allow what it asks. ", linkBtn(u, "Open Google sign-in"))
-        : el("p", { class: "small" }, str(r && r.message) || "Guardian did not hand back a sign-in link."));
+        : el("p", { class: "small" }, str(r && r.message) || "Harbor did not hand back a sign-in link."));
     } catch (e) { idOut("et-admin-out", e); }
   });
   $("et-watch-disconnect").addEventListener("click", async () => {
-    if (!confirm("Unlink the watch mailbox? Guardian stops reading it until you link it again.")) return;
+    if (!confirm("Unlink the watch mailbox? Harbor stops reading it until you link it again.")) return;
     try { await adminApi("/api/f/trail/watch/disconnect", { method: "POST", body: {} }); $("et-admin-out").replaceChildren(el("p", { class: "small" }, "Unlinked. Nothing in the mailbox was changed.")); }
     catch (e) { idOut("et-admin-out", e); }
   });
@@ -4271,7 +4271,7 @@
     const on = Object.values(prov).some(Boolean);
     $("id-alias-go").disabled = !on;
     const rows = listOf(r, "aliases").filter(a => a && typeof a === "object");
-    $("id-aliases").replaceChildren(...(!on ? [el("li", { class: "muted small" }, "Not set up at home yet: whoever runs Guardian adds a SimpleLogin or addy.io key in Quick setup on the home PC.")]
+    $("id-aliases").replaceChildren(...(!on ? [el("li", { class: "muted small" }, "Not set up at home yet: whoever runs Harbor adds a SimpleLogin or addy.io key in Quick setup on the home PC.")]
       : rows.length ? rows.map(a => {
         const tg = el("button", { class: "ghost", onclick: async () => {
           try { await api("/api/f/shield/aliases/" + encodeURIComponent(a.id), { method: "POST", body: { enabled: a.enabled === false } }); idAliases(); } catch (e) { toast(e.message); }
@@ -4331,7 +4331,7 @@
       const st = str(a.status).toLowerCase(), bad = ["failed", "refused", "not_done", "error"].includes(st);
       return el("li", {}, el("div", { class: "row" }, el("b", { style: "flex:1 1 auto" }, ID_LEDGER[str(a.action)] || (str(a.label) ? str(a.label).charAt(0).toUpperCase() + str(a.label).slice(1) : str(a.action).replace(/[._]/g, " "))),
         a.presence ? el("span", { class: "chip ok", style: "flex:none" }, "Fingerprint") : null, el("span", { class: "chip" + (bad ? " bad" : ""), style: "flex:none" }, bad ? "Not done" : "Done")),
-        el("div", { class: "muted small" }, [str(a.target), str(a.actor) === "ai" ? "Guardian's helper, after your tap" : "You", stamp(a.ts)].filter(Boolean).join(" · ")));
+        el("div", { class: "muted small" }, [str(a.target), str(a.actor) === "ai" ? "Harbor's helper, after your tap" : "You", stamp(a.ts)].filter(Boolean).join(" · ")));
     }) : [el("li", { class: "muted small" }, "Nothing yet. Actions taken for you will be listed here.")]));
   }
   async function idCatalog() {

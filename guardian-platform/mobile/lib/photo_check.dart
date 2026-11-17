@@ -68,7 +68,7 @@ class _ImageCheckScreenState extends State<ImageCheckScreen> {
   Future<void> _go() async {
     setState(() { busy = true; err = null; r = null; });
     try {
-      if (!widget.api.linked) throw ApiError('Link this phone in Settings first. The photo is read by Guardian at home, never by anyone else.');
+      if (!widget.api.linked) throw ApiError('Link this phone in Settings first. The photo is read by Harbor at home, never by anyone else.');
       // a screenshot is small enough to shrink on the spot; a camera photo goes to an isolate so the screen stays smooth
       sent ??= widget.bytes.length < 200 * 1024 ? shrinkImage(widget.bytes) : await compute(_shrinkEntry, widget.bytes);
       r = await widget.api.checkImage(sent!, widget.kind);

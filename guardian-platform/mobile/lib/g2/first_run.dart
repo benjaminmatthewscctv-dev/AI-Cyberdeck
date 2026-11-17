@@ -1,4 +1,4 @@
-// First run, in plain words: link this phone to Guardian at home → turn on the protections (each says what it does)
+// First run, in plain words: link this phone to Harbor at home → turn on the protections (each says what it does)
 // → done. Shown once on a fresh install; a phone that is already linked (an update from an older build) never sees
 // it, and finishing or skipping it marks it done for good.
 import 'package:flutter/material.dart';
@@ -110,7 +110,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> with WidgetsBindingObse
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Text(step == 3 ? 'All set' : 'Set up Guardian'),
+          title: Text(step == 3 ? 'All set' : 'Set up Harbor'),
           actions: [if (step < 3) TextButton(onPressed: _finish, child: const Text('Later'))],
         ),
         // One scrolling page (the buttons at the end of it), so the largest text never squeezes the words into a sliver.
@@ -152,7 +152,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> with WidgetsBindingObse
       case 2:
         return FilledButton(onPressed: () => setState(() => step = 3), child: const Text('Next'));
       default:
-        return FilledButton(onPressed: _finish, child: const Text('Start using Guardian'));
+        return FilledButton(onPressed: _finish, child: const Text('Start using Harbor'));
     }
   }
 
@@ -170,13 +170,13 @@ class _FirstRunScreenState extends State<FirstRunScreen> with WidgetsBindingObse
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Align(alignment: Alignment.centerLeft, child: IconTile(Icons.shield_outlined, color: cs.primary, size: 64)),
       const SizedBox(height: Gap.l),
-      _heading(context, 'Welcome to Guardian',
-          'Guardian helps keep scam calls, fake links and risky payments away from you and your family. Setting it up takes about two minutes.'),
+      _heading(context, 'Welcome to Harbor',
+          'Harbor helps keep scam calls, fake links and risky payments away from you and your family. Setting it up takes about two minutes.'),
       const SizedBox(height: Gap.xl),
       for (final (icon, text) in [
-        (Icons.home_outlined, 'Link this phone to Guardian at home'),
+        (Icons.home_outlined, 'Link this phone to Harbor at home'),
         (Icons.toggle_on_outlined, 'Turn on the protections you want'),
-        (Icons.check_circle_outline, "That's it. Guardian looks out for you from then on."),
+        (Icons.check_circle_outline, "That's it. Harbor looks out for you from then on."),
       ]) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: Row(children: [
         IconTile(icon, color: cs.secondary, size: 40), const SizedBox(width: Gap.m),
         Expanded(child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
@@ -187,13 +187,13 @@ class _FirstRunScreenState extends State<FirstRunScreen> with WidgetsBindingObse
   Widget _linkStep(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _heading(context, 'Link this phone to Guardian at home',
-          'Guardian runs on the computer at home. Linking lets this phone ask it about calls, links and purchases.'),
+      _heading(context, 'Link this phone to Harbor at home',
+          'Harbor runs on the computer at home. Linking lets this phone ask it about calls, links and purchases.'),
       const SizedBox(height: Gap.xl),
       G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Where is my code?', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Gap.s),
-        Text('The person who set up Guardian sends you a text or email with a pairing code. '
+        Text('The person who set up Harbor sends you a text or email with a pairing code. '
             'Tapping the link in that message links this phone by itself. Or type the code with the button below.', style: t.bodyLarge),
       ])),
       if (widget.api.linked) ...[
@@ -248,17 +248,17 @@ class _FirstRunScreenState extends State<FirstRunScreen> with WidgetsBindingObse
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Align(alignment: Alignment.centerLeft, child: IconTile(Icons.verified_user_outlined, color: Level.auto.ink(context), size: 64)),
       const SizedBox(height: Gap.l),
-      _heading(context, widget.api.linked ? 'Guardian is looking out for you' : 'This phone is partly set up',
+      _heading(context, widget.api.linked ? 'Harbor is looking out for you' : 'This phone is partly set up',
           widget.api.linked
-              ? 'Linked to Guardian at home, with $count of ${widget.protections.length} protections on.'
-              : '$count of ${widget.protections.length} protections are on. Link this phone to Guardian at home in Settings to get the rest.'),
+              ? 'Linked to Harbor at home, with $count of ${widget.protections.length} protections on.'
+              : '$count of ${widget.protections.length} protections are on. Link this phone to Harbor at home in Settings to get the rest.'),
       const SizedBox(height: Gap.xl),
       G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('What happens now', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Gap.s),
         for (final line in [
-          'If something looks like a scam, Guardian tells you in plain words, with one thing to do.',
-          'Today shows what Guardian did and anything waiting for you.',
+          'If something looks like a scam, Harbor tells you in plain words, with one thing to do.',
+          'Today shows what Harbor did and anything waiting for you.',
           'Protect lists every protection. Settings lets you change them.',
         ]) Padding(padding: const EdgeInsets.only(top: Gap.xs), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(padding: const EdgeInsets.only(top: 3), child: Icon(Icons.check, size: 18, color: cs.primary)), const SizedBox(width: Gap.s),

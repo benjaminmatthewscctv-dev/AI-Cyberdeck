@@ -1,4 +1,4 @@
-# setup-tunnel.ps1 - Home protection when away (Part 6): set up Guardian's own WireGuard tunnel on this PC.
+# setup-tunnel.ps1 - Home protection when away (Part 6): set up Harbor's own WireGuard tunnel on this PC.
 # The OWNER runs this once from an ELEVATED PowerShell (Run as administrator). It is safe to run again: every step checks
 # what is already in place and only does what is missing.
 #   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\setup-tunnel.ps1
@@ -7,16 +7,16 @@
 #   1. Checks it runs as administrator and that WireGuard for Windows is installed. If not, it downloads the official
 #      installer from https://download.wireguard.com/windows-client/wireguard-installer.exe, checks that it is signed by
 #      "WireGuard LLC", and installs it.
-#   2. Signs in to Guardian on this PC (http://127.0.0.1:8080) with the admin password from data\admin_password.txt
-#      (read into memory, never shown), asks Guardian where its tunnel file is (GET /api/admin/tunnel/config-path) and
+#   2. Signs in to Harbor on this PC (http://127.0.0.1:8080) with the admin password from data\admin_password.txt
+#      (read into memory, never shown), asks Harbor where its tunnel file is (GET /api/admin/tunnel/config-path) and
 #      installs it as the Windows service WireGuardTunnel$guardian-home.
 #   3. Turns on IP forwarding on the tunnel and the home-network adapter and shares the internet with the tunnel
 #      subnet 10.66.66.0/24 (Windows NAT "GuardianTunnel"; if this Windows edition has no NAT, Internet Connection
 #      Sharing from the home-network adapter to the tunnel instead). It says which one it used.
-#   4. Firewall: allows UDP 51820 in ("Guardian tunnel"), DNS (UDP/TCP 53) from 10.66.66.0/24 ("Guardian tunnel DNS")
-#      and the app (TCP 8080) from 10.66.66.0/24 ("Guardian tunnel app").
+#   4. Firewall: allows UDP 51820 in ("Harbor tunnel"), DNS (UDP/TCP 53) from 10.66.66.0/24 ("Harbor tunnel DNS")
+#      and the app (TCP 8080) from 10.66.66.0/24 ("Harbor tunnel app").
 #   5. Adds 10.66.66.1 to DNS_BIND and 10.66.66.0/24 to ALLOWED_CLIENT_NETS in server.env (a dated backup first, then
-#      an atomic rewrite that keeps everything else as it was) and restarts Guardian with restart-server.ps1.
+#      an atomic rewrite that keeps everything else as it was) and restarts Harbor with restart-server.ps1.
 #   6. Prints the router step (forward UDP 51820 to this PC) and the dynamic-DNS step, and how to set the home address.
 # remove-tunnel.ps1 undoes steps 2 to 5. What this script changed is kept in data\tunnel\setup-state.json for it.
 param(
@@ -152,9 +152,9 @@ function Split-List([string]$value) { return @($value -split "," | ForEach-Objec
 function Health { try { (Invoke-WebRequest -Uri "$Server/api/health" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } }
 function DnsOnTunnel { [bool](Get-NetUDPEndpoint -LocalAddress $TunnelIp -LocalPort 53 -ErrorAction SilentlyContinue) }
 
-Write-Host "Home protection when away: setting up Guardian's home tunnel on this PC." -ForegroundColor Cyan
+Write-Host "Home protection when away: setting up Harbor's home tunnel on this PC." -ForegroundColor Cyan
 Write-Host "Install folder: $Home_"
-if (-not (Test-Path -LiteralPath $EnvFile)) { Write-Host "Guardian's settings file was not found at $EnvFile. Pass -Home_ <install folder>." -ForegroundColor Yellow; exit 1 }
+if (-not (Test-Path -LiteralPath $EnvFile)) { Write-Host "Harbor's settings file was not found at $EnvFile. Pass -Home_ <install folder>." -ForegroundColor Yellow; exit 1 }
 $state = Read-State
 
 # ================================================================ 1. WireGuard for Windows
@@ -190,8 +190,8 @@ if ((Test-Path -LiteralPath $WireGuardExe) -and (Test-Path -LiteralPath $WgExe))
 }
 
 # ================================================================ 2. the tunnel service
-Step 2 "Guardian's tunnel as a Windows service"
-if (-not (Health)) { Stop-Here "Guardian is not answering at $Server. Start it with ensure-running.ps1 (or restart-server.ps1) and run this again." }
+Step 2 "Harbor's tunnel as a Windows service"
+if (-not (Health)) { Stop-Here "Harbor is not answering at $Server. Start it with ensure-running.ps1 (or restart-server.ps1) and run this again." }
 if (-not (Test-Path -LiteralPath $PasswordFile)) { Stop-Here "The admin password file was not found at $PasswordFile." }
 $web = $null
 $loginOk = $false
@@ -206,15 +206,15 @@ try {
 $adminPassword = $null; $loginBody = $null
 Remove-Variable -Name adminPassword, loginBody -ErrorAction SilentlyContinue
 if (-not $loginOk) {
-    Stop-Here "Guardian did not accept the admin password from admin_password.txt. If ADMIN_PASSWORD is set in server.env, that one is used instead."
+    Stop-Here "Harbor did not accept the admin password from admin_password.txt. If ADMIN_PASSWORD is set in server.env, that one is used instead."
 }
 try {
     $conf = (Invoke-RestMethod -Uri "$Server/api/admin/tunnel/config-path" -WebSession $web -TimeoutSec 10).path
 } catch {
-    Stop-Here "Guardian did not give the tunnel file. It may be running older code: restart it with restart-server.ps1 and run this again."
+    Stop-Here "Harbor did not give the tunnel file. It may be running older code: restart it with restart-server.ps1 and run this again."
 }
-if (-not $conf -or -not (Test-Path -LiteralPath $conf)) { Stop-Here "Guardian named a tunnel file that does not exist: $conf" }
-Say "Guardian's tunnel file: $conf"
+if (-not $conf -or -not (Test-Path -LiteralPath $conf)) { Stop-Here "Harbor named a tunnel file that does not exist: $conf" }
+Say "Harbor's tunnel file: $conf"
 
 $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $Service + "'") -ErrorAction SilentlyContinue
 if ($svc -and -not ([string]$svc.PathName).ToLower().Contains($conf.ToLower())) {
@@ -244,7 +244,7 @@ Result "Tunnel service" $true "$Service is running and starts with Windows; the 
 # ================================================================ 3. forwarding and NAT
 Step 3 "Forwarding and internet sharing for $Subnet"
 if (-not $LanAlias) {
-    # the adapter that holds Guardian's home-network DNS address (first private IPv4 in DNS_BIND), else the default route
+    # the adapter that holds Harbor's home-network DNS address (first private IPv4 in DNS_BIND), else the default route
     $envInfo = Read-EnvFile $EnvFile
     foreach ($b in @(Split-List ([string](Get-EnvValue $envInfo "DNS_BIND")))) {
         if ($b -eq $TunnelIp -or $b -like "127.*" -or $b -like "100.*") { continue }
@@ -330,16 +330,16 @@ if ($natUsed -and $natOk) {
 # ================================================================ 4. firewall
 Step 4 "Firewall"
 foreach ($n in @("guardian-tunnel-udp", "guardian-tunnel-dns-udp", "guardian-tunnel-dns-tcp", "guardian-tunnel-web")) { Remove-NetFirewallRule -Name $n -ErrorAction SilentlyContinue }
-New-NetFirewallRule -Name "guardian-tunnel-udp" -DisplayName "Guardian tunnel" -Direction Inbound -Protocol UDP -LocalPort $Port -Action Allow -Profile Any | Out-Null
-New-NetFirewallRule -Name "guardian-tunnel-dns-udp" -DisplayName "Guardian tunnel DNS" -Direction Inbound -Protocol UDP -LocalPort 53 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
-New-NetFirewallRule -Name "guardian-tunnel-dns-tcp" -DisplayName "Guardian tunnel DNS" -Direction Inbound -Protocol TCP -LocalPort 53 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
-# while the tunnel is up the phone's Tailscale is off (Android allows one VPN at a time), so the app talks to Guardian
+New-NetFirewallRule -Name "guardian-tunnel-udp" -DisplayName "Harbor tunnel" -Direction Inbound -Protocol UDP -LocalPort $Port -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -Name "guardian-tunnel-dns-udp" -DisplayName "Harbor tunnel DNS" -Direction Inbound -Protocol UDP -LocalPort 53 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -Name "guardian-tunnel-dns-tcp" -DisplayName "Harbor tunnel DNS" -Direction Inbound -Protocol TCP -LocalPort 53 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
+# while the tunnel is up the phone's Tailscale is off (Android allows one VPN at a time), so the app talks to Harbor
 # at http://10.66.66.1:8080 or http://<LAN address>:8080 through the tunnel
-New-NetFirewallRule -Name "guardian-tunnel-web" -DisplayName "Guardian tunnel app" -Direction Inbound -Protocol TCP -LocalPort 8080,9443 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
-Result "Firewall" $true "UDP $Port is allowed in (Guardian tunnel); DNS (53) and the app (TCP 8080, https 9443) are allowed from $Subnet."
+New-NetFirewallRule -Name "guardian-tunnel-web" -DisplayName "Harbor tunnel app" -Direction Inbound -Protocol TCP -LocalPort 8080,9443 -RemoteAddress $Subnet -Action Allow -Profile Any | Out-Null
+Result "Firewall" $true "UDP $Port is allowed in (Harbor tunnel); DNS (53) and the app (TCP 8080, https 9443) are allowed from $Subnet."
 
-# ================================================================ 5. Guardian's settings and restart
-Step 5 "Guardian answers DNS on the tunnel"
+# ================================================================ 5. Harbor's settings and restart
+Step 5 "Harbor answers DNS on the tunnel"
 $envInfo = Read-EnvFile $EnvFile
 $changed = @()
 $dnsBind = [string](Get-EnvValue $envInfo "DNS_BIND")
@@ -368,15 +368,15 @@ if ($changed.Count -gt 0) {
     Say "server.env already has $TunnelIp in DNS_BIND and $Subnet in ALLOWED_CLIENT_NETS."
 }
 if ($changed.Count -gt 0 -or -not (DnsOnTunnel)) {
-    Say "Restarting Guardian so it listens on $TunnelIp..."
+    Say "Restarting Harbor so it listens on $TunnelIp..."
     & (Join-Path $PSScriptRoot "restart-server.ps1")
     if ($LASTEXITCODE -ne 0) { Say "restart-server.ps1 reported a problem (see above)." }
     for ($i = 0; $i -lt 20 -and -not (DnsOnTunnel); $i++) { Start-Sleep 1 }
 }
 if (DnsOnTunnel) {
-    Result "Guardian DNS on the tunnel" $true "Guardian answers DNS on $TunnelIp."
+    Result "Harbor DNS on the tunnel" $true "Harbor answers DNS on $TunnelIp."
 } else {
-    Result "Guardian DNS on the tunnel" $false "Guardian is not answering DNS on $TunnelIp yet. Run restart-server.ps1, then check Quick setup."
+    Result "Harbor DNS on the tunnel" $false "Harbor is not answering DNS on $TunnelIp yet. Run restart-server.ps1, then check Quick setup."
 }
 $status = $null
 try { $status = Invoke-RestMethod -Uri "$Server/api/f/tunnel/status" -WebSession $web -TimeoutSec 15 } catch { }
@@ -387,23 +387,23 @@ $lanIp = (Get-NetIPAddress -InterfaceAlias $LanAlias -AddressFamily IPv4 -ErrorA
 if (-not $lanIp) { $lanIp = "192.168.1.32" }
 Say "a) Forward the tunnel port to this PC:"
 Say "   UniFi: Settings -> Routing -> Port Forwarding -> Create Entry"
-Say "   Name: Guardian tunnel   Protocol: UDP   Port: $Port   Forward to: $lanIp   Forward port: $Port"
+Say "   Name: Harbor tunnel   Protocol: UDP   Port: $Port   Forward to: $lanIp   Forward port: $Port"
 Say "b) Give your home a name that stays the same when the internet address changes:"
 Say "   UniFi: Settings -> Internet -> (your WAN) -> Dynamic DNS -> Create, for example home.example.ui.com"
-Say "c) Tell Guardian that name: open Security Center -> Quick setup -> Settings and keys ->"
-Say "   'Home address for phones away from home' (TUNNEL_ENDPOINT), Save, then Restart Guardian."
+Say "c) Tell Harbor that name: open Harbor -> Quick setup -> Settings and keys ->"
+Say "   'Home address for phones away from home' (TUNNEL_ENDPOINT), Save, then Restart Harbor."
 Say "   Without it, phones use today's public address, which can change."
 if ($status) {
     if ($status.ready) {
-        Result "Guardian's tunnel check" $true ("Ready. Phones will connect to {0}." -f $status.endpoint)
+        Result "Harbor's tunnel check" $true ("Ready. Phones will connect to {0}." -f $status.endpoint)
     } else {
-        Result "Guardian's tunnel check" $false ([string]$status.reason)
+        Result "Harbor's tunnel check" $false ([string]$status.reason)
     }
 }
 Result "Router port forward" $false "Forward UDP $Port to $lanIp on the router (step 6a). Quick setup turns green once a phone has connected."
 
 Show-Checklist
 Write-Host ""
-Write-Host "Then, on each phone: open Guardian -> Protect -> Home protection when away, and turn it on." -ForegroundColor Cyan
+Write-Host "Then, on each phone: open Harbor -> Protect -> Home protection when away, and turn it on." -ForegroundColor Cyan
 Write-Host "To undo steps 2 to 5 later: remove-tunnel.ps1 (run as administrator)."
 exit 0

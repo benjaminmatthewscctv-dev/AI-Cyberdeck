@@ -4,7 +4,7 @@ const s = await chrome.storage.local.get({ server: "", token: "", enabled: true 
 tg.setAttribute("aria-checked", String(s.enabled));
 if (!s.server || !s.token) {
   st.textContent = "Not linked yet"; st.className = "status caution";
-  det.textContent = "Open Settings and paste the link code from Security Center.";
+  det.textContent = "Open Settings and paste the link code from Harbor.";
 } else {
   st.textContent = s.enabled ? "Protecting this browser" : "Protection is off";
   st.className = "status " + (s.enabled ? "safe" : "stop");

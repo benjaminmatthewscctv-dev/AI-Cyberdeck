@@ -1,8 +1,8 @@
 // Checkout guard: "Check purchases before I pay".
 // On a page that looks like a checkout (the address says checkout / cart / payment / order review, or the page has a
 // card-number field or a "Place order" button) it reads the merchant, the total and the items the page shows, asks
-// Security Center (POST /api/f/purchases/request, through the background worker and its device token) and shows the
-// answer in a small box on the page. Guardian stopping a purchase (level L4) also covers the "Place order" button.
+// Harbor (POST /api/f/purchases/request, through the background worker and its device token) and shows the
+// answer in a small box on the page. Harbor stopping a purchase (level L4) also covers the "Place order" button.
 // On every other page it does nothing at all: no reading, no messages, no storage. Loaded after carthash.js.
 (() => {
   "use strict";
@@ -184,7 +184,7 @@
     if (hidden && kind !== "stop") return;
     attach();
     box.dataset.s = kind;
-    box.replaceChildren(mk("p", "who", "Security Center"), mk("b", "h", title),
+    box.replaceChildren(mk("p", "who", "Harbor"), mk("b", "h", title),
       ...(lines || []).filter(Boolean).map((l) => mk("p", "why", l)));
     const row = mk("div", "row");
     for (const [label, fn, cls] of (buttons || [])) { const b = mk("button", cls || "", label); b.addEventListener("click", fn); row.append(b); }
@@ -194,7 +194,7 @@
   }
 
   // ------------------------------------------------------------------ L4: cover the "Place order" button
-  let blocked = null;                         // {reason} while Guardian has stopped this purchase
+  let blocked = null;                         // {reason} while Harbor has stopped this purchase
   function placeCovers() {
     if (!blocked) { covers.replaceChildren(); return; }
     attach();
@@ -208,7 +208,7 @@
         const ask = mk("button", "", "Ask my family"); ask.addEventListener("click", askFamily); c.append(ask);
         covers.append(c);
       }
-      c.firstChild.textContent = heldForFamily ? "On hold: waiting for your family to say yes" : "Guardian stopped this: " + blocked.reason;
+      c.firstChild.textContent = heldForFamily ? "On hold: waiting for your family to say yes" : "Harbor stopped this: " + blocked.reason;
       c.lastChild.hidden = heldForFamily;
       const r = b.getBoundingClientRect();
       const vw = document.documentElement.clientWidth || innerWidth;
@@ -245,7 +245,7 @@
     return left >= 0 ? `${env[0].toUpperCase() + env.slice(1)}: ${usd(left)} left this month after this.` : `${env[0].toUpperCase() + env.slice(1)}: this goes ${usd(-left)} over this month's budget.`;
   }
   let last = { hash: null, req: null, id: null, view: null, decision: null };
-  let heldForFamily = false;                  // the member asked the family about a purchase Guardian had stopped
+  let heldForFamily = false;                  // the member asked the family about a purchase Harbor had stopped
   function render(d) {
     const dec = String(d.decision || d.status || "").toLowerCase(), lvl = String(d.level || "").toLowerCase();
     const reason = (Array.isArray(d.reasons) && d.reasons.find(Boolean)) || "";
@@ -254,11 +254,11 @@
       heldForFamily = false; setBlocked(null); last.view = "approved";
       show("ok", "Checked: OK to pay", [lvl === "notify" && reason ? reason : "", budgetLine(d.budget), advice && lvl !== "auto" ? advice : ""]);
     } else if (dec === "pending") {
-      // After Guardian stopped it and the member asked the family, the button stays covered until the family says yes.
+      // After Harbor stopped it and the member asked the family, the button stays covered until the family says yes.
       setBlocked(heldForFamily ? "waiting for your family to say yes" : null);
       last.view = lvl === "family" ? "family" : "phone";
       if (lvl === "family") show("wait", "Waiting for your family", [reason, "Someone in your trusted circle has been asked to look at this. This box changes by itself when they answer. Please don't pay until then."]);
-      else show("wait", "Waiting for your OK on your phone", [reason, "Open Security Center on your phone and tap Approve. This box changes by itself."]);
+      else show("wait", "Waiting for your OK on your phone", [reason, "Open Harbor on your phone and tap Approve. This box changes by itself."]);
     } else if (dec === "expired") {
       setBlocked(null); last.view = "expired";
       show("wait", "Nobody answered in time", ["The request ran out of time, so it was not approved."], [["Check again", () => { last.hash = null; evaluate(); }]]);
@@ -267,7 +267,7 @@
       const why = reason || "This purchase doesn't fit your protections.";
       if (lvl === "block") {
         setBlocked(why);
-        show("stop", "Guardian stopped this", [why, advice || "If you think this is fine, ask your family to take a look."], [["Ask my family", askFamily, "bad"]]);
+        show("stop", "Harbor stopped this", [why, advice || "If you think this is fine, ask your family to take a look."], [["Ask my family", askFamily, "bad"]]);
       } else {
         setBlocked(null);
         show("stop", "Not approved", [why, advice || "Please don't pay for this one. Ask your family if you're unsure."]);
@@ -297,7 +297,7 @@
     busy = false;
     if (r && r.ok && r.decision) { last.id = r.decision.request_id || null; last.decision = r.decision; render(r.decision); }
     else if (r && (r.error === "not-linked" || r.error === "off")) { box.hidden = true; }
-    else show("none", "Guardian couldn't check this purchase", ["Security Center didn't answer. If anything about this feels wrong, stop and ask your family before you pay."], [["Try again", () => { last.hash = null; evaluate(); }]]);
+    else show("none", "Harbor couldn't check this purchase", ["Harbor didn't answer. If anything about this feels wrong, stop and ask your family before you pay."], [["Try again", () => { last.hash = null; evaluate(); }]]);
   }
 
   let pollTimer = 0, pollStarted = 0;
@@ -330,7 +330,7 @@
       show("wait", "Your family has been asked", ["Someone in your trusted circle will look at this purchase. Please don't pay until they answer."]);
       return;
     }
-    show("stop", "Couldn't reach your family", ["Security Center didn't answer. Call someone you trust before you pay."], [["Try again", askFamily, "bad"]]);
+    show("stop", "Couldn't reach your family", ["Harbor didn't answer. Call someone you trust before you pay."], [["Try again", askFamily, "bad"]]);
   }
 
   // ------------------------------------------------------------------ start (only on a checkout page, only when switched on)

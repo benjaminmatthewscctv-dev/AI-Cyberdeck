@@ -74,7 +74,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
     final v = await showDialog<String>(context: context, builder: (x) => AlertDialog(
       title: const Text('Firmware version'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Open the device\'s own app (or look on its label) and copy the software or firmware version here. Guardian at home checks it against known problems and tells you if an update matters.'),
+        const Text('Open the device\'s own app (or look on its label) and copy the software or firmware version here. Harbor at home checks it against known problems and tells you if an update matters.'),
         const SizedBox(height: 12),
         TextField(controller: c, autofocus: true, autocorrect: false, decoration: const InputDecoration(hintText: '4.36.9.139')),
       ]),
@@ -113,7 +113,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
     final go = await showDialog<bool>(context: context, builder: (x) => AlertDialog(
       title: const Text('Admin sign-in'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('$why needs the Security Center admin password.'),
+        Text('$why needs the Harbor admin password.'),
         const SizedBox(height: 12),
         TextField(controller: c, autofocus: true, obscureText: true, autocorrect: false, enableSuggestions: false, decoration: const InputDecoration(labelText: 'Admin password')),
       ]),
@@ -143,7 +143,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
     if (on) {
       final ok = await showDialog<bool>(context: context, builder: (x) => AlertDialog(
         title: const Text('Try the factory password once?'),
-        content: Text('Guardian at home will try only the maker\'s published factory login on ${_s(d['label']).isNotEmpty ? _s(d['label']) : 'this device'}\'s own sign-in page, '
+        content: Text('Harbor at home will try only the maker\'s published factory login on ${_s(d['label']).isNotEmpty ? _s(d['label']) : 'this device'}\'s own sign-in page, '
             'on your home network, one time. If it works, anyone on the internet who finds the device could get in too, and you will be told to change it. Nothing else is tried.'),
         actions: [TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Yes, check it once'))]));
       if (ok != true) return;
@@ -180,7 +180,7 @@ class _HomeDevicesScreenState extends State<HomeDevicesScreen> {
         if (err != null) ErrorNote(err),
         const SectionHeader('Devices'),
         if (loaded && devices.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(
-            'No devices seen yet. They appear as soon as they use Guardian at home for their internet lookups.', style: t.bodyLarge, textAlign: TextAlign.center)),
+            'No devices seen yet. They appear as soon as they use Harbor at home for their internet lookups.', style: t.bodyLarge, textAlign: TextAlign.center)),
         for (final d in devices) Padding(padding: const EdgeInsets.only(bottom: 10), child: _DeviceRow(d: d, onRename: () => _rename(d), onQuarantine: (v) => _quarantine(d, v),
             onConsent: (v) => _consent(d, v), onFirmware: () => _firmware(d), onOffboard: () => _offboard(d))),
       ])));
@@ -231,8 +231,8 @@ class _DeviceRow extends StatelessWidget {
           title: Text(q ? 'Cut off from the internet (switch off to reconnect)' : 'Cut off from the internet', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: q ? Risk.danger : null))),
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: consent, onChanged: onConsent,
           title: Text('Factory-password check (once, with permission)', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-          subtitle: Text(consent ? (checked ? (d['default_login_works'] == true ? 'The factory password still works. Change it in the device\'s app.' : 'Checked: the factory password no longer works.') : 'Allowed; Guardian at home checks on its next pass.')
-              : 'Lets Guardian at home try the maker\'s factory login on this device one time', style: t.bodySmall)),
+          subtitle: Text(consent ? (checked ? (d['default_login_works'] == true ? 'The factory password still works. Change it in the device\'s app.' : 'Checked: the factory password no longer works.') : 'Allowed; Harbor at home checks on its next pass.')
+              : 'Lets Harbor at home try the maker\'s factory login on this device one time', style: t.bodySmall)),
     ]));
   }
 }

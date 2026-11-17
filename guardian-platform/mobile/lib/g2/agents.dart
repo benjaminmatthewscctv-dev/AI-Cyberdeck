@@ -1,4 +1,4 @@
-// Guardian 2 — assistants (CONTRACT-PART4.md agents.py + the MCP server). An AI assistant that shops for the member
+// Harbor 2 — assistants (CONTRACT-PART4.md agents.py + the MCP server). An AI assistant that shops for the member
 // gets its own token and limits; every purchase it tries goes through the same check (at least L1, a new shop L2,
 // gift cards / crypto / wires blocked unless allowed). The token is shown once, here, with the config to paste.
 import 'dart:convert';
@@ -34,7 +34,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
   Future<void> _revoke(AgentInfo a) async {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text('Disconnect ${a.name}?'),
-      content: const Text('Its token stops working at once. It can no longer ask Guardian to approve anything.'),
+      content: const Text('Its token stops working at once. It can no longer ask Harbor to approve anything.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                 FilledButton(style: FilledButton.styleFrom(backgroundColor: Level.block.ink(context)), onPressed: () => Navigator.pop(d, true), child: const Text('Disconnect'))]));
     if (ok != true) return;
@@ -55,7 +55,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
           Row(children: [IconTile(Icons.smart_toy_outlined, color: cs.tertiary), const SizedBox(width: Gap.m),
             Expanded(child: Text('Assistants that buy for you', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)))]),
           const SizedBox(height: Gap.s),
-          Text('An AI assistant can ask Guardian before it pays. You set what it may spend and where. A shop it has not used before waits for your OK; '
+          Text('An AI assistant can ask Harbor before it pays. You set what it may spend and where. A shop it has not used before waits for your OK; '
               'gift cards, crypto and wires are blocked unless you allow them.', style: t.bodyMedium),
         ])),
         const G2Section('Connected'),
@@ -178,19 +178,19 @@ class _ConnectAssistantScreenState extends State<ConnectAssistantScreen> {
         ] else ...[
           G2Card(color: Level.auto.wash(context), border: Level.auto.accent, child: Row(children: [
             Icon(Icons.check_circle, color: Level.auto.ink(context), size: 30), const SizedBox(width: Gap.m),
-            Expanded(child: Text('${name.text.trim()} can now ask Guardian before it buys. Copy its token now: it is shown only once.', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
+            Expanded(child: Text('${name.text.trim()} can now ask Harbor before it buys. Copy its token now: it is shown only once.', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
           ])),
           const G2Section('Its token'),
           G2Card(child: Row(children: [
-            Expanded(child: SelectableText(token.isEmpty ? '(Guardian at home did not return a token)' : token, style: t.titleMedium?.copyWith(fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+            Expanded(child: SelectableText(token.isEmpty ? '(Harbor at home did not return a token)' : token, style: t.titleMedium?.copyWith(fontFamily: 'monospace', fontWeight: FontWeight.w700))),
             IconButton.filledTonal(onPressed: token.isEmpty ? null : () => _copy(token, 'Token'), icon: const Icon(Icons.copy), tooltip: 'Copy token'),
           ])),
-          const G2Section('Add Guardian to the assistant'),
+          const G2Section('Add Harbor to the assistant'),
           SegmentedButton<bool>(segments: const [ButtonSegment(value: false, label: Text('Desktop app')), ButtonSegment(value: true, label: Text('HTTP'))],
               selected: {http}, showSelectedIcon: false, onSelectionChanged: (s) => setState(() => http = s.first)),
           const SizedBox(height: Gap.s),
           Text(http ? 'For assistants that speak MCP over HTTP: paste this into its MCP settings.'
-              : 'For desktop assistant apps: save tools/guardian_mcp_stdio.py from your Guardian install next to the app and paste this into its MCP config.',
+              : 'For desktop assistant apps: save tools/guardian_mcp_stdio.py from your Harbor install next to the app and paste this into its MCP config.',
               style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
           const SizedBox(height: Gap.s),
           Container(width: double.infinity, padding: const EdgeInsets.all(Gap.l), decoration: BoxDecoration(color: const Color(0xFF0F172A), borderRadius: BorderRadius.circular(16)),

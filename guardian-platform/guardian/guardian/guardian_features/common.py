@@ -53,7 +53,7 @@ def device_or_admin(device_auth, require_auth):
             return str(device)
         if admin is not _DENIED:
             return None
-        raise HTTPException(401, "Sign in to Security Center, or open this from a linked phone")
+        raise HTTPException(401, "Sign in to Harbor, or open this from a linked phone")
     return dep
 
 

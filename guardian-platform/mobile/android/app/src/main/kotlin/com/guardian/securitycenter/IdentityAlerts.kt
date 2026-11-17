@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Part 8 (CONTRACT-PART8.md, Module D) - "Is this really my grandson?" on the CLAIMED person's phone.
  *
- * When a protected person asks Guardian to check that a family member is really the one calling / texting / emailing,
+ * When a protected person asks Harbor to check that a family member is really the one calling / texting / emailing,
  * the node queues a question for that family member's phone. This posts it as a high-priority notification:
  *   "Are you contacting <name> right now by phone?"  [Yes] [No] [Not me]
  *  - "No" and "Not me" work straight from the lock screen (no unlock): saying no can never be blocked by a lock.
@@ -122,7 +122,7 @@ object IdentityAlerts {
     fun showResult(ctx: Context, id: String, text: String) {
         if (!allowed(ctx)) return
         channel(ctx).notify(notificationId(id), NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Guardian").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle("Harbor").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setTimeoutAfter(20_000).setAutoCancel(true).build())
     }
@@ -142,7 +142,7 @@ object IdentityAlerts {
         ?: r?.optString("value")?.takeIf { it.trim().startsWith("[") }?.let { try { JSONArray(it) } catch (_: Exception) { null } }
 
     /**
-     * "Share" a contact (a vCard) into Guardian: "Who's this number?" for the number on it. Only the TEL lines are returned
+     * "Share" a contact (a vCard) into Harbor: "Who's this number?" for the number on it. Only the TEL lines are returned
      * (names, addresses and photos on the card never reach Flutter), at most five.
      */
     fun sharedContactNumbers(ctx: Context, i: Intent?): List<String>? {
@@ -160,7 +160,7 @@ object IdentityAlerts {
         return nums.ifEmpty { null }
     }
 
-    /** "Share" an .eml or a saved "Show original" text into Guardian: copied to the cache (256 KB at most) for Flutter. */
+    /** "Share" an .eml or a saved "Show original" text into Harbor: copied to the cache (256 KB at most) for Flutter. */
     fun sharedEmail(ctx: Context, i: Intent?): String? {
         if (i?.action != Intent.ACTION_SEND) return null
         val type = i.type ?: return null
@@ -199,12 +199,12 @@ class IdentityAnswerReceiver : BroadcastReceiver() {
                 val r = PhoneAlerts.request(app, "POST", IdentityAlerts.answerPath(id), JSONObject().put("answer", answer).put("via", "notification"))
                 val ok = r != null && r.code in 200..299
                 IdentityAlerts.showResult(app, id, when {
-                    !ok -> "Guardian could not be reached. Open the app to answer, or call them back on the number you know."
+                    !ok -> "Harbor could not be reached. Open the app to answer, or call them back on the number you know."
                     answer == "yes" -> "Thanks. They've been told it really is you."
                     else -> "Thanks. They've been told it isn't you, and your family has been warned."
                 })
             } catch (_: Exception) {
-                IdentityAlerts.showResult(app, id, "Guardian could not be reached. Open the app to answer.")
+                IdentityAlerts.showResult(app, id, "Harbor could not be reached. Open the app to answer.")
             } finally { done.finish() }
         }.start()
     }

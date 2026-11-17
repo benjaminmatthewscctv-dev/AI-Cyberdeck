@@ -24,7 +24,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Guardian 2 (CONTRACT-PART4.md): a purchase waiting for this phone — the member's own L2, or an L3 when this phone is
+ * Harbor 2 (CONTRACT-PART4.md): a purchase waiting for this phone — the member's own L2, or an L3 when this phone is
  * a verifier — posts a notification with Approve and Decline.
  *  - Decline works straight from the notification (no unlock): PurchaseActionReceiver posts the decision to the node.
  *  - Approve opens the app (Android asks for the unlock first), and the app asks for the fingerprint / face before it
@@ -89,7 +89,7 @@ object PurchaseAlerts {
             .setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
 
-    /** This app stops being the one that notifies purchases (Guardian Money took over, or the household does not run
+    /** This app stops being the one that notifies purchases (Harbor Money took over, or the household does not run
      *  the Money app): no more background checks, and what it already posted is taken down. */
     fun stop(ctx: Context) {
         try { WorkManager.getInstance(ctx).cancelUniqueWork(PurchaseWatch.WORK) } catch (_: Throwable) { }
@@ -97,13 +97,13 @@ object PurchaseAlerts {
     }
 
     /** Take down what this app posted and forget it, without stopping its background check: the check itself calls
-     *  this when it finds Guardian Money ready, so an alert is not shown by both apps until someone opens this one. */
+     *  this when it finds Harbor Money ready, so an alert is not shown by both apps until someone opens this one. */
     fun withdraw(ctx: Context) {
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { nm.cancel(it.id) }
         } catch (_: Throwable) { }
-        // ...and forget which requests it notified: if this app has to take over again later (Guardian Money went
+        // ...and forget which requests it notified: if this app has to take over again later (Harbor Money went
         // quiet), whatever is still waiting must be notified again, not silently skipped as "already shown"
         try { ctx.getSharedPreferences(PREFS, 0).edit().remove("notified").apply() } catch (_: Throwable) { }
     }
@@ -114,7 +114,7 @@ object PurchaseAlerts {
     fun showResult(ctx: Context, id: String, text: String) {
         if (!allowed(ctx)) return
         channel(ctx).notify(notificationId(id), NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Guardian").setContentText(text).setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentTitle("Harbor").setContentText(text).setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setTimeoutAfter(15_000).setAutoCancel(true).build())
     }
 
@@ -153,9 +153,9 @@ class PurchaseActionReceiver : BroadcastReceiver() {
             try {
                 val r = PhoneAlerts.post(app, "/api/f/purchases/${URLEncoder.encode(id, "UTF-8")}/decide",
                     JSONObject().put("decision", "decline").put("note", "Declined from the notification"))
-                PurchaseAlerts.showResult(app, id, if (r != null) "Declined. Nothing was paid." else "Guardian could not be reached. Open the app to decline.")
+                PurchaseAlerts.showResult(app, id, if (r != null) "Declined. Nothing was paid." else "Harbor could not be reached. Open the app to decline.")
             } catch (_: Exception) {
-                PurchaseAlerts.showResult(app, id, "Guardian could not be reached. Open the app to decline.")
+                PurchaseAlerts.showResult(app, id, "Harbor could not be reached. Open the app to decline.")
             } finally { done.finish() }
         }.start()
     }
@@ -164,9 +164,9 @@ class PurchaseActionReceiver : BroadcastReceiver() {
 /** Every 15 minutes (with a network): purchases waiting for this phone, notified once each. */
 class PurchaseWatch(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
-        // build 17: Guardian Money posts the purchase notifications once it is linked and may notify; it says so on
-        // every run (AppLinks.reportReady) and Security Center steps back only while that is fresh. A Money app that
-        // was installed but never opened, or lost its link, never silences Security Center.
+        // build 17: Harbor Money posts the purchase notifications once it is linked and may notify; it says so on
+        // every run (AppLinks.reportReady) and Harbor steps back only while that is fresh. A Money app that
+        // was installed but never opened, or lost its link, never silences Harbor.
         val money = AppLinks.isMoney(applicationContext)
         if (!money && AppLinks.moneyReady(applicationContext)) { PurchaseAlerts.withdraw(applicationContext); return Result.success() }
         val r = PhoneAlerts.get(applicationContext, "/api/f/purchases/pending")

@@ -27,7 +27,7 @@ DOH_HOSTS = {
 }
 BLOCK_TTL = 60
 SPLIT_TTL = 60
-SPLIT_TUNNEL_NET = ipaddress.ip_network("10.66.66.0/24")    # Guardian's own WireGuard tunnel (guardian_features/tunnel.py)
+SPLIT_TUNNEL_NET = ipaddress.ip_network("10.66.66.0/24")    # Harbor's own WireGuard tunnel (guardian_features/tunnel.py)
 SPLIT_TUNNEL_IP = "10.66.66.1"
 UPSTREAM_TRIES = (0.8, 1.2)       # seconds per UDP round; then TCP as a last resort
 
@@ -83,7 +83,7 @@ class DNSHandler:
         self.query_count = 0
         import os
         self.shadow = os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")    # shadow mode never refuses
-        # Connected-device-only filtering: when enabled, only enrolled/connected Guardian devices have DNS filtered;
+        # Connected-device-only filtering: when enabled, only enrolled/connected Harbor devices have DNS filtered;
         # any unlinked LAN device that still queries this IP is forwarded straight through without filtering.
         self.connected_only = os.environ.get("CONNECTED_ONLY_DNS", "0").strip().lower() in ("1", "true", "yes", "on")
         # Home-devices hooks (guardian_features.devices), both optional and never allowed to break a lookup:
@@ -92,13 +92,13 @@ class DNSHandler:
         self.is_quarantined = None
         self.on_query = None
         self.open_count = 0          # lookups passed through for devices left open (OPEN_CLIENT_IPS), since start
-        # Split-horizon (Part 9 P1): split_name() -> the home's own HTTPS name ("<sub>.duckdns.org") while Guardian
+        # Split-horizon (Part 9 P1): split_name() -> the home's own HTTPS name ("<sub>.duckdns.org") while Harbor
         # holds a certificate for it, else None (guardian_features.certs.CertManager.split_name; main.py sets it)
         self.split_name = None
 
     def split_answer(self, host: str, client_ip: str) -> str | None:
         """The address to answer for the home's HTTPS name (and any name under it), or None to resolve normally:
-        a phone in Guardian's tunnel (10.66.66.0/24) gets 10.66.66.1, a home-network client (LAN_SUBNETS) gets the
+        a phone in Harbor's tunnel (10.66.66.0/24) gets 10.66.66.1, a home-network client (LAN_SUBNETS) gets the
         PC's address on that network (the first DNS_BIND inside it). Everyone else gets the public answer."""
         fn = self.split_name
         if fn is None:

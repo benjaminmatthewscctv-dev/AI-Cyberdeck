@@ -43,7 +43,7 @@ object InstallGuard {
             val pkg = i.data?.schemeSpecificPart ?: return
             if (i.action != Intent.ACTION_PACKAGE_ADDED && i.action != Intent.ACTION_PACKAGE_REPLACED) return
             if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false) && i.action == Intent.ACTION_PACKAGE_ADDED) return   // the REPLACED broadcast follows
-            // Guardian's own other app (the right package AND signed with this app's key) is not "a new app worth a
+            // Harbor's own other app (the right package AND signed with this app's key) is not "a new app worth a
             // second look". A look-alike with the same package name but another signer still gets the card.
             if (AppLinks.installed(c, pkg)) return
             try { onInstalled(c.applicationContext, pkg) } catch (_: Throwable) { }

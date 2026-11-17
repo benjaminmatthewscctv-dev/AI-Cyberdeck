@@ -79,7 +79,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
           const SizedBox(height: 8),
           Text('With Connected apps on, this phone reads the alerts your bank, Zelle, Venmo, Cash App or PayPal app shows: '
               '"you sent money to a new person", a large transfer, a gift card bought at a store. Only the kind of event and a rough '
-              'amount range reach Guardian at home, never the person\'s name or any account number. Money leaving to someone new right after '
+              'amount range reach Harbor at home, never the person\'s name or any account number. Money leaving to someone new right after '
               'a scam warning is what the circle is told about.', style: t.bodyMedium),
           if (apps.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Watched when installed: ${apps.join(', ')}.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
         ])),

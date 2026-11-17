@@ -1,16 +1,16 @@
-"""Home protection when away (Part 6): Guardian's own WireGuard tunnel on the home PC.
+"""Home protection when away (Part 6): Harbor's own WireGuard tunnel on the home PC.
 
-Away from home, the phone sends all of its traffic home through an encrypted WireGuard tunnel, so Guardian filters it
+Away from home, the phone sends all of its traffic home through an encrypted WireGuard tunnel, so Harbor filters it
 exactly as on the home Wi-Fi and it leaves through the home internet. The real WireGuard protocol and the official
-WireGuard for Windows service carry the traffic; Guardian only manages keys, peers and the one config file it owns.
+WireGuard for Windows service carry the traffic; Harbor only manages keys, peers and the one config file it owns.
 Everything that changes system security settings (the VPN service, IP forwarding, NAT, firewall) is done by the owner
-running deploy/windows/setup-tunnel.ps1 elevated. Guardian never does those things itself.
+running deploy/windows/setup-tunnel.ps1 elevated. Harbor never does those things itself.
 
 Network plan
     subnet 10.66.66.0/24, the PC is 10.66.66.1, phones get 10.66.66.2 and up, UDP port 51820.
     Phone config: Address 10.66.66.N/32, DNS 10.66.66.1, AllowedIPs 0.0.0.0/0, ::/0, PersistentKeepalive 25,
     Endpoint <TUNNEL_ENDPOINT or the detected public IP>:51820.
-    Each phone is also a named device in Guardian's devices table (kind "wireguard", its tunnel IP), so its lookups are
+    Each phone is also a named device in Harbor's devices table (kind "wireguard", its tunnel IP), so its lookups are
     attributed to "<phone name> (away)".
 
 Files (DATA_DIR/tunnel)
@@ -73,12 +73,12 @@ PORT = 51820
 KEEPALIVE = 25
 ALLOWED_IPS = ["0.0.0.0/0", "::/0"]
 IPIFY = "https://api.ipify.org"
-# Free dynamic DNS that Guardian keeps current itself (no router setup): DUCKDNS_DOMAIN (the part before
+# Free dynamic DNS that Harbor keeps current itself (no router setup): DUCKDNS_DOMAIN (the part before
 # .duckdns.org) and DUCKDNS_TOKEN from duckdns.org. Updated every 5 minutes; the home address becomes <domain>.duckdns.org.
 DUCKDNS_UPDATE = "https://www.duckdns.org/update"
 DUCKDNS_EVERY_S = 300
 IP_CACHE_S = 600
-FW_RULE = "guardian-tunnel-udp"           # the inbound UDP 51820 rule setup-tunnel.ps1 creates ("Guardian tunnel")
+FW_RULE = "guardian-tunnel-udp"           # the inbound UDP 51820 rule setup-tunnel.ps1 creates ("Harbor tunnel")
 FW_CACHE_S = 600
 IP_FAIL_CACHE_S = 60
 NAME_MAX = 60
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS tunnel_peers (
     public_key TEXT NOT NULL UNIQUE,
     psk TEXT NOT NULL,
     ip TEXT NOT NULL UNIQUE,
-    guardian_device_id INTEGER,           -- row in Guardian's devices table (DNS attribution)
+    guardian_device_id INTEGER,           -- row in Harbor's devices table (DNS attribution)
     created REAL NOT NULL,
     updated REAL NOT NULL
 );
@@ -125,7 +125,7 @@ def validate_endpoint(value: str) -> str:
                              "Use your router's dynamic-DNS name or your home's public internet address.")
         return str(ip)
     if ":" in v:
-        raise ValueError("Leave out the port. Guardian adds :51820 itself.")
+        raise ValueError("Leave out the port. Harbor adds :51820 itself.")
     host = v.lower().rstrip(".")
     labels = host.split(".")
     if len(host) > 253 or len(labels) < 2 or not all(_HOST_LABEL.match(p) for p in labels) or labels[-1].isdigit():
@@ -192,7 +192,7 @@ def default_service_probe() -> tuple[bool, bool]:
 
 
 def default_firewall_probe() -> str | None:
-    """Read (never change) the "Guardian tunnel" firewall rule: "missing", or "<enabled>|<action>|<remote,addresses>".
+    """Read (never change) the "Harbor tunnel" firewall rule: "missing", or "<enabled>|<action>|<remote,addresses>".
     None when it can't be read (not Windows, PowerShell failed)."""
     if os.name != "nt":
         return None
@@ -299,7 +299,7 @@ class Tunnel:
         self._ddns_task: asyncio.Task | None = None
 
 
-    # ---- free home name (DuckDNS), kept current by Guardian itself
+    # ---- free home name (DuckDNS), kept current by Harbor itself
     def duckdns_domain(self) -> str | None:
         raw = (self.env("DUCKDNS_DOMAIN") or "").strip().strip('"')
         if not raw or not (self.env("DUCKDNS_TOKEN") or "").strip():
@@ -395,7 +395,7 @@ class Tunnel:
         return [dict(r) for r in self.store.q("SELECT * FROM tunnel_peers ORDER BY ip")]
 
     def render_conf(self) -> str:
-        lines = ["# Written by Guardian (Home protection when away). Guardian rewrites this file when a phone",
+        lines = ["# Written by Harbor (Home protection when away). Harbor rewrites this file when a phone",
                  "# is added or removed, so changes made by hand are replaced.",
                  "[Interface]", f"PrivateKey = {self.server_private()}", f"Address = {SERVER_IP}/{SUBNET.prefixlen}",
                  f"ListenPort = {PORT}"]
@@ -491,7 +491,7 @@ class Tunnel:
         return {"lan_subnet": str(net), "guardian_lan_ip": lan_ip, "gateway_hint": str(next(net.hosts()))}
 
     def api_urls(self, nets: dict | None = None) -> list[str]:
-        """Where the app reaches Guardian while the tunnel is up (the phone's Tailscale is off then: Android allows one
+        """Where the app reaches Harbor while the tunnel is up (the phone's Tailscale is off then: Android allows one
         VPN at a time). The tunnel address first, then the PC's home-network address."""
         port = int(getattr(self.settings, "api_port", 8080) or 8080)
         nets = nets or self.home_networks()
@@ -556,7 +556,7 @@ class Tunnel:
         return (ip, "detected") if ip else (None, "none")
 
     def dns_answering(self) -> bool | None:
-        """Is Guardian's resolver answering on 10.66.66.1? None when the DNS filter isn't in this process."""
+        """Is Harbor's resolver answering on 10.66.66.1? None when the DNS filter isn't in this process."""
         h = getattr(getattr(self.app, "state", None), "dns_handler", None)
         live = getattr(h, "listeners", None) if h is not None else None
         if not isinstance(live, dict):
@@ -592,16 +592,16 @@ class Tunnel:
             known = f"{SERVER_IP}:53" in (getattr(h, "listeners", None) or {})
             out["step"] = "dns"
             if known:
-                out["reason"] = f"The tunnel is running, but Guardian is not answering on {SERVER_IP} yet. Restart Guardian."
-                out["action"] = {"kind": "restart", "label": "Restart Guardian"}
+                out["reason"] = f"The tunnel is running, but Harbor is not answering on {SERVER_IP} yet. Restart Harbor."
+                out["action"] = {"kind": "restart", "label": "Restart Harbor"}
             else:
-                out["reason"] = (f"The tunnel is running, but Guardian is not listening on {SERVER_IP}. Run the setup "
-                                 "script again on the home PC; it adds that address to Guardian's settings.")
+                out["reason"] = (f"The tunnel is running, but Harbor is not listening on {SERVER_IP}. Run the setup "
+                                 "script again on the home PC; it adds that address to Harbor's settings.")
             return out
         out["endpoint"], out["source"] = await self.endpoint()
         if not out["endpoint"]:
             out["step"] = "endpoint"
-            out["reason"] = ("Guardian doesn't know your home address on the internet yet. The easiest fix: make a free name at duckdns.org and enter it and its token in Quick setup, under Settings and keys (DuckDNS); Guardian keeps it up to date.")
+            out["reason"] = ("Harbor doesn't know your home address on the internet yet. The easiest fix: make a free name at duckdns.org and enter it and its token in Quick setup, under Settings and keys (DuckDNS); Harbor keeps it up to date.")
             out["action"] = {"kind": "settings", "key": "DUCKDNS_DOMAIN", "label": "Add a free home name"}
             return out
         return out
@@ -617,7 +617,7 @@ class Tunnel:
         return ""
 
     def _next_ip(self) -> str:
-        """The lowest free tunnel address: not the PC's, not another phone's, not any device Guardian already knows."""
+        """The lowest free tunnel address: not the PC's, not another phone's, not any device Harbor already knows."""
         used = {SERVER_IP} | {r["ip"] for r in self.store.q("SELECT ip FROM tunnel_peers")}
         if self.gdb is not None:
             used |= {d["ip"] for d in self.gdb.list_devices()}
@@ -627,7 +627,7 @@ class Tunnel:
         raise HTTPException(409, "There is no room for another phone on the home tunnel. Remove a phone first.")
 
     def _register_device(self, name: str, ip: str, public_key: str, psk: str, old_id: int | None) -> int | None:
-        """Keep a row in Guardian's devices table so DNS lookups from the tunnel IP are attributed to this phone."""
+        """Keep a row in Harbor's devices table so DNS lookups from the tunnel IP are attributed to this phone."""
         db = self.gdb
         if db is None:
             return None

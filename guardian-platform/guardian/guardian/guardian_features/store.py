@@ -1,6 +1,6 @@
 """Small SQLite store for the feature add-ons.
 
-Privacy rules (same as the Guardian core):
+Privacy rules (same as the Harbor core):
   * No site names or phone numbers for allowed activity are ever written here.
     Habit baselines are hourly *counts per category*, nothing more.
   * Safe words are stored as scrypt hashes only.

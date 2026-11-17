@@ -1,7 +1,7 @@
 """Router audit (area 1, #16/#17): a read-only look at the home router through the UniFi API.
 
-Guardian never changes a router setting and never scans. When the household runs a UniFi gateway it can
-give Guardian a read-only API key (env UNIFI_URL, UNIFI_API_KEY). Once a week Guardian reads:
+Harbor never changes a router setting and never scans. When the household runs a UniFi gateway it can
+give Harbor a read-only API key (env UNIFI_URL, UNIFI_API_KEY). Once a week Harbor reads:
 
   * the client list (which SSID / network each device is on, by MAC), so the devices screen can say
     "this camera is on the main network — move it to the IoT/guest network"
@@ -12,7 +12,7 @@ give Guardian a read-only API key (env UNIFI_URL, UNIFI_API_KEY). Once a week Gu
         firmware_current     the router is running the latest firmware
         no_iot_port_forwards nothing is forwarding the internet straight to a camera / NVR
         dns_backup           (when the router reports its DHCP DNS) the home's DNS has a working backup, so the
-                             internet keeps working when the Guardian PC is off
+                             internet keeps working when the Harbor PC is off
 A setting the router does not report is shown as "not reported", never guessed.
 
 Unconfigured (no key) is not a failure: the status simply says router auditing is not set up and how to
@@ -56,10 +56,10 @@ TIMEOUT_S = 8.0
 # is treated as already-segregated.
 MAIN_NETWORKS = {"lan", "default", "main"}
 # The backup for the router's DHCP DNS 2 is the ROUTER ITSELF (a private address), with the router's own internet DNS
-# set to Quad9: devices that fall back while the Guardian PC is off still get Quad9's blocking of known malicious
+# set to Quad9: devices that fall back while the Harbor PC is off still get Quad9's blocking of known malicious
 # domains. A public resolver must not be handed out directly as DNS 2: Android's default "Private DNS: Automatic"
-# upgrades to encrypted DNS with any listed server that offers it (Quad9, Cloudflare, Google all do; Guardian and a
-# home router don't), and then sends EVERY lookup there, skipping Guardian (seen on the owner's phone, 2026-11-09).
+# upgrades to encrypted DNS with any listed server that offers it (Quad9, Cloudflare, Google all do; Harbor and a
+# home router don't), and then sends EVERY lookup there, skipping Harbor (seen on the owner's phone, 2026-11-09).
 BACKUP_DNS = "9.9.9.9"
 BACKUP_DNS_2 = "149.112.112.112"
 
@@ -87,7 +87,7 @@ def build_checks(settings: dict, port_forwards: list[dict], guardian_ips: set[st
                  dead_dns: set[str] | frozenset = frozenset()) -> list[dict]:
     """Turn the router's settings into plain-English checks. `settings` and `port_forwards` are the normalised
     shapes read from the UniFi API (see NetAudit._read); a setting the router did not report is ok=None.
-    `guardian_ips` are this Guardian PC's own addresses and `dead_dns` the DHCP DNS servers that did not answer."""
+    `guardian_ips` are this Harbor PC's own addresses and `dead_dns` the DHCP DNS servers that did not answer."""
     checks: list[dict] = []
 
     guest_iso = settings.get("guest_isolation")
@@ -137,13 +137,13 @@ def build_checks(settings: dict, port_forwards: list[dict], guardian_ips: set[st
 
 
 def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -> dict:
-    """Does every network that sends its DNS to Guardian also hand out a working second server? Without one,
-    the whole home loses the internet (names stop resolving) whenever the Guardian PC is off or restarting."""
+    """Does every network that sends its DNS to Harbor also hand out a working second server? Without one,
+    the whole home loses the internet (names stop resolving) whenever the Harbor PC is off or restarting."""
     stuck, dead_seen, skipped = [], set(), []
     for n in dhcp:
         servers = [x for x in (n.get("servers") or []) if x]
         if not any(x in guardian_ips for x in servers):
-            continue                                    # this network doesn't use Guardian for DNS
+            continue                                    # this network doesn't use Harbor for DNS
         dead_seen |= {x for x in servers if x in dead}
         if not [x for x in servers if x not in guardian_ips and x not in dead]:
             stuck.append(n.get("network") or "your network")
@@ -155,8 +155,8 @@ def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -
     if stuck:
         return _check(
             "dns_backup", False,
-            f"If the Guardian PC is off, devices on {', '.join(stuck)} can't open any website: the router hands "
-            f"out only Guardian for DNS.{dead_txt}",
+            f"If the Harbor PC is off, devices on {', '.join(stuck)} can't open any website: the router hands "
+            f"out only Harbor for DNS.{dead_txt}",
             f"In the UniFi app: Settings > Networks > {stuck[0]} > DHCP > DNS Server > Manual: DNS 1 = {gip}, "
             "DNS 2 = the router's own address (usually 192.168.1.1). Then Settings > Internet > your connection > "
             f"DNS Server: {BACKUP_DNS} and {BACKUP_DNS_2} (Quad9, which also blocks known malicious sites). Devices "
@@ -165,15 +165,15 @@ def dns_backup_check(dhcp: list[dict], guardian_ips: set[str], dead: set[str]) -
         net, public = skipped[0]
         return _check(
             "dns_backup", False,
-            f"Android phones on {net} skip Guardian: the router also hands out {', '.join(public)}, which offers "
+            f"Android phones on {net} skip Harbor: the router also hands out {', '.join(public)}, which offers "
             "encrypted DNS, and Android prefers that and sends every lookup there. Other devices are filtered."
             + dead_txt,
             f"In the UniFi app: Settings > Networks > {net} > DHCP > DNS Server: keep DNS 1 = {gip} and change DNS 2 "
             "to the router's own address (usually 192.168.1.1). Then Settings > Internet > your connection > DNS "
             f"Server: {BACKUP_DNS} and {BACKUP_DNS_2} (Quad9), so the internet still works, with Quad9's blocking, "
-            "when the Guardian PC is off.")
+            "when the Harbor PC is off.")
     return _check("dns_backup", True,
-                  "Home DNS has a backup, so the internet keeps working when the Guardian PC is off." + dead_txt,
+                  "Home DNS has a backup, so the internet keeps working when the Harbor PC is off." + dead_txt,
                   "")
 
 
@@ -344,7 +344,7 @@ class NetAudit:
         if not row:
             return {"configured": self.configured(), "ran": False, "ts": None, "error": "",
                     "router_checks": [], "gaps": [], "clients": [],
-                    "how": "Give Guardian a read-only UniFi API key (UNIFI_URL, UNIFI_API_KEY) to audit your router."
+                    "how": "Give Harbor a read-only UniFi API key (UNIFI_URL, UNIFI_API_KEY) to audit your router."
                            if not self.configured() else "Audit has not run yet."}
         r = row[0]
         clients = [{"mac": c["mac"], "name": c["name"] or None, "ssid": c["ssid"] or None,
@@ -354,7 +354,7 @@ class NetAudit:
                "router_checks": json.loads(r["checks_json"] or "[]"), "gaps": json.loads(r["gaps_json"] or "[]"),
                "clients": clients}
         if not out["configured"]:
-            out["how"] = "Give Guardian a read-only UniFi API key (UNIFI_URL, UNIFI_API_KEY) to audit your router."
+            out["how"] = "Give Harbor a read-only UniFi API key (UNIFI_URL, UNIFI_API_KEY) to audit your router."
         return out
 
     # ---------------------------------------------------------------- timer

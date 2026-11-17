@@ -1,4 +1,4 @@
-"""Guardian 2 (Part 4): budget categories (bundled ISO 18245 MCC table), envelopes, check(), insights and suggestions."""
+"""Harbor 2 (Part 4): budget categories (bundled ISO 18245 MCC table), envelopes, check(), insights and suggestions."""
 import asyncio
 import json
 import time
@@ -130,7 +130,7 @@ def test_spend_sources_moneywatch_estimates_and_no_double_count(tmp_path):
     store.x(mw, ("home", "moms-phone", now - 60, "retailer", None, "gift_card", "under_100", None, 30, 0, "{}"))
     store.x(mw, ("home", "moms-phone", now - 60, "bank", None, "transfer", "1000_4999", "in", 0, 0, "{}"))       # money in: no
     store.x(mw, ("home", "moms-phone", now - 60, "bank", None, "login", None, None, 0, 0, "{}"))
-    # the bank's notification of a purchase Guardian approved two minutes earlier is the same purchase
+    # the bank's notification of a purchase Harbor approved two minutes earlier is the same purchase
     approved(store, "moms-phone", "shopping", 250, ts=now - 180)
     store.x(mw, ("home", "moms-phone", now - 60, "bank", None, "purchase", "100_999", "out", 0, 0, "{}"))
     s = budget.spend_by_category(store, month["start"], month["end"], member="moms-phone")

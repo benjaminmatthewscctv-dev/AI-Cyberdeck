@@ -79,7 +79,7 @@ async def run() -> None:
 
     log.info("AI review: %s", f"{s.llm_provider} / {s.llm_model}" if judge.enabled else "off")
     log.info("Alerts: %s", "on" if notifier.enabled else "off (set NTFY_URL)")
-    log.info("Security Center on http://%s:%d", s.api_bind, s.api_port)
+    log.info("Harbor on http://%s:%d", s.api_bind, s.api_port)
     if s.testing_phase:   # [TESTING-PHASE]
         log.warning("TESTING PHASE: Tailscale clients, http:// peers and phone links are allowed. "
                     "Not for production; see tools/testing_phase.py")

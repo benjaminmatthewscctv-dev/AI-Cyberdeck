@@ -1,7 +1,7 @@
 """Weekly local scam brief — 'what's hitting Huntsville / Alabama this week'.
 
 Sources:
-  1. Guardian's own detections, counted by region and category only. A category
+  1. Harbor's own detections, counted by region and category only. A category
      appears only if at least K separate devices hit it (k-anonymity), so a brief
      can never point at one household.
   2. Optional public alert feed (RSS) — set ALERT_FEED_URL, e.g. the FTC consumer

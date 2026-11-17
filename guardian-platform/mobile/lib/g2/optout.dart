@@ -1,10 +1,10 @@
 // Part 7B (CONTRACT-PART7B.md, phone): "Opt me out" — one place where a member asks every data broker to delete and
-// stop selling THEIR OWN information. Guardian does the paperwork and the tracking; the member does only what a site
+// stop selling THEIR OWN information. Harbor does the paperwork and the tracking; the member does only what a site
 // needs a person for. The guardrails of Part 7 all still hold:
-//   • letters go from the member's OWN mail app (mailto: with to/subject/body filled in); Guardian never sends mail for
+//   • letters go from the member's OWN mail app (mailto: with to/subject/body filled in); Harbor never sends mail for
 //     them and never needs their mail password;
 //   • a guided web form is opened for the member, with a checklist that puts ONE item at a time on the clipboard when
-//     tapped; the member completes CAPTCHAs and confirmations; nothing is filled in or submitted by Guardian;
+//     tapped; the member completes CAPTCHAs and confirmations; nothing is filled in or submitted by Harbor;
 //   • whatever is copied is wiped from the clipboard after 60 seconds;
 //   • only the member's own profile, from their own phone; shown masked when the node sends it back.
 // The server routes are built in parallel, so every reply is read defensively: a missing key is a calm blank.
@@ -35,7 +35,7 @@ class ClipboardGuard {
     return true;
   }
 
-  /// True while something Guardian copied is still waiting to be wiped.
+  /// True while something Harbor copied is still waiting to be wiped.
   static bool get pending => _timer?.isActive ?? false;
 
   static Future<void> wipeNow() async {
@@ -399,7 +399,7 @@ class _SetupSheetState extends State<_SetupSheet> {
       child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Opt me out', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Gap.xs),
-        Text('Guardian writes one removal letter for each site. These details go into the letters, which you send from your own email.',
+        Text('Harbor writes one removal letter for each site. These details go into the letters, which you send from your own email.',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
         const SizedBox(height: Gap.l),
         TextField(key: const ValueKey('optout-name'), controller: name, textCapitalization: TextCapitalization.words, autofillHints: const [AutofillHints.name],
@@ -419,7 +419,7 @@ class _SetupSheetState extends State<_SetupSheet> {
         const SizedBox(height: Gap.l),
         FilledButton.icon(key: const ValueKey('optout-setup-save'), onPressed: busy ? null : _save, icon: const Icon(Icons.edit_document), label: const Text('Write my letters')),
         const SizedBox(height: Gap.s),
-        Text('Kept encrypted at home. Never sent to any site by Guardian: only you send the letters.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        Text('Kept encrypted at home. Never sent to any site by Harbor: only you send the letters.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ])))));
   }
 }
@@ -446,7 +446,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
   void initState() { super.initState(); _load(); NationwideTicks.load().then((v) { if (mounted) setState(() => ticks = v); }); }
 
   Future<void> _load() async {
-    if (!widget.api.linked) { if (mounted) setState(() => err = 'This phone is not linked to Security Center.'); return; }
+    if (!widget.api.linked) { if (mounted) setState(() => err = 'This phone is not linked to Harbor.'); return; }
     ExposureView? ex;
     try { ex = ExposureView.fromMap(await widget.api.exposure()); } catch (_) {}
     OptoutProfile p; String? pErr;
@@ -529,9 +529,9 @@ class _OptoutScreenState extends State<OptoutScreen> {
         Row(children: [IconTile(Icons.mark_email_unread_outlined, color: cs.primary), const SizedBox(width: Gap.m),
           Expanded(child: Text('Ask every data broker to delete you', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)))]),
         const SizedBox(height: Gap.m),
-        Text('Guardian writes a removal letter for each people-search site, using your state\'s privacy law where there is one. '
-            'You send each one from your own email with one tap. Some sites only take a web form: Guardian opens it and hands you each detail to paste. '
-            'Then Guardian keeps track of who replied.', style: t.bodyMedium),
+        Text('Harbor writes a removal letter for each people-search site, using your state\'s privacy law where there is one. '
+            'You send each one from your own email with one tap. Some sites only take a web form: Harbor opens it and hands you each detail to paste. '
+            'Then Harbor keeps track of who replied.', style: t.bodyMedium),
         if (profileErr != null) ErrorNote(profileErr),
         const SizedBox(height: Gap.l),
         SizedBox(width: double.infinity, child: FilledButton.icon(key: const ValueKey('optout-start'), onPressed: _setup, icon: const Icon(Icons.edit_document), label: const Text('Start'))),
@@ -547,7 +547,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
             style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         if (total > 0) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.s), child: Bar(value: removed / total, color: Level.auto.accent)),
         Text([if (sentN > 0) '$sentN sent', if (x.overdue(n).isNotEmpty) '${x.overdue(n).length} overdue', if (x.toSend.length + x.toFill.length > 0) '${x.toSend.length + x.toFill.length} to do']
-            .join(' · ').ifEmptyThen(total == 0 ? 'Guardian at home has not sent its list yet.' : 'All requests are on their way.'), style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            .join(' · ').ifEmptyThen(total == 0 ? 'Harbor at home has not sent its list yet.' : 'All requests are on their way.'), style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
         const Divider(height: Gap.xl),
         Row(children: [
           Expanded(child: Text(p.words.isEmpty ? 'Your letter details' : p.words, key: const ValueKey('optout-profile'), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
@@ -593,7 +593,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
                   icon: const Icon(Icons.mail_outline, size: 18), label: Text(b.drafts.length == 1 ? 'Open the letter' : 'Letter ${i + 1} of ${b.drafts.length}'),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 42))),
               _btn(didOpen ? _Look.filled : _Look.outlined, key: ValueKey('optout-sent-${b.id}'),
-                  onPressed: busy.contains(b.id) ? null : () => _mark(b, 'sent', said: 'Sent. Guardian watches for their reply.'),
+                  onPressed: busy.contains(b.id) ? null : () => _mark(b, 'sent', said: 'Sent. Harbor watches for their reply.'),
                   icon: const Icon(Icons.check, size: 18), label: const Text('Sent')),
             ]),
             _LetterPeek(draft: b.drafts.first, onCopy: (s) => _copy(s, 'The letter')),
@@ -607,7 +607,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
       final fill = x.toFill;
       if (fill.isNotEmpty) {
         children.add(G2Section('Fill these forms', trailing: _Count(fill.length, Level.notify)));
-        children.add(Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: Text('These sites only take a web form. Guardian opens it and hands you each detail to paste, one at a time. '
+        children.add(Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: Text('These sites only take a web form. Harbor opens it and hands you each detail to paste, one at a time. '
             'You do the puzzles and the clicks.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))));
         for (final b in fill) {
           children.add(_card(b, onTap: () => _form(b), children: [
@@ -678,7 +678,7 @@ class _OptoutScreenState extends State<OptoutScreen> {
             style: t.bodyMedium)));
       }
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.l), child: Text(
-          'Guardian never sends these letters for you and never fills in a form: you send each one from your own email, so replies come straight to you. '
+          'Harbor never sends these letters for you and never fills in a form: you send each one from your own email, so replies come straight to you. '
           'Anything you copy here is wiped from the clipboard after a minute.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
     }
     return Scaffold(appBar: AppBar(title: const Text('Opt me out')), body: PageBody(onRefresh: _load, maxWidth: 760, children: children));
@@ -789,7 +789,7 @@ class _OptoutSendFlowState extends State<OptoutSendFlow> {
           const SizedBox(height: Gap.s),
           Text(sent == 0 ? 'Nothing sent this time' : '$sent request${sent == 1 ? '' : 's'} sent', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: Gap.xs),
-          Text(sent == 0 ? 'They stay on your list for later.' : 'Guardian keeps track of the replies and tells you if a site misses its deadline.', style: t.bodyMedium),
+          Text(sent == 0 ? 'They stay on your list for later.' : 'Harbor keeps track of the replies and tells you if a site misses its deadline.', style: t.bodyMedium),
           const SizedBox(height: Gap.l),
           FilledButton(key: const ValueKey('optout-flow-back'), onPressed: () => Navigator.pop(context), child: const Text('Back to the list')),
         ])),
@@ -817,7 +817,7 @@ class _OptoutSendFlowState extends State<OptoutSendFlow> {
         }),
       ])),
       const SizedBox(height: Gap.m),
-      Text('Press send in your mail app, then come back here. Guardian never sends mail for you.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      Text('Press send in your mail app, then come back here. Harbor never sends mail for you.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ]));
   }
 }
@@ -877,7 +877,7 @@ class _OptoutFormScreenState extends State<OptoutFormScreen> {
     final b = widget.broker, list = items;
     final next = [for (var i = 0; i < list.length; i++) if (list[i].copyable && !copied.contains(i)) i].firstOrNull;
     return Scaffold(appBar: AppBar(title: Text(b.name)), body: PageBody(maxWidth: 680, children: [
-      Text('${b.name} only takes removal requests on its own web form. Guardian opens it for you and hands you each detail to paste, one at a time. '
+      Text('${b.name} only takes removal requests on its own web form. Harbor opens it for you and hands you each detail to paste, one at a time. '
           'You fill it in and press its button yourself.', style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
       const SizedBox(height: Gap.l),
       if (b.form != null) FilledButton.icon(key: const ValueKey('optout-form-open'), onPressed: _open, icon: const Icon(Icons.open_in_new),
@@ -906,7 +906,7 @@ class _OptoutFormScreenState extends State<OptoutFormScreen> {
       const SizedBox(height: Gap.l),
       FilledButton.icon(key: const ValueKey('optout-form-sent'), onPressed: busy ? null : _sent, icon: const Icon(Icons.check), label: const Text('I sent the form')),
       const SizedBox(height: Gap.s),
-      Text('Guardian never fills in or submits a form for you, and never solves its puzzles. What you copy is wiped from the clipboard after a minute.',
+      Text('Harbor never fills in or submits a form for you, and never solves its puzzles. What you copy is wiped from the clipboard after a minute.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ]));
   }
@@ -943,7 +943,7 @@ Future<bool> showFollowupSheet(BuildContext context, Api api, OptoutBroker b, {L
             await api.optoutStatus(b.id, 'sent');
             sent = true;
             if (c.mounted) Navigator.pop(c);
-            if (context.mounted) say(context, 'Follow-up sent. Guardian starts a new deadline.');
+            if (context.mounted) say(context, 'Follow-up sent. Harbor starts a new deadline.');
           } catch (e) { setS(() => busy = false); if (context.mounted) say(context, plainError(e)); }
         }, label: const Text('Sent')),
         _LetterPeek(draft: drafts.first, onCopy: (s) async {
@@ -967,7 +967,7 @@ class OptoutEntryCard extends StatelessWidget {
       Icon(Icons.mark_email_unread_outlined, color: cs.onPrimaryContainer, size: 30), const SizedBox(width: Gap.m),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Opt me out', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: cs.onPrimaryContainer)),
-        Text('Guardian writes the removal letters to every data broker. You send them from your own email.',
+        Text('Harbor writes the removal letters to every data broker. You send them from your own email.',
             style: t.bodyMedium?.copyWith(color: cs.onPrimaryContainer)),
       ])),
       Icon(Icons.chevron_right, color: cs.onPrimaryContainer),
@@ -1013,8 +1013,8 @@ class _OptoutTodayCardState extends State<OptoutTodayCard> {
         : late.isNotEmpty && x.toSend.isEmpty && x.toFill.isEmpty ? '${late.length} site${late.length == 1 ? '' : 's'} missed the deadline'
         : '$n removal request${n == 1 ? ' is' : 's are'} waiting on you';
     final body = conf.isNotEmpty ? 'Tap the link in their email so they can remove you.'
-        : late.isNotEmpty && x.toSend.isEmpty && x.toFill.isEmpty ? 'Guardian has the follow-up letter ready.'
-        : 'Guardian wrote the letters. Send them from your own email, one tap each.';
+        : late.isNotEmpty && x.toSend.isEmpty && x.toFill.isEmpty ? 'Harbor has the follow-up letter ready.'
+        : 'Harbor wrote the letters. Send them from your own email, one tap each.';
     return Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(key: const ValueKey('optout-today'), color: Level.confirm.wash(context),
         border: Level.confirm.accent.withValues(alpha: .5), onTap: widget.onOpen, child: Row(children: [
       Icon(Icons.mark_email_unread_outlined, color: Level.confirm.ink(context), size: 30), const SizedBox(width: Gap.m),

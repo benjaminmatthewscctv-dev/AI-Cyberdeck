@@ -1,8 +1,8 @@
-# Terms of Service — Guardian Security Center (draft)
+# Terms of Service — Harbor (draft)
 
 > **Draft for counsel review.** Not legal advice. Do not publish as-is.
 
-1. **What the service is.** Guardian blocks known and suspected scam websites, screens suspected scam
+1. **What the service is.** Harbor blocks known and suspected scam websites, screens suspected scam
    calls, and alerts a trusted contact you choose. It is a **safety aid**, not a guarantee. No filter
    catches every scam and no filter is free of false alarms.
 2. **What it is not.** Not a bank, not an insurer, not a substitute for your own judgement or for the

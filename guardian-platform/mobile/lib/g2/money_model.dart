@@ -1,4 +1,4 @@
-// Guardian 2: everything the Today, Money and Family tabs show about approvals, budget, cards and assistants,
+// Harbor 2: everything the Today, Money and Family tabs show about approvals, budget, cards and assistants,
 // fetched together and kept fresh. Each piece is fetched on its own so one missing server module (they are built in
 // parallel) leaves only its own section empty.
 import 'package:flutter/material.dart';
@@ -12,10 +12,10 @@ class MoneyModel extends ChangeNotifier {
   final Api api;
   MoneyModel(this.api);
 
-  /// Build 17: whether this app posts the Approve / Decline notifications. Guardian Money always does; Security Center
-  /// only while Guardian Money is not on the phone, so a purchase is never notified twice and never missed.
+  /// Build 17: whether this app posts the Approve / Decline notifications. Harbor Money always does; Harbor
+  /// only while Harbor Money is not on the phone, so a purchase is never notified twice and never missed.
   static bool postNotifications = true;
-  /// Part 10: false in Security Center when the household does not run the Money app (GuardianApps.has): nothing
+  /// Part 10: false in Harbor when the household does not run the Money app (GuardianApps.has): nothing
   /// about purchases is fetched or shown there.
   static bool enabled = true;
 
@@ -114,7 +114,7 @@ class MoneyModel extends ChangeNotifier {
       PurchaseAlerts.cancel(p.id);
       refresh();
       final m = str(r['message']);
-      return m.isNotEmpty ? m : approve ? 'Approved. Guardian will let this purchase through.' : 'Declined. Nothing was paid.';
+      return m.isNotEmpty ? m : approve ? 'Approved. Harbor will let this purchase through.' : 'Declined. Nothing was paid.';
     } catch (e) { return plainError(e); }
   }
 

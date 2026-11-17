@@ -1,7 +1,7 @@
-# Guardian (working name)
+# Harbor (working name)
 
 Scam protection at the DNS layer, with remote access so phones and laptops stay protected away
-from home. When a device looks up a web address, Guardian decides in milliseconds whether to
+from home. When a device looks up a web address, Harbor decides in milliseconds whether to
 answer normally or stop it. Scam-type sites are **held** and the trusted contact gets a phone alert
 to approve or deny. The alert never includes the web address, only the device and the kind of threat.
 
@@ -42,7 +42,7 @@ python -m guardian.demo          # http://localhost:8080, password: demo
 1. Get a free DuckDNS name (or similar) pointing at your home IP and set `PUBLIC_HOST`.
 2. On your router, forward **UDP 51820 only** to this PC. Allow UDP 51820 through Windows
    Firewall. Never forward 53 or 8080.
-3. In Security Center, under "Protect a phone, tablet or laptop anywhere," name the device,
+3. In Harbor, under "Protect a phone, tablet or laptop anywhere," name the device,
    pick a connection type, and create it.
 4. On the phone, install the WireGuard app, tap +, and scan the QR code.
 
@@ -86,14 +86,14 @@ The Anthropic API is also supported (`LLM_PROVIDER=anthropic`).
 Set your router's DHCP DNS server 1 to `LAN_BIND_IP` and DNS server 2 to **the router itself** (for example
 `192.168.1.1`), and set the router's own internet (WAN) DNS to a public filtering resolver such as Quad9 (`9.9.9.9`,
 `149.112.112.112`). Every device at home is then filtered without installing anything, and the home keeps its internet
-when the Guardian machine is off: devices fall back to the router, which asks Quad9. Don't hand out Guardian alone.
+when the Harbor machine is off: devices fall back to the router, which asks Quad9. Don't hand out Harbor alone.
 Don't hand out `9.9.9.9` itself as DNS 2: Android's default "Private DNS: Automatic" switches to encrypted DNS with
-any server that offers it, Quad9 does and Guardian doesn't, so Android phones would send every lookup to Quad9 and
-skip Guardian. Name devices in the dashboard to give them their own settings.
+any server that offers it, Quad9 does and Harbor doesn't, so Android phones would send every lookup to Quad9 and
+skip Harbor. Name devices in the dashboard to give them their own settings.
 
 **Leaving a device open.** A machine that should not be filtered at all (a work PC, a games console that misbehaves)
 goes in Quick setup → Apps and devices → "Devices left open" (`OPEN_CLIENT_IPS`, single addresses, at most 16).
-Guardian passes its lookups straight through: nothing is blocked, paused or recorded for it, and the status list
+Harbor passes its lookups straight through: nothing is blocked, paused or recorded for it, and the status list
 always shows which devices are open. Give the device a fixed address on the router first.
 
 On Docker Desktop, lookups from LAN devices arrive from Docker's gateway address, so per-device
@@ -120,7 +120,7 @@ Put the dashboard behind HTTPS before exposing it beyond the VPN.
 - **RDAP rate limits.** Age lookups are cached for a week per domain. At scale, use a commercial
   WHOIS/RDAP feed.
 - **Private/encrypted DNS on devices.** If a device uses its own DNS-over-HTTPS (Chrome "secure DNS",
-  iCloud Private Relay), it bypasses Guardian. The WireGuard `DNS =` setting covers most phone apps;
+  iCloud Private Relay), it bypasses Harbor. The WireGuard `DNS =` setting covers most phone apps;
   turn off Private Relay on protected iPhones.
 
 ## Layout
@@ -138,7 +138,7 @@ guardian/
   wireguard.py    peers, per-device firewall, QR configs
   notify.py       ntfy alerts
   api.py          dashboard API with signed session cookie and login rate limit
-  static/         Security Center UI
+  static/         Harbor UI
   demo.py         dashboard preview with sample data
 ```
 

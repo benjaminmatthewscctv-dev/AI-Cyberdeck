@@ -1,4 +1,4 @@
-"""Security Center add-ons: URL signals, redaction, attack shapes, sealed envelopes, clusters, ingest."""
+"""Harbor add-ons: URL signals, redaction, attack shapes, sealed envelopes, clusters, ingest."""
 import base64
 import json
 import sqlite3

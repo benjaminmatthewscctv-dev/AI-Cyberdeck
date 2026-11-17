@@ -43,7 +43,7 @@ UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 CSRF_EXEMPT = ("/app/share", "/dns-query")
 BODY_CEILINGS = {"/api/admin/app/releases": 210 * MB, "/api/admin/import": 128 * MB}
 
-# Pages Guardian serves itself: scripts and styles inline, Google Fonts for the typeface, data:/blob: images
+# Pages Harbor serves itself: scripts and styles inline, Google Fonts for the typeface, data:/blob: images
 # (QR codes, icons, downloaded configs). Nothing else off-origin; no framing, no plugins, no <base> tricks.
 PAGE_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; "
@@ -57,8 +57,8 @@ PAGE_HEADERS = {
     "referrer-policy": "same-origin",
     "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 }
-INTERNAL = "Something went wrong on Guardian's side. Try again in a minute; if it keeps happening, restart Guardian."
-CROSS_SITE = "This request came from another website, so Guardian refused it. Open the admin panel directly and try again."
+INTERNAL = "Something went wrong on Harbor's side. Try again in a minute; if it keeps happening, restart Harbor."
+CROSS_SITE = "This request came from another website, so Harbor refused it. Open the admin panel directly and try again."
 
 
 def max_request_bytes() -> int:
@@ -80,7 +80,7 @@ def trusted_origins() -> set[str]:
 
 
 def cookie_secure(request: Request) -> bool:
-    """Secure cookies whenever the page came over https: Guardian's own TLS port, or the Tailscale https proxy
+    """Secure cookies whenever the page came over https: Harbor's own TLS port, or the Tailscale https proxy
     (uvicorn turns its X-Forwarded-Proto into the request scheme for TRUSTED_PROXIES only)."""
     return request.url.scheme == "https"
 
@@ -173,7 +173,7 @@ class HardeningMiddleware:
         limit = self.ceiling(path)
         cl = h.get("content-length", "")
         if cl.strip().isdigit() and int(cl) > limit:
-            return await self._json(send, 413, {"detail": "That is too large for Guardian to accept.", "error": "too_large"})
+            return await self._json(send, 413, {"detail": "That is too large for Harbor to accept.", "error": "too_large"})
 
         if method in UNSAFE and not path.startswith(CSRF_EXEMPT) and not h.get("authorization"):
             cookie = h.get("cookie", "")
@@ -189,7 +189,7 @@ class HardeningMiddleware:
             if message.get("type") == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > limit:
-                    raise HTTPException(413, "That is too large for Guardian to accept.")
+                    raise HTTPException(413, "That is too large for Harbor to accept.")
             return message
 
         is_api = path.startswith("/api/")

@@ -100,7 +100,7 @@ def rewrite(text: str, old: str, new: str) -> tuple[str, int]:
 def rewrite_word(text: str, old: str, new: str) -> tuple[str, int]:
     """A one-word name (the platform) only where it is a word people read: not inside an identifier, a header
     (X-Guardian-...), a User-Agent or label (Guardian/...), a path (\\Guardian\\) or a dotted name."""
-    pat = re.compile(r"(?<![A-Za-z0-9_\-/\\.$@])" + re.escape(old) + r"(?![A-Za-z0-9_\-/\\@]|\.[A-Za-z0-9])")
+    pat = re.compile(r"(?<![A-Za-z0-9_\-/\\.$@])" + re.escape(old) + r"(?![A-Za-z0-9_\-/@]|\\(?!['\"])|\.[A-Za-z0-9])")
     return pat.subn(new, text)
 
 

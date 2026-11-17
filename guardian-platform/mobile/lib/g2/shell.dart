@@ -1,5 +1,5 @@
-// Guardian 2 shell. Build 17 split the app in two, four tabs each: Security Center (Today · Protect · Family · Explore)
-// and Guardian Money (Home · Budget · Family · More). A bottom bar on phones, a rail on tablets and wide windows. Visited tabs stay mounted in a lazy IndexedStack so switching tabs is instantaneous (0ms).
+// Harbor 2 shell. Build 17 split the app in two, four tabs each: Harbor (Today · Protect · Family · Explore)
+// and Harbor Money (Home · Budget · Family · More). A bottom bar on phones, a rail on tablets and wide windows. Visited tabs stay mounted in a lazy IndexedStack so switching tabs is instantaneous (0ms).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,7 +8,7 @@ class ShellTab {
   const ShellTab(this.label, this.icon, this.selected, {this.badge = 0});
 }
 
-/// Security Center's tabs.
+/// Harbor's tabs.
 List<ShellTab> guardianTabs({int family = 0}) => [
   const ShellTab('Today', Icons.wb_sunny_outlined, Icons.wb_sunny),
   const ShellTab('Protect', Icons.shield_outlined, Icons.shield),
@@ -16,7 +16,7 @@ List<ShellTab> guardianTabs({int family = 0}) => [
   const ShellTab('Explore', Icons.explore_outlined, Icons.explore),
 ];
 
-/// Guardian Money's tabs: [waiting] (purchases waiting for this phone's own OK) badges Home, [family] (family purchases
+/// Harbor Money's tabs: [waiting] (purchases waiting for this phone's own OK) badges Home, [family] (family purchases
 /// waiting for this phone as a verifier) badges Family.
 List<ShellTab> moneyTabs({int waiting = 0, int family = 0}) => [
   ShellTab('Home', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, badge: waiting),
@@ -27,7 +27,7 @@ List<ShellTab> moneyTabs({int waiting = 0, int family = 0}) => [
 
 class GuardianShell extends StatefulWidget {
   final int index; final ValueChanged<int> onSelect; final List<Widget> pages; final List<ShellTab> tabs;
-  /// The mark at the top of the rail on wide screens: the shield for Security Center, the wallet for Guardian Money.
+  /// The mark at the top of the rail on wide screens: the shield for Harbor, the wallet for Harbor Money.
   final IconData mark;
   const GuardianShell({super.key, required this.index, required this.onSelect, required this.pages, required this.tabs,
       this.mark = Icons.shield_rounded});

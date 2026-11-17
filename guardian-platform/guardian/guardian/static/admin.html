@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Guardian Admin</title>
-<meta name="description" content="Train and manage the databases behind Guardian's detection: lists, verdicts, callers, shadow labels, corpus runs, AI nodes and peers.">
+<title>Harbor Admin</title>
+<meta name="description" content="Train and manage the databases behind Harbor's detection: lists, verdicts, callers, shadow labels, corpus runs, AI nodes and peers.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧠</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
@@ -124,7 +124,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
 <body>
 <main id="app">
   <header>
-    <h1>Guardian Admin</h1>
+    <h1>Harbor Admin</h1>
     <nav id="nav">
       <a href="/">Household</a><a href="/family">Family</a><a href="/center">Operations</a>
       <a href="#quick" data-sec>Quick setup</a><a href="#train" data-sec>Train</a><a href="#lists" data-sec>Lists</a><a href="#verdicts" data-sec>Verdicts</a>
@@ -161,10 +161,10 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         <!-- ======================================================= QUICK SETUP -->
         <section id="quick">
           <h2>Quick setup</h2>
-          <p class="sub">Everything Guardian needs, with its live state. Green is working, amber needs a look, grey is optional or not set up. Each item has one next step.</p>
+          <p class="sub">Everything Harbor needs, with its live state. Green is working, amber needs a look, grey is optional or not set up. Each item has one next step.</p>
           <div class="qs-banner" id="qsRestartBanner" hidden>
-            <span><b>Restart Guardian to apply.</b> <span class="muted small">Saved settings take effect after a restart.</span></span>
-            <button class="primary small" id="qsBannerRestart">Restart Guardian</button>
+            <span><b>Restart Harbor to apply.</b> <span class="muted small">Saved settings take effect after a restart.</span></span>
+            <button class="primary small" id="qsBannerRestart">Restart Harbor</button>
           </div>
           <div class="qs-list" id="qsList"><p class="empty">Loading…</p></div>
 
@@ -172,7 +172,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
             <div class="card" id="qsLinkCard">
               <h3 style="margin-top:0">Link this browser</h3>
               <div id="qsLinkReady" hidden>
-                <p class="small muted">Connects the Guardian extension in this browser to this server in one step. Nothing needs to be copied.</p>
+                <p class="small muted">Connects the Harbor extension in this browser to this server in one step. Nothing needs to be copied.</p>
                 <div class="row" style="margin-top:8px"><button class="primary" id="qsLinkBtn">Link this browser</button></div>
                 <p class="small" id="qsLinkOut" style="margin-top:6px"></p>
               </div>
@@ -188,14 +188,14 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
             </div>
             <div class="card">
               <h3 style="margin-top:0">Send a test alert</h3>
-              <p class="small muted">Sends one push to the phones that follow Guardian's alerts.</p>
+              <p class="small muted">Sends one push to the phones that follow Harbor's alerts.</p>
               <div class="row" style="margin-top:8px"><button class="primary" id="qsTestBtn">Send a test alert</button></div>
               <p class="small" id="qsTestOut" style="margin-top:6px"></p>
             </div>
             <div class="card">
-              <h3 style="margin-top:0">Restart Guardian</h3>
-              <p class="small muted">Guardian stops for about fifteen seconds and starts again with the saved settings. Protection pauses during that time.</p>
-              <div class="row" style="margin-top:8px" id="qsRestartAsk"><button id="qsRestartBtn">Restart Guardian</button></div>
+              <h3 style="margin-top:0">Restart Harbor</h3>
+              <p class="small muted">Harbor stops for about fifteen seconds and starts again with the saved settings. Protection pauses during that time.</p>
+              <div class="row" style="margin-top:8px" id="qsRestartAsk"><button id="qsRestartBtn">Restart Harbor</button></div>
               <div class="row" style="margin-top:8px" id="qsRestartConfirm" hidden>
                 <span class="small"><b>Restart now?</b></span>
                 <button class="primary" id="qsRestartYes">Yes, restart</button><button id="qsRestartNo">Cancel</button>
@@ -410,7 +410,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
 
         <section id="peers">
           <h2>Peers</h2>
-          <p class="sub">Other Guardian nodes that share what they learn: custom lists, deep and labelled verdicts, caller overrides (same CALLER_SALT only) and cluster indicators. A sync pulls from the peer; envelopes and household pseudonyms never travel.</p>
+          <p class="sub">Other Harbor nodes that share what they learn: custom lists, deep and labelled verdicts, caller overrides (same CALLER_SALT only) and cluster indicators. A sync pulls from the peer; envelopes and household pseudonyms never travel.</p>
           <div class="cards">
             <div class="card">
               <h3 style="margin-top:0">Pull from a peer</h3>
@@ -491,7 +491,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
             <label style="flex:2 1 220px"><span>APK file</span><input type="file" id="appFile" accept=".apk" required></label>
             <label><span>Version</span><input id="appVersion" placeholder="0.1.0" required pattern="\d+(\.\d+){0,3}"></label>
             <label><span>Build</span><input id="appBuild" type="number" min="0" value="1" required></label>
-            <label><span>App</span><select id="appApp"><option value="security">Security Center</option><option value="money">Guardian Money</option></select></label>
+            <label><span>App</span><select id="appApp"><option value="security">Harbor</option><option value="money">Harbor Money</option></select></label>
             <label><span>ABI</span><select id="appAbi"><option value="arm64-v8a">arm64-v8a (phones)</option><option value="universal">universal</option><option value="armeabi-v7a">armeabi-v7a</option><option value="x86_64">x86_64</option></select></label>
             <label style="flex:2 1 220px"><span>Notes</span><input id="appNotes" placeholder="what changed"></label>
             <label style="flex:0 0 auto"><span>Mandatory</span><input type="checkbox" id="appMandatory" style="width:auto"></label>
@@ -918,7 +918,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     e.preventDefault();
     const r = await api("/api/admin/circle/invite", { method: "POST", body: { name: $("#circleInviteName").value } });
     $("#circleInviteOut").replaceChildren("Invite code (works once, for a day): ", el("code", { class: "mono", style: "font-size:1.2em" }, r.code),
-      ". On their phone: Security Center, Circle, \"Join with an invite code\", with this node's address: ", el("code", { class: "mono" }, location.origin));
+      ". On their phone: Harbor, Circle, \"Join with an invite code\", with this node's address: ", el("code", { class: "mono" }, location.origin));
     $("#circleInviteName").value = ""; await loadCircle();
   }));
 
@@ -1007,7 +1007,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     const d = await api("/api/admin/app/releases");
     $("#appEmpty").hidden = d.releases.length > 0;
     $("#appTable tbody").replaceChildren(...d.releases.map(r => el("tr", {},
-      el("td", {}, r.app === "money" ? "Guardian Money" : "Security Center"),
+      el("td", {}, r.app === "money" ? "Harbor Money" : "Harbor"),
       el("td", {}, el("b", {}, `${r.version} (${r.build})`), r.mandatory ? el("span", { class: "pill bad", style: "margin-left:6px" }, "mandatory") : null),
       el("td", {}, r.abi), el("td", {}, `${(r.size / 1048576).toFixed(1)} MB`), el("td", { class: "nowrap small muted" }, when(r.uploaded_at)),
       el("td", { class: "small" }, r.source), el("td", {}, r.downloads), el("td", { class: "small" }, r.notes || ""),
@@ -1021,7 +1021,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
     const r = await fetch(`/api/admin/app/releases?${q}`, { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/octet-stream" }, body: f });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-    $("#appOut").textContent = `Published ${data.release.app === "money" ? "Guardian Money" : "Security Center"} ${data.release.version} (${data.release.build}) for ${data.release.abi}.`;
+    $("#appOut").textContent = `Published ${data.release.app === "money" ? "Harbor Money" : "Harbor"} ${data.release.version} (${data.release.build}) for ${data.release.abi}.`;
     $("#appFile").value = ""; await Promise.all([loadApp(), loadStatus()]);
   }));
 
@@ -1094,7 +1094,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
       payload = null;
       const a = await answer;
       const msg = !a ? "The extension did not answer. Reload this page and try again."
-        : a.ok ? "This browser is linked to Guardian." : `The extension could not finish linking. ${a.detail || ""}`.trim();
+        : a.ok ? "This browser is linked to Harbor." : `The extension could not finish linking. ${a.detail || ""}`.trim();
       out.textContent = msg; toast(msg);
       if (a && a.ok) await loadQuick();
     } catch (e) { out.textContent = e.message || String(e); throw e; }
@@ -1134,12 +1134,12 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
         try { up = (await fetch("/api/health", { cache: "no-store", credentials: "same-origin" })).ok; } catch { up = false; }
         if (!up) sawDown = true;
         if (up && sawDown) {
-          out.textContent = "Guardian is back."; toast("Guardian is back"); qsRestartButtons(true); $("#qsRestartBanner").hidden = true;
+          out.textContent = "Harbor is back."; toast("Harbor is back"); qsRestartButtons(true); $("#qsRestartBanner").hidden = true;
           await Promise.allSettled([loadStatus(), loadQuick(), loadQuickSettings()]);
           return;
         }
-        if (up && elapsed > 30) { out.textContent = "Guardian did not restart. It is still running as before."; qsRestartButtons(true); return; }
-        if (elapsed > 120) { out.textContent = "Guardian has not come back yet. Check the PC, or reload this page in a minute."; qsRestartButtons(true); return; }
+        if (up && elapsed > 30) { out.textContent = "Harbor did not restart. It is still running as before."; qsRestartButtons(true); return; }
+        if (elapsed > 120) { out.textContent = "Harbor has not come back yet. Check the PC, or reload this page in a minute."; qsRestartButtons(true); return; }
         out.textContent = left > 0 ? `Restarting. Back in ${left} s.` : "Restarting. Almost back…";
         setTimeout(tick, 1000);
       };
@@ -1180,7 +1180,7 @@ pre { background: var(--ground); border: 1px solid var(--line); border-radius: 8
   }
   async function qsSave(key, value) {
     const r = await api("/api/admin/quick/settings", { method: "POST", body: { key, value } });
-    toast(r.set ? "Saved. Restart Guardian to apply." : "Cleared. Restart Guardian to apply.");
+    toast(r.set ? "Saved. Restart Harbor to apply." : "Cleared. Restart Harbor to apply.");
     $("#qsRestartBanner").hidden = false;
     await Promise.allSettled([loadQuickSettings(), loadQuick()]);
   }

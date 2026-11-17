@@ -1,8 +1,8 @@
-# install.ps1 - Guardian on the home PC (Windows 11), re-runnable. Mirrors the deckd-ml installer.
+# install.ps1 - Harbor on the home PC (Windows 11), re-runnable. Mirrors the deckd-ml installer.
 #   * venv (Python 3.12) with the server + sentinel requirements
 #   * analysis keypair on THIS PC (the home PC is the analysis environment; the private key never leaves it)
 #   * server.env with fresh secrets (only written once), data\ and logs\
-#   * scheduled task "guardian-server":   the resolver + Security Center + admin panel at logon, restarted if it stops
+#   * scheduled task "guardian-server":   the resolver + Harbor + admin panel at logon, restarted if it stops
 #   * scheduled task "guardian-sentinel": the desktop sentinel at logon (shadow mode until you switch it)
 #   * links the sentinel to the local server, mints an extension token (written to a file, never printed)
 # Firewall rules need an elevated shell: run deploy\windows\firewall.ps1 separately.
@@ -39,7 +39,7 @@ $binds = ((Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -n
 if (-not (Test-Path $envFile)) {
     $salt = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
 @"
-# Guardian on $NodeName - loaded by deploy\windows\launch.py for the scheduled task
+# Harbor on $NodeName - loaded by deploy\windows\launch.py for the scheduled task
 DATA_DIR=$Install\data
 GUARDIAN_NODE_NAME=$NodeName
 # Windows Internet Connection Sharing owns 0.0.0.0:53, so bind the LAN, Tailscale and loopback addresses explicitly
@@ -63,7 +63,7 @@ CALLER_SALT=$salt
 ANALYSIS_PUBLIC_KEY=$pub
 INGEST_RETENTION_DAYS=7
 INGEST_REQUIRE_CLIENT_CERT=0
-REPORTER_NAME=Guardian Security Center
+REPORTER_NAME=Harbor
 TRUSTED_PROXIES=127.0.0.1
 "@ | Out-File -Encoding utf8 $envFile
     Write-Output "wrote $envFile"
@@ -82,10 +82,10 @@ if (-not $NoTasks) {
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
     $srv = New-ScheduledTaskAction -Execute $pyw -Argument "`"$repo\deploy\windows\launch.py`" server `"$envFile`"" -WorkingDirectory "$repo\guardian"
     Register-ScheduledTask -TaskName "guardian-server" -Action $srv -Trigger $trigger -Settings $settings `
-        -Description "Guardian: filtering DNS (53), Security Center + admin panel (8080). Env: $envFile" | Out-Null
+        -Description "Harbor: filtering DNS (53), Harbor + admin panel (8080). Env: $envFile" | Out-Null
     $sen = New-ScheduledTaskAction -Execute $pyw -Argument "`"$repo\deploy\windows\launch.py`" sentinel `"$Install`"" -WorkingDirectory "$repo\agent"
     Register-ScheduledTask -TaskName "guardian-sentinel" -Action $sen -Trigger $trigger -Settings $settings `
-        -Description "Guardian desktop sentinel (~\.guardian-agent). Shadow mode until 'python -m sentinel mode enforce'." | Out-Null
+        -Description "Harbor desktop sentinel (~\.guardian-agent). Shadow mode until 'python -m sentinel mode enforce'." | Out-Null
     Start-ScheduledTask -TaskName "guardian-server"
 }
 
@@ -109,7 +109,7 @@ $tok.token | Out-File -Encoding ascii "$Install\extension-token.txt"
 if (-not $NoTasks) { Start-ScheduledTask -TaskName "guardian-sentinel" }
 
 Write-Output ""
-Write-Output "Guardian is installed."
+Write-Output "Harbor is installed."
 Write-Output "  admin panel      http://127.0.0.1:8080/admin   (password in $Install\data\admin_password.txt)"
 Write-Output "  household view   http://127.0.0.1:8080/        operations  http://127.0.0.1:8080/center"
 Write-Output "  extension        chrome://extensions -> Load unpacked -> $repo\extension"

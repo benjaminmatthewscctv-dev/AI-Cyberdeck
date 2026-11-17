@@ -5,7 +5,7 @@ every extra link is fetched once here — HEAD, then GET when HEAD is not answer
 an honest User-Agent. Only pages that answer 2xx/3xx are kept; the final URL and the date checked are recorded.
 A page that answers 403/404/5xx or does not answer is dropped and listed under "dropped" with the reason, so the
 owner can see it and add it back through POST /api/admin/exposure/catalog if the page works in a browser
-(people-search sites often block anything that is not a browser; Guardian never works around that).
+(people-search sites often block anything that is not a browser; Harbor never works around that).
 
     E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py          (needs the network)
     E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py --privacy
@@ -43,7 +43,7 @@ BROKER_STEPS = [  # the guide's six steps, in plain words
     "Open the site's opt-out page.",
     "Have your email ready: most sites send a confirmation link you must click.",
     "Paste the web address of your listing into the opt-out form and send it.",
-    "Come back here and mark it 'Requested'. Guardian reminds you to check again in 90 days, because these sites often add people back.",
+    "Come back here and mark it 'Requested'. Harbor reminds you to check again in 90 days, because these sites often add people back.",
 ]
 
 
@@ -155,10 +155,10 @@ CANDIDATES = [
     # ---------------- optional paid removal services (listed, not endorsed) ----------------
     page("incogni", "Incogni (paid removal service)", "service", "https://incogni.com/",
          ["An optional paid service that sends removal requests to many people-search sites for you.",
-          "Guardian does not endorse it. Doing the opt-outs yourself (the list above) is free."], guide=True, paid=True),
+          "Harbor does not endorse it. Doing the opt-outs yourself (the list above) is free."], guide=True, paid=True),
     page("optery", "Optery (removal service, free tier)", "service", "https://www.optery.com/",
          ["An optional removal service. Its free tier shows which people-search sites list you; removal is paid.",
-          "Guardian does not endorse it. Doing the opt-outs yourself (the list above) is free."], guide=True, paid=True),
+          "Harbor does not endorse it. Doing the opt-outs yourself (the list above) is free."], guide=True, paid=True),
 
     # ---------------- search engines ----------------
     page("google_results_about_you", "Google — Results about you", "search", "https://myactivity.google.com/results-about-you",
@@ -432,7 +432,7 @@ RIGHTS_RX = re.compile(r"delet|opt[- ]?out|do not sell|sell or share|right to|yo
 WALL_RX = re.compile(r"just a moment|attention required|security challenge|checking your browser|captcha challenge|access denied", re.I)
 GONE_RX = re.compile(r"domain (name )?has been transferred|domain name [\w.-]+ is now controlled by|this domain (is|has been) (seized|for sale)", re.I)
 
-# Statewide and national opt-outs (catalog kind "optout"): a link and the steps; nothing is filled in by Guardian.
+# Statewide and national opt-outs (catalog kind "optout"): a link and the steps; nothing is filled in by Harbor.
 # California DROP (Delete Act, SB 362) is run by the California Privacy Protection Agency; its address is checked
 # on cppa.ca.gov at build time: the agency's data broker registry page must link its consumer site privacy.ca.gov/drop/,
 # and that page must link the platform itself (verify_drop).

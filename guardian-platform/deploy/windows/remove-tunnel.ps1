@@ -1,17 +1,17 @@
-# remove-tunnel.ps1 - undo setup-tunnel.ps1 (steps 2 to 5): turn Guardian's home tunnel off on this PC.
+# remove-tunnel.ps1 - undo setup-tunnel.ps1 (steps 2 to 5): turn Harbor's home tunnel off on this PC.
 # The OWNER runs this from an ELEVATED PowerShell (Run as administrator). Safe to run again; it only removes what is there.
 #   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\remove-tunnel.ps1
 #
 # What it does, step by step:
 #   1. server.env: takes 10.66.66.1 out of DNS_BIND and 10.66.66.0/24 out of ALLOWED_CLIENT_NETS (a dated backup first,
 #      then an atomic rewrite that keeps everything else as it was).
-#   2. Firewall: removes the "Guardian tunnel", "Guardian tunnel DNS" and "Guardian tunnel app" rules.
+#   2. Firewall: removes the "Harbor tunnel", "Harbor tunnel DNS" and "Harbor tunnel app" rules.
 #   3. Internet sharing: removes Windows NAT "GuardianTunnel", or turns off the Internet Connection Sharing that
 #      setup-tunnel.ps1 turned on, and puts IP forwarding on the home-network adapter back the way it was.
 #   4. Removes the tunnel service WireGuardTunnel$guardian-home.
-#   5. Restarts Guardian with restart-server.ps1 so it stops listening on 10.66.66.1.
-# Left in place on purpose: the WireGuard program (remove it in Settings -> Apps if you like), Guardian's tunnel keys and
-# the list of phones (remove phones in the app or Security Center), and the router's port forward (remove it in UniFi).
+#   5. Restarts Harbor with restart-server.ps1 so it stops listening on 10.66.66.1.
+# Left in place on purpose: the WireGuard program (remove it in Settings -> Apps if you like), Harbor's tunnel keys and
+# the list of phones (remove phones in the app or Harbor), and the router's port forward (remove it in UniFi).
 param(
     [string]$Home_ = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel"   # same drive as this checkout
 )
@@ -96,15 +96,15 @@ function Write-EnvFile($envInfo, [string]$path) {
 }
 function Split-List([string]$value) { return @($value -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 
-Write-Host "Home protection when away: removing Guardian's home tunnel from this PC." -ForegroundColor Cyan
+Write-Host "Home protection when away: removing Harbor's home tunnel from this PC." -ForegroundColor Cyan
 $state = [pscustomobject]@{}
 if (Test-Path -LiteralPath $StateFile) { try { $state = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json } catch { } }
 $names = $state.PSObject.Properties.Name
 
 # ================================================================ 1. server.env
-Step 1 "Guardian stops answering DNS on the tunnel"
+Step 1 "Harbor stops answering DNS on the tunnel"
 if (-not (Test-Path -LiteralPath $EnvFile)) {
-    Result "server.env" $false "Guardian's settings file was not found at $EnvFile; nothing was changed there."
+    Result "server.env" $false "Harbor's settings file was not found at $EnvFile; nothing was changed there."
 } else {
     $envInfo = Read-EnvFile $EnvFile
     $changed = @()
@@ -138,7 +138,7 @@ $removed = 0
 foreach ($n in @("guardian-tunnel-udp", "guardian-tunnel-dns-udp", "guardian-tunnel-dns-tcp", "guardian-tunnel-web")) {
     if (Get-NetFirewallRule -Name $n -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $n; $removed++ }
 }
-Result "Firewall" $true ("Removed {0} Guardian tunnel rule{1}." -f $removed, $(if ($removed -eq 1) { "" } else { "s" }))
+Result "Firewall" $true ("Removed {0} Harbor tunnel rule{1}." -f $removed, $(if ($removed -eq 1) { "" } else { "s" }))
 
 # ================================================================ 3. NAT / sharing and forwarding
 Step 3 "Internet sharing and forwarding"
@@ -158,7 +158,7 @@ if ($nat) {
     }
     Result "Internet sharing" $true ("Internet Connection Sharing turned off for: {0}." -f $(if ($off) { $off -join ", " } else { "nothing was on" }))
 } else {
-    Result "Internet sharing" $true "No Guardian NAT or sharing was found."
+    Result "Internet sharing" $true "No Harbor NAT or sharing was found."
 }
 if ($names -contains "lan_alias" -and $names -contains "lan_forwarding_before" -and $state.lan_forwarding_before -eq "Disabled") {
     try {
@@ -172,7 +172,7 @@ if ($names -contains "lan_alias" -and $names -contains "lan_forwarding_before" -
 }
 
 # ================================================================ 4. the tunnel service
-Step 4 "Guardian's tunnel service"
+Step 4 "Harbor's tunnel service"
 if (Get-Service -Name $Service -ErrorAction SilentlyContinue) {
     if (Test-Path -LiteralPath $WireGuardExe) {
         & $WireGuardExe /uninstalltunnelservice $Tunnel | Out-Null
@@ -190,11 +190,11 @@ if (Get-Service -Name $Service -ErrorAction SilentlyContinue) {
     Result "Tunnel service" $true "The tunnel service was not installed."
 }
 
-# ================================================================ 5. restart Guardian
-Step 5 "Restart Guardian"
+# ================================================================ 5. restart Harbor
+Step 5 "Restart Harbor"
 & (Join-Path $PSScriptRoot "restart-server.ps1")
-if ($LASTEXITCODE -eq 0) { Result "Guardian" $true "Guardian restarted without the tunnel address." }
-else { Result "Guardian" $false "restart-server.ps1 reported a problem (see above)." }
+if ($LASTEXITCODE -eq 0) { Result "Harbor" $true "Harbor restarted without the tunnel address." }
+else { Result "Harbor" $false "restart-server.ps1 reported a problem (see above)." }
 if (Test-Path -LiteralPath $StateFile) { Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue }
 
 Write-Host ""
@@ -208,6 +208,6 @@ Write-Host ""
 Write-Host "Still in place, if you want to remove them too:" -ForegroundColor Cyan
 Write-Host "  - The router's port forward for UDP 51820 (UniFi: Settings -> Routing -> Port Forwarding)."
 Write-Host "  - The WireGuard program (Settings -> Apps)."
-Write-Host "  - The phones on Guardian's tunnel list (Guardian app -> Protect -> Home protection when away -> Remove this phone)."
-Write-Host "Phones can't reach home through the tunnel now; at home, Guardian keeps protecting them through the router."
+Write-Host "  - The phones on Harbor's tunnel list (Harbor app -> Protect -> Home protection when away -> Remove this phone)."
+Write-Host "Phones can't reach home through the tunnel now; at home, Harbor keeps protecting them through the router."
 exit 0

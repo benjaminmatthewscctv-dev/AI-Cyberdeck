@@ -92,7 +92,7 @@ class _AdminTabState extends State<AdminTab> {
           child: const ListTile(leading: Icon(Icons.router_outlined), title: Text('Router checks', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('Guest isolation, UPnP, remote admin, firmware, open ports'), trailing: Icon(Icons.chevron_right))),
       const SizedBox(height: 12),
-      // Guardian 2: every waiting purchase in the household and each member's approval limits
+      // Harbor 2: every waiting purchase in the household and each member's approval limits
       Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HouseholdMoneyScreen(admin: admin))),
           child: const ListTile(leading: Icon(Icons.fact_check_outlined), title: Text('Approvals and limits', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text("Purchases waiting across the household, and each member's thresholds"), trailing: Icon(Icons.chevron_right))),
@@ -159,7 +159,7 @@ class _SignInState extends State<_SignIn> {
       const SizedBox(height: 12),
       Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Sign in with the Security Center admin password to see the full detection log, customize blocking, '
+        Text('Sign in with the Harbor admin password to see the full detection log, customize blocking, '
             'and manage phones and the trusted circle.', style: t.bodyMedium),
         const SizedBox(height: 6),
         Text(node.isEmpty ? 'Link this phone first (Settings) so the app knows your node.' : 'Node: $node', style: t.bodySmall),
@@ -332,7 +332,7 @@ class _LogSectionState extends State<_LogSection> {
         SectionHeader('Shadow mode: would have blocked (${shadow.length})'),
         Panel(
             child: Text(
-                'Shadow mode scores everything but blocks nothing. Confirm each one so Guardian learns before blocking is switched on.'
+                'Shadow mode scores everything but blocks nothing. Confirm each one so Harbor learns before blocking is switched on.'
                 '${shadowSummary != null ? '  Open: ${shadowSummary!['open'] ?? ''}' : ''}',
                 style: t.bodySmall)),
         for (final r in shadow.cast<Map<String, dynamic>>())

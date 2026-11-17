@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Guardian Money only (build 17). Merged over src/main/AndroidManifest.xml.
+<!-- Harbor Money only (build 17). Merged over src/main/AndroidManifest.xml.
      The Money app approves purchases, keeps the budget and the practice cards, and updates itself. It runs none of the
-     phone protections, so their permissions, services and share targets are removed here and stay with Security Center. -->
+     phone protections, so their permissions, services and share targets are removed here and stay with Harbor. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -18,8 +18,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove"/>
 
     <application>
-        <!-- One way in: the launcher, and the other app's "open Guardian Money at this screen" (AppLinks.open). No share
-             targets and no guardian://pair links: those belong to Security Center, so Android never asks which app. -->
+        <!-- One way in: the launcher, and the other app's "open Harbor Money at this screen" (AppLinks.open). No share
+             targets and no guardian://pair links: those belong to Harbor, so Android never asks which app. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -39,7 +39,7 @@
             </intent-filter>
         </activity>
 
-        <!-- "Are you ready to post the purchase notifications?" (AppLinks.kt, MoneyStatusProvider): Security Center asks,
+        <!-- "Are you ready to post the purchase notifications?" (AppLinks.kt, MoneyStatusProvider): Harbor asks,
              and only an app signed with the same key can read the answer. Read-only; holds no data. -->
         <provider
             android:name=".MoneyStatusProvider"

@@ -5,7 +5,7 @@
 // cleartext traffic (android/app/build.gradle.kts, gradle property TESTING_PHASE, which picks
 // res/xml/network_security_testing.xml). For a production build:
 //   flutter build apk --dart-define=TESTING_PHASE=false   (build.ps1 -Production does this)
-// and the app then uses https everywhere, with plain http only to Guardian's tunnel address 10.66.66.1
+// and the app then uses https everywhere, with plain http only to Harbor's tunnel address 10.66.66.1
 // (WireGuard already encrypts it) and loopback; network_security_production.xml says the same to Android,
 // and the Kotlin helpers (NodeAddress.kt) follow the same rule. The node's own https name
 // (https://<home name>.duckdns.org:9443, Part 9) comes from GET /api/f/node and the pairing link.

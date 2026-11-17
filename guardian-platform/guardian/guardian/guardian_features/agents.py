@@ -1,4 +1,4 @@
-"""Agents (Guardian 2): AI assistants that buy things on a member's behalf, with their own identity and limits.
+"""Agents (Harbor 2): AI assistants that buy things on a member's behalf, with their own identity and limits.
 
 An agent is created by a family phone (or the dashboard) and gets a `gag_…` bearer token, shown once and kept only as
 a sha256 hash. Every purchase the agent asks for goes through `purchases.evaluate` like any other channel; this module
@@ -131,7 +131,7 @@ def level_for(info: dict | None, *, amount: float, category: str | None, merchan
               merchant_new: bool = False) -> dict:
     """The agent floor for one purchase. `info` is what agent_limits() returns (None = unknown agent)."""
     if not info or not info.get("active"):
-        return {"level": "block", "reasons": ["This assistant has been disconnected from Guardian, so it cannot buy anything."]}
+        return {"level": "block", "reasons": ["This assistant has been disconnected from Harbor, so it cannot buy anything."]}
     lim = info["limits"]
     level, reasons = "notify", ["An assistant is buying this, so the person is always told."]
     cat = (category or "other").strip().lower()
@@ -336,7 +336,7 @@ def agent_auth(deps: dict):
     async def dep(authorization: str = Header(default="")):
         a = resolve_token(store, _bearer(authorization))
         if not a:
-            raise HTTPException(401, "This assistant is not connected to Guardian (unknown or revoked token)")
+            raise HTTPException(401, "This assistant is not connected to Harbor (unknown or revoked token)")
         return a
     dep.__name__ = "agent_auth"
     return dep
@@ -354,10 +354,10 @@ def device_or_agent(deps: dict):
         if tok.startswith(TOKEN_PREFIX):
             a = resolve_token(store, tok)
             if not a:
-                raise HTTPException(401, "This assistant is not connected to Guardian (unknown or revoked token)")
+                raise HTTPException(401, "This assistant is not connected to Harbor (unknown or revoked token)")
             return a
         if device is _DENIED:
-            raise HTTPException(401, "Open this from a linked phone, or connect the assistant with its Guardian token")
+            raise HTTPException(401, "Open this from a linked phone, or connect the assistant with its Harbor token")
         device = str(device)
         lab = store.q("SELECT label FROM device_meta WHERE device=?", (device,))
         return {"kind": "human", "id": device, "name": (lab[0]["label"] if lab and lab[0]["label"] else "A family member"),

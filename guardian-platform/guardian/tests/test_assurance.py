@@ -249,7 +249,7 @@ CREATE TABLE IF NOT EXISTS purchase_policies (member TEXT PRIMARY KEY, json TEXT
 
 
 def _with_money(monkeypatch, purchases=None, agents_present=True):
-    """Make assurance see (or not see) the Guardian 2 modules."""
+    """Make assurance see (or not see) the Harbor 2 modules."""
     real = {"agents": agents if agents_present else None, "purchases": purchases, "budget": None}
     monkeypatch.setattr(assurance, "_feature", lambda name: real.get(name))
 
@@ -272,7 +272,7 @@ def test_drill_plants_eight_scores_purges_and_never_pushes(tmp_path, monkeypatch
     custody = store.q("SELECT plant, expected, found, cured FROM drill_custody ORDER BY id")
     assert [(x["plant"], x["expected"]) for x in custody] == [(p, e) for p, (e, _, _) in assurance.PLANTS.items()]
     assert all(x["found"] == 1 and x["cured"] == 0 for x in custody)
-    # every synthetic row is gone (Guardian 2 tables included); the household pause was never armed
+    # every synthetic row is gone (Harbor 2 tables included); the household pause was never armed
     assert store.q("SELECT COUNT(*) n FROM checks")[0]["n"] == 0
     assert store.q("SELECT COUNT(*) n FROM computer_events")[0]["n"] == 0 and store.q("SELECT COUNT(*) n FROM computers")[0]["n"] == 0
     _no_canary_left(store)
@@ -291,12 +291,12 @@ def test_drill_money_plants_are_not_available_without_guardian_2(tmp_path, monke
     na = store.q("SELECT plant, found, result FROM drill_custody WHERE plant IN ('approval_replay','agent_gift_card')")
     assert len(na) == 2 and all(x["found"] == 0 and x["result"].startswith("not available") for x in na)
     c3 = assurance._c3_recall(assurance.last_drill(store))
-    assert c3["ok"] and c3["why"] == "The last drill found all 6 planted scams (2 not available on this Guardian)."
+    assert c3["ok"] and c3["why"] == "The last drill found all 6 planted scams (2 not available on this Harbor)."
     # purchases present but agents.py missing: only the agent plant is unavailable
     _with_money(monkeypatch, _fake_purchases(), agents_present=False)
     r = asyncio.run(assurance.run_drill(store, {"notify": None}))
     assert r["found"] == 7 and r["not_available"] == 1
-    assert r["detail"]["agent_gift_card"] == "not available: agents.py is not installed on this Guardian"
+    assert r["detail"]["agent_gift_card"] == "not available: agents.py is not installed on this Harbor"
 
 
 def test_drill_catches_a_broken_approval_engine(tmp_path, monkeypatch):
@@ -369,7 +369,7 @@ def test_drill_retries_once_names_misses_and_counts_mint_errors(tmp_path):
 
 # ---------------- 4. gates, card, seal ----------------
 def test_gates_fail_honestly_then_certify_when_everything_is_set_up(tmp_path, monkeypatch):
-    _with_money(monkeypatch, None, agents_present=False)                  # the original six; Guardian 2 is tested below
+    _with_money(monkeypatch, None, agents_present=False)                  # the original six; Harbor 2 is tested below
     c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
     assert c.get("/api/f/assurance/card").status_code == 401
     card = c.get("/api/f/assurance/card", headers=DEV).json()
@@ -393,7 +393,7 @@ def test_gates_fail_honestly_then_certify_when_everything_is_set_up(tmp_path, mo
     store.x("UPDATE device_meta SET last_seen=? WHERE device='dads-phone'", (int(time.time()) - 3 * DAY,))
     card = admin.get("/api/f/assurance/card").json()
     assert card["verdict"] == "PROCESS-COMPLETE" and "Dad's phone has not been seen for 3 days" in card["failing"][0]["why"]
-    assert card["failing"][0]["fix"] == "Open the Guardian app on it."
+    assert card["failing"][0]["fix"] == "Open the Harbor app on it."
     import os
     old = time.time() - 40 * 3600
     os.utime(tmp_path / "backups" / "guardian-20261015.db", (old, old))
@@ -490,7 +490,7 @@ def judge_sync(kind, claim, evidence, ai, **kw):
     return asyncio.run(judge(kind, claim, evidence, ai, **kw))
 
 
-# ---------------- Guardian 2 (Part 4): the money layer and the family-approval gate ----------------
+# ---------------- Harbor 2 (Part 4): the money layer and the family-approval gate ----------------
 def test_money_layer_counts_an_approval_policy_and_a_budget_once_guardian_2_is_installed(tmp_path, monkeypatch):
     _with_money(monkeypatch, None, agents_present=False)
     c, admin, store, sent, deps, _ = build(tmp_path, *MODS)
@@ -498,12 +498,12 @@ def test_money_layer_counts_an_approval_policy_and_a_budget_once_guardian_2_is_i
     c.post("/api/f/kids/profile", json={"child": True, "label": "Ellie"}, headers=KID)
     m = {x["device"]: x for x in assurance.members(store, deps, "home")}
     assert m["moms-phone"]["coverage"] == 100 and "money" not in m["kids-phone"]["applicable"]     # not installed: as before
-    # Guardian 2 installed (its tables exist), nothing set up yet
+    # Harbor 2 installed (its tables exist), nothing set up yet
     store.x("CREATE TABLE purchase_policies (member TEXT PRIMARY KEY, json TEXT)")
     store.x("CREATE TABLE budget_envelopes (id INTEGER PRIMARY KEY, household TEXT, member TEXT, category TEXT, monthly_limit REAL)")
     m = {x["device"]: x for x in assurance.members(store, deps, "home")}
     assert "money" in m["moms-phone"]["missing"] and m["moms-phone"]["coverage"] < 100
-    assert "No purchase approval limits are set for Mom's phone — set them under Guardian app → Money → Approvals." in m["moms-phone"]["gaps"]
+    assert "No purchase approval limits are set for Mom's phone — set them under Harbor app → Money → Approvals." in m["moms-phone"]["gaps"]
     kid = m["kids-phone"]
     assert "money" in kid["applicable"] and "money" in kid["missing"]                              # children get the layer now
     assert kid["applicable"] == [l for l in LAYERS if l in APPLIES["child"] or l == "money"]
@@ -511,7 +511,7 @@ def test_money_layer_counts_an_approval_policy_and_a_budget_once_guardian_2_is_i
     # a policy for Mom -> the next step is her budget; a household-wide envelope covers everyone's budget
     store.x("INSERT INTO purchase_policies VALUES(?,?)", ("moms-phone", '{"auto_under": 25}'))
     gaps = [x for x in assurance.members(store, deps, "home") if x["device"] == "moms-phone"][0]["gaps"]
-    assert gaps == ["Mom's phone has no budget yet — add one under Guardian app → Money → Budget (or tap 'Suggest my budget')."]
+    assert gaps == ["Mom's phone has no budget yet — add one under Harbor app → Money → Budget (or tap 'Suggest my budget')."]
     store.x("INSERT INTO budget_envelopes(household,member,category,monthly_limit) VALUES('home',NULL,'groceries',400)")
     m = {x["device"]: x for x in assurance.members(store, deps, "home")}
     assert m["moms-phone"]["coverage"] == 100 and "money" in m["moms-phone"]["covered"]
@@ -550,7 +550,7 @@ def test_c5_fails_when_a_family_approval_has_waited_more_than_a_day(tmp_path):
     c5 = assurance._c5_workers(store, deps, drill, now, "home")
     assert not c5["ok"] and c5["detail"]["family_waiting_24h"] == 1
     assert c5["why"] == "A family approval has been waiting for more than a day."
-    assert "Money → Approvals" in c5["fix"] and "restart Security Center" in c5["fix"]
+    assert "Money → Approvals" in c5["fix"] and "restart Harbor" in c5["fix"]
     store.x("INSERT INTO purchase_requests VALUES(?,?,?,?,?,?)", ("r7", "home", "dads-phone", now - 40 * 3600, "family", "pending"))
     assert assurance._c5_workers(store, deps, drill, now, "home")["why"].startswith("2 family approvals have been waiting")
 
@@ -570,7 +570,7 @@ def test_money_layer_reads_the_real_budget_envelope_table(tmp_path):
 
 
 def test_network_layer_counts_dns_seen_from_the_phones_own_address(tmp_path):
-    """The phone never sends habit reports; its network layer is measured from DNS Guardian answered from the address it
+    """The phone never sends habit reports; its network layer is measured from DNS Harbor answered from the address it
     used (home Wi-Fi) or its tunnel address (away)."""
     from guardian.guardian_addons.integrate import DEVICE_IPS_SCHEMA
     c, admin, store, sent, deps, _ = build(tmp_path, *MODS, extra_deps={"roles_of": lambda h: {"moms-phone": "owner"}})
@@ -585,7 +585,7 @@ def test_network_layer_counts_dns_seen_from_the_phones_own_address(tmp_path):
     assert not network_covered()                                   # an address alone is not filtering
     store.ensure(devices.SCHEMA)
     store.x("INSERT INTO lan_devices(ip, first_seen, last_seen, baseline_until) VALUES('192.168.1.33', ?, ?, ?)", (now, now, now + 86400))
-    assert network_covered()                                       # Guardian answered lookups from that address this week
+    assert network_covered()                                       # Harbor answered lookups from that address this week
     store.x("UPDATE lan_devices SET last_seen=? WHERE ip='192.168.1.33'", (now - 30 * 86400,))
     assert not network_covered()                                   # but not a month ago
 

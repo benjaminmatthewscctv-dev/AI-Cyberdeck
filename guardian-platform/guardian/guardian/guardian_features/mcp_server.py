@@ -1,4 +1,4 @@
-"""Guardian's MCP server: AI agents ask Guardian before they buy (mounted by agents.mount at POST /mcp).
+"""Harbor's MCP server: AI agents ask Harbor before they buy (mounted by agents.mount at POST /mcp).
 
 Transport: MCP Streamable HTTP, protocol version 2025-06-18, JSON-RPC 2.0. Every request is a single JSON-RPC message
 POSTed to /mcp; a request gets one `application/json` response, a notification or a client response gets 202 with no
@@ -44,8 +44,8 @@ log = logging.getLogger("guardian.features.mcp")
 
 PROTOCOL = "2025-06-18"
 SUPPORTED = ("2025-06-18", "2025-03-26")
-SERVER_INFO = {"name": "guardian", "title": "Guardian purchase approvals", "version": "2.0.0"}
-INSTRUCTIONS = ("Guardian is the family's purchase approver. Before you buy anything for this person, call "
+SERVER_INFO = {"name": "guardian", "title": "Harbor purchase approvals", "version": "2.0.0"}
+INSTRUCTIONS = ("Harbor is the family's purchase approver. Before you buy anything for this person, call "
                 "guardian_request_purchase with the shop, the items and the total. Only buy when the decision is "
                 "'approved', and use the approval_token it gives you. If it is 'pending', the person or their family "
                 "has to approve it: poll guardian_purchase_status. If it is 'declined', do not buy and tell the person "
@@ -64,8 +64,8 @@ _ITEM = {"type": "object", "additionalProperties": False, "required": ["name", "
                         "category": {"type": "string", "enum": list(ag.CATEGORIES)}}}
 _RID = {"type": "string", "minLength": 1, "maxLength": 100, "description": "The request_id guardian_request_purchase returned."}
 TOOLS = [
-    {"name": "guardian_request_purchase", "title": "Ask Guardian before buying",
-     "description": ("Ask the family's Guardian whether you may make this purchase. Call it BEFORE paying, with the exact "
+    {"name": "guardian_request_purchase", "title": "Ask Harbor before buying",
+     "description": ("Ask the family's Harbor whether you may make this purchase. Call it BEFORE paying, with the exact "
                      "cart. Returns decision approved (with approval_token and cart_hash — buy now, the token works once "
                      "for exactly this cart and amount), pending (with request_id — poll guardian_purchase_status; do not "
                      "buy yet) or declined (do not buy; tell the person the reason)."),
@@ -85,7 +85,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["request_id"], "properties": {"request_id": _RID}},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "guardian_verify_merchant", "title": "Is this shop safe?",
-     "description": "Guardian's verdict on a shop's web address (looks_ok, caution or scam_likely) with the reasons.",
+     "description": "Harbor's verdict on a shop's web address (looks_ok, caution or scam_likely) with the reasons.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["domain"],
                      "properties": {"domain": {"type": "string", "minLength": 3, "maxLength": 253,
                                                "description": "A web address like \"example.com\"."}}},
@@ -184,11 +184,11 @@ def _shape(d: dict, cart_hash: str | None = None) -> dict:
                             "cart and amount, until expires_at.")
     elif decision == "pending":
         who = "someone in the family" if level == "family" else "the person you are buying for"
-        out["next_step"] = (f"Waiting for {who} to approve it in Guardian. Do not buy yet. Poll guardian_purchase_status "
+        out["next_step"] = (f"Waiting for {who} to approve it in Harbor. Do not buy yet. Poll guardian_purchase_status "
                             "with this request_id about once a minute.")
     else:
         out["next_step"] = "Do not buy this. Tell the person: " + (out["advice"] or (out["reasons"][0] if out["reasons"] else
-                                                                                       "Guardian declined it."))
+                                                                                       "Harbor declined it."))
     return out
 
 
@@ -219,7 +219,7 @@ class Session:
     async def guardian_request_purchase(self, a: dict) -> dict:
         mod = ag.purchases_mod(self.deps)
         if mod is None:
-            raise ToolError("Purchase approvals are not switched on in this Guardian yet, so nothing can be approved.")
+            raise ToolError("Purchase approvals are not switched on in this Harbor yet, so nothing can be approved.")
         q = self.rate[self.agent["id"]]
         now = time.time()
         while q and q[0] < now - RATE_WINDOW_S:
@@ -269,7 +269,7 @@ class Session:
                 "advice": st.get("advice") or "", "category": st.get("category"), "budget": st.get("budget"),
                 "ai": st.get("ai") or {"used": False},
                 "how_levels_work": "The level is the highest one any rule, the budget, the risk checks, this assistant's "
-                                   "limits or Guardian's AI asked for. The AI can raise a level but never lower one."}
+                                   "limits or Harbor's AI asked for. The AI can raise a level but never lower one."}
 
     async def guardian_verify_merchant(self, a: dict) -> dict:
         from .checker import ADVICE, level, score_link_host
@@ -299,7 +299,7 @@ class Session:
     async def guardian_budget_remaining(self, a: dict) -> dict:
         bm = ag.budget_mod(self.deps)
         if bm is None or not callable(getattr(bm, "check", None)):
-            raise ToolError("Budgets are not switched on in this Guardian yet.")
+            raise ToolError("Budgets are not switched on in this Harbor yet.")
         wanted = [a["category"]] if a.get("category") else list(getattr(bm, "CATEGORIES", ag.CATEGORIES))
         rows = []
         for cat in wanted:
@@ -382,7 +382,7 @@ async def handle(session: Session, msg: dict) -> dict | None:
             return _ok(id_, _tool_result(error=str(exc)))
         except Exception:  # noqa: BLE001
             log.exception("MCP tool %s failed", name)
-            return _ok(id_, _tool_result(error="Guardian could not do that just now. Try again in a minute."))
+            return _ok(id_, _tool_result(error="Harbor could not do that just now. Try again in a minute."))
     if not isinstance(method, str):
         return _err(id_, INVALID_REQUEST, "method must be a string")
     return _err(id_, METHOD_NOT_FOUND, f"Method not found: {method}")
@@ -409,11 +409,11 @@ def mount(r, deps: dict):
     @r.post("/mcp")
     async def mcp_post(request: Request):
         if not _origin_ok(request, origins):
-            return JSONResponse(_err(None, INVALID_REQUEST, "This web page may not talk to Guardian's MCP server."), 403)
+            return JSONResponse(_err(None, INVALID_REQUEST, "This web page may not talk to Harbor's MCP server."), 403)
         auth = request.headers.get("authorization") or ""
         agent = ag.resolve_token(store, ag._bearer(auth))
         if not agent:
-            return JSONResponse(_err(None, UNAUTHORIZED, "Connect this assistant with its Guardian token "
+            return JSONResponse(_err(None, UNAUTHORIZED, "Connect this assistant with its Harbor token "
                                      "(Authorization: Bearer gag_...). The token may have been removed."), 401,
                                 headers={"WWW-Authenticate": 'Bearer realm="guardian", error="invalid_token"'})
         pv = request.headers.get("mcp-protocol-version")

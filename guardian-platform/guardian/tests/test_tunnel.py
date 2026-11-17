@@ -1,4 +1,4 @@
-"""Part 6: Guardian's own home WireGuard tunnel. Fake wg runner, fake service probe, fake public-IP lookup: no network,
+"""Part 6: Harbor's own home WireGuard tunnel. Fake wg runner, fake service probe, fake public-IP lookup: no network,
 no system changes."""
 import base64
 import os
@@ -141,7 +141,7 @@ def test_enroll_shape_device_registry_conf_and_live_apply(tun):
     assert d["server_public_key"] == public_from_private(priv)
     assert len(base64.b64decode(d["preshared_key"])) == 32
 
-    # Guardian's devices table + registry: lookups from 10.66.66.2 are this phone's
+    # Harbor's devices table + registry: lookups from 10.66.66.2 are this phone's
     dev = tun.reg.for_ip("10.66.66.2")
     assert dev.name == "Mom's Pixel (away)" and dev.id is not None
     row = tun.gdb.get_device(dev.id)
@@ -400,7 +400,7 @@ def test_real_app_enroll_attribution_quick_setup_and_setting(app_client):
     assert reg.for_ip("10.66.66.2").id is None
 
 
-# ---- free home name (DuckDNS) kept current by Guardian
+# ---- free home name (DuckDNS) kept current by Harbor
 def test_duckdns_name_becomes_the_endpoint_and_is_updated(tmp_path):
     import asyncio
     from guardian.guardian_features import tunnel as tmod

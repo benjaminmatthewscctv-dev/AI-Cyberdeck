@@ -1,4 +1,4 @@
-# restart-server.ps1 - restart the Guardian server that the "guardian-server" task runs as SYSTEM, and prove it.
+# restart-server.ps1 - restart the Harbor server that the "guardian-server" task runs as SYSTEM, and prove it.
 # Run from an ELEVATED PowerShell (the server belongs to SYSTEM):
 #   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\restart-server.ps1
 # Finds the server by the process that owns port 8080 (no -State filter: on this PC Windows reports that socket without

@@ -7,7 +7,7 @@ import java.net.URI
  * Which node addresses the app's own Kotlin HTTP helpers (PhoneAlerts.request, NodeCheck) may call: the same rule as
  * lib/testing_phase.dart serverAllowed and the manifest's network security config.
  *  * https: always.
- *  * plain http, production build: only Guardian's tunnel address 10.66.66.1 (WireGuard already encrypts it) and
+ *  * plain http, production build: only Harbor's tunnel address 10.66.66.1 (WireGuard already encrypts it) and
  *    loopback (res/xml/network_security_production.xml).
  *  * plain http, testing build (res/xml/network_security_testing.xml): also the home network (RFC 1918), Tailscale
  *    (100.x, *.ts.net) and local names; public internet names still need https.

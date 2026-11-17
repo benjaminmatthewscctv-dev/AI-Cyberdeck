@@ -15,7 +15,7 @@ import java.net.InetAddress
  *    subnets), 169.254.0.0/16 (link-local), 224.0.0.0/4 and 255.255.255.255/32 (mDNS/SSDP discovery for displays and
  *    casting); IPv6 fe80::/10, fc00::/7, ff00::/8.
  *  * Always kept in the tunnel: the tunnel's own subnet (10.66.66.0/24, so DNS to 10.66.66.1 is still filtered by
- *    Guardian) and 100.64.0.0/10 (carrier-grade NAT / Tailscale; it is simply not excluded).
+ *    Harbor) and 100.64.0.0/10 (carrier-grade NAT / Tailscale; it is simply not excluded).
  */
 object TunnelRoutes {
     const val FULL = "0.0.0.0/0, ::/0"
@@ -125,8 +125,8 @@ object TunnelRoutes {
     }
 
     /**
-     * Split-tunnel scam shield routes: routes ONLY the Guardian tunnel subnet (10.66.66.0/24, for scam-filtering DNS
-     * and the Guardian API) and any explicit [keep] addresses through WireGuard, while 100% of general internet
+     * Split-tunnel scam shield routes: routes ONLY the Harbor tunnel subnet (10.66.66.0/24, for scam-filtering DNS
+     * and the Harbor API) and any explicit [keep] addresses through WireGuard, while 100% of general internet
      * traffic (and the fallback DNS) goes straight out over the phone's own Wi-Fi / mobile data.
      */
     fun serviceOnlyIps(keep: List<String> = listOf(TUNNEL_SUBNET)): String {

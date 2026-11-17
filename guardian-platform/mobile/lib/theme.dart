@@ -41,7 +41,7 @@ class Risk {
       score >= 75 ? 'danger' : score >= 50 ? 'warning' : score >= 25 ? 'caution' : 'clear';
 }
 
-/// [money]: Guardian Money's colours (build 17): the same design, with a green primary so the two apps are told apart.
+/// [money]: Harbor Money's colours (build 17): the same design, with a green primary so the two apps are told apart.
 ThemeData appTheme(Brightness b, {bool money = false}) {
   final dark = b == Brightness.dark;
   final rawScheme = ColorScheme.fromSeed(

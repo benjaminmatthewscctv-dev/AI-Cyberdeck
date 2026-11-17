@@ -42,7 +42,7 @@ class FakeApi extends Api {
     if (linked) { servers = ['https://guardian.home.example']; token = 'gd_test'; }
   }
   Future<Map<String, dynamic>> _r(Map<String, dynamic> v) async {
-    if (offline) throw ApiError('Security Center did not answer.');
+    if (offline) throw ApiError('Harbor did not answer.');
     return v;
   }
 
@@ -139,7 +139,7 @@ class _FakeUnlock implements Unlock {
 }
 
 /// Words that must never reach a person in a production build.
-final _forbidden = RegExp(r'\bTODO\b|lorem|ipsum|placeholder|testing[- ]phase|\bdebug\b|developer|sandbox|Guardian 2\b|Exception|Error:|StackTrace|null\b|undefined|NaN',
+final _forbidden = RegExp(r'\bTODO\b|lorem|ipsum|placeholder|testing[- ]phase|\bdebug\b|developer|sandbox|Harbor 2\b|Exception|Error:|StackTrace|null\b|undefined|NaN',
     caseSensitive: false);
 
 const _small = Size(360, 780);     // a small phone; everything larger has more room
@@ -241,7 +241,7 @@ Widget _shell(int index, Widget page, {bool money = false}) => GuardianShell(ind
 
 void main() {
   setUpAll(() {
-    PackageInfo.setMockInitialValues(appName: 'Security Center', packageName: 'com.example.securitycenter', version: '0.2.0', buildNumber: '14', buildSignature: '');
+    PackageInfo.setMockInitialValues(appName: 'Harbor', packageName: 'com.example.securitycenter', version: '0.2.0', buildNumber: '14', buildSignature: '');
     Unlock.instance = _FakeUnlock();
   });
   setUp(() {
@@ -256,8 +256,8 @@ void main() {
 
   // ------------------------------------------------------------------------------------------- the words
   test('failures read as plain words: the offline line, the node\'s own message, never an exception', () {
-    expect(plainError(ApiError('Security Center did not answer.')), kOfflineLine);
-    expect(plainError(ApiError('Neither Security Center node answered.')), kOfflineLine);
+    expect(plainError(ApiError('Harbor did not answer.')), kOfflineLine);
+    expect(plainError(ApiError('Neither Harbor node answered.')), kOfflineLine);
     expect(plainError(const SocketException('Connection refused')), kOfflineLine);
     expect(plainError(TimeoutException('x')), kOfflineLine);
     expect(plainError(ApiError('Only a verifier can approve this.', status: 403)), 'Only a verifier can approve this.');
@@ -266,7 +266,7 @@ void main() {
     expect(plainError(StateError('Bad state: no element')), isNot(contains('Bad state')));
     expect(plainError(ApiError("[{'loc': ['body'], 'msg': 'field required'}]", status: 422)), isNot(contains('loc')));
     expect(isOffline(kOfflineLine), isTrue);
-    expect(kOfflineLine, "Guardian at home isn't answering right now. Your internet still works.");
+    expect(kOfflineLine, "Harbor at home isn't answering right now. Your internet still works.");
   });
 
   // ------------------------------------------------------------------------------------------- every main screen
@@ -372,16 +372,16 @@ void main() {
       await _tapIn(t, find.widgetWithText(FilledButton, 'Turn on').first); await t.pump(const Duration(milliseconds: 300));
       expect(turnedOn, ['calls']);
       await _tapIn(t, find.text('Next')); await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Guardian is looking out for you'), findsOneWidget);
+      expect(find.text('Harbor is looking out for you'), findsOneWidget);
       expect(find.textContaining('1 of 3 protections on'), findsOneWidget);
       await _walk(t, 'First run: done');
-      await _tapIn(t, find.text('Start using Guardian')); await t.pump(const Duration(milliseconds: 400));
+      await _tapIn(t, find.text('Start using Harbor')); await t.pump(const Duration(milliseconds: 400));
       expect((await SharedPreferences.getInstance()).getBool(kFirstRunPref), isTrue);
     });
   }
 
   // ------------------------------------------------------------------------------------------- offline, first run, motion
-  testWidgets('Guardian at home not answering: Today, Protect and Identity say so plainly, with a way to try again', (t) async {
+  testWidgets('Harbor at home not answering: Today, Protect and Identity say so plainly, with a way to try again', (t) async {
     final api = FakeApi(offline: true);
     final circle = CircleModel(api);
     await t.runAsync(() => circle.refresh());
@@ -418,7 +418,7 @@ void main() {
 
   testWidgets('reduce motion: the ambient shield and the loading cards stand still', (t) async {
     final shield = Column(children: [
-      const AmbientPulseShield(state: ShieldState.calm, title: 'Guardian is watching', detail: 'Nothing needs you right now.'),
+      const AmbientPulseShield(state: ShieldState.calm, title: 'Harbor is watching', detail: 'Nothing needs you right now.'),
       Skeleton.card(),
     ]);
     await _pump(t, Scaffold(body: shield), b: Brightness.light, scale: 1, reduceMotion: true);

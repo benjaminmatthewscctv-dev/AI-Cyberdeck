@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Family protection · Guardian</title>
+<title>Family protection · Harbor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -69,7 +69,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 .nums{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.3rem} .nums span{display:block} .nums b{font-size:1.5rem;display:block;line-height:1.1}
 .kvs{display:grid;grid-template-columns:1fr auto;gap:.25rem .8rem;margin:.4rem 0 0;font-size:.95rem} .kvs b{text-align:right}
 .panel h3{font-size:1.05rem;margin:1rem 0 .2rem}
-/* Guardian 2: approvals, budgets, cards, assistants */
+/* Harbor 2: approvals, budgets, cards, assistants */
 .lvl{display:inline-block;font-size:.85rem;font-weight:700;padding:.05rem .55rem;border-radius:99px;color:#fff;background:var(--quiet)}
 .lvl.L0{background:var(--safe)} .lvl.L1{background:#2b6cb0} .lvl.L2{background:var(--warn)} .lvl.L3{background:#c05621} .lvl.L4{background:var(--alert)}
 .bar{height:.6rem;border-radius:.3rem;background:var(--paper);overflow:hidden;margin-top:.25rem}
@@ -82,7 +82,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 <body>
 <main>
   <h1>Your family's protection</h1>
-  <p class="lede">What Guardian stopped this week and anything out of the ordinary. You'll never see the sites people visit or who they talk to, only what kind of threat it was.</p>
+  <p class="lede">What Harbor stopped this week and anything out of the ordinary. You'll never see the sites people visit or who they talk to, only what kind of threat it was.</p>
 
   <section id="people" aria-live="polite"><p class="empty">Loading…</p></section>
 
@@ -150,7 +150,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
   <h2>Downloads and new apps</h2>
   <div class="panel" id="downloads"><p class="empty" style="margin:0">Loading…</p></div>
 
-  <h2>What Guardian did and keeps</h2>
+  <h2>What Harbor did and keeps</h2>
   <div class="panel" id="transparency"><p class="empty" style="margin:0">Loading…</p></div>
 
   <h2>Unusual activity</h2>
@@ -163,7 +163,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
     <input id="sw" type="password" autocomplete="off" placeholder="Two unrelated words, like 'purple tractor'">
     <button id="sw-save">Save safe word</button>
     <p class="msg small" id="sw-msg" role="status"></p>
-    <p class="small">Tell everyone in person. Guardian stores it scrambled and can't show it to anyone, including you.</p>
+    <p class="small">Tell everyone in person. Harbor stores it scrambled and can't show it to anyone, including you.</p>
   </div>
 
   <h2>Home AI</h2>
@@ -181,7 +181,7 @@ const label = c => LABEL[c] || (c.startsWith("payment_") ? "Payment paused" : c.
 
 async function api(path, opts={}) {
   const r = await fetch(path, {credentials:"same-origin", headers:{"content-type":"application/json"}, ...opts});
-  if (!r.ok) throw new Error(r.status === 401 ? "Sign in to the Security Center first." : "Couldn't load. Try refreshing.");
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in to the Harbor first." : "Couldn't load. Try refreshing.");
   return r.json();
 }
 
@@ -213,7 +213,7 @@ function renderComputers(f) {
     return `<div class="event"><b><span class="light ${cls}"></span>${esc(c.machine || c.label || "Computer")}</b>
       <span class="small">${esc(c.last_kind ? (KIND_WORDS[c.last_kind] || String(c.last_kind).replace(/_/g, " ")) : "no events yet")}${c.last_event ? " · " + esc(stamp(c.last_event)) : ""}${c.cleared ? " · cleared" : ""}</span>
       ${hot ? `<p style="margin:.3rem 0 0;color:var(--alert)"><b>Someone may be controlling this computer.</b> Call them now; if nobody in the family started it, have them turn it off.</p>` : ""}</div>`;
-  }).join("") : `<p class="empty" style="margin:0">No family computers are reporting yet. Install Guardian's sentinel on each PC to add it.</p>`;
+  }).join("") : `<p class="empty" style="margin:0">No family computers are reporting yet. Install Harbor's sentinel on each PC to add it.</p>`;
 }
 function renderDevices(f) {
   const ds = listOf(f.devices, "devices");
@@ -292,7 +292,7 @@ function percentOf(m) {
 }
 function renderCoverage(c) {
   const box = document.getElementById("coverage"), members = maps(c && c.coverage && c.coverage.members);
-  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No members yet. Set each person's type in the Security Center app (Circle).</p>`; return; }
+  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No members yet. Set each person's type in the Harbor app (Circle).</p>`; return; }
   const cols = LAYERS.filter(l => members.some(m => layerState(m, l) !== "na"));
   const cell = {ok:"✓", gap:"–", na:"n/a"}, title = {ok:"in place", gap:"missing", na:"does not apply"};
   box.innerHTML = `<p class="small" style="margin-top:0">✓ in place · – missing · n/a does not apply to that person</p><div class="matrix-wrap"><table class="matrix"><thead><tr><th>Who</th>${cols.map(l => `<th scope="col">${esc(LAYER_SHORT[l] || l)}</th>`).join("")}<th scope="col">Covered</th></tr></thead><tbody>`
@@ -379,16 +379,16 @@ function renderSummary(id, d, labels, empty) {
   box.innerHTML = h || `<p class="empty" style="margin:0">${esc(empty)}</p>`;
 }
 function renderPart3(f) {
-  renderSummary("moneywatch", f.moneywatch, P3_LABELS.moneywatch, "No money alerts yet. They appear when a linked phone's bank or payment app mentions something unusual. Guardian never sees amounts, account numbers or names.");
+  renderSummary("moneywatch", f.moneywatch, P3_LABELS.moneywatch, "No money alerts yet. They appear when a linked phone's bank or payment app mentions something unusual. Harbor never sees amounts, account numbers or names.");
   renderSummary("mailbox", f.mailbox, P3_LABELS.mailbox, "No mailbox is being watched. Each person can connect theirs from the app under Protect → Accounts; only subject-line counts are kept.");
   renderSummary("people-sum", f.people, P3_LABELS.people, "Nothing yet: no name watch, no practice drills, no caregiver in the circle.");
   renderSummary("downloads", f.downloads, P3_LABELS.downloads, "Nothing downloaded or installed lately on a family computer or phone.");
-  renderSummary("netaudit", f.netaudit, P3_LABELS.netaudit, "The router isn't connected. Router checks work with a UniFi router; connect it in the Security Center settings.");
+  renderSummary("netaudit", f.netaudit, P3_LABELS.netaudit, "The router isn't connected. Router checks work with a UniFi router; connect it in the Harbor settings.");
 }
-// ---- what Guardian did and keeps (#32): the last 30 days, in numbers; its own endpoint
+// ---- what Harbor did and keeps (#32): the last 30 days, in numbers; its own endpoint
 const TR_TITLES = {blocked:"Blocked, by kind", blocked_by_category:"Blocked, by kind", holds:"Held sites the circle decided", holds_decided:"Held sites the circle decided",
   alerts:"Serious alerts", checks:"Checks run, by kind", checks_by_kind:"Checks run, by kind", drills:"Practice drills",
-  stores:"What Guardian keeps, and for how long", retention:"What Guardian keeps, and for how long", keeps:"What Guardian keeps, and for how long"};
+  stores:"What Harbor keeps, and for how long", retention:"What Harbor keeps, and for how long", keeps:"What Harbor keeps, and for how long"};
 const TR_SKIP = new Set(["days","period","since","from","to","household","generated","generated_at","ts","ok","message","device"]);
 async function renderTransparency() {
   const box = document.getElementById("transparency");
@@ -424,7 +424,7 @@ async function renderTransparency() {
   box.innerHTML = h;
 }
 
-// ---- Guardian 2 (Part 4): purchases approved before they happen, budgets, cards and AI assistants. The keys
+// ---- Harbor 2 (Part 4): purchases approved before they happen, budgets, cards and AI assistants. The keys
 // purchases, budget, cards, agents and advisor in /api/f/family are each optional; the pending list comes from its own
 // endpoint. A family approval (level L3) is answered by a verifier (or the admin): this page offers the buttons only
 // when the server says this sign-in may approve (purchases.py `can` holds "approve").
@@ -454,16 +454,16 @@ async function renderPurchases(f) {
     .filter(([k]) => typeof sum[k] === "number").map(([k, w]) => `<span><b>${sum[k]}</b>${esc(w)}</span>`);
   if (typeof sum.spent_week === "number") nums.push(`<span><b>${esc(usd(sum.spent_week))}</b>spent this week</span>`);
   const byLevel = sum.by_level && typeof sum.by_level === "object" ? Object.entries(sum.by_level).filter(([k, v]) => lvlId(k) && typeof v === "number" && v > 0) : [];
-  let h = `<p class="small" style="margin-top:0">Guardian checks each purchase before it happens. Big ones, and the kinds scammers ask for (gift cards, crypto, wires), wait for someone in the family to say yes.</p>`;
+  let h = `<p class="small" style="margin-top:0">Harbor checks each purchase before it happens. Big ones, and the kinds scammers ask for (gift cards, crypto, wires), wait for someone in the family to say yes.</p>`;
   h += fam.length ? fam.slice(0, 20).map(p => {
     const id = str(p.request_id ?? p.id), rs = (Array.isArray(p.reasons) ? p.reasons : []).map(str).filter(Boolean).slice(0, 3);
     const who = [str(p.member_label ?? p.member_name ?? p.member), p.actor && p.actor.kind === "agent" ? "by the assistant " + str(p.actor.name) : "", p.category ? cat(p.category) : ""].filter(Boolean).join(" · ");
     return `<div class="event"><b>${esc(shopOf(p))} · ${esc(usd(p.amount))}</b>${lvlBadge(p.level)}
       <span class="small">${esc(who)}${p.ts || p.created ? " · " + esc(stamp(p.ts ?? p.created)) : ""}${p.expires_at ? " · turned down by itself " + esc(stamp(p.expires_at)) + " if nobody answers" : ""}</span>
       ${rs.length ? `<ul class="plain small">${rs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${p.advice ? `<p class="small" style="margin:.3rem 0 0">Guardian suggests: ${esc(p.advice)}</p>` : ""}
+      ${p.advice ? `<p class="small" style="margin:.3rem 0 0">Harbor suggests: ${esc(p.advice)}</p>` : ""}
       ${(p.can_decide === true || (Array.isArray(p.can) && p.can.includes("approve"))) && id ? `<div class="decide"><button data-decide="approve" data-id="${esc(id)}">Approve</button><button class="no" data-decide="decline" data-id="${esc(id)}">Turn down</button></div>`
-        : `<p class="small" style="margin:.3rem 0 0">A verifier answers this from their phone: Security Center app → Money.</p>`}</div>`;
+        : `<p class="small" style="margin:.3rem 0 0">A verifier answers this from their phone: Harbor app → Money.</p>`}</div>`;
   }).join("") : `<p class="empty" style="margin:0">${reached || nums.length ? "Nothing is waiting for the family." : "Purchase approvals aren't switched on yet."}</p>`;
   if (nums.length) h += `<div class="nums" style="margin-top:.8rem">${nums.join("")}</div>`;
   if (byLevel.length) h += `<p class="small" style="margin:.6rem 0 0">This week by level: ${byLevel.map(([k, v]) => `${lvlBadge(k)} ${v}`).join(" ")}</p>`;
@@ -476,7 +476,7 @@ document.getElementById("purchases-family").addEventListener("click", async (ev)
   if (decision === "approve" && !confirm("Approve this purchase?")) return;
   b.disabled = true;
   try { await api("/api/f/purchases/" + encodeURIComponent(b.dataset.id) + "/decide", {method:"POST", body:JSON.stringify({decision})}); }
-  catch (e) { alert("That didn't go through. A verifier can answer it from their phone: Security Center app → Money."); }
+  catch (e) { alert("That didn't go through. A verifier can answer it from their phone: Harbor app → Money."); }
   renderPurchases(lastFamily || {});
 });
 async function renderBudgets(f) {
@@ -498,7 +498,7 @@ async function renderBudgets(f) {
       return;
     }
   }
-  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No budgets yet. Each person can set theirs in the Security Center app under Money.</p>`; return; }
+  if (!members.length) { box.innerHTML = `<p class="empty" style="margin:0">No budgets yet. Each person can set theirs in the Harbor app under Money.</p>`; return; }
   box.innerHTML = `<p class="small" style="margin-top:0">This month, per person. The fullest budgets first.</p>` + members.map(m => {
     const envs = maps(m.envelopes).map(e => ({...e, s: num(e.spent), l: num(e.limit)})).sort((x, y) => (y.l ? y.s / y.l : 0) - (x.l ? x.s / x.l : 0));
     const spent = m.spent != null ? num(m.spent) : envs.reduce((a, e) => a + e.s, 0), limit = m.limit != null ? num(m.limit) : envs.reduce((a, e) => a + e.l, 0);
@@ -519,8 +519,8 @@ function renderCardsAgents(f) {
   const advLines = adv ? ["insight", "briefing", "summary", "headline", "note"].map(k => str(adv[k])).filter(Boolean).slice(0, 2) : [];
   let h = "";
   h += `<h3 style="margin-top:0">Cards</h3>` + (c || `<p class="empty" style="margin:0">No cards yet. Practice cards can be made in the app under Money; real ones arrive when the card partner is connected.</p>`);
-  h += `<h3>Assistants that buy</h3>` + (a || `<p class="empty" style="margin:0">No AI assistants are connected. Any that shop for the family must ask Guardian first, within their own limits.</p>`);
-  if (adv) h += `<h3>Guardian's helper</h3>` + advLines.map(l => `<p class="small" style="margin:.2rem 0 0">${esc(l)}</p>`).join("") + summaryHtml(adv, ADVISOR_LABELS);
+  h += `<h3>Assistants that buy</h3>` + (a || `<p class="empty" style="margin:0">No AI assistants are connected. Any that shop for the family must ask Harbor first, within their own limits.</p>`);
+  if (adv) h += `<h3>Harbor's helper</h3>` + advLines.map(l => `<p class="small" style="margin:.2rem 0 0">${esc(l)}</p>`).join("") + summaryHtml(adv, ADVISOR_LABELS);
   box.innerHTML = h;
 }
 // ---- My exposure (Part 7): COUNTS ONLY. Emails, phone numbers, names and usernames stay with each person and are never
@@ -584,11 +584,11 @@ const IDENTITY_LABELS = {score:"Identity Shield score", avg_score:"average Ident
   step_up:"phones with the fingerprint check", step_up_enrolled:"phones with the fingerprint check", keys:"phones with the fingerprint check",
   verify_contact:"members family can check", verify_contact_enabled:"members family can check", verify_checks:"contact checks", verify_checks_30d:"contact checks in 30 days",
   verify_yes:"confirmed it was them", verify_no:"said it was not them", impersonation:"impersonation attempts", impersonations:"impersonation attempts",
-  actions:"actions on the record", actions_30d:"actions in 30 days", ai_actions:"done by Guardian's helper", ai_actions_30d:"done by Guardian's helper in 30 days",
+  actions:"actions on the record", actions_30d:"actions in 30 days", ai_actions:"done by Harbor's helper", ai_actions_30d:"done by Harbor's helper in 30 days",
   aliases:"email aliases", aliases_off:"aliases turned off",
   // identity.py summary(): {members, enrolled, average, verify_contact_30d, impersonation_30d, actions_30d, by_ai_30d, scores: [{label, score}]}
   enrolled:"phones with the fingerprint check", average:"average Identity Shield score", verify_contact_30d:"contact checks in 30 days",
-  impersonation_30d:"impersonation attempts in 30 days", by_ai_30d:"done by Guardian's helper in 30 days"};
+  impersonation_30d:"impersonation attempts in 30 days", by_ai_30d:"done by Harbor's helper in 30 days"};
 const identityCounts = d => {
   const out = {...countsOnly(d), ...countsOnly(d && d.summary)};
   for (const k of ["freezes", "vault", "verify", "actions", "ledger"]) {
@@ -679,7 +679,7 @@ async function load() {
         ${kid ? kidHtml(kid) : ""}
         <p class="small">${h.learning ? "Still learning their usual routine." : ((h.usual_hours || []).length ? "Usually active " + esc(h.usual_hours.join(", ")) + "." : "")} Last seen ${when(m.last_seen)}.</p>
       </article>`;
-    }).join("") : `<p class="empty">No devices yet. Add one from the Security Center, then it will show up here.</p>`;
+    }).join("") : `<p class="empty">No devices yet. Add one from the Harbor, then it will show up here.</p>`;
     // children's phones that aren't matched to a listed member get their own tile
     for (const k of kids) if (!shown.has(k)) people.insertAdjacentHTML("beforeend", `<article class="person" data-s="protected"><p class="who">${esc(k.label || "Child's phone")}</p>${kidHtml(k)}</article>`);
     document.getElementById("sw-state").textContent = (f.safe_word && f.safe_word.set)
@@ -711,7 +711,7 @@ async function load() {
   }
   try {
     const s = await api("/api/f/ai/status");
-    document.getElementById("ai").textContent = !s.configured ? "Not connected. Guardian is using its built-in rules only."
+    document.getElementById("ai").textContent = !s.configured ? "Not connected. Harbor is using its built-in rules only."
       : s.online ? `Online. ${s.queue} item${s.queue===1?"":"s"} waiting for a closer look.`
       : `Offline. ${s.queue} item${s.queue===1?"":"s"} will be checked when it's back. Protection continues on built-in rules.`;
   } catch { document.getElementById("ai").textContent = "Couldn't check."; }

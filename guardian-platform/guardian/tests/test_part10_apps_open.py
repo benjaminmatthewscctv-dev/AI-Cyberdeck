@@ -67,7 +67,7 @@ async def test_open_device_is_passed_straight_through(tmp_path):
     assert forwarded == ["windows-defender-call-now.live."] and seen == [] and h.open_count == 1
     other = DNSRecord.parse(await h.handle(q, "192.168.1.51"))
     assert other.header.rcode == 3 and h.open_count == 1    # its neighbour is still paused (NXDOMAIN)
-    # the list never makes Guardian an open resolver for the internet
+    # the list never makes Harbor an open resolver for the internet
     s.open_client_nets = [ipaddress.ip_network("8.8.8.8/32")]
     assert DNSRecord.parse(await h.handle(q, "8.8.8.8")).header.rcode == 5
 
@@ -90,7 +90,7 @@ def test_tiers_and_names(monkeypatch):
     assert brand.enabled_apps() == ("money",) and not brand.enabled("security")
     monkeypatch.setenv("GUARDIAN_APPS", "typo")                 # never switches an app off by accident
     assert brand.enabled_apps() == ("security", "money")
-    assert brand.names()["money"] == "Guardian Money"
+    assert brand.names()["money"] == "Harbor Money"
     monkeypatch.setenv("BRAND_SECURITY", "Lantern  Watch")
     assert brand.name("security") == "Lantern Watch" and brand.file_stem("security") == "LanternWatch"
     assert brand.APPS["security"]["package"] == "com.guardian.securitycenter"     # the package never follows the name
@@ -124,7 +124,7 @@ def test_catalog_and_releases_follow_the_tier(tmp_path, monkeypatch):
 
 
 def test_the_same_file_cannot_sit_on_two_apps_channels(tmp_path, monkeypatch):
-    """A Money APK uploaded with the wrong app chosen would be offered to every Security Center phone as its update."""
+    """A Money APK uploaded with the wrong app chosen would be offered to every Harbor phone as its update."""
     monkeypatch.delenv("GUARDIAN_APPS", raising=False)
     c, db, login = _app(tmp_path)
     login(c)
@@ -132,6 +132,6 @@ def test_the_same_file_cannot_sit_on_two_apps_channels(tmp_path, monkeypatch):
     assert first.status_code == 200
     again = c.put("/api/admin/app/releases?version=0.3.0&build=18&abi=universal&app=money", content=APK)
     assert again.status_code == 200 and again.json()["release"]["id"] == first.json()["release"]["id"]   # a repeat is fine
-    wrong = c.put("/api/admin/app/releases?version=0.3.0&build=18&abi=universal", content=APK)           # ...as Security Center
-    assert wrong.status_code == 409 and "Guardian Money" in wrong.json()["detail"]
+    wrong = c.put("/api/admin/app/releases?version=0.3.0&build=18&abi=universal", content=APK)           # ...as Harbor
+    assert wrong.status_code == 409 and "Harbor Money" in wrong.json()["detail"]
     assert [r["app"] for r in c.get("/api/admin/app/releases").json()["releases"]] == ["money"]

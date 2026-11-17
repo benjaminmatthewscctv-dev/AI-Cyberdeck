@@ -10,7 +10,7 @@ import pytest
 
 from guardian.guardian_addons import quicksetup as qmod
 
-ENV_TEXT = ("# Guardian server settings\r\n"
+ENV_TEXT = ("# Harbor server settings\r\n"
             "DATA_DIR=E:\\Guardian\\sentinel\\data\r\n"
             "\r\n"
             "# alerts\r\n"
@@ -235,7 +235,7 @@ def test_test_alert_with_a_fake_notifier(env):
     assert env.c.post("/api/admin/quick/test-alert").status_code == 429      # one every few seconds
     env.qs.last_test_try = 0
     assert env.c.post("/api/admin/quick/test-alert").json() == {"sent": True}
-    assert sent == [("Security Center test", "Test from Guardian: alerts reach this phone.")]
+    assert sent == [("Harbor test", "Test from Harbor: alerts reach this phone.")]
     last = json.loads(env.db.kv_get("quick:last_test"))
     assert last["sent"] is True and time.time() - last["ts"] < 5
 
@@ -343,7 +343,7 @@ def test_admin_page_has_quick_setup_and_the_link_handshake():
     html = PAGE.read_text(encoding="utf-8")
     nav = re.findall(r'<a href="#(\w+)" data-sec>', html)
     assert nav[0] == "quick" and 'id="quick"' in html
-    for text in ("Link this browser", "Send a test alert", "Settings and keys", "Restart Guardian", "Restart Guardian to apply",
+    for text in ("Link this browser", "Send a test alert", "Settings and keys", "Restart Harbor", "Restart Harbor to apply",
                  "Install the extension first", r"E:\salavage\AI-Cyberdeck\guardian-platform\extension"):
         assert text in html, text
     assert "document.documentElement.dataset.guardianExtension" in html

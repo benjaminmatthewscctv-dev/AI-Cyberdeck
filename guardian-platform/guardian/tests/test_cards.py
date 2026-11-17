@@ -119,7 +119,7 @@ def test_l2_l3_decline_pending_then_retry_matches_token(tmp_path):
     assert d6["level"] == "family" and d6["pending"] and "family" in d6["reason"].lower()
     fake.decide(d6["request_id"], False)
     d7 = auth(c, card, 400, name="Apple Store", mcc="5732").json()
-    assert d7["approved"] is False and "declined in Guardian" in d7["reason"] and len(fake.calls) == n + 3
+    assert d7["approved"] is False and "declined in Harbor" in d7["reason"] and len(fake.calls) == n + 3
 
 
 def test_restaurant_tip_tolerance(tmp_path):

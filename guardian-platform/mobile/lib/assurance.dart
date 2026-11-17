@@ -61,7 +61,7 @@ String clockOf(dynamic ts) {
 
 /// The one-line certificate: (title, detail, certified). Only a CERTIFIED verdict from the node yields `certified`.
 (String, String, bool) certificateWords(Map<String, dynamic>? card) {
-  if (card == null) return ('Checking the certificate…', 'Guardian at home measures protection; the phone never assumes it.', false);
+  if (card == null) return ('Checking the certificate…', 'Harbor at home measures protection; the phone never assumes it.', false);
   final verdict = _s(card['verdict']).toUpperCase();
   if (verdict == 'CERTIFIED') {
     final n = (card['checks'] is List && (card['checks'] as List).isNotEmpty) ? (card['checks'] as List).length : 6;
@@ -195,7 +195,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
           if (err != null) ErrorNote(err),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 0), child: Text(
-            'This is a measurement, not a promise: Guardian at home checks its own receipts six ways, plants fake scams every day to see that they are caught, '
+            'This is a measurement, not a promise: Harbor at home checks its own receipts six ways, plants fake scams every day to see that they are caught, '
             'and asks a separate judge to disprove every serious alert. The seal lets anyone recompute the result.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
 
         if (failing.isNotEmpty) ...[
@@ -210,7 +210,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
 
         const SectionHeader('The six checks'),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          if (card != null && checks.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text('Guardian at home has not run its checks yet.', style: t.bodyLarge)),
+          if (card != null && checks.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text('Harbor at home has not run its checks yet.', style: t.bodyLarge)),
           if (card == null && err == null) const Padding(padding: EdgeInsets.all(14), child: LinearProgressIndicator()),
           for (final c in checks) ListTile(
             leading: Icon(c['ok'] == true ? Icons.check_circle_outline : Icons.cancel_outlined, color: c['ok'] == true ? Risk.ok : Risk.caution),
@@ -243,7 +243,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
               style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: drill.isEmpty ? null : drill['pass'] == true ? Risk.ok : Risk.caution)),
           const SizedBox(height: 4),
           Text(drill.isEmpty
-              ? 'Every day Guardian at home plants a few obviously fake scams (a text, a letter, a gaming site, a remote-control tool) and checks that each one is caught. Nothing synthetic ever reaches a person.'
+              ? 'Every day Harbor at home plants a few obviously fake scams (a text, a letter, a gaming site, a remote-control tool) and checks that each one is caught. Nothing synthetic ever reaches a person.'
               : 'Planted ${_i(drill['planted'])}, found ${_i(drill['found'])}${_i(drill['cured']) > 0 ? ', ${_i(drill['cured'])} caught on the second try' : ''}'
                 '${clockOf(drill['ts']).isNotEmpty ? ' · ran ${clockOf(drill['ts'])}' : ''}', style: t.bodyMedium),
         ])),

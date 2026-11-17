@@ -193,7 +193,7 @@ class _CallsTabState extends State<CallsTab> {
     final rejected = calls.where((c) => c.action == 'reject').length;
     final risky = calls.where((c) => c.hasTranscript && c.score >= 50).length;
     return SafeArea(child: RefreshIndicator(onRefresh: widget.store.sync, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
-      const PageHeader('Suspect calls', subtitle: 'Calls Guardian stopped or flagged'),
+      const PageHeader('Suspect calls', subtitle: 'Calls Harbor stopped or flagged'),
       const SizedBox(height: 12),
       if (largeText(context))
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -299,7 +299,7 @@ class _CallDetailState extends State<CallDetail> {
               final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
                 title: const Text('Mark as a false detection?'),
                 content: const Text('The call and its transcript are deleted, this number is never flagged on this phone again, '
-                    'and Security Center is told it is safe.'),
+                    'and Harbor is told it is safe.'),
                 actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
                           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mark as fine'))]));
               if (ok == true) { await widget.store.falseDetection(s, widget.api); if (context.mounted) Navigator.pop(context); }

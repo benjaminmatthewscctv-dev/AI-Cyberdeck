@@ -36,7 +36,7 @@ String normalizeInviteCode(String raw) {
   return raw.trim().toUpperCase();
 }
 
-/// Build the deep link (`guardian://pair?...`) that automatically opens the Guardian app.
+/// Build the deep link (`guardian://pair?...`) that automatically opens the Harbor app.
 String buildPairingDeepLink({
   required String code,
   required String server,
@@ -54,7 +54,7 @@ String buildPairingDeepLink({
   return Uri(scheme: 'guardian', host: 'pair', queryParameters: params).toString();
 }
 
-/// Build the HTTP(S) `/pair` landing URL that redirects into the Guardian app or shows the code.
+/// Build the HTTP(S) `/pair` landing URL that redirects into the Harbor app or shows the code.
 String buildPairingWebLink({
   required String code,
   required String server,
@@ -88,12 +88,12 @@ String buildPairingMessage({
   final deepLink = buildPairingDeepLink(code: normCode, server: server, backup: backup, name: name, role: role);
   final webLink = buildPairingWebLink(code: normCode, server: server, backup: backup, name: name, role: role);
   final headline = role == 'owner'
-      ? 'Link your device to Guardian Security Center:'
-      : 'You are invited to join my Guardian Security Center family circle:';
+      ? 'Link your device to Harbor:'
+      : 'You are invited to join my Harbor family circle:';
   return '$headline\n\n'
-      '1. Tap to open Guardian automatically:\n$deepLink\n\n'
+      '1. Tap to open Harbor automatically:\n$deepLink\n\n'
       'Or open in browser:\n$webLink\n\n'
-      '2. Or type this pairing code in the Guardian app:\n'
+      '2. Or type this pairing code in the Harbor app:\n'
       'Pairing Code: $normCode\n'
       'Server: $server';
 }
@@ -219,8 +219,8 @@ Future<bool> sendInviteEmail({
 }) async {
   final msg = buildPairingMessage(code: code, server: server, backup: backup, name: name, role: role);
   final subject = role == 'owner'
-      ? 'Guardian Security Center — Device Pairing Code'
-      : 'Guardian Security Center — Family Circle Invite';
+      ? 'Harbor — Device Pairing Code'
+      : 'Harbor — Family Circle Invite';
   final uri = Uri(
     scheme: 'mailto',
     query: 'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(msg)}',
@@ -304,7 +304,7 @@ Future<bool> showPairingDialog(
                 controller: srvCtrl,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Security Center address',
+                  labelText: 'Harbor address',
                 ),
               ),
               if (errorText != null) ...[
@@ -336,7 +336,7 @@ Future<bool> showPairingDialog(
                         : (parsed?.name.isNotEmpty == true ? parsed!.name : 'Phone');
 
                     if (finalCode.isEmpty || finalSrv.isEmpty) {
-                      set(() => errorText = 'Enter the pairing code and Security Center address.');
+                      set(() => errorText = 'Enter the pairing code and Harbor address.');
                       return;
                     }
                     set(() {
@@ -414,7 +414,7 @@ class InvitePairingSheet extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Send this pairing code by text or email so tapping the link automatically opens Guardian, or type the code directly in the app. Single-use, valid for 24 hours.',
+              'Send this pairing code by text or email so tapping the link automatically opens Harbor, or type the code directly in the app. Single-use, valid for 24 hours.',
               style: t.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -447,7 +447,7 @@ class InvitePairingSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Tap code to copy · Type in Guardian → Settings',
+                      'Tap code to copy · Type in Harbor → Settings',
                       style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ],
@@ -525,7 +525,7 @@ class InvitePairingSheet extends StatelessWidget {
               const Divider(),
               const SizedBox(height: 8),
               Text(
-                'Circle QR Code (for members who already have Guardian set up)',
+                'Circle QR Code (for members who already have Harbor set up)',
                 style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
                 textAlign: TextAlign.center,
               ),

@@ -3,7 +3,7 @@
 //   • only "Add what to check" for yourself — the node ties every identifier to this phone's member;
 //   • identifiers are shown masked (b•••@gmail.com, •••-0142), and masked again here if a reply ever carries more;
 //   • there is no free-text "search a person" anywhere;
-//   • people-search sites are links the person opens and marks; Guardian never searches them;
+//   • people-search sites are links the person opens and marks; Harbor never searches them;
 //   • "Let my circle check my exposure" is the member's own switch.
 // The server (exposure.py) is built in parallel, so every reply is read defensively: a missing key is a calm blank.
 import 'dart:convert';
@@ -261,7 +261,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    if (!widget.api.linked) { if (mounted) setState(() => err = 'This phone is not linked to Security Center.'); return; }
+    if (!widget.api.linked) { if (mounted) setState(() => err = 'This phone is not linked to Harbor.'); return; }
     try {
       final r = ExposureView.fromMap(await widget.api.exposure());
       List<Map<String, dynamic>>? b;
@@ -329,7 +329,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
   Future<void> _remove(ExposureIdentifier i) async {
     final sure = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text('Stop checking ${i.label.isEmpty ? 'this' : i.label}?'),
-      content: const Text('Guardian forgets it, and what was found for it.'),
+      content: const Text('Harbor forgets it, and what was found for it.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                 FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove'))]));
     if (sure != true || !mounted) return;
@@ -395,7 +395,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
         ] else SizedBox(width: double.infinity, child: FilledButton.icon(key: const ValueKey('exposure-scan'),
             onPressed: x.identifiers.isEmpty ? null : _scan, icon: const Icon(Icons.radar), label: const Text('Scan now'))),
         if (x.identifiers.isEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s),
-            child: Text('Add your email first, then Guardian can check it.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+            child: Text('Add your email first, then Harbor can check it.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
       ])));
 
       // ---- most important next
@@ -416,7 +416,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
       if (open.isEmpty) {
         children.add(G2Card(child: Row(children: [
           IconTile(Icons.verified_user_outlined, color: Level.auto.ink(context)), const SizedBox(width: Gap.m),
-          Expanded(child: Text(x.identifiers.isEmpty ? 'Add what to check below, then tap Scan now.' : 'Nothing open. Guardian checks again every month and tells you if something new turns up.',
+          Expanded(child: Text(x.identifiers.isEmpty ? 'Add what to check below, then tap Scan now.' : 'Nothing open. Harbor checks again every month and tells you if something new turns up.',
               style: t.bodyLarge)),
         ])));
       } else {
@@ -447,11 +447,11 @@ class _ExposureScreenState extends State<ExposureScreen> {
       // ---- people-search sites
       children.add(G2Section('People-search sites', action: 'Open the list', onAction: _openBrokers));
       children.add(_BrokerSummary(brokers: brokers, onTap: _openBrokers));
-      // Part 7B: "Opt me out" — Guardian writes the removal letters, the member sends them from their own email
+      // Part 7B: "Opt me out" — Harbor writes the removal letters, the member sends them from their own email
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.m), child: OptoutEntryCard(onTap: _openOptout)));
 
-      // ---- what Guardian checks
-      children.add(G2Section('What Guardian checks', action: 'Add', onAction: _add));
+      // ---- what Harbor checks
+      children.add(G2Section('What Harbor checks', action: 'Add', onAction: _add));
       children.add(G2Card(padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.m), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (x.identifiers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.s),
             child: Text('Nothing yet. Add your own email, phone, usernames, and your name and city.', style: t.bodyMedium)),
@@ -489,7 +489,7 @@ class _ExposureScreenState extends State<ExposureScreen> {
             trailing: const Icon(Icons.chevron_right), onTap: () => push(context, FamilyChecksScreen(api: widget.api, opener: widget.opener))),
       ])));
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.l), child: Text(
-          'Your name, city and phone number never leave your home: Guardian only uses them to fill in links that you open yourself. '
+          'Your name, city and phone number never leave your home: Harbor only uses them to fill in links that you open yourself. '
           'An email is checked against breach lists once you confirm it is yours.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
     }
@@ -668,7 +668,7 @@ class _AddExposureScreenState extends State<AddExposureScreen> {
             icon: const Icon(Icons.mark_email_unread_outlined),
             title: const Text('Checked for breaches only'),
             content: Text(msg.isNotEmpty ? msg
-                : 'Guardian at home cannot send email yet, so it cannot confirm that $label is yours. It will check it against breach lists, but not look for accounts that use it.'),
+                : 'Harbor at home cannot send email yet, so it cannot confirm that $label is yours. It will check it against breach lists, but not look for accounts that use it.'),
             actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))]));
         } else if (id.isNotEmpty) {
           await askEmailCode(context, widget.api, id, label, message: msg);
@@ -687,13 +687,13 @@ class _AddExposureScreenState extends State<AddExposureScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final (hint, keyboard, auto, help) = switch (kind) {
       'phone' => ('Your phone number', TextInputType.phone, AutofillHints.telephoneNumber,
-          'Never sent anywhere. Guardian uses it only to fill in the people-search links you open.'),
+          'Never sent anywhere. Harbor uses it only to fill in the people-search links you open.'),
       'username' => ('A username you use, like on Instagram', TextInputType.text, AutofillHints.username,
-          'Guardian looks for public accounts with this name, so you can delete old ones you no longer use.'),
+          'Harbor looks for public accounts with this name, so you can delete old ones you no longer use.'),
       'name' => ('Your name as people know it', TextInputType.name, AutofillHints.name,
           'Never sent anywhere. Your name and city only fill in the people-search links you open yourself.'),
       _ => ('Your email address', TextInputType.emailAddress, AutofillHints.email,
-          'Checked against public breach lists. Guardian first makes sure it is yours.'),
+          'Checked against public breach lists. Harbor first makes sure it is yours.'),
     };
     return Scaffold(
       appBar: AppBar(title: const Text('Add what to check')),
@@ -773,7 +773,7 @@ class _CodeDialogState extends State<_CodeDialog> {
     title: const Text('Is this email yours?'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(widget.message.isNotEmpty ? widget.message
-          : 'Guardian sent a 6-digit code to ${widget.label.isEmpty ? 'that address' : widget.label}. Find the email and type the code here.'),
+          : 'Harbor sent a 6-digit code to ${widget.label.isEmpty ? 'that address' : widget.label}. Find the email and type the code here.'),
       const SizedBox(height: Gap.m),
       TextField(key: const ValueKey('exposure-code'), controller: code, keyboardType: TextInputType.number, maxLength: 6, autofocus: true,
           autofillHints: const [AutofillHints.oneTimeCode], onSubmitted: (_) => busy ? null : _confirm(),
@@ -824,7 +824,7 @@ class _BrokerSummary extends StatelessWidget {
         Text(list.isEmpty ? 'Find and remove your listings' : '$checked of ${list.length} sites checked', key: const ValueKey('broker-summary'),
             style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
         if (list.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Bar(value: checked / list.length, color: Level.auto.accent, height: 8)),
-        Text(due > 0 ? '$due to check again' : 'Sites that list names, addresses and relatives. You search, Guardian keeps the list.',
+        Text(due > 0 ? '$due to check again' : 'Sites that list names, addresses and relatives. You search, Harbor keeps the list.',
             style: t.bodySmall?.copyWith(color: due > 0 ? Level.confirm.ink(context) : cs.onSurfaceVariant)),
       ])),
       const Icon(Icons.chevron_right),
@@ -884,7 +884,7 @@ class _BrokersScreenState extends State<BrokersScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final list = items;
     final children = <Widget>[
-      Text('These sites list names, addresses, phone numbers and relatives. Open each search yourself (Guardian never searches them for you), '
+      Text('These sites list names, addresses, phone numbers and relatives. Open each search yourself (Harbor never searches them for you), '
           'mark what you found, and ask them to remove you.', style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
       const SizedBox(height: Gap.l),
     ];
@@ -893,7 +893,7 @@ class _BrokersScreenState extends State<BrokersScreen> {
     } else if (list == null) {
       children.add(G2Card(child: EmptyState(icon: Icons.cloud_off_outlined, title: "Couldn't load the list", body: err, action: 'Try again', onAction: _load)));
     } else if (list.isEmpty) {
-      children.add(const G2Card(child: EmptyState(icon: Icons.person_search_outlined, title: 'No sites on the list yet', body: 'Guardian at home has not sent its list of people-search sites.')));
+      children.add(const G2Card(child: EmptyState(icon: Icons.person_search_outlined, title: 'No sites on the list yet', body: 'Harbor at home has not sent its list of people-search sites.')));
     } else {
       final checked = list.where((b) => b.checked).length, gone = list.where((b) => b.status == 'gone' || b.status == 'not_listed').length;
       final waiting = list.where((b) => b.status == 'requested').length, found = list.where((b) => b.status == 'found').length;

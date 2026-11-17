@@ -217,7 +217,7 @@ void main() {
 
   testWidgets('without email at home the address is self-declared: breach lists only', (t) async {
     final api = FakeApi(addReply: {'identifier': {'id': 'e9', 'kind': 'email', 'verified': false, 'verified_how': 'self_declared'},
-        'verification': {'method': 'self_declared', 'verified': false, 'message': 'Guardian cannot send email from this home PC yet, so this address is self-declared.'}});
+        'verification': {'method': 'self_declared', 'verified': false, 'message': 'Harbor cannot send email from this home PC yet, so this address is self-declared.'}});
     await _show(t, _launcher(AddExposureScreen(api: api)));
     await _tap(t, find.text('go'));
     await t.enterText(find.byKey(const ValueKey('exposure-value')), 'mary@example.com');

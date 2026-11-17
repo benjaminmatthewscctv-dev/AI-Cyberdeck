@@ -1,4 +1,4 @@
-// Guardian 2 — Protect: every existing protection as a tile with a status dot and status badge (ON, CHECK, ALERT, TOOL).
+// Harbor 2 — Protect: every existing protection as a tile with a status dot and status badge (ON, CHECK, ALERT, TOOL).
 // Interactive category filter chips let the user focus on Calls & Texts, Home & VPN, Identity, Scam Tools, or Money Safety.
 import 'package:flutter/material.dart';
 import '../api.dart';
@@ -25,7 +25,7 @@ class ProtectStatus {
   IdentityView? identity;
   /// Part 8B: lookalike sites blocked at home, and Email Trail (null = not known).
   int? lookalikesBlocked; bool? trailConfigured; int? trailAliases;
-  /// Every question to Guardian at home went unanswered (the PC is off or out of reach).
+  /// Every question to Harbor at home went unanswered (the PC is off or out of reach).
   bool offline = false;
 }
 
@@ -135,14 +135,14 @@ class _ProtectGridState extends State<ProtectGrid> {
     ];
     final actNow = allTiles.where((x) => x.tile.dot == act).toList(), toLook = allTiles.where((x) => x.tile.dot == look).toList();
     final (ShieldState state, String title, String detail) = !widget.api.linked
-        ? (ShieldState.attention, "This phone isn't linked to Guardian at home", 'Protections on this phone work. Link it to see everything here.')
+        ? (ShieldState.attention, "This phone isn't linked to Harbor at home", 'Protections on this phone work. Link it to see everything here.')
         : s.offline ? (ShieldState.offline, kOfflineLine, 'Protection on this phone keeps working. Pull down to try again.')
         : actNow.isNotEmpty ? (ShieldState.danger, actNow.length == 1 ? '${actNow.first.tile.title} needs you now' : '${actNow.length} things need you now',
             'Tap the red tiles below, most urgent first.')
-        : toLook.isNotEmpty ? (ShieldState.attention, 'Guardian is watching', '${toLook.length} thing${toLook.length == 1 ? '' : 's'} to look at when you have a minute.')
-        : (ShieldState.calm, 'Guardian is watching', 'Nothing needs you right now.');
+        : toLook.isNotEmpty ? (ShieldState.attention, 'Harbor is watching', '${toLook.length} thing${toLook.length == 1 ? '' : 's'} to look at when you have a minute.')
+        : (ShieldState.calm, 'Harbor is watching', 'Nothing needs you right now.');
     return SafeArea(child: PageBody(onRefresh: _load, children: [
-      const PageHeader('Protect', subtitle: 'Everything Guardian watches, at a glance'),
+      const PageHeader('Protect', subtitle: 'Everything Harbor watches, at a glance'),
       const SizedBox(height: Gap.m),
       AmbientPulseShield(state: state, title: title, detail: detail, onTap: !widget.api.linked ? () => widget.open('settings') : s.offline ? _load : null),
       const SizedBox(height: Gap.m),

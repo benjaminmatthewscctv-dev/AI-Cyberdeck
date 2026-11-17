@@ -386,7 +386,7 @@ def test_restore_puts_a_night_back_and_keeps_what_it_replaced(tmp_path, monkeypa
     backup.run_backup(data, now=dt.datetime(2026, 11, 7, 3, 0))
     _make_db(data / "guardian.db", 99).close()                    # a bad change after the copy
     monkeypatch.setattr(backup, "server_running", lambda port=None: True)
-    assert backup.main(["--data-dir", str(data), "restore", "2026-11-07"]) == 3      # refuses while Guardian runs
+    assert backup.main(["--data-dir", str(data), "restore", "2026-11-07"]) == 3      # refuses while Harbor runs
     assert _x(data / "guardian.db") == 99
     monkeypatch.setattr(backup, "server_running", lambda port=None: False)
     assert backup.main(["--data-dir", str(data), "restore", "2026-11-07"]) == 0
@@ -417,7 +417,7 @@ def test_quick_setup_shows_shadow_testing_and_backups(app_env, monkeypatch):
     items = c.get("/api/admin/quick/status").json()
     by = {i["id"]: i for i in items}
     assert [i["id"] for i in items][1:4] == ["shadow", "testing", "backups"]          # right under the server line
-    assert by["shadow"]["ok"] is False and "Guardian only watches \u2014 it never blocks" in by["shadow"]["detail"]
+    assert by["shadow"]["ok"] is False and "Harbor only watches \u2014 it never blocks" in by["shadow"]["detail"]
     assert "server.env now says SHADOW=0; restart" in by["shadow"]["detail"]
     assert by["testing"]["ok"] is False and by["testing"]["detail"].startswith("Test allowances on")
     assert "TESTING_PHASE=0; restart" in by["testing"]["detail"]
@@ -428,7 +428,7 @@ def test_quick_setup_shows_shadow_testing_and_backups(app_env, monkeypatch):
     c.app.state.quicksetup.settings.testing_phase = False
     backup.run_backup(tmp)
     by = {i["id"]: i for i in c.get("/api/admin/quick/status").json()}
-    assert by["shadow"]["ok"] is True and by["shadow"]["detail"].startswith("On: Guardian blocks")
+    assert by["shadow"]["ok"] is True and by["shadow"]["detail"].startswith("On: Harbor blocks")
     assert "restart" not in by["shadow"]["detail"]
     assert by["testing"]["ok"] is True and by["testing"]["detail"] == "Off: production settings."
     assert by["backups"]["ok"] is True and "Last copy just now" in by["backups"]["detail"]

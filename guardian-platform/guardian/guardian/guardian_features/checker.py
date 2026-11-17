@@ -223,7 +223,7 @@ def score_phone(number: str, reputation: dict | None) -> dict:
     if reputation:
         rs = int(reputation.get("score", 0))
         if rs:
-            reasons.append(f"Other Guardian users reported this number ({reputation.get('category','scam')})")
+            reasons.append(f"Other Harbor users reported this number ({reputation.get('category','scam')})")
             score = max(score, rs)
     return {"score": min(100, score), "reasons": reasons, "hard": False,
             "category": (reputation or {}).get("category") or ("callback_scam" if score else "none")}

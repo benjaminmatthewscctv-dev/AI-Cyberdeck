@@ -50,12 +50,12 @@ class _RouterChecklistScreenState extends State<RouterChecklistScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Router checks')),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-        Panel(child: Text('Once a week Guardian at home reads your router\'s settings (read-only) and checks the five things that keep a stranger '
+        Panel(child: Text('Once a week Harbor at home reads your router\'s settings (read-only) and checks the five things that keep a stranger '
             'out of the house network. Anything that fails comes with the fix to do in the router app.', style: t.bodyLarge)),
         if (err != null) ErrorNote(err),
         if (r != null && !configured) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(color: Risk.caution.withValues(alpha: .13), child: Text(
             _s(r!['how'] ?? r!['message'] ?? r!['detail']).isNotEmpty ? _s(r!['how'] ?? r!['message'] ?? r!['detail'])
-                : 'Guardian at home is not connected to the router yet. Whoever looks after Security Center adds the router address and a read-only key on the PC.',
+                : 'Harbor at home is not connected to the router yet. Whoever looks after Harbor adds the router address and a read-only key on the PC.',
             style: t.bodyLarge))),
         if (r != null && configured) ...[
           SectionHeader(checks.isEmpty ? 'Checks' : '$passing of ${checks.length} checks pass'),

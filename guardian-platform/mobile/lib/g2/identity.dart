@@ -1,6 +1,6 @@
 // Part 8 (CONTRACT-PART8.md, Module D) - Identity Shield on the phone: the hub (score, "is it really you?" set-up, every
-// tool as a tile), "Verify a contact" with its live answer, the answer screen on the CLAIMED person's phone, "What Guardian
-// did for you" (the action ledger), Ask Guardian's action cards and the "What Guardian won't do" note.
+// tool as a tile), "Verify a contact" with its live answer, the answer screen on the CLAIMED person's phone, "What Harbor
+// did for you" (the action ledger), Ask Harbor's action cards and the "What Harbor won't do" note.
 // The tools themselves (number, headers, aliases, vault, freezes, photo, canary, safe look, what is this) are in
 // identity_tools.dart. Every reply is read defensively: the server modules are built in parallel.
 import 'dart:async';
@@ -125,7 +125,7 @@ class _IdentityHubState extends State<IdentityHub> {
   Future<void> _enrol() async {
     final err = await Presence.instance.enrol(widget.api);
     if (!mounted) return;
-    if (err == null) { say(context, 'Done. Guardian will ask for your fingerprint before anything important.'); setState(() => enrolled = true); _load(); }
+    if (err == null) { say(context, 'Done. Harbor will ask for your fingerprint before anything important.'); setState(() => enrolled = true); _load(); }
     else if (err == 'lost_key' && Presence.instance is KeystorePresence) { await (Presence.instance as KeystorePresence).offerRecovery(context, widget.api); _load(); }
     else { say(context, err.startsWith('server:') ? err.substring(7) : (presenceProblem(err) ?? 'Cancelled.')); }
   }
@@ -150,7 +150,7 @@ class _IdentityHubState extends State<IdentityHub> {
       IdentityTile(Icons.person_search_outlined, 'Check a family member', 'Only if they said yes', () => widget.open('family.checks')),
       IdentityTile(Icons.how_to_reg_outlined, 'Who may check me', 'Your choice, told every time', () => widget.open('family.consent')),
       IdentityTile(Icons.manage_search_outlined, 'What is this?', 'A code, number or address', () => widget.open('identity.whatis')),
-      IdentityTile(Icons.history_edu_outlined, 'What Guardian did for you', 'Every action, on the record', () => widget.open('identity.ledger')),
+      IdentityTile(Icons.history_edu_outlined, 'What Harbor did for you', 'Every action, on the record', () => widget.open('identity.ledger')),
     ];
     return SafeArea(child: PageBody(onRefresh: _load, children: [
       const PageHeader('Identity Shield', subtitle: 'Proof that it is really you, and really them'),
@@ -180,7 +180,7 @@ class _IdentityHubState extends State<IdentityHub> {
         const SizedBox(width: Gap.m),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(stepUp == true ? 'Fingerprint check is on' : 'Set up the fingerprint check', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-          Text(stepUp == true ? 'Before an alias, the vault or a Guardian action changes anything, this phone asks for your fingerprint, face or screen lock.'
+          Text(stepUp == true ? 'Before an alias, the vault or a Harbor action changes anything, this phone asks for your fingerprint, face or screen lock.'
               : 'This phone makes a security key that only works after your fingerprint, face or screen lock. Then nobody holding your phone, and nobody pretending to be you, can change your protection.',
               style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
         ])),
@@ -253,7 +253,7 @@ class _IdentityTodayCardState extends State<IdentityTodayCard> {
   }
 }
 
-// ------------------------------------------------------------------ "What Guardian won't do"
+// ------------------------------------------------------------------ "What Harbor won't do"
 /// The categories left out on purpose, from the shield catalog (bundled words when the node has none).
 const kWontDo = [
   ('Look people up', 'No people-search, username, social-media or location tools aimed at other people. Your own check is in My exposure.'),
@@ -290,9 +290,9 @@ class _WontDoNoteState extends State<WontDoNote> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     return G2Card(color: cs.surfaceContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Icon(Icons.do_not_disturb_on_outlined, color: cs.onSurfaceVariant), const SizedBox(width: Gap.s),
-        Expanded(child: Text("What Guardian won't do", style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)))]),
+        Expanded(child: Text("What Harbor won't do", style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)))]),
       const SizedBox(height: Gap.xs),
-      Text('Guardian checks what someone sent you. It does not investigate people.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+      Text('Harbor checks what someone sent you. It does not investigate people.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
       for (final r in rows) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text.rich(TextSpan(children: [
         TextSpan(text: '${r.$1}. ', style: const TextStyle(fontWeight: FontWeight.w700)), TextSpan(text: r.$2)]), style: t.bodyMedium)),
     ]));
@@ -359,7 +359,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
     try {
       final r = await widget.api.verifyContact(who!, channel, note: note.text.trim());
       requestId = str(r['id'] ?? r['request_id'] ?? r['verify_id']);
-      if (requestId!.isEmpty) throw ApiError('Guardian at home did not start the check.');
+      if (requestId!.isEmpty) throw ApiError('Harbor at home did not start the check.');
       _started = DateTime.now(); _ticks = 0;
       setState(() => status = str(r['status']).isEmpty ? 'pending' : str(r['status']));
       _timer?.cancel();
@@ -400,7 +400,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
     final waiting = asking && !_final(status);
     final left = _started == null ? 0 : (widget.timeout - widget.poll * _ticks).inSeconds.clamp(0, widget.timeout.inSeconds);
     return Scaffold(appBar: AppBar(title: const Text('Verify a contact')), body: SafeArea(child: PageBody(children: [
-      Text('Someone says they are family and needs help? Guardian asks their own phone whether it is really them. They answer with one tap.',
+      Text('Someone says they are family and needs help? Harbor asks their own phone whether it is really them. They answer with one tap.',
           style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (status.isEmpty || status == 'sending') ...[
@@ -437,7 +437,7 @@ class _VerifyContactScreenState extends State<VerifyContactScreen> {
         const SizedBox(height: Gap.l),
         Text('Asking ${whoLabel ?? 'them'} on their own phone...', textAlign: TextAlign.center, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Gap.xs),
-        Text('Most people answer within a minute. Guardian gives up in ${(left / 60).ceil()} min.', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        Text('Most people answer within a minute. Harbor gives up in ${(left / 60).ceil()} min.', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
       ])),
       if (_final(status)) VerifyResult(status: status, who: whoLabel ?? 'them', reply: answer,
           onSafeWord: widget.open == null ? null : () => widget.open!('protect.safeword'),
@@ -575,8 +575,8 @@ class _LedgerScreenState extends State<LedgerScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final list = rows;
-    return Scaffold(appBar: AppBar(title: const Text('What Guardian did for you')), body: SafeArea(child: PageBody(onRefresh: _load, children: [
-      Text('Every action Guardian took for you, whether you did it or Guardian\'s helper did it after you tapped "Do it". The fingerprint mark means it was confirmed on your phone.',
+    return Scaffold(appBar: AppBar(title: const Text('What Harbor did for you')), body: SafeArea(child: PageBody(onRefresh: _load, children: [
+      Text('Every action Harbor took for you, whether you did it or Harbor\'s helper did it after you tapped "Do it". The fingerprint mark means it was confirmed on your phone.',
           style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (list == null) Skeleton.card(lines: 4)
@@ -604,7 +604,7 @@ class _LedgerRow extends StatelessWidget {
     return G2Row(dense: true,
       leading: IconTile(ai ? Icons.auto_awesome : Icons.person_outline, color: ai ? cs.tertiary : cs.primary, size: 40),
       title: words,
-      subtitle: [if (target.isNotEmpty) target, ai ? 'Guardian\'s helper, after your tap' : 'You', agoOf(whenOf(a['ts'] ?? a['at']))].where((s) => s.isNotEmpty).join(' · '),
+      subtitle: [if (target.isNotEmpty) target, ai ? 'Harbor\'s helper, after your tap' : 'You', agoOf(whenOf(a['ts'] ?? a['at']))].where((s) => s.isNotEmpty).join(' · '),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (a['presence'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.fingerprint, size: 20, color: Level.auto.ink(context), semanticLabel: 'Confirmed with fingerprint')),
         if (st.isNotEmpty) Text(bad ? 'Not done' : st == 'done' || st == 'ok' || st == 'success' ? 'Done' : st, style: t.labelMedium?.copyWith(
@@ -613,7 +613,7 @@ class _LedgerRow extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------------ Ask Guardian action cards
+// ------------------------------------------------------------------ Ask Harbor action cards
 class AdvisorAction {
   final String id, intent, title, why, presenceAction; final bool sensitive; final Map<String, dynamic> params;
   const AdvisorAction({required this.id, required this.intent, required this.title, this.why = '', this.sensitive = false, this.params = const {},
@@ -658,7 +658,7 @@ class AdvisorAction {
       case 'run_exposure_scan': return 'Started the check. Results appear in My exposure in a few minutes.';
       case 'start_optout': return 'Your removal letters are ready in Opt me out.';
       case 'verify_contact': return 'Asked them on their own phone. Open it to see the answer.';
-      case 'freeze_reminder': return 'Here are the freeze pages. Guardian will remind you.';
+      case 'freeze_reminder': return 'Here are the freeze pages. Harbor will remind you.';
       case 'add_vault_item': return str(res['note']).isNotEmpty ? str(res['note']) : 'Open the form to type it in.';
     }
     return msg.isEmpty ? 'Done.' : msg;
@@ -719,7 +719,7 @@ class _ActionCardState extends State<ActionCard> {
       if (result == null) Wrap(spacing: Gap.s, runSpacing: Gap.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
         FilledButton.icon(onPressed: busy ? null : _go, icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(a.sensitive ? Icons.fingerprint : Icons.check),
             label: const Text('Do it'), style: FilledButton.styleFrom(minimumSize: const Size(0, 44))),
-        TextButton(onPressed: () => widget.open('identity.ledger'), child: const Text('What Guardian did')),
+        TextButton(onPressed: () => widget.open('identity.ledger'), child: const Text('What Harbor did')),
       ]) else ...[
         Text(result!, style: t.bodyMedium?.copyWith(color: failed ? Level.block.ink(context) : Level.auto.ink(context), fontWeight: FontWeight.w600)),
         Wrap(spacing: Gap.s, children: [

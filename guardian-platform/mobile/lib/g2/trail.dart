@@ -7,7 +7,7 @@
 //                        web forms, which unsubscribe links are safe and which are not, the block rule for the owner, and a
 //                        complaint draft when a "we don't sell" site's address was passed on.
 //   TrailChoiceScreen  - each adult chooses "household mailbox" or "forward to me" (fingerprint). Children don't choose.
-// Guardian never sends, opens, deletes or clicks anything in the member's mail. Replies are read defensively.
+// Harbor never sends, opens, deletes or clicks anything in the member's mail. Replies are read defensively.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api.dart';
@@ -85,7 +85,7 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
   void dispose() { site.dispose(); privacy.dispose(); super.dispose(); }
 
   Future<void> _load() async {
-    if (!widget.api.linked) { setState(() => err = 'Link this phone to Security Center first.'); return; }
+    if (!widget.api.linked) { setState(() => err = 'Link this phone to Harbor first.'); return; }
     try {
       final s = await widget.api.trailStatus();
       Map<String, dynamic>? a, c;
@@ -129,16 +129,16 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final s = status;
     final children = <Widget>[
-      Text('Sign up to a website with its own Guardian address. If any other company ever emails that address, you know the site '
-          'shared or sold it, and Guardian helps you tell them to stop.', style: t.bodyLarge),
+      Text('Sign up to a website with its own Harbor address. If any other company ever emails that address, you know the site '
+          'shared or sold it, and Harbor helps you tell them to stop.', style: t.bodyLarge),
       const SizedBox(height: Gap.l),
     ];
     if (s == null) {
       children.add(err == null ? Skeleton.card() : G2Card(child: EmptyState(icon: Icons.cloud_off_outlined, title: 'Not available right now', body: err, action: 'Try again', onAction: _load)));
     } else if (s['configured'] != true) {
       children.add(const G2Card(key: ValueKey('trail-not-setup'), child: EmptyState(icon: Icons.mark_email_unread_outlined, title: 'Not set up at home yet',
-          body: 'Email Trail needs a little setup first: whoever runs Guardian adds the alias domain and the family\'s watch mailbox in '
-              'Security Center (Quick setup, Email Trail). Then you can make aliases here.')));
+          body: 'Email Trail needs a little setup first: whoever runs Harbor adds the alias domain and the family\'s watch mailbox in '
+              'Harbor (Quick setup, Email Trail). Then you can make aliases here.')));
     } else {
       final list = listIn(aliases, const ['aliases', 'items']);
       final w = mapOf(s['watch']);
@@ -155,7 +155,7 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
         SizedBox(width: double.infinity, child: FilledButton.icon(key: const ValueKey('trail-make'), onPressed: busy ? null : _make,
             icon: const Icon(Icons.fingerprint), label: const Text('Make it'))),
         const SizedBox(height: Gap.xs),
-        Text('Asks for your fingerprint. Guardian saves a copy of the site\'s privacy policy as it is today, so you can show what it promised.',
+        Text('Asks for your fingerprint. Harbor saves a copy of the site\'s privacy policy as it is today, so you can show what it promised.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ])));
       children.add(const G2Section('Your addresses'));
@@ -183,7 +183,7 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
           IconTile(str(c['choice']) == 'forward' ? Icons.forward_to_inbox : Icons.inbox_outlined, color: cs.primary), const SizedBox(width: Gap.m),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(str(c['choice']) == 'forward' ? 'Forwarded to you' : 'The household mailbox', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-            Text(str(c['choice']) == 'forward' ? 'Only you see your trail.' : 'Guardian reads it in the family\'s watch mailbox, and the owner can see it.',
+            Text(str(c['choice']) == 'forward' ? 'Only you see your trail.' : 'Harbor reads it in the family\'s watch mailbox, and the owner can see it.',
                 style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
           ])),
           const Icon(Icons.chevron_right),
@@ -191,8 +191,8 @@ class _TrailHubScreenState extends State<TrailHubScreen> {
       }
       final last = whenOf(w['last_scan']);
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(
-          w['linked'] == true ? (last == null ? 'The watch mailbox is linked; Guardian has not read it yet.' : 'Guardian last read the watch mailbox ${agoOf(last)}.')
-              : 'The watch mailbox is not linked yet, so senders are not shown. The owner links it in Security Center.',
+          w['linked'] == true ? (last == null ? 'The watch mailbox is linked; Harbor has not read it yet.' : 'Harbor last read the watch mailbox ${agoOf(last)}.')
+              : 'The watch mailbox is not linked yet, so senders are not shown. The owner links it in Harbor.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
       final limits = strs(s['limits']);
       if (limits.isNotEmpty) {
@@ -226,7 +226,7 @@ class _TrailAliasScreenState extends State<TrailAliasScreen> {
 
   Future<void> _delete(String site) async {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(title: const Text('Stop tracking this address?'),
-        content: const Text('Guardian forgets this address and its trail. Mail sent to it keeps arriving until the owner adds the block rule Guardian shows next.'),
+        content: const Text('Harbor forgets this address and its trail. Mail sent to it keeps arriving until the owner adds the block rule Harbor shows next.'),
         actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete'))]));
     if (ok != true || !mounted) return;
@@ -240,7 +240,7 @@ class _TrailAliasScreenState extends State<TrailAliasScreen> {
           padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Deleted', style: Theme.of(c).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Gap.s),
-        Text(str(res['message']).isEmpty ? 'Guardian stopped tracking this address.' : str(res['message'])),
+        Text(str(res['message']).isEmpty ? 'Harbor stopped tracking this address.' : str(res['message'])),
         KillSwitchView(kill: mapOf(res['kill_switch'])),
       ]))));
       if (mounted) Navigator.of(context).pop(true);
@@ -289,7 +289,7 @@ class _TrailAliasScreenState extends State<TrailAliasScreen> {
       }
       children.add(G2Section(others.isEmpty ? 'Who emailed it' : '${others.length} other compan${others.length == 1 ? 'y' : 'ies'} emailed it'));
       if (since.isEmpty) {
-        children.add(const G2Card(child: Text('No mail to this address yet. Guardian keeps watching.')));
+        children.add(const G2Card(child: Text('No mail to this address yet. Harbor keeps watching.')));
       } else {
         children.add(G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
           for (final s in since) Builder(builder: (context) {
@@ -333,7 +333,7 @@ class KillSwitchView extends StatelessWidget {
     if (str(f['text']).isEmpty && str(r['text']).isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: Gap.s),
-      Text('To stop mail to this address, send these to whoever runs Guardian at home:', style: Theme.of(context).textTheme.bodyMedium),
+      Text('To stop mail to this address, send these to whoever runs Harbor at home:', style: Theme.of(context).textTheme.bodyMedium),
       if (str(f['text']).isNotEmpty) CopyBlock(key: const ValueKey('kill-filter'), title: 'Gmail filter', where: str(f['where']), text: str(f['text'])),
       if (str(r['text']).isNotEmpty) CopyBlock(key: const ValueKey('kill-routing'), title: 'Routing rule', where: str(r['where']), text: str(r['text'])),
     ]);
@@ -375,7 +375,7 @@ class _TrailOptoutScreenState extends State<TrailOptoutScreen> {
       Text(kLetterKinds[str(l['kind'])] ?? str(l['subject']), style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
       if (str(l['why']).isNotEmpty) Text(str(l['why']), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       const SizedBox(height: Gap.xs),
-      Text(l['missing_to'] == true || str(l['to']).isEmpty ? "Guardian didn't find their privacy address. Look on their privacy page and type it into your mail app."
+      Text(l['missing_to'] == true || str(l['to']).isEmpty ? "Harbor didn't find their privacy address. Look on their privacy page and type it into your mail app."
           : 'To: ${str(l['to'])}', style: t.bodySmall),
       const SizedBox(height: Gap.s),
       Wrap(spacing: Gap.s, runSpacing: Gap.xs, children: [
@@ -403,7 +403,7 @@ class _TrailOptoutScreenState extends State<TrailOptoutScreen> {
       final dont = maps(v['dont_unsubscribe']);
       final comp = mapOf(v['complaint']);
       final missing = strs(v['profile_missing']);
-      children.add(Text('Guardian wrote these for you. You send each one yourself, from your own mail, and you can read every word first.', style: t.bodyLarge));
+      children.add(Text('Harbor wrote these for you. You send each one yourself, from your own mail, and you can read every word first.', style: t.bodyLarge));
       if (str(send['how']).isNotEmpty) {
         children.add(Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Send them from', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -495,7 +495,7 @@ class _TrailChoiceScreenState extends State<TrailChoiceScreen> {
     try {
       final v = await widget.api.trailSetChoice(c, tok, forwardTo: c == 'forward' ? (to.isEmpty ? null : to) : null);
       addr.clear();
-      if (mounted) { setState(() { r = v; picked = str(v['choice']); }); say(context, 'Saved. Whoever runs Guardian at home is told to update the mail routing.'); }
+      if (mounted) { setState(() { r = v; picked = str(v['choice']); }); say(context, 'Saved. Whoever runs Harbor at home is told to update the mail routing.'); }
     } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
@@ -515,7 +515,7 @@ class _TrailChoiceScreenState extends State<TrailChoiceScreen> {
         {'id': 'household', 'label': 'Household mailbox', 'text': "Alias mail stays in the family's watch mailbox."},
         {'id': 'forward', 'label': 'Forward to me', 'text': 'Alias mail goes to your own address instead.'},
       ];
-      children.add(Text('Choose where mail to your Guardian addresses goes. You can change this any time.', style: t.bodyLarge));
+      children.add(Text('Choose where mail to your Harbor addresses goes. You can change this any time.', style: t.bodyLarge));
       children.add(const SizedBox(height: Gap.m));
       for (final c in choices) {
         final id = str(c['id']); final on = picked == id;
@@ -534,7 +534,7 @@ class _TrailChoiceScreenState extends State<TrailChoiceScreen> {
             decoration: InputDecoration(labelText: str(v['forward_to']).isEmpty ? 'Your own email address' : 'A different address (optional)')));
         if (v['mailbox_linked'] != true) {
           children.add(Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(
-              'Link your own Gmail in Guardian so it can read only the alias mail there. Until then, your trail shows your sign-ups but not who emailed them.',
+              'Link your own Gmail in Harbor so it can read only the alias mail there. Until then, your trail shows your sign-ups but not who emailed them.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
         }
       }

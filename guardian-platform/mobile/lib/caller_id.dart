@@ -10,7 +10,7 @@ import 'api.dart';
 ///
 /// iOS: a Call Directory Extension (ios/CallDirectory). iOS never lets an app
 /// see a live incoming number, so we push a *list* of numbers with labels
-/// ("Security Center: reported scam") and iOS shows the label on the call
+/// ("Harbor: reported scam") and iOS shows the label on the call
 /// screen. The list is refreshed from the server's hot-number feed.
 class CallerId {
   static const _ch = MethodChannel('securitycenter/callerid');

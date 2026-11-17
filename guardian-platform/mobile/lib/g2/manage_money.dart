@@ -1,4 +1,4 @@
-// Guardian 2 — Explore → Manage → "Approvals and limits": the household admin's view of every waiting purchase and
+// Harbor 2 — Explore → Manage → "Approvals and limits": the household admin's view of every waiting purchase and
 // each member's approval limits. Approving stays on the member's or a verifier's own phone (fingerprint first); the
 // admin can decline a waiting request and edit the three thresholds and blocked categories.
 import 'package:flutter/material.dart';

@@ -19,13 +19,13 @@ import json
 import os
 from pathlib import Path
 
-DEFAULTS = {"platform": "Guardian", "security": "Security Center", "money": "Guardian Money"}
+DEFAULTS = {"platform": "Harbor", "security": "Harbor", "money": "Harbor Money"}
 
 # app id -> what never changes about it
 APPS: dict[str, dict[str, str]] = {
-    "security": {"package": "com.guardian.securitycenter", "file": "SecurityCenter",
+    "security": {"package": "com.guardian.securitycenter", "file": "Harbor",
                  "about": "Calls, messages, links, identity, devices and family safety"},
-    "money": {"package": "com.guardian.money", "file": "GuardianMoney",
+    "money": {"package": "com.guardian.money", "file": "HarborMoney",
               "about": "Purchase approvals, budget, cards and assistants"},
 }
 APP_IDS = tuple(APPS)
@@ -61,7 +61,7 @@ def name(app: str) -> str:
 
 
 def file_stem(app: str) -> str:
-    """The download's file name: the app's name without spaces ("SecurityCenter"), letters and digits only."""
+    """The download's file name: the app's name without spaces ("Harbor"), letters and digits only."""
     stem = "".join(ch for ch in name(app) if ch.isalnum())
     return stem or APPS.get(app, APPS[DEFAULT_APP])["file"]
 

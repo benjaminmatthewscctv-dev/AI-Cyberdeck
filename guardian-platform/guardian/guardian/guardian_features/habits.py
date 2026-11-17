@@ -34,8 +34,8 @@ KINDS = {
     "remote_access",  # AnyDesk, TeamViewer etc. (download, site, or app launch)
     "call_unknown",   # incoming call, not in contacts
     "call_flagged",   # incoming call, number has bad reputation
-    "warned",         # Guardian warned on a page
-    "blocked",        # Guardian blocked/held a page
+    "warned",         # Harbor warned on a page
+    "blocked",        # Harbor blocked/held a page
     "new_domain",     # visited a domain registered in the last 30 days
     "activity",       # any traffic at all (one tick per active hour) — drives the hour profile
 }
@@ -49,7 +49,7 @@ DEDUPE_SECONDS = 6 * 3600
 
 PLAIN = {
     "sequence": "{what} right after a call from {caller}",
-    "after_warn": "{what} shortly after Guardian warned about a website",
+    "after_warn": "{what} shortly after Harbor warned about a website",
     "first_ever": "{what} for the first time on this device",
     "odd_hour": "{what} at {hour}, when this device is usually quiet",
     "surge": "a lot more {what_plural} than usual today",

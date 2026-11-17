@@ -1,4 +1,4 @@
-"""Feed habits from what Guardian already sees, without remembering where anyone went.
+"""Feed habits from what Harbor already sees, without remembering where anyone went.
 
 Call `on_lookup` from the core's DNS resolver (and the extension's /api/ext/check)
 after the detector has produced its verdict. The host is mapped to a category in

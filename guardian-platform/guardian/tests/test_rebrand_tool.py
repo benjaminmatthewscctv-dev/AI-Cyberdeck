@@ -47,10 +47,11 @@ def test_brand_file_matches_the_sources():
 def test_platform_word_only_where_people_read_it():
     src = ('msg = "Approved by Guardian."\nh = {"X-Guardian-Presence": tok, "User-Agent": "Guardian/0.1"}\n'
            'label = "Guardian/Evidence"\npath = r"D:\Guardian\sentinel"\nclass GuardianApps: pass\n'
-           'GUARDIAN_APPS = 1\nlog = "guardian.features"\nask = "Ask Guardian: is it safe?"\n')
+           'GUARDIAN_APPS = 1\nlog = "guardian.features"\nask = "Ask Guardian: is it safe?"\n'
+           "dart = 'Guardian\\'s helper'\n")
     out, n = rebrand.rewrite_word(src, "Guardian", "Harbor")
-    assert n == 2
-    assert '"Approved by Harbor."' in out and '"Ask Harbor: is it safe?"' in out
+    assert n == 3
+    assert '"Approved by Harbor."' in out and '"Ask Harbor: is it safe?"' in out and "'Harbor\\'s helper'" in out
     for kept in ("X-Guardian-Presence", '"Guardian/0.1"', '"Guardian/Evidence"', "\Guardian\sentinel", "GuardianApps",
                  "GUARDIAN_APPS", "guardian.features"):
         assert kept in out

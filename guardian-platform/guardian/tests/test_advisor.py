@@ -1,4 +1,4 @@
-"""Advisor (Guardian 2): member profile, cached posture, never-lower advice, Ask Guardian scoping and fencing,
+"""Advisor (Harbor 2): member profile, cached posture, never-lower advice, Ask Harbor scoping and fencing,
 JSON repair when the model rambles. The AI is stubbed (no network); one optional live test runs only when
 ADVISOR_LIVE=1 and Ollama answers."""
 import asyncio
@@ -222,7 +222,7 @@ def test_rules_text_is_member_tuned():
     b = advisor.rules_advice({**DECISION, "level": "family", "category": "shopping"}, REQUEST, {"signoff": [{"label": "Dad"}]})
     assert b["best_option"] == "Ask Dad: they get the request on their phone."
     c = advisor.rules_advice({**DECISION, "level": "confirm"}, {**REQUEST, "channel": "card"}, {})
-    assert c["best_option"].startswith("Approve it in the Guardian app, then tap your card again.")
+    assert c["best_option"].startswith("Approve it in the Harbor app, then tap your card again.")
 
 
 def test_advice_prompt_fences_injected_instructions(tmp_path):
@@ -267,7 +267,7 @@ def test_norm_level_accepts_the_shapes_models_write():
         ["auto", "block", "confirm", "family", "family", "confirm", "block", "notify", None]
 
 
-# ====================================================================== Ask Guardian: scoping + fencing
+# ====================================================================== Ask Harbor: scoping + fencing
 def test_ask_reads_only_the_askers_own_data(tmp_path):
     ai = FakeAI({"answer": "You have spent $40 at Kroger.", "suggestions": [{"label": "Budget", "action": "money.budget"},
                                                                             {"label": "Hack", "action": "rm -rf"}]})

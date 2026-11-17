@@ -1,6 +1,6 @@
-# Security Center platform
+# Harbor platform
 
-The Guardian core plus everything around it, wired together and tested as one tree: browser extension,
+The Harbor core plus everything around it, wired together and tested as one tree: browser extension,
 VPS deployment, phone app, desktop sentinel, corpus harness, capture ingest with sealed envelopes,
 takedown clustering, and the offline analysis environment.
 
@@ -23,7 +23,7 @@ guardian/           the core from guardian.zip, now with add-ons wired in:
       accounts.py   households, owner/contact/member roles, invites, onboarding steps, plans, Stripe checkout+webhook
       partner.py    partner keys; RPZ / JSON / text verdict feeds, bulk check, takedown feed, stats
       admin.py      admin panel back end: lists, verdict labels, callers, corpus jobs, AI nodes, peers, sentinel
-    static/center.html   Security Center operations page (/center)
+    static/center.html   Harbor operations page (/center)
     static/onboard.html  household onboarding: account → plan → trusted contact → devices → DNS → done
     static/admin.html    admin panel (/admin): train and manage the databases behind detection
   tests/            96 tests
@@ -95,7 +95,7 @@ straight back into detection without a restart:
 | Callers | `caller_overrides` | The administrator's final word on a number (hashed with `CALLER_SALT`); hot numbers hitting several phones. |
 | Corpus | `corpus/runs/` | Run `pull` / `score` / `report` / `diff` as background jobs with a live log; open a report (threshold sweep, per-signal false blocks, worst false positives with a one-click label). Derived patterns from the analysis environment. |
 | AI nodes | live settings + `kv` | Pick which OpenAI-compatible server the judge uses: **This PC** (Ollama), **Pi 5** (deckrouter: the Pi's own model for small requests, this PC's big models over Tailscale for large ones), or off. Health and model list per node. "Ask the judge" shows the model's answer before it is allowed to move a score. |
-| Peers | `peers`, `peer_tokens` | Other Guardian nodes. Mint a token so a peer can pull from this node; add a peer to pull from. A sync imports the peer's custom lists, deep + labelled verdicts, caller overrides (same salt only) and cluster indicators. Envelopes and household pseudonyms never travel; every remote source stays prefixed, so the "two households" rule for phone/email indicators means two nodes. |
+| Peers | `peers`, `peer_tokens` | Other Harbor nodes. Mint a token so a peer can pull from this node; add a peer to pull from. A sync imports the peer's custom lists, deep + labelled verdicts, caller overrides (same salt only) and cluster indicators. Envelopes and household pseudonyms never travel; every remote source stays prefixed, so the "two households" rule for phone/email indicators means two nodes. |
 | Phone app | `app_releases`, `DATA_DIR/app/` | Publish APK revisions (`mobileuild.ps1 -Publish`). Linked phones check on start and every six hours, download over their own token, verify the SHA-256 and hand the file to Android's installer. Releases published on one node reach the other on the next peer sync. |
 | Sentinel | `~/.guardian-agent` | Status of the desktop agent on the machine running the server: mode, link, analysis key, baseline, last sessions. Linked devices. |
 
@@ -104,7 +104,7 @@ also accepts a peer bearer token (`gp_...`). Tests: `guardian/tests/test_admin.p
 
 ## Running it at home: this PC + the Pi 5
 
-The home PC (`laptop-r4uvue36`) and the Pi 5 (`deckhub`) are two Guardian nodes that share what they
+The home PC (`laptop-r4uvue36`) and the Pi 5 (`deckhub`) are two Harbor nodes that share what they
 learn. The home PC is also the analysis environment (the private key lives in
 `%LOCALAPPDATA%\guardian-sentinel\analysis\analysis.key` and nowhere else).
 
@@ -176,7 +176,7 @@ notifications those apps post. `mobile/android/.../MessageWatch.kt` uses that:
 
 Kept for a flagged message: the app, the time, the score, the cue names, the matched phrases and the host of a
 bad link. Never the sender or the message. An unflagged message leaves no trace. Without notification access
-nothing is read; "Share" -> Security Center from any app checks one message or link on request instead.
+nothing is read; "Share" -> Harbor from any app checks one message or link on request instead.
 
 ## Household block lists: ads and adult content
 
@@ -192,9 +192,9 @@ hosts the nodes themselves need are never blocked. Which lists are on replicates
 
 **Router (UniFi Dream Router 7):** DHCP hands out `192.168.1.32` (the PC, fixed IP) as DNS 1 and the router itself
 (`192.168.1.1`) as DNS 2, and the router's own internet DNS is Quad9 (`9.9.9.9`, `149.112.112.112`). The second server
-is what keeps the home online when the PC is off or restarting: devices only use it when Guardian doesn't answer, and
+is what keeps the home online when the PC is off or restarting: devices only use it when Harbor doesn't answer, and
 the router asks Quad9, which still refuses known malicious domains. Don't hand out `9.9.9.9` itself as DNS 2: Android's
-"Private DNS: Automatic" then sends every lookup to Quad9 over encrypted DNS and skips Guardian. Never hand out the PC
+"Private DNS: Automatic" then sends every lookup to Quad9 over encrypted DNS and skips Harbor. Never hand out the PC
 alone (the router audit flags it as `dns_backup`); the Pi (`192.168.1.238`) was retired on 2026-10-12 and must not be listed.
 Do not enable UniFi Content Filtering / Ad Blocking for the network: the router then intercepts DNS sent to the
 nodes and answers it itself, so devices silently bypass the filter.
@@ -269,9 +269,9 @@ Both nodes must share `CALLER_SALT` and `GUARDIAN_HOUSEHOLD_KEY`, and each needs
 `GUARDIAN_NODE_NAME`. In the app, Settings takes a primary and a backup address; any request the active
 node cannot answer is retried on the other, and the phone stays with whichever answered.
 
-## Guardian 2: approvals, budget, cards and agents
+## Harbor 2: approvals, budget, cards and agents
 
-Guardian 2 turns the warning system into one that **approves purchases before they happen** — including purchases
+Harbor 2 turns the warning system into one that **approves purchases before they happen** — including purchases
 an AI assistant makes on someone's behalf — with the family able to sign off on the risky ones. Every channel asks
 the same question through the same function: the browser's checkout guard, an agent over MCP, a card
 authorization, and the app's "I'm about to buy".
@@ -282,8 +282,8 @@ guardian/guardian/guardian_features/
   budget.py      categories (ISO 18245 MCC ranges, bundled), monthly envelopes per member and household, spend
   cards.py       IssuerAdapter boundary, SandboxIssuer (virtual cards), signed real-time authorization webhook
   agents.py      agent registry (limits, "gag_" tokens hashed at rest) + the MCP server at POST /mcp
-  advisor.py     the member profile, cached risk posture, member-tuned advice, Ask Guardian
-tools/guardian_mcp_stdio.py   stdio shim so desktop agent hosts can add Guardian as an MCP server
+  advisor.py     the member profile, cached risk posture, member-tuned advice, Ask Harbor
+tools/guardian_mcp_stdio.py   stdio shim so desktop agent hosts can add Harbor as an MCP server
 ```
 
 ### The five approval levels
@@ -377,20 +377,20 @@ The shim is standard-library Python (newline-delimited JSON-RPC on stdin/stdout,
 JSON-RPC batches (removed in 2025-06-18), answers `GET /mcp` with 405, and refuses a browser `Origin` that is not its
 own host unless it is listed in `MCP_ALLOWED_ORIGINS`.
 
-### Ask Guardian and the advisor
+### Ask Harbor and the advisor
 
 `advisor.py` builds a profile of each member from their own history (spend by category, hour and weekday, usual
 merchants, typical ticket) plus the five onboarding answers (who the phone is for, comfort with technology, money
 goals, who signs off on big purchases, any assistants that buy for them). After the rules decide, the guardian model
 on the home PC writes the explanation in the member's own register and the **best option** ("Wait until Friday when
 groceries resets", "Use your card instead of a gift card — your card can be disputed"). It may raise a level with a
-reason; it **never lowers one** (enforced in code and tested). **Ask Guardian** on Home answers questions about the
+reason; it **never lowers one** (enforced in code and tested). **Ask Harbor** on Home answers questions about the
 member's own budget, approvals and protections; another member's data is only in reach for a verifier or the admin,
 and the question is fenced as untrusted text like everything else the model reads.
 
 ### What changed for privacy
 
-Budgeting needs amounts and merchant names, so Guardian 2 keeps, per purchase: merchant name, domain, category,
+Budgeting needs amounts and merchant names, so Harbor 2 keeps, per purchase: merchant name, domain, category,
 amount, currency, the member and who acted (the person, an agent or a card). Item lines keep only name, quantity and
 price. **Never** a card number, an account number or other personal data. Purchase records are kept 13 months (a year
 of budgets plus the month to compare against); approval tokens 1 day; agent tokens until revoked; card controls until
@@ -405,13 +405,13 @@ token replayed against a changed cart must be refused by `purchases.verify`, and
 L4 (L3 when the agent is explicitly allowed gift cards) — with synthetic rows tagged and purged and notifications going
 to a sink. C5 WORKERS fails when a family (L3) approval has been waiting more than 24 hours.
 
-### Environment variables (Guardian 2)
+### Environment variables (Harbor 2)
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `CARD_ADAPTER` | `sandbox` | `sandbox` = virtual cards on the home PC, nothing real; `processor` = the card partner's issuing processor (a stub until its API documentation exists) |
 | `CARD_PARTNER_KEYS` | unset | `id:secret,id:secret` — HMAC keys the card partner signs `/api/f/cards/authorize` with (same scheme as `BANK_PARTNER_KEYS`); unset = the partner webhook stays off and only the sandbox simulator works |
-| `MCP_ALLOWED_ORIGINS` | unset | comma-separated browser origins (e.g. `https://app.example`) allowed to call `POST /mcp` besides Guardian's own host; agents and desktop hosts send no `Origin` and need nothing here |
+| `MCP_ALLOWED_ORIGINS` | unset | comma-separated browser origins (e.g. `https://app.example`) allowed to call `POST /mcp` besides Harbor's own host; agents and desktop hosts send no `Origin` and need nothing here |
 
 ## Testing-phase allowances (remove before packaging)
 

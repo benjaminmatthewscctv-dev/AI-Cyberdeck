@@ -1,10 +1,10 @@
 """HTTPS for the app without Tailscale (Part 9, module P1).
 
-Family phones reach Guardian at https://app.<name>.duckdns.org:9443 with a real certificate, so a production app build
-(no plain http) works at home and through Guardian's own WireGuard tunnel, and nobody needs Tailscale on their phone.
+Family phones reach Harbor at https://app.<name>.duckdns.org:9443 with a real certificate, so a production app build
+(no plain http) works at home and through Harbor's own WireGuard tunnel, and nobody needs Tailscale on their phone.
 
 How it works
-    * Certificate: ACME v2 (RFC 8555, Let's Encrypt) with the DNS-01 challenge. Guardian puts the challenge value in
+    * Certificate: ACME v2 (RFC 8555, Let's Encrypt) with the DNS-01 challenge. Harbor puts the challenge value in
       the DuckDNS name's TXT record (https://www.duckdns.org/update?domains=<sub>&token=<t>&txt=<v>), Let's Encrypt
       reads it, and the TXT record is cleared afterwards. Nothing has to be reachable from the internet: no port
       forward for 9443, no web server on port 80.
@@ -17,7 +17,7 @@ How it works
     * main.py serves the same API + web app over TLS on HTTPS_PORT (default 9443) with this certificate, next to the
       plain http :8080 (kept for localhost, the tunnel address and older app builds). A renewed certificate is loaded
       into the running TLS server; nothing restarts.
-    * Split-horizon DNS (dns_server.DNSHandler.split_answer): while the certificate is active, Guardian's resolver
+    * Split-horizon DNS (dns_server.DNSHandler.split_answer): while the certificate is active, Harbor's resolver
       answers the DuckDNS name (and *.name) with the PC's home-network address for home-network clients and with
       10.66.66.1 for phones in the tunnel; everyone else gets the public answer.
 
@@ -77,7 +77,7 @@ DUCKDNS_UPDATE = "https://www.duckdns.org/update"
 DUCKDNS_SUFFIX = ".duckdns.org"
 # The app's HTTPS name is a label UNDER the DuckDNS name (app.<sub>.duckdns.org), covered by a wildcard certificate
 # (*.<sub>.duckdns.org, validated at _acme-challenge.<sub>.duckdns.org: DuckDNS's one TXT record). Only that name gets
-# Guardian's split-horizon answer; the bare DuckDNS name stays public, because it is also the WireGuard endpoint and
+# Harbor's split-horizon answer; the bare DuckDNS name stays public, because it is also the WireGuard endpoint and
 # must never resolve to the tunnel's own address or the LAN while a phone re-dials.
 APP_LABEL = "app"
 DEFAULT_HTTPS_PORT = 9443          # not 8443: `tailscale serve` commonly holds 8443 on the tailnet address (seen live)
@@ -339,7 +339,7 @@ def _problem_words(status: int, problem: dict) -> str:
     kind = str(problem.get("type", "")).rsplit(":", 1)[-1]
     detail = str(problem.get("detail") or "")[:200]
     if kind == "rateLimited":
-        return f"Let's Encrypt asked Guardian to wait before trying again (rate limit). {detail}".strip()
+        return f"Let's Encrypt asked Harbor to wait before trying again (rate limit). {detail}".strip()
     return f"The certificate service refused the request (HTTP {status}{', ' + kind if kind else ''}). {detail}".strip()
 
 
@@ -532,7 +532,7 @@ class CertManager:
         return self.public_url() if self.listening else None
 
     def split_name(self) -> str | None:
-        """The name Guardian's resolver answers locally (dns_server.DNSHandler.split_answer), while HTTPS is on."""
+        """The name Harbor's resolver answers locally (dns_server.DNSHandler.split_answer), while HTTPS is on."""
         return self.name() if self.active() else None
 
     # ---- getting a certificate
@@ -667,26 +667,26 @@ class CertManager:
         need = [k for k in ("DUCKDNS_DOMAIN", "DUCKDNS_TOKEN") if not (saved.get(k) or self.env(k))]
         if need:
             return {**base, "ok": None,
-                    "detail": ("Off (optional). Add your DuckDNS name and token, and Guardian gets a free certificate "
+                    "detail": ("Off (optional). Add your DuckDNS name and token, and Harbor gets a free certificate "
                                "from Let's Encrypt (accepting its Subscriber Agreement), so family phones reach home "
                                "over https without Tailscale."),
                     "action": {"kind": "settings", "key": need[0], "label": "Add it"}}
         if not self.configured():
-            return {**base, "ok": False, "detail": "The DuckDNS name and token are saved. Restart Guardian to turn HTTPS on.",
-                    "action": {"kind": "restart", "label": "Restart Guardian"}}
+            return {**base, "ok": False, "detail": "The DuckDNS name and token are saved. Restart Harbor to turn HTTPS on.",
+                    "action": {"kind": "restart", "label": "Restart Harbor"}}
         st = self.status()
         if not st["active"]:
             if st["error"]:
                 when = st.get("next_try")
-                again = f" Guardian tries again in about {max(1, round((when - self.now()) / 3600))} hours." if when else ""
+                again = f" Harbor tries again in about {max(1, round((when - self.now()) / 3600))} hours." if when else ""
                 return {**base, "ok": False, "detail": f"No certificate yet. {st['error']}{again}"}
             return {**base, "ok": False, "detail": "Getting the certificate from Let's Encrypt. This takes a few minutes."}
         url = st["url"]
         good = dt.datetime.fromtimestamp(st["not_after"]).strftime("%B %d, %Y").replace(" 0", " ")
         if not self.listening:
-            why = f" {self.listen_error}" if self.listen_error else " Restart Guardian to start it."
+            why = f" {self.listen_error}" if self.listen_error else " Restart Harbor to start it."
             return {**base, "ok": False, "detail": f"The certificate is ready, but the https server is not running.{why}",
-                    "action": {"kind": "restart", "label": "Restart Guardian"}}
+                    "action": {"kind": "restart", "label": "Restart Harbor"}}
         detail = (f"On. Phones reach {url} at home and through the home tunnel. The certificate renews by itself "
                   f"(good until {good}).")
         if st["error"]:
@@ -771,7 +771,7 @@ class HttpsServer:
                                     ssl_context_factory=factory, **self.options)
             self.server = _server_class()(config)
             self.certs.listening, self.certs.listen_error = True, None
-            log.info("Security Center on https://%s:%d (%s)", self.host, port, self.certs.name())
+            log.info("Harbor on https://%s:%d (%s)", self.host, port, self.certs.name())
             try:
                 await self.server.serve(sockets=[sock])
             except (Exception, SystemExit) as exc:  # noqa: BLE001 - the https side must never take the http one down
@@ -830,7 +830,7 @@ def mount(r, deps: dict) -> CertManager:
         if not m.configured():
             return JSONResponse({"started": False, "message": "Add the DuckDNS name and token first."}, status_code=400)
         if m.busy:
-            return {"started": False, "message": "Guardian is already getting the certificate."}
+            return {"started": False, "message": "Harbor is already getting the certificate."}
         asyncio.get_running_loop().create_task(m.ensure(force=True))
         return {"started": True}
 

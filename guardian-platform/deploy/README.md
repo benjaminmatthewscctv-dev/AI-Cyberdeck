@@ -1,4 +1,4 @@
-# Deploying Security Center to a VPS
+# Deploying Harbor to a VPS
 
 Tested target: Ubuntu 24.04, 2 vCPU / 4 GB, any provider with a static IPv4.
 
@@ -19,7 +19,7 @@ an open resolver.
 2. Copy this repo to the box and unzip `guardian.zip` so the tree is:
    ```
    /opt/guardian/
-     guardian/          ← the Guardian core, add-ons already inside (guardian/guardian_addons/)
+     guardian/          ← the Harbor core, add-ons already inside (guardian/guardian_addons/)
      deploy/            ← this folder
    ```
 3. `sudo bash deploy/install.sh guard.yourdomain.com you@yourdomain.com`
@@ -50,7 +50,7 @@ The token is shown once. Paste it into the extension options or scan the QR in t
 - [ ] Status page (UptimeRobot on `https://guard.yourdomain.com/api/health`)
 - [ ] Privacy policy published: "allowed lookups are counted, never logged"
 
-## Capture ingest (Security Center)
+## Capture ingest (Harbor)
 1. On your home PC: `python -m analysis.keygen` → put the public key in `.env` as `ANALYSIS_PUBLIC_KEY`.
 2. On your home PC: `deploy/pki/make-ca.sh ~/pki` → copy **only** `guardian-ca.crt` to `/opt/guardian/caddy/guardian-ca.crt`
    on the VPS (install.sh drops a placeholder CA there so Caddy starts; replace it).

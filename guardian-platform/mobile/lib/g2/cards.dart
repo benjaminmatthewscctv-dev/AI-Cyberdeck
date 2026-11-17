@@ -1,4 +1,4 @@
-// Guardian 2 — cards (the sandbox issuer; CONTRACT-PART4.md cards.py). Virtual practice cards only: the phone never
+// Harbor 2 — cards (the sandbox issuer; CONTRACT-PART4.md cards.py). Virtual practice cards only: the phone never
 // sees a card number, only the last four digits. Lock, controls, and "Try a tap": the full authorization path as if a
 // shop's terminal called, with the decision shown live.
 import 'package:flutter/material.dart';
@@ -33,7 +33,7 @@ class CardArt extends StatelessWidget {
           return Padding(padding: EdgeInsets.all(20 * s), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Icon(Icons.shield, color: Colors.white, size: 22 * s), SizedBox(width: 6 * s),
-              Expanded(child: Text('Guardian', maxLines: 1, overflow: TextOverflow.clip, softWrap: false,
+              Expanded(child: Text('Harbor', maxLines: 1, overflow: TextOverflow.clip, softWrap: false,
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17 * s, letterSpacing: .3))),
               Container(padding: EdgeInsets.symmetric(horizontal: 8 * s, vertical: 3 * s), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(999)),
                   child: Text('PRACTICE', style: TextStyle(color: Colors.white, fontSize: 10.5 * s, fontWeight: FontWeight.w800, letterSpacing: 1.2))),
@@ -87,7 +87,7 @@ class _CardsScreenState extends State<CardsScreen> {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: const Text('New practice card'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('A practice card to see how Guardian checks every tap. It cannot be used in a real shop, and no money moves.'),
+        const Text('A practice card to see how Harbor checks every tap. It cannot be used in a real shop, and no money moves.'),
         const SizedBox(height: Gap.m),
         TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Name on the card')),
       ]),
@@ -144,7 +144,7 @@ class _CardsScreenState extends State<CardsScreen> {
                 trailing: const Icon(Icons.chevron_right), onTap: () async { if (await showCardControls(context, widget.money, c)) widget.money.refresh(); }),
           ])),
           const SizedBox(height: Gap.m),
-          Text("Practice card: Guardian's own pretend card, so no money moves. When a real card is connected, real taps go through exactly the same check.",
+          Text("Practice card: Harbor's own pretend card, so no money moves. When a real card is connected, real taps go through exactly the same check.",
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
         ],
       ]));
@@ -235,7 +235,7 @@ class _TryTapSheetState extends State<TryTapSheet> with SingleTickerProviderStat
     return SafeArea(child: SingleChildScrollView(padding: EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl + MediaQuery.of(context).viewInsets.bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Try a tap', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-        Text('Pick a shop. Guardian answers the terminal the way it would for a real tap: approved, declined, or "approve it on your phone".', style: t.bodyMedium),
+        Text('Pick a shop. Harbor answers the terminal the way it would for a real tap: approved, declined, or "approve it on your phone".', style: t.bodyMedium),
         const SizedBox(height: Gap.l),
         SizedBox(height: 132, child: AnimatedBuilder(animation: anim, builder: (context, _) => _TapStage(progress: tapping ? anim.value : (r == null ? 0 : 1), card: widget.card,
             result: r, colors: _art[0]))),
@@ -248,7 +248,7 @@ class _TryTapSheetState extends State<TryTapSheet> with SingleTickerProviderStat
         TextField(controller: amount, enabled: !tapping, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount', prefixText: '\$ ')),
         const SizedBox(height: Gap.l),
         SizedBox(height: 56, child: FilledButton.icon(onPressed: tapping ? null : _tap, icon: const Icon(Icons.contactless),
-            label: Text(tapping ? 'Asking Guardian…' : r == null ? 'Tap the card' : 'Tap again'))),
+            label: Text(tapping ? 'Asking Harbor…' : r == null ? 'Tap the card' : 'Tap again'))),
         if (err != null) ErrorNote(err),
         AnimatedSwitcher(duration: motion(context, 400), transitionBuilder: (c, a) => ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
           child: r == null ? const SizedBox.shrink() : Padding(key: ValueKey('${r.id}${r.amount}${r.merchant}'), padding: const EdgeInsets.only(top: Gap.l), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

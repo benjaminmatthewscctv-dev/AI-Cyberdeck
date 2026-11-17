@@ -12,7 +12,7 @@ from guardian.feeds import FeedStore, urlhaus_hosts_from_csv
 
 
 def ours(caplog) -> str:
-    """Guardian's own log lines (main.py keeps httpx's request log at WARNING, so its URLs never reach the log)."""
+    """Harbor's own log lines (main.py keeps httpx's request log at WARNING, so its URLs never reach the log)."""
     return "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("guardian"))
 
 

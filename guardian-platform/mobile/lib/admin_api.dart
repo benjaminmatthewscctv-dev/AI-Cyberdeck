@@ -43,7 +43,7 @@ class AdminApi {
         if (first != null && first.isNotEmpty) first,
         if (api.server.isNotEmpty) api.server,
         ...api.servers,
-        Api.tunnelServer,                 // the PC inside Guardian's own tunnel, when away with it on
+        Api.tunnelServer,                 // the PC inside Harbor's own tunnel, when away with it on
       }.toList();
 
   /// Sign in to [node] (default: whichever address of the home PC answers). Throws [ApiError] with a plain message.
@@ -125,7 +125,7 @@ class AdminApi {
   }
 
   Future<Map<String, dynamic>> _get(String p) async => _map(await _send('GET', p));
-  /// A bare list reply is wrapped as {items: [...]} so the Guardian 2 readers never hit a cast error.
+  /// A bare list reply is wrapped as {items: [...]} so the Harbor 2 readers never hit a cast error.
   static Map<String, dynamic> _map(dynamic v) => v is List ? <String, dynamic>{'items': v} : v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
   static String _q(Map<String, Object?> q) {
     final parts = [for (final e in q.entries) if (e.value != null && e.value.toString().isNotEmpty) '${e.key}=${Uri.encodeQueryComponent(e.value.toString())}'];
@@ -179,7 +179,7 @@ class AdminApi {
   Future<Map<String, dynamic>> courtLedger() => _get('/api/f/assurance/court');
   Future<Map<String, dynamic>> runDrill() => _post('/api/f/assurance/drill');
 
-  // ---- Part 4 / Guardian 2 (CONTRACT-PART4.md), Explore -> Manage: the household's approvals, limits, budgets, cards
+  // ---- Part 4 / Harbor 2 (CONTRACT-PART4.md), Explore -> Manage: the household's approvals, limits, budgets, cards
   // and assistants. The node enforces who may decide (L3 needs a verifier; a caregiver never decides).
   Future<Map<String, dynamic>> purchasesPending() => _get('/api/f/purchases/pending');
   Future<Map<String, dynamic>> purchaseDecide(String id, String decision, {String? note}) =>
@@ -226,7 +226,7 @@ class AdminApi {
   Future<List<Map<String, dynamic>>> quickSettings() async => _rows(await _send('GET', '/api/admin/quick/settings'), const ['items', 'settings']);
   /// Write one setting ("" clears it) -> {ok, key, set, restart_needed}.
   Future<Map<String, dynamic>> setQuickSetting(String key, String value) => _post('/api/admin/quick/settings', {'key': key, 'value': value});
-  /// Push "Test from Guardian" through the notifier -> {sent, error?}.
+  /// Push "Test from Harbor" through the notifier -> {sent, error?}.
   Future<Map<String, dynamic>> quickTestAlert() => _post('/api/admin/quick/test-alert');
   /// Restart the server on the PC -> {restarting, back_in_s}. The node exits about a second after answering.
   Future<Map<String, dynamic>> quickRestart() => _post('/api/admin/quick/restart', {'confirm': 'restart'});

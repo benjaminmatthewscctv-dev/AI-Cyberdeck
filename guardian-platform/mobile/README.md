@@ -1,27 +1,27 @@
-# Security Center — phone app (Flutter, Android + iOS)
+# Harbor — phone app (Flutter, Android + iOS)
 
 ## Two apps, one project (build 17)
 Money got its own app so neither is cluttered. Both are built from this project as Gradle flavors:
 
-| | Security Center | Guardian Money |
+| | Harbor | Harbor Money |
 |---|---|---|
 | flavor / entry | `security` / `lib/main.dart` | `money` / `lib/main_money.dart` |
 | Android package | `com.guardian.securitycenter` (unchanged) | `com.guardian.money` |
 | tabs | Today · Protect · Family · Explore | Home · Budget · Family · More |
 | holds | calls, messages, links, photos, identity, devices, away-from-home tunnel, circle, kids' safety, drills | purchase approvals, envelopes, cards and Try a tap, assistants, "I'm about to buy", family sign-off, allowances, the first questions |
 
-- **One link.** Guardian Money borrows this phone's link from Security Center (`AppLinks.kt`: `LinkShareActivity`, guarded
+- **One link.** Harbor Money borrows this phone's link from Harbor (`AppLinks.kt`: `LinkShareActivity`, guarded
   by a signature permission, a caller check and a signer check), so the person is the same family member in both and
-  pairs only once. A borrowed link is re-read at every start, so linking Security Center again carries over; a link
-  made with Guardian Money's own invite code is left alone. Without Security Center it links with an invite code.
-- **Hand-offs.** A money route in Security Center (`money.approvals`, `money.envelope:groceries`…) opens Guardian Money at
-  that screen; anything else asked of Guardian Money opens Security Center (`lib/apps.dart`; one rule, `isMoneyRoute`,
+  pairs only once. A borrowed link is re-read at every start, so linking Harbor again carries over; a link
+  made with Harbor Money's own invite code is left alone. Without Harbor it links with an invite code.
+- **Hand-offs.** A money route in Harbor (`money.approvals`, `money.envelope:groceries`…) opens Harbor Money at
+  that screen; anything else asked of Harbor Money opens Harbor (`lib/apps.dart`; one rule, `isMoneyRoute`,
   in both routers, so nothing bounces). Routes travel through `RouteActivity` (signature permission) and are taken
-  once from private storage; the launcher intent carries nothing. Security Center keeps one card for waiting purchases
-  and, until Guardian Money is installed, can install it from home and still approve what is waiting.
-- **Notifications.** Guardian Money posts the Approve / Decline purchase notifications. Security Center stops only when
-  Guardian Money answers that it is linked, allowed to notify and recently reached the node (`MoneyStatusProvider`),
-  and starts again when it stops answering yes. Installing Guardian Money never silences anything by itself.
+  once from private storage; the launcher intent carries nothing. Harbor keeps one card for waiting purchases
+  and, until Harbor Money is installed, can install it from home and still approve what is waiting.
+- **Notifications.** Harbor Money posts the Approve / Decline purchase notifications. Harbor stops only when
+  Harbor Money answers that it is linked, allowed to notify and recently reached the node (`MoneyStatusProvider`),
+  and starts again when it stops answering yes. Installing Harbor Money never silences anything by itself.
 - **Updates.** Each app follows its own release channel on the node (`/api/app/latest?app=security|money`); the Money
   app's signed manifest also signs its app name, and the installer is only handed a file whose real package matches.
   `build.ps1 -App security|money|both`.
@@ -53,7 +53,7 @@ Why it is built this way (platform limits, not choices)
 
 Build
 ```
-powershell -File build.ps1          # Android: analyze + test + both apps' release APKs -> Downloads\SecurityCenter-<version>.apk, GuardianMoney-<version>.apk
+powershell -File build.ps1          # Android: analyze + test + both apps' release APKs -> Downloads\Harbor-<version>.apk, GuardianMoney-<version>.apk
 python tools/gen_cues_dart.py       # whenever guardian/guardian_addons/cues.py changes
 python tools/gen_redact_dart.py     # whenever guardian/guardian_addons/redact.py changes
 ```
@@ -109,7 +109,7 @@ the Pi gets them on the next peer sync. Every build must be signed with the same
 debug keystore, backed up to `%LOCALAPPDATA%\guardian-sentinelndroid-debug.keystore`) or Android
 refuses the update. There is no push channel: a true push needs FCM, which this app avoids.
 
-## Call records (Security Center capture)
+## Call records (Harbor capture)
 `lib/redact.dart` is generated from the server's `redact.py` (`python tools/gen_redact_dart.py`) so the phone
 strips exactly what the server strips: SSNs, card and routing numbers, one-time codes, gift codes, names,
 addresses, dates of birth, spoken-out digit strings. Redaction runs on every recognised chunk **before** the cue

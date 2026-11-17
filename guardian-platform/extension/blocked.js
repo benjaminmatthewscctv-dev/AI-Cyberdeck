@@ -25,8 +25,8 @@ ask.onclick = async () => {
     note.hidden = false;
   } catch (e) {
     ask.disabled = false; ask.textContent = "Ask my trusted contact";
-    note.textContent = e.message === "not-linked" ? "This browser is not linked to Security Center yet, so the message could not be sent. Call your trusted contact yourself."
-                                                  : "Security Center could not be reached. Call your trusted contact yourself.";
+    note.textContent = e.message === "not-linked" ? "This browser is not linked to Harbor yet, so the message could not be sent. Call your trusted contact yourself."
+                                                  : "Harbor could not be reached. Call your trusted contact yourself.";
     note.hidden = false;
   }
 };

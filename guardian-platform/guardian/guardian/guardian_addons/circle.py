@@ -425,7 +425,7 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         return d
 
     def holds() -> list[dict]:
@@ -492,7 +492,7 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         if not got:
             raise HTTPException(403, "That invite code is wrong, already used, or older than a day")
         dev, token, role = got
-        notify("Security Center", f"{dev.name} joined the trusted circle as a {role}.")
+        notify("Harbor", f"{dev.name} joined the trusted circle as a {role}.")
         return {"token": token, "device_id": dev.id, "name": dev.name, "role": role}
 
     @r.delete("/members/{device_id}")
@@ -511,7 +511,7 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
             raise HTTPException(400, "Unknown kind")
         out = store.add_request(d, body.kind, body.summary, body.score)
         _log(d, store.role(d.id), "ask", body.kind)
-        notify("Security Center", f"{d.name} asks: is this safe? Open Security Center to answer.")
+        notify("Harbor", f"{d.name} asks: is this safe? Open Harbor to answer.")
         return {"ok": True, **out}
 
     @r.post("/requests/{rid}/answer")
@@ -624,7 +624,7 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
         js_link = json.dumps(deep_link).replace("<", "\\u003c")     # a JS string, not HTML: no entity-escaping
         return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Link Device · Guardian Security Center</title>
+<title>Link Device · Harbor</title>
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; background: #070B14; color: #F8FAFC; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 90vh; }}
   .card {{ max-width: 420px; width: 100%; background: #111A2E; border: 1px solid #2DD4BF55; border-radius: 22px; padding: 28px 24px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }}
@@ -640,11 +640,11 @@ def mount_circle(app: FastAPI, *, conn: sqlite3.Connection, db, tokens: TokenSto
   }};
 </script>
 </head><body><div class="card">
-  <h1>Guardian Device Pairing</h1>
-  <p>Opening the Guardian Security Center app automatically to link your device…</p>
+  <h1>Harbor Device Pairing</h1>
+  <p>Opening the Harbor app automatically to link your device…</p>
   <div class="code">{esc_code}</div>
-  <a class="btn" href="{esc_link}">Open Guardian App</a>
-  <div class="sub">Node: {esc_srv}<br>If the app does not open automatically, tap the button above or type the pairing code into Guardian → Settings.</div>
+  <a class="btn" href="{esc_link}">Open Harbor App</a>
+  <div class="sub">Node: {esc_srv}<br>If the app does not open automatically, tap the button above or type the pairing code into Harbor → Settings.</div>
 </div></body></html>""")
 
     app.include_router(a)

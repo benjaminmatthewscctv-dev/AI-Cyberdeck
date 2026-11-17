@@ -1,4 +1,4 @@
-// Thin client for the Security Center API. Shared by background + popup + options.
+// Thin client for the Harbor API. Shared by background + popup + options.
 export async function settings() {
   const s = await chrome.storage.local.get({ server: "", token: "", enabled: true });
   return s;

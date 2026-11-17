@@ -59,7 +59,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
         title: const Text('Check messages for grooming patterns?'),
         content: const SingleChildScrollView(child: Text(
             'What is read: the notifications of the connected chat apps on this phone, on the phone itself.\n\n'
-            'What is looked for: a short list of patterns from Guardian at home, such as "add me on Snap", "don\'t tell your parents", "send a pic" or "Robux code".\n\n'
+            'What is looked for: a short list of patterns from Harbor at home, such as "add me on Snap", "don\'t tell your parents", "send a pic" or "Robux code".\n\n'
             'What leaves the phone: only which pattern matched and in which app, never the words, never who wrote them.\n\n'
             'Who sees it: you (the parent) get the kind of pattern, the app and the time. Your child sees a calm card explaining why it matters.\n\n'
             'You can turn this off here at any time.')),
@@ -152,7 +152,7 @@ class _KidCardScreenState extends State<KidCardScreen> {
     final title = (card?['title'] ?? (pattern ? 'Something in that chat is a warning sign' : 'Hang on a second')).toString();
     final lines = ((card?['lines'] as List?) ?? const []).map((e) => e.toString()).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Security Center')),
+      appBar: AppBar(title: const Text('Harbor')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Panel(color: cs.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(pattern ? Icons.chat_bubble_outline : Icons.sports_esports_outlined, size: 40, color: cs.onPrimaryContainer),

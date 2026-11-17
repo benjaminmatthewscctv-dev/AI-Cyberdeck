@@ -1,4 +1,4 @@
-"""Purchases — the approval engine (Guardian 2, Part 4). Every purchase asks Guardian first, whoever makes it.
+"""Purchases — the approval engine (Harbor 2, Part 4). Every purchase asks Harbor first, whoever makes it.
 
 One function decides for every channel: the web checkout guard, assistants (agents / MCP), the card authorization
 webhook and the app's "I'm about to buy":
@@ -129,7 +129,7 @@ KEEP_REQUESTS_S = 395 * 86400               # 13 months
 KEEP_TOKENS_S = 86400                       # 1 day
 DECLINED_REPEAT_S = 10 * 60                 # the same declined cart asked again within 10 minutes: same answer
 HARD_BLOCK_SOURCES = ("site", "cart")       # hard evidence: a known-bad website, a cart changed after checking
-ASKED_FAMILY = "Asked the family to look at a purchase Guardian stopped."
+ASKED_FAMILY = "Asked the family to look at a purchase Harbor stopped."
 SEEN_FOR_KNOWN = 2                          # a shop is "known" after 2 approved purchases
 MAX_AMOUNT = 10_000_000
 MAX_ITEMS = 200
@@ -145,24 +145,24 @@ DEFAULT_BLOCKED = {"child": ["crypto", "money_transfer"], "teen": ["crypto"]}
 
 LEVEL_INFO = [
     {"level": 0, "id": "auto", "badge": "L0", "name": "Approved quietly", "decision": "approved", "color": "green",
-     "what": "Guardian approves it without bothering you and counts it in your budget.",
+     "what": "Harbor approves it without bothering you and counts it in your budget.",
      "example": "Your usual grocery shop, inside your budget."},
     {"level": 1, "id": "notify", "badge": "L1", "name": "Approved, and you're told", "decision": "approved", "color": "teal",
-     "what": "Guardian approves it and sends you a short note, so nothing surprises you.",
+     "what": "Harbor approves it and sends you a short note, so nothing surprises you.",
      "example": "A shop you haven't used before, or a budget getting close to its limit."},
     {"level": 2, "id": "confirm", "badge": "L2", "name": "Waits for your OK", "decision": "pending", "color": "amber",
-     "what": "Guardian waits until you tap Approve on your own phone.",
+     "what": "Harbor waits until you tap Approve on your own phone.",
      "example": "A bigger purchase, going over a budget, or an assistant buying from a new shop."},
     {"level": 3, "id": "family", "badge": "L3", "name": "Waits for your family", "decision": "pending", "color": "orange",
-     "what": "Guardian waits until someone in your family circle says yes. You can't approve your own family check, "
+     "what": "Harbor waits until someone in your family circle says yes. You can't approve your own family check, "
              "and a caregiver can't either.",
      "example": "A very large amount, gift cards, crypto or a money transfer, or a purchase soon after a scam warning."},
     {"level": 4, "id": "block", "badge": "L4", "name": "Stopped", "decision": "declined", "color": "red",
-     "what": "Guardian declines it, tells you why, and tells you the one thing to do next.",
+     "what": "Harbor declines it, tells you why, and tells you the one thing to do next.",
      "example": "A website known for scams, a cart that changed after it was approved, or a kind of purchase "
                 "switched off for this phone."},
 ]
-LEVELS_RULE = ("Guardian looks at everything it knows and uses the most careful level any check asks for. "
+LEVELS_RULE = ("Harbor looks at everything it knows and uses the most careful level any check asks for. "
                "The AI helper can make a level more careful, but never less careful.")
 
 _ENSURED: "weakref.WeakSet" = weakref.WeakSet()
@@ -376,16 +376,16 @@ def verify(store, deps, token, cart_hash, amount, merchant, consume=False) -> di
         return {"valid": False, "reason": reason, "request_id": rid}
 
     if not t.startswith(TOKEN_PREFIX) or "." not in t:
-        return no("This isn't a Guardian approval.")
+        return no("This isn't a Harbor approval.")
     rid = t.rsplit(".", 1)[1]
     row = _row(store, rid) if rid else None
     if row is None:
-        return no("Guardian has no record of this approval.")
+        return no("Harbor has no record of this approval.")
     if row["decision"] != "approved" or not row["token_expires"]:
         return no("This purchase isn't approved right now. It was declined, or it is waiting for an answer.", rid)
     expected = _sign(store, rid, row["cart_hash"], row["amount"], row["merchant_key"], row["token_expires"])
     if not hmac.compare_digest(expected, t):
-        return no("This approval doesn't match Guardian's records.", rid)
+        return no("This approval doesn't match Harbor's records.", rid)
     th = _token_hash(t)
     trow = store.q("SELECT used_ts FROM purchase_tokens WHERE token_hash=?", (th,))
     if not trow:
@@ -393,11 +393,11 @@ def verify(store, deps, token, cart_hash, amount, merchant, consume=False) -> di
     if trow[0]["used_ts"]:
         return no("This approval was already used. Each approval works once.", rid)
     if now > int(row["token_expires"]):
-        return no("This approval has run out of time. Please ask Guardian again.", rid)
+        return no("This approval has run out of time. Please ask Harbor again.", rid)
     if not _merchant_matches(merchant, row):
         return no("This approval was for a different shop.", rid)
     if cart_hash and row["cart_hash"] and str(cart_hash).strip().lower() != row["cart_hash"]:
-        return no("The cart changed after it was approved. Please ask Guardian again.", rid)
+        return no("The cart changed after it was approved. Please ask Harbor again.", rid)
     a = _num(amount)
     if a is None:
         return no("The amount is missing.", rid)
@@ -410,8 +410,8 @@ def verify(store, deps, token, cart_hash, amount, merchant, consume=False) -> di
         if not _claim(store, th, now):
             return no("This approval was already used. Each approval works once.", rid)
         store.x("UPDATE purchase_requests SET used_ts=? WHERE id=?", (now, rid))
-        return {"valid": True, "reason": "Approved by Guardian. This approval has now been used.", "request_id": rid}
-    return {"valid": True, "reason": "Approved by Guardian.", "request_id": rid}
+        return {"valid": True, "reason": "Approved by Harbor. This approval has now been used.", "request_id": rid}
+    return {"valid": True, "reason": "Approved by Harbor.", "request_id": rid}
 
 
 def find_live_approval(store, deps, member: str, merchant, amount, mcc: str | None = None) -> dict | None:
@@ -594,7 +594,7 @@ def threshold_level(policy: dict, amount: float, known: bool = True) -> tuple[in
     if amount > f:
         return L_FAMILY, f"This is more than {money(f)}, so someone in the family is asked first."
     if amount > c:
-        return L_CONFIRM, f"This is more than {money(c)}, so Guardian asks you to confirm it."
+        return L_CONFIRM, f"This is more than {money(c)}, so Harbor asks you to confirm it."
     if amount >= a or a <= 0:
         return L_NOTIFY, f"Purchases of {money(a)} or more get a short note." if a > 0 else "Every purchase on this phone gets a short note."
     if not known:
@@ -770,7 +770,7 @@ async def _agent_signals(store, deps: dict, actor: dict, key: str, category: str
                              merchant_new=merchant_new)
         except Exception:  # noqa: BLE001
             log.exception("agent_level failed")
-            add(L_CONFIRM, "Guardian couldn't read this assistant's limits, so it asks you first.", "agent")
+            add(L_CONFIRM, "Harbor couldn't read this assistant's limits, so it asks you first.", "agent")
             return
         idx = _level_index((res or {}).get("level"))
         idx = L_CONFIRM if idx is None else idx
@@ -784,18 +784,18 @@ async def _agent_signals(store, deps: dict, actor: dict, key: str, category: str
             limits = await call(fn, actor.get("id"))
         except Exception:  # noqa: BLE001
             log.exception("agent_limits failed")
-            add(L_CONFIRM, "Guardian couldn't read this assistant's limits, so it asks you first.", "agent")
+            add(L_CONFIRM, "Harbor couldn't read this assistant's limits, so it asks you first.", "agent")
             return
         if not limits:
-            add(L_BLOCK, "This assistant isn't connected to Guardian (or was switched off), so it can't buy anything.", "agent")
+            add(L_BLOCK, "This assistant isn't connected to Harbor (or was switched off), so it can't buy anything.", "agent")
             return
     if isinstance(limits, dict) and limits.get("active") is False:
-        add(L_BLOCK, "This assistant isn't connected to Guardian (or was switched off), so it can't buy anything.", "agent")
+        add(L_BLOCK, "This assistant isn't connected to Harbor (or was switched off), so it can't buy anything.", "agent")
         return
     if isinstance(limits, dict) and isinstance(limits.get("limits"), dict):   # agents.py's record: {id, name, limits, ...}
         limits = limits["limits"]
     limits = limits if isinstance(limits, dict) else {}
-    add(L_NOTIFY, f"{name} made this purchase for you, so Guardian tells you about it.", "agent")
+    add(L_NOTIFY, f"{name} made this purchase for you, so Harbor tells you about it.", "agent")
     allowed_cats = [str(c).lower() for c in (limits.get("allowed_categories") or [])]
     allowed_merch = [merchant_key({"domain": m} if "." in str(m) else {"name": m}) for m in (limits.get("allowed_merchants") or [])]
     if category in RISKY:
@@ -826,31 +826,31 @@ def _advice(level: int, source: str, channel: str, verifier_name: str | None, bu
             "deny": "If you think this shop is fine, ask a family member to take it off the blocked list.",
             "blocked_category": "This kind of purchase is switched off for this phone. Ask a family member if you really need it.",
             "site": "Please don't enter your card details on this website. If you need the item, buy it from a shop you already know.",
-            "cart": "Go back to your cart and check it, then try again so Guardian can take a fresh look.",
+            "cart": "Go back to your cart and check it, then try again so Harbor can take a fresh look.",
             "pause": "Stop here. If anyone is on the phone with you or controlling your computer, hang up and call a family member before paying.",
             "warning": "Stop here. If anyone is on the phone with you, hang up and call a family member before paying.",
-            "agent": "Your assistant isn't allowed to buy this. You can buy it yourself, or change what the assistant may buy in Guardian.",
+            "agent": "Your assistant isn't allowed to buy this. You can buy it yourself, or change what the assistant may buy in Harbor.",
             "guest": "Purchases can't be approved from a visitor's device. Use your own phone instead.",
-        }.get(source, "Guardian stopped this to keep your money safe. Call a family member if you'd like to talk it over.")
+        }.get(source, "Harbor stopped this to keep your money safe. Call a family member if you'd like to talk it over.")
     if level == L_FAMILY:
         who = verifier_name or "your family"
         first = "If anyone is on the phone with you, hang up first. " if source in ("pause", "warning", "site") else ""
         if card:
-            return f"{first}We've asked {who} to take a look. Once they approve it in Guardian, try the card again."
-        return f"{first}We've asked {who} to take a look. You'll get the answer in Guardian."
+            return f"{first}We've asked {who} to take a look. Once they approve it in Harbor, try the card again."
+        return f"{first}We've asked {who} to take a look. You'll get the answer in Harbor."
     if level == L_CONFIRM:
         if card:
-            return "Open Guardian on your phone, approve it, then try the card again."
+            return "Open Harbor on your phone, approve it, then try the card again."
         if actor_kind == "agent":
-            return "Your assistant is waiting. Open Guardian and tap Approve or Decline."
-        return "Open Guardian on your phone and tap Approve if this is really you."
+            return "Your assistant is waiting. Open Harbor and tap Approve or Decline."
+        return "Open Harbor on your phone and tap Approve if this is really you."
     if level == L_NOTIFY and bud.get("envelope") and bud.get("limit") is not None:
         left = float(bud["limit"]) - float(bud["after"])
         if left >= 0:
             return f"Approved. {category_text(category).capitalize()} has {money(left)} left this month."
         return f"Approved. {category_text(category).capitalize()} is {money(-left)} over its budget this month."
     if level == L_NOTIFY:
-        return "Approved. Guardian let you know so nothing surprises you."
+        return "Approved. Harbor let you know so nothing surprises you."
     return "Approved. Nothing else to do."
 
 
@@ -916,22 +916,22 @@ async def announce(store, deps: dict, row) -> None:
         text = (f"{an} spent {amt} at {shop} for you{left}." if agent else f"You spent {amt} at {shop}{left}.")
         await _send(deps, member, "purchase", text)
     elif level == "confirm":
-        text = (f"{an} wants to spend {amt} at {shop}. Open Guardian to approve or decline." if agent else
-                f"Please confirm: {amt} at {shop}. Open Guardian and tap Approve if this is you. {top}".strip())
+        text = (f"{an} wants to spend {amt} at {shop}. Open Harbor to approve or decline." if agent else
+                f"Please confirm: {amt} at {shop}. Open Harbor and tap Approve if this is you. {top}".strip())
         await _send(deps, member, "purchase_confirm", text, escalate=False)
     elif level == "family":
         what = f"{who}'s assistant ({an}) wants" if agent else f"{who} wants"
-        text = (f"{what} to spend {amt} at {shop} ({category_text(row['category'])}). Guardian asked the family to check: "
-                f"{top} Open Guardian to approve or decline. A quick call first is a good idea.")
+        text = (f"{what} to spend {amt} at {shop} ({category_text(row['category'])}). Harbor asked the family to check: "
+                f"{top} Open Harbor to approve or decline. A quick call first is a good idea.")
         vs = _verifiers(deps, household, exclude=member)
         for v in vs:
             await _send(deps, v, "purchase_family", text, escalate=True)
         if not vs:                                  # no verifier known: the push goes out escalated for the circle
             await _send(deps, member, "purchase_family", text, escalate=True)
     elif level == "block":
-        await _send(deps, member, "purchase_blocked", f"Guardian stopped a {amt} purchase at {shop}. {top} {row['advice'] or ''}".strip())
+        await _send(deps, member, "purchase_blocked", f"Harbor stopped a {amt} purchase at {shop}. {top} {row['advice'] or ''}".strip())
         for v in _verifiers(deps, household, exclude=member):
-            await _send(deps, v, "purchase_blocked", f"Guardian stopped a {amt} purchase at {shop} on {who}'s phone. {top} "
+            await _send(deps, v, "purchase_blocked", f"Harbor stopped a {amt} purchase at {shop} on {who}'s phone. {top} "
                                                      f"Nothing was paid. A quick call to check in would help.", escalate=False)
 
 
@@ -988,7 +988,7 @@ async def evaluate(store, deps, req: dict) -> dict:
 
     # ---- who is buying
     if mtype == "guest":
-        add(L_BLOCK, "This is a visitor's device, so Guardian doesn't approve purchases from it.", "guest")
+        add(L_BLOCK, "This is a visitor's device, so Harbor doesn't approve purchases from it.", "guest")
 
     allow, deny = policy["allow_merchants"], policy["deny_merchants"]
     if key in deny or (merchant.get("name") and merchant_key({"name": merchant["name"]}) in deny):
@@ -1042,7 +1042,7 @@ async def evaluate(store, deps, req: dict) -> dict:
             score, action = int(site.get("score", 0) or 0), str(site.get("action") or "allow")
             first = (list(site.get("reasons") or []) or [""])[0]
             if action in ("block", "hold") and score >= 80:
-                add(L_BLOCK, "Guardian's website check says this shop is not safe" + (f": {first}" if first else "") + ".", "site")
+                add(L_BLOCK, "Harbor's website check says this shop is not safe" + (f": {first}" if first else "") + ".", "site")
             elif action in ("warn", "block", "hold") or score >= 50:
                 add(L_FAMILY, "This shop's website has some warning signs" + (f": {first}" if first else "") + ".", "site")
 
@@ -1070,7 +1070,7 @@ async def evaluate(store, deps, req: dict) -> dict:
     posture = await _posture(deps, member, fast)
     if posture and str(posture.get("risk", "")).lower() in ("elevated", "high"):
         why = ws(posture.get("why"))[:160]
-        add(L_CONFIRM, "Guardian has noticed more risk around this phone lately" + (f": {why.rstrip('.')}" if why else "") + ".",
+        add(L_CONFIRM, "Harbor has noticed more risk around this phone lately" + (f": {why.rstrip('.')}" if why else "") + ".",
             "advisor")
 
     # ---- an unusual time: one level more careful, at most a family check
@@ -1184,7 +1184,7 @@ async def apply_ai(store, deps: dict, rid: str, advice: dict) -> dict | None:
     if want is not None and want > cur and can_raise:
         new = LEVELS[want]
         ai["raised_to"] = new
-        reasons = [why or "Guardian's helper took a closer look and wants a more careful check."] + _loads(row["reasons_json"], [])
+        reasons = [why or "Harbor's helper took a closer look and wants a more careful check."] + _loads(row["reasons_json"], [])
         decision = DECISION_OF[new]
         now = int(time.time())
         expires = (row["expires_at"] if row["decision"] == "pending" and row["expires_at"] else now + PENDING_TTL_S[row["channel"]]) \
@@ -1214,14 +1214,14 @@ async def expire_due(store, deps: dict, now: int | None = None) -> int:
     now = int(now or time.time())
     rows = store.q("SELECT * FROM purchase_requests WHERE decision='pending' AND expires_at IS NOT NULL AND expires_at<=?", (now,))
     for row in rows:
-        reasons = _loads(row["reasons_json"], []) + ["No one answered in time, so Guardian declined it."]
+        reasons = _loads(row["reasons_json"], []) + ["No one answered in time, so Harbor declined it."]
         store.x("UPDATE purchase_requests SET decision='declined', decided_ts=?, decided_by='expired', note=NULL, "
                 "reasons_json=?, advice=? WHERE id=? AND decision='pending'",
                 (now, json.dumps(reasons), "You can ask again any time.", row["id"]))
         if not row["synthetic"]:
             await _send(deps, row["member"], "purchase_expired",
                         f"The {money(row['amount'])} purchase at {row['merchant_name'] or row['merchant_domain'] or 'a shop'} "
-                        f"waited too long for an answer, so Guardian declined it. You can ask again any time.")
+                        f"waited too long for an answer, so Harbor declined it. You can ask again any time.")
     return len(rows)
 
 
@@ -1258,7 +1258,7 @@ async def decide(store, deps: dict, rid: str, caller: str | None, decision: str,
     await expire_due(store, deps)
     row = _row(store, rid)
     if row is None or row["canary"]:
-        raise HTTPException(404, "Guardian has no purchase request by that number")
+        raise HTTPException(404, "Harbor has no purchase request by that number")
     d = str(decision or "").strip().lower()
     d = {"approved": "approve", "yes": "approve", "declined": "decline", "no": "decline"}.get(d, d)
     if d not in ("approve", "decline"):
@@ -1313,16 +1313,16 @@ async def ask_family(store, deps: dict, rid: str, caller: str | None) -> dict:
     _ensure(store)
     row = _row(store, rid)
     if row is None or row["canary"]:
-        raise HTTPException(404, "Guardian has no purchase request by that number")
+        raise HTTPException(404, "Harbor has no purchase request by that number")
     if caller is not None and caller != row["member"]:
         raise HTTPException(403, "Only the person whose purchase was stopped can ask the family about it.")
     if row["level"] != "block" or row["decision"] != "declined":
-        raise HTTPException(409, "Only a purchase Guardian stopped can be sent to the family this way.")
+        raise HTTPException(409, "Only a purchase Harbor stopped can be sent to the family this way.")
     sources = set(_loads(row["sources_json"], []))
     if sources & set(HARD_BLOCK_SOURCES):
         why = ("this website is known to be unsafe" if "site" in sources else
                "the shopping cart changed after it was checked")
-        raise HTTPException(409, f"Guardian can't send this one to the family, because {why}. Please don't pay here. "
+        raise HTTPException(409, f"Harbor can't send this one to the family, because {why}. Please don't pay here. "
                                  f"If you need the item, buy it from a shop you already know.")
     now = int(time.time())
     linked = store.q("SELECT * FROM purchase_requests WHERE parent_id=? AND decision IN ('pending','approved') "
@@ -1457,7 +1457,7 @@ class PurchasesWorker:
 
 
 # ====================================================================== routes
-NOT_YOURS = "Only the person, the family's verifiers and the Security Center admin can see this."
+NOT_YOURS = "Only the person, the family's verifiers and the Harbor admin can see this."
 
 
 def _agents_lookup(deps: dict):
@@ -1484,13 +1484,13 @@ def caller_dep(deps: dict):
             except Exception:  # noqa: BLE001
                 ag = None
             if not ag:
-                raise HTTPException(401, "This assistant's key isn't valid any more. Connect it again in Guardian.")
+                raise HTTPException(401, "This assistant's key isn't valid any more. Connect it again in Harbor.")
             return {"kind": "agent", "device": None, "agent": dict(ag)}
         if device is not _DENIED:
             return {"kind": "device", "device": str(device), "agent": None}
         if admin is not _DENIED:
             return {"kind": "admin", "device": None, "agent": None}
-        raise HTTPException(401, "Sign in to Security Center, or open this from a linked phone")
+        raise HTTPException(401, "Sign in to Harbor, or open this from a linked phone")
     return dep
 
 
@@ -1514,7 +1514,7 @@ def mount(r, deps: dict) -> PurchasesWorker:
             return {"kind": "agent", "id": ag.get("id"), "name": ag.get("name"), "member": ag.get("member")}
         if c["kind"] == "device":
             return {"kind": "human", "id": c["device"], "name": None, "member": c["device"]}
-        raise HTTPException(401, "Open this from a linked phone, or connect the assistant with its Guardian token")
+        raise HTTPException(401, "Open this from a linked phone, or connect the assistant with its Harbor token")
 
     @r.post("/api/f/purchases/request")
     async def purchase_request(body: dict = Body(...), a: dict = Depends(buyer or _fallback_buyer)):
@@ -1602,7 +1602,7 @@ def mount(r, deps: dict) -> PurchasesWorker:
         if not m:
             raise HTTPException(400, "Which family member? Add ?member=")
         if not budget.may_manage(deps, me, m):
-            raise HTTPException(403, "Only the person, a family verifier or the Security Center admin can change these limits.")
+            raise HTTPException(403, "Only the person, a family verifier or the Harbor admin can change these limits.")
         household = household_for(deps, m)
         mtype = budget.member_type(store, m, deps)
         cur = get_policy(store, m, mtype, deps)
@@ -1649,10 +1649,10 @@ def mount(r, deps: dict) -> PurchasesWorker:
         await expire_due(store, deps)
         row = _row(store, rid)
         if row is None or row["canary"]:
-            raise HTTPException(404, "Guardian has no purchase request by that number")
+            raise HTTPException(404, "Harbor has no purchase request by that number")
         if c["kind"] == "agent":
             if row["actor_kind"] != "agent" or row["actor_id"] != str((c["agent"] or {}).get("id")):
-                raise HTTPException(404, "Guardian has no purchase request by that number")
+                raise HTTPException(404, "Harbor has no purchase request by that number")
             show = True
         elif c["kind"] == "device":
             if not budget.may_view(deps, c["device"], row["member"]):

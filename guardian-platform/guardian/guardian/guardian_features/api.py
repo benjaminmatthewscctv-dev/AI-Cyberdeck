@@ -1,4 +1,4 @@
-"""Mount every feature onto the existing Guardian FastAPI app.
+"""Mount every feature onto the existing Harbor FastAPI app.
 
     from guardian_features.api import mount_features
     features = mount_features(
@@ -62,9 +62,9 @@ WEB = Path(__file__).parent / "web"
 # assurance (courts, canary drill, seal card) goes last: it reads the other areas' tables and must see them mounted.
 AREA_MODULES = ("vision", "docs", "computers", "accounts", "kids", "netaudit", "devices", "downloads", "reach",
                 "moneywatch", "bankhook", "mailbox", "people",
-                # Guardian 2: approvals before purchases happen (agents first so their limits exist when purchases mounts)
+                # Harbor 2: approvals before purchases happen (agents first so their limits exist when purchases mounts)
                 "agents", "advisor", "budget", "purchases", "cards",
-                # Part 6: Guardian's own home WireGuard tunnel for phones away from home
+                # Part 6: Harbor's own home WireGuard tunnel for phones away from home
                 "tunnel",
                 # Part 9 P1: HTTPS for the app without Tailscale (DuckDNS certificate; main.py serves it on HTTPS_PORT)
                 "certs",
@@ -231,7 +231,7 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     async def rec(body: dict = Body(...), device: str = Depends(device_auth)):
         plan = recovery.build(store, device, list(body.get("picks") or []))
         if plan["steps"]:
-            await _notify(device, "recovery", "They started 'I got scammed' recovery steps in Guardian. "
+            await _notify(device, "recovery", "They started 'I got scammed' recovery steps in Harbor. "
                           "A call from you would help right now.", escalate=True)
         return plan
 
@@ -250,7 +250,7 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
     async def get_brief(device: str = Depends(device_auth)):
         reg = store.device_region(device)
         if not reg:
-            return {"body": "Set your town in Guardian settings to get a local scam brief each week."}
+            return {"body": "Set your town in Harbor settings to get a local scam brief each week."}
         return await brief_mod.build_brief(store, ai, reg)
 
     @r.post("/api/f/breach/watch")
@@ -262,7 +262,7 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
         found = await breach.lookup(email)
         if found is None:
             return {"watching": True, "available": False,
-                    "message": "Leak alerts aren't switched on for this Guardian yet."}
+                    "message": "Leak alerts aren't switched on for this Harbor yet."}
         store.x("UPDATE breach_watch SET known=?, last_check=strftime('%s','now') WHERE email=?",
                 (Store.dumps(sorted(b["name"] for b in found)), email))
         return {"watching": True, "available": True, "breaches": found}

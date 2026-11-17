@@ -13,25 +13,25 @@ import android.os.Bundle
 import org.json.JSONArray
 
 /**
- * Two apps, one codebase (build 17): Security Center (com.guardian.securitycenter, the "security" flavor) and Guardian
- * Money (com.guardian.money, the "money" flavor). Both are signed with the same key, and everything that passes
+ * Two apps, one codebase (build 17): Harbor (com.guardian.securitycenter, the "security" flavor) and
+ * Harbor Money (com.guardian.money, the "money" flavor). Both are signed with the same key, and everything that passes
  * between them is limited to that key:
  *
  *  * Which app this is: [isMoney] (the package name; no BuildConfig needed).
  *  * "Is the other app here?" is [installed]: the package AND the same signing key. An app that only borrows the
- *    package name is not the other app: it is never opened, and it never makes Security Center step back.
+ *    package name is not the other app: it is never opened, and it never makes Harbor step back.
  *  * Opening the other app at a screen: [open] hands an app route ("money.approvals", "protect.calls"…) to the other
  *    app's [RouteActivity], which only an app with the signature permission [PERMISSION_LINK] can start. The route is
  *    kept in that app's private storage and taken once by its MainActivity ([takeRoute]); nothing rides on the
  *    launcher intent, so no other app can steer either app to a screen.
- *  * Sharing this phone's Guardian link with Guardian Money: [LinkShareActivity] in Security Center hands over the node
+ *  * Sharing this phone's Harbor link with Harbor Money: [LinkShareActivity] in Harbor hands over the node
  *    addresses and the device token, so purchases stay under the same family member and nobody pairs twice. Only an
- *    app with the signature permission can ask, and only Guardian Money (the caller's package is checked too).
- *  * Who posts purchase notifications: Security Center asks Guardian Money "are you linked, allowed to notify, and
+ *    app with the signature permission can ask, and only Harbor Money (the caller's package is checked too).
+ *  * Who posts purchase notifications: Harbor asks Harbor Money "are you linked, allowed to notify, and
  *    did your 15-minute check reach the node lately?" ([moneyReady] reads [MoneyStatusProvider], which only an app
- *    with the signature permission can read). Security Center steps back only on a yes; a Money app that was
- *    installed but never opened, lost its link, may not notify, or went quiet never silences Security Center.
- *    Nothing can tell Security Center to stop from outside: it asks, it is never told.
+ *    with the signature permission can read). Harbor steps back only on a yes; a Money app that was
+ *    installed but never opened, lost its link, may not notify, or went quiet never silences Harbor.
+ *    Nothing can tell Harbor to stop from outside: it asks, it is never told.
  */
 object AppLinks {
     const val SECURITY = "com.guardian.securitycenter"
@@ -40,7 +40,7 @@ object AppLinks {
     const val PERMISSION_LINK = "com.guardian.permission.SHARE_LINK"
     const val LINK_REQUEST = 4702
     private const val PREFS = "guardian_apps"
-    /** Guardian Money checks in every 15 minutes while it works; three missed hours and Security Center takes over again. */
+    /** Harbor Money checks in every 15 minutes while it works; three missed hours and Harbor takes over again. */
     const val READY_FRESH_MS = 3L * 60 * 60 * 1000
     private val ROUTE_OK = Regex("""^[A-Za-z0-9._:+@ /-]{1,200}$""")
 
@@ -89,14 +89,14 @@ object AppLinks {
     }
 
     // ---- the link handoff
-    /** Guardian Money asks Security Center for the link (the answer arrives in MainActivity.onActivityResult).
+    /** Harbor Money asks Harbor for the link (the answer arrives in MainActivity.onActivityResult).
      *  Null when the request went out, else the error word. */
     fun requestLink(activity: Activity): String? {
         if (!installed(activity, SECURITY)) return "not_installed"
         val i = Intent().setClassName(SECURITY, "$SECURITY.LinkShareActivity")
         return try { activity.startActivityForResult(i, LINK_REQUEST); null }
         catch (_: SecurityException) { "not_allowed" }
-        catch (_: Exception) { "not_installed" }                  // a Security Center from before build 17
+        catch (_: Exception) { "not_installed" }                  // a Harbor from before build 17
     }
 
     /** This app's link from shared_preferences: {servers, token}, or null when the phone isn't linked. */
@@ -127,14 +127,14 @@ object AppLinks {
     // ---- who posts purchase notifications
     const val STATUS_AUTHORITY = "$MONEY.status"
 
-    /** Guardian Money notes for itself that it reached the node and may notify (its 15-minute check, and the app
-     *  while it is open), or that it cannot any more. No-op in Security Center. */
+    /** Harbor Money notes for itself that it reached the node and may notify (its 15-minute check, and the app
+     *  while it is open), or that it cannot any more. No-op in Harbor. */
     fun reportReady(ctx: Context, ready: Boolean) {
         if (!isMoney(ctx)) return
         ctx.getSharedPreferences(PREFS, 0).edit().putLong("ok_at", if (ready) System.currentTimeMillis() else 0L).apply()
     }
 
-    /** Guardian Money's own answer, computed when it is asked: linked, allowed to notify right now, and its check
+    /** Harbor Money's own answer, computed when it is asked: linked, allowed to notify right now, and its check
      *  reached the node within [READY_FRESH_MS]. */
     fun localReady(ctx: Context): Boolean {
         if (!isMoney(ctx) || currentLink(ctx) == null || !PurchaseAlerts.allowed(ctx)) return false
@@ -143,7 +143,7 @@ object AppLinks {
         return at > 0 && age >= 0 && age < READY_FRESH_MS
     }
 
-    /** Security Center: Guardian Money is here, ours, and says it is ready. Only then does Security Center stop
+    /** Harbor: Harbor Money is here, ours, and says it is ready. Only then does Harbor stop
      *  posting purchase notifications. Any doubt (not installed, another signer, no answer) is a no. */
     fun moneyReady(ctx: Context): Boolean {
         if (isMoney(ctx) || !installed(ctx, MONEY)) return false
@@ -161,8 +161,8 @@ object AppLinks {
 }
 
 /**
- * Security Center's side of the link handoff: no UI, answers at once. Declared only in the security flavor's manifest,
- * exported but guarded by the signature permission, and it refuses any caller but Guardian Money.
+ * Harbor's side of the link handoff: no UI, answers at once. Declared only in the security flavor's manifest,
+ * exported but guarded by the signature permission, and it refuses any caller but Harbor Money.
  */
 class LinkShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -206,9 +206,9 @@ class RouteActivity : Activity() {
 }
 
 /**
- * Guardian Money only (declared in the money flavor's manifest): answers "are you ready to post the purchase
+ * Harbor Money only (declared in the money flavor's manifest): answers "are you ready to post the purchase
  * notifications?" with one row, one column (1 or 0). Read-only, and readable only with the signature permission; it
- * also checks that the asker is Security Center signed with this app's key. It holds no data and accepts no writes.
+ * also checks that the asker is Harbor signed with this app's key. It holds no data and accepts no writes.
  */
 class MoneyStatusProvider : ContentProvider() {
     override fun onCreate(): Boolean = true

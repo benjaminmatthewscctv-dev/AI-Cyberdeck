@@ -7,7 +7,7 @@
 //                           mark (an owner, for a child's phone) and power of attorney (only from the member's own phone).
 //   CheckHistoryScreen    - "Checks on me" and "checks I ran".
 //   PhotoLinksScreen      - reverse image search link-outs to find accounts copying someone's photos.
-// Guardian never searches for anyone outside the household, and never scrapes a people-search site: those are links.
+// Harbor never searches for anyone outside the household, and never scrapes a people-search site: those are links.
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api.dart';
@@ -76,7 +76,7 @@ class _FamilyChecksScreenState extends State<FamilyChecksScreen> {
   }
 
   Future<void> _load() async {
-    if (!widget.api.linked) { setState(() => err = 'Link this phone to Security Center first.'); return; }
+    if (!widget.api.linked) { setState(() => err = 'Link this phone to Harbor first.'); return; }
     try {
       final v = await widget.api.coveredPeople();
       if (!mounted) return;
@@ -107,7 +107,7 @@ class _FamilyChecksScreenState extends State<FamilyChecksScreen> {
     final perDay = (numOf(mapOf(v?['limits'])['lookups_per_day']) ?? 3).toInt();
     return Scaffold(appBar: AppBar(title: const Text('Check a family member')), body: SafeArea(child: PageBody(onRefresh: _load, maxWidth: 760, children: [
       Text('Run an exposure check for someone in your family circle, only if they said yes from their own phone. They are told each '
-          'time, and Guardian allows $perDay checks a day for each person.', style: t.bodyLarge),
+          'time, and Harbor allows $perDay checks a day for each person.', style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (enrolled == false) Padding(padding: const EdgeInsets.only(bottom: Gap.m),
           child: EnrolNeededCard(api: widget.api, onDone: () => setState(() => enrolled = true))),
@@ -118,7 +118,7 @@ class _FamilyChecksScreenState extends State<FamilyChecksScreen> {
       else ...[
         const G2Section('People you may check'),
         if (may.isEmpty) const G2Card(child: EmptyState(icon: Icons.diversity_3, title: 'Nobody yet',
-            body: 'A family member chooses this themselves, in Guardian on their own phone: My exposure, then "Who may check me".'))
+            body: 'A family member chooses this themselves, in Harbor on their own phone: My exposure, then "Who may check me".'))
         else G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
           for (final p in may) G2Row(key: ValueKey('check-${str(p['member'])}'), onTap: () => _openPerson(p),
               leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(Icons.person_search_outlined, color: cs.onPrimaryContainer)),
@@ -222,7 +222,7 @@ class _FamilyExposureScreenState extends State<FamilyExposureScreen> {
     final x = v; final b = brokers;
     final s = x?.score;
     return Scaffold(appBar: AppBar(title: Text("${widget.label}'s exposure")), body: SafeArea(child: PageBody(maxWidth: 760, children: [
-      Text('${widget.label} is told each time you look. Only details ${widget.label} proved are theirs are checked, and Guardian allows '
+      Text('${widget.label} is told each time you look. Only details ${widget.label} proved are theirs are checked, and Harbor allows '
           '${widget.perDay} checks a day.', style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (needEnrol) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: EnrolNeededCard(api: widget.api, message: err ?? '',
@@ -278,7 +278,7 @@ class _FamilyExposureScreenState extends State<FamilyExposureScreen> {
                 if (i.optout != null) TextButton(onPressed: () => _opener(i.optout!), child: const Text('Opt out')),
               ])),
         ])),
-        Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Guardian builds these links; it never searches these sites itself.',
+        Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Harbor builds these links; it never searches these sites itself.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
       ],
     ])));
@@ -299,7 +299,7 @@ class _WhoMayCheckMeScreenState extends State<WhoMayCheckMeScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    if (!widget.api.linked) { setState(() => err = 'Link this phone to Security Center first.'); return; }
+    if (!widget.api.linked) { setState(() => err = 'Link this phone to Harbor first.'); return; }
     try {
       final p = await widget.api.coveredPeople();
       final c = await widget.api.coveredConsent();
@@ -401,7 +401,7 @@ class _WhoMayCheckMeScreenState extends State<WhoMayCheckMeScreen> {
           for (final q in helpers) SwitchListTile(key: ValueKey('poa-${str(q['member'])}'), value: q['poa_to_them'] == true,
               title: Text(str(q['label'])), subtitle: Text(circleRoleWords(str(q['role']))),
               onChanged: busy ? null : (on) => _poa({'caregiver': str(q['member']), 'on': on},
-                  on ? 'Give ${str(q['label'])} power of attorney in Guardian' : 'End power of attorney for ${str(q['label'])}')),
+                  on ? 'Give ${str(q['label'])} power of attorney in Harbor' : 'End power of attorney for ${str(q['label'])}')),
         ])));
       }
       final poaFor = maps(c['poa_for']);
@@ -548,7 +548,7 @@ class _PhotoLinksScreenState extends State<PhotoLinksScreen> {
         for (final s in steps) Padding(padding: const EdgeInsets.only(bottom: Gap.xs), child: Text(s, style: t.bodyMedium)),
       ])),
       const SizedBox(height: Gap.m),
-      Text(str(v['note']).isNotEmpty ? str(v['note']) : 'Guardian never uploads or keeps the photo. You pick it on your own phone and the search site sees it, not Guardian.',
+      Text(str(v['note']).isNotEmpty ? str(v['note']) : 'Harbor never uploads or keeps the photo. You pick it on your own phone and the search site sees it, not Harbor.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ])));
   }

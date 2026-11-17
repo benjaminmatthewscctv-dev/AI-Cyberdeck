@@ -122,7 +122,7 @@ def test_client_cert_header_must_be_a_dn(tmp_path, monkeypatch):
     body = {"household": "house-abc123", "kind": "desktop", "tags": [], "score": 0}
     # Caddy leaves the placeholder unexpanded when no certificate was presented
     assert c.post("/api/ingest/session", json=body, headers={**h, "X-Client-Cert-CN": "{http.request.tls.client.subject}"}).status_code == 403
-    assert c.post("/api/ingest/session", json=body, headers={**h, "X-Client-Cert-CN": "CN=moms-pc,O=Guardian devices"}).status_code == 200
+    assert c.post("/api/ingest/session", json=body, headers={**h, "X-Client-Cert-CN": "CN=moms-pc,O=Harbor devices"}).status_code == 200
 
 
 def test_tool_and_path_never_link_operations():

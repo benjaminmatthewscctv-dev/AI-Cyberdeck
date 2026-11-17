@@ -1,4 +1,4 @@
-"""Push-only ingest + Security Center back end.
+"""Push-only ingest + Harbor back end.
 
 Device-token routes (agents and phones; mTLS is enforced in front of these by Caddy):
     GET  /api/ingest/pubkey                    analysis public key + fingerprint (so a box can seal)
@@ -19,7 +19,7 @@ Dashboard-session routes (existing require_auth):
     GET  /api/admin/patterns
     POST /api/ingest/retention                 run retention now
     GET  /api/audit                            who exported what
-    GET  /center                               the Security Center page
+    GET  /center                               the Harbor page
 
 There is deliberately no HTTP route that returns a session envelope. Envelopes leave the box only
 through `python -m guardian.guardian_addons.ingest export` run over SSH, and they are sealed
@@ -281,7 +281,7 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
     clusters = ClusterStore(conn)
     tokens: TokenStore = app.state.addons["tokens"] if getattr(app.state, "addons", None) else TokenStore(conn)
     pubkey = os.environ.get("ANALYSIS_PUBLIC_KEY", "").strip()
-    reporter = {"name": os.environ.get("REPORTER_NAME", "Guardian Security Center"),
+    reporter = {"name": os.environ.get("REPORTER_NAME", "Harbor"),
                 "email": os.environ.get("REPORTER_EMAIL", "")}
     notify = notify or (lambda t, m: None)
 
@@ -292,7 +292,7 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         # Caddy overwrites this header from the verified client certificate on /api/ingest/*;
         # a client cannot supply it because the app is only reachable through Caddy. When no
         # certificate was presented Caddy leaves the placeholder unexpanded, so the value must look
@@ -321,7 +321,7 @@ def mount_ingest(app: FastAPI, *, conn: sqlite3.Connection, require_auth: Callab
         """The help button. Alerts the trusted contact naming only the device, and hands back the
         four things to do right now. Nothing about the site or call is included in the push."""
         clusters.audit(device_name, "panic", "help button pressed")
-        notify("Help button pressed", f"Someone on '{device_name}' pressed the Security Center help button. Call them now.")
+        notify("Help button pressed", f"Someone on '{device_name}' pressed the Harbor help button. Call them now.")
         return {"ok": True, "steps": PANIC_STEPS, "contact_notified": True}
 
     ing = APIRouter(prefix="/api/ingest", tags=["ingest"])

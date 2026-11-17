@@ -1,5 +1,5 @@
 // Part 10: the household's apps. Which apps a household runs comes from the node (/api/app/catalog); each app hides
-// its pointers to one that is switched off, and Security Center fetches nothing about purchases without the Money app.
+// its pointers to one that is switched off, and Harbor fetches nothing about purchases without the Money app.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,8 +19,8 @@ class CatalogApi extends Api {
 }
 
 Map<String, dynamic> _catalog({bool security = true, bool money = true}) => {'apps': [
-  {'app': 'security', 'name': 'Security Center', 'package': 'com.guardian.securitycenter', 'enabled': security, 'latest': null},
-  {'app': 'money', 'name': 'Guardian Money', 'package': 'com.guardian.money', 'enabled': money, 'latest': {'version': '0.3.0', 'build': 18}},
+  {'app': 'security', 'name': 'Harbor', 'package': 'com.guardian.securitycenter', 'enabled': security, 'latest': null},
+  {'app': 'money', 'name': 'Harbor Money', 'package': 'com.guardian.money', 'enabled': money, 'latest': {'version': '0.3.0', 'build': 18}},
 ]};
 
 Widget _wrap(Widget w) => MaterialApp(theme: appTheme(Brightness.light), home: Scaffold(body: w));
@@ -39,7 +39,7 @@ void main() {
     expect(GuardianApps.has(GuardianApp.money), isFalse);
     // next start, node not answering: what was known stays
     GuardianApps.enabled = {GuardianApp.security, GuardianApp.money};
-    await GuardianApps.refreshCatalog(CatalogApi(const {}, fail: ApiError('Security Center did not answer.')));
+    await GuardianApps.refreshCatalog(CatalogApi(const {}, fail: ApiError('Harbor did not answer.')));
     expect(GuardianApps.has(GuardianApp.money), isFalse);
     // the admin switches it back on
     await GuardianApps.refreshCatalog(CatalogApi(_catalog()));
@@ -57,7 +57,7 @@ void main() {
     expect(GuardianApps.enabled, {GuardianApp.security, GuardianApp.money});
   });
 
-  test('Security Center asks nothing about purchases when the household does not run the Money app', () async {
+  test('Harbor asks nothing about purchases when the household does not run the Money app', () async {
     final api = CatalogApi(_catalog(money: false));
     final m = MoneyModel(api);
     MoneyModel.enabled = false;
@@ -69,7 +69,7 @@ void main() {
   });
 
   test('one rule decides which app owns a route, so nothing bounces between the two', () {
-    // Security Center forwards exactly isMoneyRoute; Guardian Money forwards exactly the rest
+    // Harbor forwards exactly isMoneyRoute; Harbor Money forwards exactly the rest
     for (final r in ['money', 'money.approvals', 'budget', 'budgets', 'budget.groceries', 'my_budget', 'envelope:groceries', 'explore.levels']) {
       expect(GuardianApps.isMoneyRoute(r), isTrue, reason: r);
     }
@@ -100,7 +100,7 @@ void main() {
     expect(retried, 1);
   });
 
-  test('a link made with an invite code is not replaced by Security Center’s', () async {
+  test('a link made with an invite code is not replaced by Harbor’s', () async {
     SharedPreferences.setMockInitialValues({kLinkSourcePref: 'code'});
     final api = CatalogApi(_catalog());
     expect(await resyncLinkFromSecurity(api), isFalse);

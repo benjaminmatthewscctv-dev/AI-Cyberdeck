@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Guardian Money launcher foreground: a wallet with a check mark, inside the 66dp safe zone of the 108dp canvas -->
+<!-- Harbor Money launcher foreground: a wallet with a check mark, inside the 66dp safe zone of the 108dp canvas -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <!-- wallet body -->

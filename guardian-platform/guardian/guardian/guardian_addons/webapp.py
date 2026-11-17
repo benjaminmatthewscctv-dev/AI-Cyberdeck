@@ -1,4 +1,4 @@
-"""Security Center as a web app, for iPhones (and anything with a browser) without an App Store build.
+"""Harbor as a web app, for iPhones (and anything with a browser) without an App Store build.
 
     GET /app                      the app: a single page that talks to this node's existing phone API
     GET /app/manifest.webmanifest lets Safari's "Add to Home Screen" open it full-screen like an app
@@ -59,7 +59,7 @@ def security_headers(nodes: list[str]) -> dict[str, str]:
 
 
 MANIFEST = {
-    "name": "Security Center",
+    "name": "Harbor",
     "short_name": "Security",
     "start_url": "/app",
     "scope": "/app",
@@ -68,7 +68,7 @@ MANIFEST = {
     "theme_color": "#0f1720",
     "icons": [{"src": "/app/icon-180.png", "sizes": "180x180", "type": "image/png"},
               {"src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
-    # Share sheet -> Security Center: a shared link/text or an image opens the Check tab pre-filled. The
+    # Share sheet -> Harbor: a shared link/text or an image opens the Check tab pre-filled. The
     # browser POSTs the shared item to /app/share (multipart so an image can ride along); the server
     # forwards text/url into the Check tab and the page sends an image on to /api/f/check/image.
     "share_target": {

@@ -7,12 +7,12 @@ This is a self-check, never a people-search tool:
     check my exposure" from their own phone. Nobody (the admin included) can add identifiers for someone else, and
     there is no "search a person" anywhere.
   * Emails are verified before any automated profile lookup: automatically when the phone's connected mailbox is that
-    address (mailbox.py, read-only), otherwise with a 6-digit code that Guardian emails ONLY when SMTP_URL and
+    address (mailbox.py, read-only), otherwise with a 6-digit code that Harbor emails ONLY when SMTP_URL and
     SMTP_FROM are set. Without SMTP the email is "self-declared": breach and paste lookups only (Have I Been Pwned's
     own model), never Gravatar or any other discovery on it.
-  * Name, town, phone and date of birth are never sent to anyone by Guardian. People-search sites and Google get
+  * Name, town, phone and date of birth are never sent to anyone by Harbor. People-search sites and Google get
     pre-filled links that the person opens themselves; the links are built in the reply and never stored or fetched
-    by the server. No scraping of people-search sites. Guardian tracks only what the person marks.
+    by the server. No scraping of people-search sites. Harbor tracks only what the person marks.
   * Identifiers are encrypted at rest (Fernet; <DATA_DIR>/exposure_ids.key, 0600, like the mailbox token key) with a
     keyed hash for de-duplication. Findings keep the site name, category, date, URL and the person's status — never a
     breached password or what a leak contained.
@@ -48,7 +48,7 @@ Part 7B "Opt me out" — removal requests for the member's OWN data (own phone o
     POST   /api/f/exposure/optout/{broker}/status    {status: sent|awaiting_confirmation|confirmed|gone|refused|no_reply}
     GET    /api/f/exposure/optout/followup/{broker}  the follow-up letter (409 when nothing was sent)
     POST   /api/f/exposure/brokers/{id} also takes {listing_url} (the member's own listing, encrypted) for the letter.
-  Guardian never sends email for the member and never fills in or submits a form: each letter is a mailto: link the
+  Harbor never sends email for the member and never fills in or submits a form: each letter is a mailto: link the
   member sends from their own mail app (split into numbered drafts when long), built in the reply and never stored.
   The legal basis comes from data/state_privacy_laws.json (each row checked against the state's statute or attorney
   general page); a law is named only for a state that has one, otherwise the request is a polite voluntary one.
@@ -165,13 +165,13 @@ DESTRUCTIVE_CODES = re.compile(r"\*#\*#\d+#\*#\*|\*2767\*3855#|\*#7780#|#\*7780#
 
 NO_KEY_NOTE = ("Breach lookups need the key: add an HIBP_API_KEY (Have I Been Pwned) on the home PC to check emails for "
                "data leaks and pastes. Everything else here still works.")
-SELF_DECLARED_NOTE = ("This email is self-declared: Guardian checks it for data leaks only. It is not used to look for "
+SELF_DECLARED_NOTE = ("This email is self-declared: Harbor checks it for data leaks only. It is not used to look for "
                       "accounts until it is confirmed.")
-NOT_SENT_NOTE = ("Names, towns and phone numbers are never sent anywhere by Guardian. Use the People-search sites list to "
+NOT_SENT_NOTE = ("Names, towns and phone numbers are never sent anywhere by Harbor. Use the People-search sites list to "
                  "open each site yourself.")
 CONSENT_NEEDED = ("{who} has not turned on 'Let my circle check my exposure'. They can switch it on from their own phone "
                   "(Protect → My exposure).")
-NOT_PROVEN = ("Nothing of theirs is confirmed yet, so Guardian won't check it for someone else. They can confirm their email "
+NOT_PROVEN = ("Nothing of theirs is confirmed yet, so Harbor won't check it for someone else. They can confirm their email "
               "from their own phone (My exposure → type the code).")
 
 STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
@@ -211,7 +211,7 @@ CONFIRM_RX = re.compile(r"\b(confirm|verify|verification|activate|complete|click
                         re.I | re.S)
 REQUIRE_WORDS = {"captcha": "a 'not a robot' check (CAPTCHA)", "email_confirm": "a confirmation link sent to your email",
                  "id_upload": "a photo of an ID", "phone_confirm": "a phone call or text with a code"}
-OPTOUT_SENDS_NOTE = ("Guardian never sends these for you and never fills in or submits a form. Each letter opens in your own "
+OPTOUT_SENDS_NOTE = ("Harbor never sends these for you and never fills in or submits a form. Each letter opens in your own "
                      "mail app, ready to send.")
 
 _mounted: dict[str, Any] = {}
@@ -403,8 +403,8 @@ def validate_entry(raw: Any) -> dict:
         raise ValueError("needs may only contain: " + ", ".join(NEEDS))
     e["needs"] = sorted(set(needs) | set(needs_of(e.get("search_url_template", ""))), key=NEEDS.index)
     if raw.get("automated"):
-        raise ValueError("Only Guardian's built-in checks run automatically. Add this as a link the person opens "
-                         "(automated: false) — names, towns and phone numbers are never sent anywhere by Guardian.")
+        raise ValueError("Only Harbor's built-in checks run automatically. Add this as a link the person opens "
+                         "(automated: false) — names, towns and phone numbers are never sent anywhere by Harbor.")
     e["automated"] = False
     links = raw.get("links") or []
     if not isinstance(links, list) or len(links) > 10:
@@ -425,7 +425,7 @@ def validate_entry(raw: Any) -> dict:
     e.update(validate_optout_fields(raw, e))
     text = " ".join([e["name"], *e["steps"], e.get("note", "")])
     if DESTRUCTIVE_CODES.search(text):
-        raise ValueError("That entry contains a phone code that can wipe or reset a phone. Guardian never lists those.")
+        raise ValueError("That entry contains a phone code that can wipe or reset a phone. Harbor never lists those.")
     return e
 
 
@@ -1149,7 +1149,7 @@ class Exposure:
         self.store.x("DELETE FROM exposure_codes WHERE identifier_id=?", (ident_id,))
         self.store.x("DELETE FROM exposure_last WHERE identifier_id=?", (ident_id,))
         self.store.x("DELETE FROM exposure_identifiers WHERE id=? AND member=?", (ident_id, member))
-        return {"ok": True, "message": "Removed, together with anything Guardian found for it."}
+        return {"ok": True, "message": "Removed, together with anything Harbor found for it."}
 
     # ---------------- email verification
     async def _mailbox_match(self, member: str, email: str) -> bool:
@@ -1169,12 +1169,12 @@ class Exposure:
         if await self._mailbox_match(member, email):
             self._mark(ident_id, True, "mailbox")
             return {"method": "mailbox", "verified": True,
-                    "message": "Confirmed: this is the mailbox connected to Guardian on this phone."}
+                    "message": "Confirmed: this is the mailbox connected to Harbor on this phone."}
         cfg = self.smtp()
         if cfg is None:
             self._mark(ident_id, False, "self_declared")
             return {"method": "self_declared", "verified": False,
-                    "message": "Guardian cannot send email from this home PC yet, so this address is self-declared. "
+                    "message": "Harbor cannot send email from this home PC yet, so this address is self-declared. "
                                "It is checked for data leaks only — never used to look for accounts."}
         return await self._send_code(ident_id, email, cfg)
 
@@ -1184,8 +1184,8 @@ class Exposure:
         if prev and now - int(prev[0]["sent_ts"]) < CODE_RESEND_S:
             raise HTTPException(429, "A code was sent a moment ago. Give it a minute to arrive, and check the spam folder.")
         code = f"{secrets.randbelow(10 ** 6):06d}"
-        subject = "Your Guardian code"
-        body = (f"Your Guardian code is {code}.\n\nType it in the Guardian app under My exposure to confirm this email is "
+        subject = "Your Harbor code"
+        body = (f"Your Harbor code is {code}.\n\nType it in the Harbor app under My exposure to confirm this email is "
                 f"yours. It works for 30 minutes.\n\nIf you did not ask for this, you can ignore this email.")
         sender = self.deps.get("exposure_smtp_send")
         try:
@@ -1197,7 +1197,7 @@ class Exposure:
             log.warning("exposure: verification email could not be sent")
             self._mark(ident_id, False, "self_declared")
             return {"method": "self_declared", "verified": False, "sent": False,
-                    "message": "Guardian could not send the email just now, so this address is self-declared for the moment "
+                    "message": "Harbor could not send the email just now, so this address is self-declared for the moment "
                                "(data-leak checks only). Try 'Send the code again' later."}
         self.store.x("INSERT OR REPLACE INTO exposure_codes(identifier_id,code_hash,expires,attempts,sent_ts) VALUES(?,?,?,0,?)",
                      (ident_id, self.vault.h("code", str(ident_id), code), now + CODE_TTL_S, now))
@@ -1217,7 +1217,7 @@ class Exposure:
             if body.get("resend"):
                 cfg = self.smtp()
                 if cfg is None:
-                    raise HTTPException(409, "Guardian cannot send email from this home PC (SMTP is not set up), so the address "
+                    raise HTTPException(409, "Harbor cannot send email from this home PC (SMTP is not set up), so the address "
                                              "stays self-declared: data-leak checks only.")
                 return await self._send_code(ident_id, email, cfg)
             if await self._mailbox_match(member, email):
@@ -1284,7 +1284,7 @@ class Exposure:
             raise HTTPException(404, "That finding is not on your list")
         self.store.x("UPDATE exposure_findings SET status=?, status_ts=? WHERE id=?", (status, int(time.time()), fid))
         return {"ok": True, "id": fid, "status": status,
-                "message": {"fixed": "Well done. That one is marked fixed.", "ignored": "Okay, Guardian will not count that one.",
+                "message": {"fixed": "Well done. That one is marked fixed.", "ignored": "Okay, Harbor will not count that one.",
                             "fixing": "Marked as in progress.", "open": "Marked as still open."}[status]}
 
     # ---------------- the overview
@@ -1298,7 +1298,7 @@ class Exposure:
                               "url": (cat.get("password_lockdown") or {}).get("url"), "finding_id": f["id"]})
                 break
         if not idents:
-            steps.append({"text": "Add your email so Guardian can check it for data leaks.", "action": "add_identifier"})
+            steps.append({"text": "Add your email so Harbor can check it for data leaks.", "action": "add_identifier"})
         for i in idents:
             if i["kind"] == "email" and not i["verified"] and i["verified_how"] == "pending":
                 steps.append({"text": f"Type the code we emailed to {i['label']} to confirm it is yours.", "action": "verify",
@@ -1491,7 +1491,7 @@ class Exposure:
         except Exception:  # noqa: BLE001
             log.exception("exposure scan failed")
             res["status"] = "failed"
-            notes.append("The check stopped part-way. Guardian will try again later.")
+            notes.append("The check stopped part-way. Harbor will try again later.")
         res["notes"] = notes
         res["finished"] = int(time.time())
         res["found"]["new"] = len(new)
@@ -1581,10 +1581,10 @@ class Exposure:
         breaches = [n for n in new if n["kind"] == "breach"]
         if pastes:
             await self._notify(member, "exposure_paste", "Your email showed up in a new public paste. Change your email password "
-                                                         "today — open Guardian → My exposure for the steps.", escalate=True)
+                                                         "today — open Harbor → My exposure for the steps.", escalate=True)
         if breaches:
             names = ", ".join(b["title"] for b in breaches[:3]) + (" and more" if len(breaches) > 3 else "")
-            await self._notify(member, "exposure_breach", f"Your email was in a new data leak ({names}). Open Guardian → My exposure "
+            await self._notify(member, "exposure_breach", f"Your email was in a new data leak ({names}). Open Harbor → My exposure "
                                                           "for what to change.", escalate=False)
 
     def scan_status(self, scan_id: int) -> dict:
@@ -1629,10 +1629,10 @@ class Exposure:
                 paid.append({"id": e["id"], "name": e["name"], "url": e.get("url"), "steps": e.get("steps") or []})
         checked = sum(1 for b in out_b if b["status"] != "not_checked")
         return {"brokers": out_b, "searches": out_s,
-                "paid_alternatives": {"note": "Optional paid services that send the requests for you. Guardian does not endorse "
+                "paid_alternatives": {"note": "Optional paid services that send the requests for you. Harbor does not endorse "
                                               "them; doing it yourself is free.", "services": paid},
                 "progress": {"checked": checked, "total": len(out_b), **tally},
-                "note": "These links open on your phone. Guardian never sends your name, town or phone number to these sites."}
+                "note": "These links open on your phone. Harbor never sends your name, town or phone number to these sites."}
 
     def set_broker(self, member: str, bid: str, status: str, listing_url: str | None = None) -> dict:
         if status not in BROKER_STATUSES:
@@ -1649,8 +1649,8 @@ class Exposure:
                                      {"broker_status": status}, now)
         self.store.x("UPDATE exposure_findings SET status=?, status_ts=? WHERE id=?", (BROKER_TO_STATUS[status], now, fid))
         msgs = {"found": "Noted. Open the opt-out page next and ask them to remove it.",
-                "requested": "Good. Guardian will remind you to check again in 90 days — these sites often add people back.",
-                "gone": "Well done. Guardian will remind you to check again in 90 days.",
+                "requested": "Good. Harbor will remind you to check again in 90 days — these sites often add people back.",
+                "gone": "Well done. Harbor will remind you to check again in 90 days.",
                 "not_listed": "Good news. Nothing to do for this one.", "check_again": "Marked to check again."}
         return {"ok": True, "id": bid, "status": status, "finding_id": fid, "message": msgs[status]}
 
@@ -1670,7 +1670,7 @@ class Exposure:
         for member, names in per_member.items():
             listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
             await self._notify(member, "exposure_brokers", f"Time to check again: {listed}. People-search sites often add people "
-                                                           "back. Open Guardian → My exposure → People-search sites.")
+                                                           "back. Open Harbor → My exposure → People-search sites.")
         return sum(len(v) for v in per_member.values())
 
     # ---------------- Part 7B: "Opt me out"
@@ -1746,7 +1746,7 @@ class Exposure:
         out["message"] = ("Saved. Your letters are ready under 'Send these requests'." if out["set"] else
                           "Saved. Add " + " and ".join({"full_name": "your full name", "state": "your state",
                                                        "email_for_replies": "an email for replies"}[m] for m in out["missing"]) +
-                          " so Guardian can write your letters.")
+                          " so Harbor can write your letters.")
         return out
 
     def delete_optout_profile(self, member: str) -> dict:
@@ -1886,12 +1886,12 @@ class Exposure:
             nationwide.append(n)
         notes = [OPTOUT_SENDS_NOTE]
         if not ready:
-            notes.append("Add your full name, your state and an email for replies (Opt me out → Your details) so Guardian can write the letters.")
+            notes.append("Add your full name, your state and an email for replies (Opt me out → Your details) so Harbor can write the letters.")
         if law:
             notes.append(f"Your letters mention the {law['law_name']}: it asks businesses to reply within {law['response_days']} days.")
         elif prof["state"]:
-            notes.append("Your state has no general consumer privacy law in Guardian's table, so the letters ask politely, "
-                         "pointing to each site's own opt-out policy. Guardian waits 45 days before suggesting a follow-up.")
+            notes.append("Your state has no general consumer privacy law in Harbor's table, so the letters ask politely, "
+                         "pointing to each site's own opt-out policy. Harbor waits 45 days before suggesting a follow-up.")
         return {"state": prof["state"] or "", "ready": ready,
                 "missing": [k for k, v in (("full_name", prof["full_name"]), ("state", prof["state"]), ("email_for_replies", prof["email"])) if not v],
                 "law": ({"name": law["law_name"], "short": law["short"], "citation": law["citation"], "response_days": law["response_days"],
@@ -1919,11 +1919,11 @@ class Exposure:
             self.set_broker(member, bid, "requested")
         elif status in OPTOUT_DONE:
             self.set_broker(member, bid, "gone")
-        msgs = {"sent": f"Thank you. {e['name']} has until {_date(due)} ({days} days) to reply. Guardian will tell you if they "
+        msgs = {"sent": f"Thank you. {e['name']} has until {_date(due)} ({days} days) to reply. Harbor will tell you if they "
                         "have not by then." if due else "Thank you.",
                 "awaiting_confirmation": f"Open the email from {e['name']} and tap its confirmation link.",
                 "confirmed": f"Well done. {e['name']} confirmed the removal.",
-                "gone": f"Well done. Your listing on {e['name']} is gone. Guardian will remind you to check again in 90 days.",
+                "gone": f"Well done. Your listing on {e['name']} is gone. Harbor will remind you to check again in 90 days.",
                 "refused": f"Noted. If {e['name']} said no, you can still use its opt-out form, or report it to your state attorney general.",
                 "no_reply": f"Noted. A polite follow-up letter to {e['name']} is ready."}
         return {"ok": True, "id": bid, "status": status, "sent_ts": sent_ts, "due": due, "message": msgs[status]}
@@ -1945,7 +1945,7 @@ class Exposure:
         return {**letter, "broker": bid, "name": e["name"], "drafts": drafts,
                 "mailto": drafts[0]["mailto"] if len(drafts) == 1 else [d["mailto"] for d in drafts],
                 "sent_ts": rq["sent_ts"], "due": rq.get("due"), "overdue": bool(rq.get("due") and now > int(rq["due"])),
-                "message": "After you send it, tap 'Sent' again: Guardian gives them another "
+                "message": "After you send it, tap 'Sent' again: Harbor gives them another "
                            f"{deadline_days(prof['state'])} days."}
 
     async def optout_overdue(self, now: int | None = None) -> int:
@@ -1960,7 +1960,7 @@ class Exposure:
         for member, sites in per.items():
             listed = ", ".join(sites[:3]) + (f" and {len(sites) - 3} more" if len(sites) > 3 else "")
             await self._notify(member, "exposure_optout", f"No reply yet from {listed} about removing your information. A polite "
-                                                          "follow-up letter is ready: open Guardian → My exposure → Opt me out.")
+                                                          "follow-up letter is ready: open Harbor → My exposure → Opt me out.")
         self.store.x("DELETE FROM exposure_optout_confirm WHERE ts<?", (now - CONFIRM_KEEP_S,))
         return sum(len(v) for v in per.values())
 
@@ -2005,7 +2005,7 @@ class Exposure:
             hits += 1
             if first:
                 await self._notify(member, "exposure_optout", f"{e['name']} sent you an email to confirm your removal. Open it and tap "
-                                                              "its confirmation link (Guardian → My exposure → Opt me out has a shortcut).")
+                                                              "its confirmation link (Harbor → My exposure → Opt me out has a shortcut).")
         return hits
 
     # ---------------- playbooks

@@ -13,7 +13,7 @@ export const GUARDIAN_ORIGINS = Object.freeze([
   "https://laptop-r4uvue36.tail06adb8.ts.net",
 ]);
 
-// The origin of a URL when it is one of the Guardian origins, else "".
+// The origin of a URL when it is one of the Harbor origins, else "".
 export function guardianOrigin(url) {
   try {
     const u = new URL(String(url || ""));
@@ -23,7 +23,7 @@ export function guardianOrigin(url) {
   }
 }
 
-// Is this message really from link.js on a Guardian admin or web-app page? `sender` is chrome.runtime.MessageSender.
+// Is this message really from link.js on a Harbor admin or web-app page? `sender` is chrome.runtime.MessageSender.
 export function trustedLinkSender(sender, runtimeId) {
   if (!sender || typeof sender !== "object" || !runtimeId || sender.id !== runtimeId) return "";
   if (sender.frameId !== undefined && sender.frameId !== 0) return "";       // top frame only
@@ -43,10 +43,10 @@ export function validateLinkPayload(payload, senderOrigin) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return bad("The link details were missing.");
 
   let u;
-  try { u = new URL(String(payload.server || "")); } catch (_) { return bad("The Guardian address was not a web address."); }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return bad("The Guardian address must start with http:// or https://.");
-  if (u.username || u.password) return bad("The Guardian address must not carry a user name or password.");
-  if (u.origin !== senderOrigin && !GUARDIAN_ORIGINS.includes(u.origin)) return bad("That Guardian address is not one this extension knows.");
+  try { u = new URL(String(payload.server || "")); } catch (_) { return bad("The Harbor address was not a web address."); }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return bad("The Harbor address must start with http:// or https://.");
+  if (u.username || u.password) return bad("The Harbor address must not carry a user name or password.");
+  if (u.origin !== senderOrigin && !GUARDIAN_ORIGINS.includes(u.origin)) return bad("That Harbor address is not one this extension knows.");
   const server = u.origin;
 
   const token = typeof payload.token === "string" ? payload.token : "";

@@ -1,7 +1,7 @@
 // Part 7 (CONTRACT-PART7.md, phone): the "Check it yourself" tools under My exposure. Each one runs ON THIS PHONE:
 //   • Is my password leaked?  Have I Been Pwned's Pwned Passwords range API (k-anonymity): the password is hashed with
 //     SHA-1 here, only the first 5 hex characters are sent (with Add-Padding), and the match is made here. The password
-//     never leaves the phone, never goes to Guardian, is never stored or logged, and the field is cleared after the check.
+//     never leaves the phone, never goes to Harbor, is never stored or logged, and the field is cleared after the check.
 //   • Call forwarding: the read-only carrier query *#21# (PhoneChecks.kt, CALL_PHONE asked for only on tap). "Turn all
 //     forwarding off" only opens the dialer with ##002# typed in; the person presses call. Nothing destructive is offered.
 //   • A photo before posting: its metadata (device, times, author, GPS) is read here, and a clean copy without it is saved
@@ -89,7 +89,7 @@ class _PasswordCheckScreenState extends State<PasswordCheckScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final n = seen;
     return Scaffold(appBar: AppBar(title: const Text('Is my password leaked?')), body: PageBody(maxWidth: 640, children: [
-      Text('Type a password you use. Guardian checks it against the billions of passwords already leaked online.', style: t.bodyLarge),
+      Text('Type a password you use. Harbor checks it against the billions of passwords already leaked online.', style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       TextField(key: const ValueKey('pw-field'), controller: field, obscureText: hide, autocorrect: false, enableSuggestions: false, enableIMEPersonalizedLearning: false,
           keyboardType: TextInputType.visiblePassword, autofillHints: const <String>[], onSubmitted: (_) => busy ? null : _check(),
@@ -113,7 +113,7 @@ class _PasswordCheckScreenState extends State<PasswordCheckScreen> {
         ])),
       ]))),
       const SizedBox(height: Gap.xl),
-      Text('Your password never leaves this phone and never goes to Guardian. The phone turns it into a scrambled fingerprint and sends only its first '
+      Text('Your password never leaves this phone and never goes to Harbor. The phone turns it into a scrambled fingerprint and sends only its first '
           '5 characters to Have I Been Pwned, which sends back hundreds of possible matches for the phone to compare. The field is cleared after each check.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ]));
@@ -202,7 +202,7 @@ class _ForwardingCheckScreenState extends State<ForwardingCheckScreen> {
           icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.phone_forwarded_outlined),
           label: const Text('Check call forwarding')));
       children.add(Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('This asks your carrier with the code *#21#. It only reads; it changes nothing. '
-          'Android asks once whether Security Center may use the phone for this.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
+          'Android asks once whether Harbor may use the phone for this.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))));
       if (r != null) {
         final (Level lv, IconData icon, String title, String body) = switch (r.state) {
           Forwarding.off => (Level.auto, Icons.verified_user_outlined, 'Your calls are not being forwarded', 'Nothing to do. Check again if your phone ever goes quiet for no reason.'),
@@ -334,7 +334,7 @@ class _PhotoMetaScreenState extends State<PhotoMetaScreen> {
     setState(() => busy = true);
     try {
       final out = await compute(cleanPhotoCopy, b);
-      if (out == null) { if (mounted) say(context, 'This photo could not be copied. Guardian can clean JPEG and PNG photos.'); }
+      if (out == null) { if (mounted) say(context, 'This photo could not be copied. Harbor can clean JPEG and PNG photos.'); }
       else {
         final base = name.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '');
         final file = '${base.isEmpty ? 'photo' : base}_clean.jpg';
@@ -373,7 +373,7 @@ class _PhotoMetaScreenState extends State<PhotoMetaScreen> {
       if (m != null) Padding(padding: const EdgeInsets.only(top: Gap.l), child: G2Card(key: const ValueKey('meta-result'),
           color: (m.hasGps ? Level.block : rows.isEmpty ? Level.auto : Level.confirm).wash(context),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(!m.readable ? 'Guardian can read the details of JPEG photos only' : m.hasGps ? 'This photo shows where it was taken'
+        Text(!m.readable ? 'Harbor can read the details of JPEG photos only' : m.hasGps ? 'This photo shows where it was taken'
             : rows.isEmpty ? 'No hidden details found' : 'This photo carries some details',
             style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         for (final r in rows) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -472,7 +472,7 @@ class _GuidesScreenState extends State<GuidesScreen> {
     } else if (list == null) {
       children.addAll([const SizedBox(height: Gap.l), G2Card(child: EmptyState(icon: Icons.cloud_off_outlined, title: "Couldn't load the guides", body: err, action: 'Try again', onAction: _load))]);
     } else if (list.isEmpty) {
-      children.addAll([const SizedBox(height: Gap.l), const G2Card(child: EmptyState(icon: Icons.checklist_rtl, title: 'No guides yet', body: 'Guardian at home has not sent any guides.'))]);
+      children.addAll([const SizedBox(height: Gap.l), const G2Card(child: EmptyState(icon: Icons.checklist_rtl, title: 'No guides yet', body: 'Harbor at home has not sent any guides.'))]);
     } else {
       String? last;
       for (final g in list) {

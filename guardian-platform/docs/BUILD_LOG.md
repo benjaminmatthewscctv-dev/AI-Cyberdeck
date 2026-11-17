@@ -2,7 +2,7 @@
 
 | Part | What | Where | Verified |
 |---|---|---|---|
-| 1 | URL signals, redaction, attack shapes, sealed envelopes, clusters, push-only ingest, Security Center page, predictive hold | `guardian/guardian/guardian_addons/`, `static/center.html` | tests; page rendered desktop + phone, light + dark |
+| 1 | URL signals, redaction, attack shapes, sealed envelopes, clusters, push-only ingest, Harbor page, predictive hold | `guardian/guardian/guardian_addons/`, `static/center.html` | tests; page rendered desktop + phone, light + dark |
 | 2 | Corpus harness: feeds, three scoring modes, sweep, per-signal lift, ablation, diff, shadow, report upload | `corpus/` | tests; seed run 14/15 phish caught, 0/20 legit flagged |
 | 3 | Desktop sentinel: signer telemetry, baseline, hard rules, tier-2 capture, sealed push-only sessions, key-change refusal | `agent/` | tests; synthetic scam end to end |
 | 4 | Analysis environment (keygen, export, derive, upload) + device PKI + Caddy mTLS on `/api/ingest/*` + app-side cert check | `analysis/`, `deploy/pki`, `deploy/Caddyfile.template` | e2e on sealed sessions; foreign-key envelope skipped |

@@ -1,7 +1,7 @@
-// Guardian Money (the "money" flavor, build 17): purchases checked before they happen, approvals with the fingerprint,
-// budget envelopes, practice cards, assistants and the family's sign-off. Security Center (lib/main.dart) keeps calls,
-// messages, links, devices and family safety. Both share the code below lib/, the node and (borrowed from Security
-// Center through AppLinks.kt) this phone's link, so the person is the same family member in both.
+// Harbor Money (the "money" flavor, build 17): purchases checked before they happen, approvals with the fingerprint,
+// budget envelopes, practice cards, assistants and the family's sign-off. Harbor (lib/main.dart) keeps calls,
+// messages, links, devices and family safety. Both share the code below lib/, the node and (borrowed from
+// Harbor through AppLinks.kt) this phone's link, so the person is the same family member in both.
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -34,7 +34,7 @@ class GuardianMoneyApp extends StatelessWidget {
   const GuardianMoneyApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Guardian Money',
+    title: 'Harbor Money',
     debugShowCheckedModeBanner: false,
     theme: appTheme(Brightness.light, money: true),
     darkTheme: appTheme(Brightness.dark, money: true),
@@ -67,8 +67,8 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
     MoneyModel.postNotifications = true;
     WidgetsBinding.instance.addObserver(this);
     api.load().then((_) async {
-      // first launch on a phone with Security Center: borrow its link quietly, so there is nothing to set up.
-      // Later launches keep a borrowed link in step with Security Center (it may have been linked again).
+      // first launch on a phone with Harbor: borrow its link quietly, so there is nothing to set up.
+      // Later launches keep a borrowed link in step with Harbor (it may have been linked again).
       if (!api.linked && !_triedBorrow) { _triedBorrow = true; await linkFromSecurityCenter(api); }
       else if (api.linked) { await resyncLinkFromSecurity(api); }
       await GuardianApps.refreshCatalog(api);
@@ -110,15 +110,15 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
     if (r != null) WidgetsBinding.instance.addPostFrameCallback((_) => _open(r));
   }
 
-  /// Tell Security Center whether this app now posts the purchase notifications: linked, switched on for the
-  /// household, and allowed to notify. Until it says yes (and whenever it says no) Security Center keeps posting them.
+  /// Tell Harbor whether this app now posts the purchase notifications: linked, switched on for the
+  /// household, and allowed to notify. Until it says yes (and whenever it says no) Harbor keeps posting them.
   Future<void> _reportReady() async {
     var ok = false;
     try { ok = api.linked && GuardianApps.has(GuardianApp.money) && await Permission.notification.isGranted; } catch (_) {}
     await GuardianApps.reportReady(ok);
   }
 
-  /// The node no longer knows this app's token (Security Center was linked again): fetch its link once more.
+  /// The node no longer knows this app's token (Harbor was linked again): fetch its link once more.
   bool _healing = false;
   Future<void> _healLink() async {
     if (_healing || !mounted || !(money.error ?? '').contains('not linked')) return;
@@ -157,8 +157,8 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
     showPurchaseSheet(context, p, model: money);
   }
 
-  /// The router: tabs and screens by route id. Routes from Security Center ("money.approvals"…) arrive here too; a
-  /// route that is not about money (Ask Guardian may suggest "protect.calls") opens Security Center at that screen.
+  /// The router: tabs and screens by route id. Routes from Harbor ("money.approvals"…) arrive here too; a
+  /// route that is not about money (Ask Harbor may suggest "protect.calls") opens Harbor at that screen.
   Future<void> _open(String route) async {
     if (!mounted) return;
     if (!api.linked) { _pendingRoute = route; return; }
@@ -186,23 +186,23 @@ class _MoneyHomeState extends State<MoneyHome> with WidgetsBindingObserver {
       case 'onboarding':
         final done = await go<bool>(OnboardingScreen(api: api));
         if (done == true) money.refresh();
-      // who signs off: Security Center's circle screen when it is on the phone, the same screen here when it is not
+      // who signs off: Harbor's circle screen when it is on the phone, the same screen here when it is not
       case 'family.circle' || 'circle' || 'people':
         if (GuardianApps.has(GuardianApp.security) && await GuardianApps.open(GuardianApp.security, 'family.circle')) return;
         go(Scaffold(appBar: AppBar(), body: ListenableBuilder(listenable: circle, builder: (_, __) => CircleTab(api: api, model: circle,
             onJoin: () => showPairingDialog(context, api: api, onLinked: () { setLinkSource('code'); _afterLink(); })))));
       case 'security': if (GuardianApps.has(GuardianApp.security)) await GuardianApps.open(GuardianApp.security);
       default:
-        // exactly the routes Security Center would not send back here (GuardianApps.isMoneyRoute), so nothing bounces
+        // exactly the routes Harbor would not send back here (GuardianApps.isMoneyRoute), so nothing bounces
         if (GuardianApps.isMoneyRoute(route)) { tab(_home); return; }
         if (GuardianApps.has(GuardianApp.security) && await GuardianApps.open(GuardianApp.security, route)) return;
-        if (mounted) say(context, GuardianApps.has(GuardianApp.security) ? 'That is in Security Center, which is not on this phone.' : 'That is not part of Guardian Money.');
+        if (mounted) say(context, GuardianApps.has(GuardianApp.security) ? 'That is in Harbor, which is not on this phone.' : 'That is not part of Harbor Money.');
     }
   }
 
   Widget _settings() => MoneySettingsScreen(api: api, updater: updater, onCheckUpdate: () async {
     await _checkUpdate();
-    if (mounted) say(context, update == null ? 'Guardian Money is up to date.' : 'Update available: ${update!.label}');
+    if (mounted) say(context, update == null ? 'Harbor Money is up to date.' : 'Update available: ${update!.label}');
   }, onLinked: () { if (mounted) setState(() {}); _afterLink(); });
 
   @override

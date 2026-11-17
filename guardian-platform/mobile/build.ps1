@@ -1,15 +1,15 @@
 # build.ps1 - build (and publish) the Android apps on the home PC (re-runnable).
 # Build 17 split the app in two, built from this one project as Gradle flavors:
-#   Security Center (-App security, lib/main.dart, com.guardian.securitycenter) and
-#   Guardian Money  (-App money,    lib/main_money.dart, com.guardian.money). -App both (the default) builds both.
-#   powershell -File build.ps1                       release APKs -> Downloads\SecurityCenter-<version>[-arm64].apk
-#                                                                   Downloads\GuardianMoney-<version>[-arm64].apk
+#   Harbor (-App security, lib/main.dart, com.guardian.securitycenter) and
+#   Harbor Money  (-App money,    lib/main_money.dart, com.guardian.money). -App both (the default) builds both.
+#   powershell -File build.ps1                       release APKs -> Downloads\Harbor-<version>[-arm64].apk
+#                                                                   Downloads\HarborMoney-<version>[-arm64].apk
 #   powershell -File build.ps1 -Publish -Notes "..." bump the build number, build, upload to this PC's node, each app
 #                                                    on its own release channel (phones update themselves)
 #   powershell -File build.ps1 -Publish -Version 0.3.0   new version number (the build number still goes up: Android
 #                                                    refuses an update whose version code is lower)
 #   powershell -File build.ps1 -Install              also adb-install on the attached phone (USB or wireless adb)
-#   powershell -File build.ps1 -App money -Install   just Guardian Money
+#   powershell -File build.ps1 -App money -Install   just Harbor Money
 # Toolchain: Flutter SDK in <drive>:\tools\flutter (this checkout's drive), Android Studio's JDK 21, the Android SDK
 # in %LOCALAPPDATA%.
 # Signing: the release key (key.properties in %LOCALAPPDATA%\guardian-sentinel\release, or -KeyProperties; read by
@@ -70,7 +70,7 @@ $apps = if ($App -eq "both") { @("security", "money") } else { @($App) }
 $built = @()
 foreach ($a in $apps) {
     $entry = if ($a -eq "money") { "lib/main_money.dart" } else { "lib/main.dart" }
-    $name = if ($a -eq "money") { "GuardianMoney" } else { "SecurityCenter" }
+    $name = if ($a -eq "money") { "HarborMoney" } else { "Harbor" }
     Run "flutter build apk --release --split-per-abi --flavor $a -t $entry $define"
     Run "flutter build apk --release --flavor $a -t $entry $define"
     $ErrorActionPreference = "Stop"
@@ -102,7 +102,7 @@ if ($Install) {
 if ($Publish) {
     $pw = (Get-Content $PasswordFile -Raw).Trim()
     Invoke-RestMethod -Uri "$Node/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web | Out-Null
-    # Guardian Money first: a phone that updates Security Center and is sent to the Money app must find it there.
+    # Harbor Money first: a phone that updates Harbor and is sent to the Money app must find it there.
     # A run that stops half way can simply be repeated: a file that is already published is not published twice.
     foreach ($b in ($built | Sort-Object { if ($_.app -eq "money") { 0 } else { 1 } })) {
         foreach ($x in @(@{f=$b.arm; abi="arm64-v8a"}, @{f=$b.all; abi="universal"})) {

@@ -490,7 +490,7 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
             elif etype == "invoice.payment_failed":
                 store.set_plan(hid, store.household(hid)["plan"], "past_due")
                 if notify:
-                    notify("Payment problem", "Security Center could not charge your card. Protection continues for 14 days.")
+                    notify("Payment problem", "Harbor could not charge your card. Protection continues for 14 days.")
             elif etype == "customer.subscription.deleted":
                 store.set_plan(hid, "free", "canceled")
             elif etype == "customer.subscription.updated" and obj.get("status") == "active" and meta.get("plan"):
@@ -523,14 +523,14 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
 <plist version="1.0"><dict>
   <key>PayloadContent</key><array><dict>
     <key>DNSSettings</key><dict><key>DNSProtocol</key><string>HTTPS</string><key>ServerURL</key><string>https://{host}/dns-query</string></dict>
-    <key>PayloadDescription</key><string>Sends DNS to Security Center so scam sites are blocked in every app.</string>
-    <key>PayloadDisplayName</key><string>Security Center DNS</string>
+    <key>PayloadDescription</key><string>Sends DNS to Harbor so scam sites are blocked in every app.</string>
+    <key>PayloadDisplayName</key><string>Harbor DNS</string>
     <key>PayloadIdentifier</key><string>com.guardian.securitycenter.dns.{uid[:8]}</string>
     <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
     <key>PayloadUUID</key><string>{uid[:8]}-{uid[8:12]}-{uid[12:16]}-{uid[16:20]}-{uid[20:32]}</string>
     <key>PayloadVersion</key><integer>1</integer>
   </dict></array>
-  <key>PayloadDisplayName</key><string>Security Center</string>
+  <key>PayloadDisplayName</key><string>Harbor</string>
   <key>PayloadIdentifier</key><string>com.guardian.securitycenter.{uid[:8]}</string>
   <key>PayloadRemovalDisallowed</key><false/>
   <key>PayloadType</key><string>Configuration</string>

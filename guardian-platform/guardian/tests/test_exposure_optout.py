@@ -254,7 +254,7 @@ def test_plan_shape_methods_checklists_and_nationwide(tmp_path):
     items = [i for i in tt["checklist"] if i["value"]]
     assert items[0] == {"label": "Paste the link to your listing", "value": "https://thatsthem.com/name/Rosalind-Quill/x", "kind": "listing_url"}
     assert [i["kind"] for i in items[1:]] == ["name", "city", "state", "email"] and items[3]["value"] == "Virginia"
-    assert any(i["kind"] == "phone" and i["value"] == "" for i in tt["checklist"])       # Guardian has no phone to copy
+    assert any(i["kind"] == "phone" and i["value"] == "" for i in tt["checklist"])       # Harbor has no phone to copy
     ids = {n["id"] for n in p["nationwide"]}
     assert "optout_ca_drop" not in ids and {"optout_prescreen", "optout_dmachoice", "optout_daa"} <= ids
     assert p["progress"]["total"] == len(p["brokers"]) and p["progress"]["removed"] == 0
@@ -409,7 +409,7 @@ def test_name_town_and_email_are_never_sent_anywhere_by_the_server(tmp_path):
         assert secret.lower() not in seen.lower(), secret
     assert {r.url.host for r in t.net.requests} <= {"gmail.googleapis.com", "oauth2.googleapis.com"}   # only the mailbox's own reads
     assert all(r.method == "GET" or r.url.host == "oauth2.googleapis.com" for r in t.net.requests)
-    assert t.smtp == []                                                                     # Guardian never sends mail for the member
+    assert t.smtp == []                                                                     # Harbor never sends mail for the member
 
 
 # ====================================================================== the catalog's Part 7B fields

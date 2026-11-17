@@ -1,4 +1,4 @@
-// Guardian 2 data, read defensively from the node's replies (CONTRACT-PART4.md "Shared shapes"). The server
+// Harbor 2 data, read defensively from the node's replies (CONTRACT-PART4.md "Shared shapes"). The server
 // modules are built in parallel, so every field is optional here: a missing key is a calm blank, never a crash.
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -177,7 +177,7 @@ class CardInfo {
   final String id, label, last4, network, status, member;
   final Map<String, dynamic> controls;
   CardInfo({required this.id, required this.label, required this.last4, this.network = 'sandbox', this.status = 'active', this.member = '', this.controls = const {}});
-  factory CardInfo.fromJson(Map<String, dynamic> m) => CardInfo(id: str(m['id'] ?? m['card_id']), label: str(m['label']).isEmpty ? 'Guardian card' : str(m['label']),
+  factory CardInfo.fromJson(Map<String, dynamic> m) => CardInfo(id: str(m['id'] ?? m['card_id']), label: str(m['label']).isEmpty ? 'Harbor card' : str(m['label']),
       last4: str(m['last4']).isEmpty ? '0000' : str(m['last4']), network: str(m['network']).isEmpty ? 'sandbox' : str(m['network']),
       status: str(m['status']).isEmpty ? 'active' : str(m['status']), member: str(m['member']), controls: mapOf(m['controls']));
   bool get locked => controls['locked'] == true || status == 'locked' || status == 'frozen';

@@ -1,6 +1,6 @@
-// Guardian 2 — Today (Security Center): a greeting with the advisor's one-line briefing, the protection certificate
+// Harbor 2 — Today (Harbor): a greeting with the advisor's one-line briefing, the protection certificate
 // chip, alerts from the circle, quick actions and a timeline of the last 20 things. Build 17: purchases and the budget
-// moved to Guardian Money; Today only shows a card that opens it when something is waiting.
+// moved to Harbor Money; Today only shows a card that opens it when something is waiting.
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../assurance.dart';
@@ -24,7 +24,7 @@ import 'ui.dart';
 class TodayTab extends StatelessWidget {
   final Api api; final CircleModel circle; final MoneyModel money; final CallStore calls; final MessageStore messages;
   final UpdateInfo? update; final VoidCallback? onUpdate;
-  /// Opens an app route ("protect.calls", "ask", "family"…): see the router in main.dart. Money routes open Guardian Money.
+  /// Opens an app route ("protect.calls", "ask", "family"…): see the router in main.dart. Money routes open Harbor Money.
   final void Function(String route) open;
   final VoidCallback onListen, onCheck, onAsk;
   const TodayTab({super.key, required this.api, required this.circle, required this.money, required this.calls, required this.messages,
@@ -134,12 +134,12 @@ class _Briefing extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final linked = api.linked;
-    final text = !linked ? 'Link this phone to your Guardian at home, or join a family member\'s circle.'
-        : offline ? 'Protection on this phone keeps working while Guardian at home is not answering.'
-        // build 17: the advisor's line is about money (budgets, purchases) and lives in Guardian Money now; here the
-        // briefing says what Security Center is doing, and never "nothing is waiting" while a purchase is
-        : money.pending.isNotEmpty ? 'Guardian is checking calls, links and messages. ${money.pending.length == 1 ? 'A purchase is' : 'Purchases are'} waiting in Guardian Money.'
-        : 'All quiet. Guardian is checking calls, links and messages for you.';
+    final text = !linked ? 'Link this phone to your Harbor at home, or join a family member\'s circle.'
+        : offline ? 'Protection on this phone keeps working while Harbor at home is not answering.'
+        // build 17: the advisor's line is about money (budgets, purchases) and lives in Harbor Money now; here the
+        // briefing says what Harbor is doing, and never "nothing is waiting" while a purchase is
+        : money.pending.isNotEmpty ? 'Harbor is checking calls, links and messages. ${money.pending.length == 1 ? 'A purchase is' : 'Purchases are'} waiting in Harbor Money.'
+        : 'All quiet. Harbor is checking calls, links and messages for you.';
     return Container(
       padding: const EdgeInsets.all(Gap.xl - 2),
       decoration: BoxDecoration(
@@ -204,7 +204,7 @@ class _Briefing extends StatelessWidget {
             elevation: 0,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
           ),
-          label: Text(linked ? 'Ask Guardian' : 'Set up this phone', style: const TextStyle(fontWeight: FontWeight.w800)),
+          label: Text(linked ? 'Ask Harbor' : 'Set up this phone', style: const TextStyle(fontWeight: FontWeight.w800)),
         ),
       ]),
     );
