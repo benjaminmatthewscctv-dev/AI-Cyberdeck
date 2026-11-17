@@ -1,7 +1,7 @@
 # Harbor on the home PC (Windows 11)
 
 `install.ps1` is re-runnable and does everything except the firewall (which needs an elevated shell:
-`firewall.ps1`). What it leaves behind, all under `%LOCALAPPDATA%\guardian-sentinel\`:
+`firewall.ps1`). What it leaves behind, all under `D:\Guardian\sentinel\` (the checkout's drive):
 
 | | |
 |---|---|

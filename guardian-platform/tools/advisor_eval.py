@@ -12,7 +12,7 @@ scored for:
   * JSON          strictly valid replies, and replies usable after advisor.parse_json's repair
   * latency       wall time of advise() p50 / p95, Ollama's model-load share, and how many fit the production budget
 
-    python tools/advisor_eval.py                         # writes E:\\Guardian\\six-areas\\advisor-eval.md
+    python tools/advisor_eval.py                         # writes D:\\Guardian\\six-areas\\advisor-eval.md
     python tools/advisor_eval.py --url http://127.0.0.1:11434 --model guardian --budget 120 --out report.md
     python tools/advisor_eval.py --identity               # Part 8: 15 identity / action-card scenarios, APPENDED
 

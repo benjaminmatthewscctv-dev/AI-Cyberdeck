@@ -12,14 +12,14 @@
 #   powershell -File build.ps1 -App money -Install   just Harbor Money
 # Toolchain: Flutter SDK in <drive>:\tools\flutter (this checkout's drive), Android Studio's JDK 21, the Android SDK
 # in %LOCALAPPDATA%.
-# Signing: the release key (key.properties in %LOCALAPPDATA%\guardian-sentinel\release, or -KeyProperties; read by
+# Signing: the release key (key.properties in <drive>:\Guardian\release-key, or -KeyProperties; read by
 # android/app/build.gradle.kts). Both apps must carry it: they trust each other through signature permissions, and
 # Android refuses an update signed with another key. Without it a build is signed with the debug key, and -Publish
 # refuses to publish (it also checks each APK's certificate before uploading).
 param([switch]$Install, [switch]$Publish, [switch]$Production, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
       [ValidateSet("both", "security", "money")][string]$App = "both", [string]$Device = "",
       [string]$Flutter = "$(Split-Path -Qualifier $PSScriptRoot)\tools\flutter",
-      [string]$KeyProperties = "$env:LOCALAPPDATA\guardian-sentinel\release\key.properties", [string]$Node = "http://127.0.0.1:8080",
+      [string]$KeyProperties = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\release-key\key.properties", [string]$Node = "http://127.0.0.1:8080",
       [string]$PasswordFile = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\data\admin_password.txt")   # the real install (see deploy/windows/ensure-running.ps1)
 $ErrorActionPreference = "Stop"
 $env:PATH = "$Flutter\bin;$env:PATH"
@@ -46,7 +46,7 @@ if ($Publish) {
     [IO.File]::WriteAllText($pubPath, $pub, $utf8)
     Write-Output "version $ver build $build"
 }
-Copy-Item "$env:USERPROFILE\.android\debug.keystore" "$env:LOCALAPPDATA\guardian-sentinel\android-debug.keystore" -Force -ErrorAction SilentlyContinue
+Copy-Item "$env:USERPROFILE\.android\debug.keystore" "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\android-debug.keystore" -Force -ErrorAction SilentlyContinue
 
 # PowerShell 5.1 treats a native command's stderr as an error under "Stop"; check exit codes instead
 $ErrorActionPreference = "Continue"

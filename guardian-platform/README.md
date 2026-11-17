@@ -96,7 +96,7 @@ straight back into detection without a restart:
 | Corpus | `corpus/runs/` | Run `pull` / `score` / `report` / `diff` as background jobs with a live log; open a report (threshold sweep, per-signal false blocks, worst false positives with a one-click label). Derived patterns from the analysis environment. |
 | AI nodes | live settings + `kv` | Pick which OpenAI-compatible server the judge uses: **This PC** (Ollama), **Pi 5** (deckrouter: the Pi's own model for small requests, this PC's big models over Tailscale for large ones), or off. Health and model list per node. "Ask the judge" shows the model's answer before it is allowed to move a score. |
 | Peers | `peers`, `peer_tokens` | Other Harbor nodes. Mint a token so a peer can pull from this node; add a peer to pull from. A sync imports the peer's custom lists, deep + labelled verdicts, caller overrides (same salt only) and cluster indicators. Envelopes and household pseudonyms never travel; every remote source stays prefixed, so the "two households" rule for phone/email indicators means two nodes. |
-| Phone app | `app_releases`, `DATA_DIR/app/` | Publish APK revisions (`mobileuild.ps1 -Publish`). Linked phones check on start and every six hours, download over their own token, verify the SHA-256 and hand the file to Android's installer. Releases published on one node reach the other on the next peer sync. |
+| Phone app | `app_releases`, `DATA_DIR/app/` | Publish APK revisions (`mobile\build.ps1 -Publish`). Linked phones check on start and every six hours, download over their own token, verify the SHA-256 and hand the file to Android's installer. Releases published on one node reach the other on the next peer sync. |
 | Sentinel | `~/.guardian-agent` | Status of the desktop agent on the machine running the server: mode, link, analysis key, baseline, last sessions. Linked devices. |
 
 Routes are listed at the top of `guardian/guardian/guardian_addons/admin.py`; `GET /api/admin/export`
@@ -106,12 +106,12 @@ also accepts a peer bearer token (`gp_...`). Tests: `guardian/tests/test_admin.p
 
 The home PC (`laptop-r4uvue36`) and the Pi 5 (`deckhub`) are two Harbor nodes that share what they
 learn. The home PC is also the analysis environment (the private key lives in
-`%LOCALAPPDATA%\guardian-sentinel\analysis\analysis.key` and nowhere else).
+`D:\Guardian\sentinel\analysis\analysis.key` and nowhere else).
 
 1. **Home PC**: `powershell -File deploy\windows\install.ps1` (re-runnable). Creates the venv,
    the keypair, `server.env` (shadow mode, AI judge on the local Ollama), two logon tasks
    (`guardian-server`, `guardian-sentinel`), links the sentinel and writes an extension token to
-   `%LOCALAPPDATA%\guardian-sentinel\extension-token.txt`. Windows' Internet Connection Sharing owns
+   `D:\Guardian\sentinel\extension-token.txt`. Windows' Internet Connection Sharing owns
    `0.0.0.0:53`, so the resolver binds the LAN, Tailscale and loopback addresses explicitly (`DNS_BIND`
    takes a list). Run `deploy\windows\firewall.ps1` once from an elevated shell to let the LAN and the
    Pi reach 53 and 8080. Load `extension/` unpacked in Chrome; in its options paste the token, turn on
@@ -121,7 +121,7 @@ learn. The home PC is also the analysis environment (the private key lives in
    `:8080`), judges through deckrouter on `:8100`, and seals to the home PC's analysis key.
 3. **Make them peers**: on each node's `/admin` -> Peers, mint a token for the other and add the other
    as a peer (`http://100.101.188.108:8080` <-> `http://deckhub:8081`). The home PC's token for the Pi is
-   already in `%LOCALAPPDATA%\guardian-sentinel\peer-token-for-pi5.txt`; `deploy/pi/pair.sh` does the Pi's
+   already in `D:\Guardian\sentinel\peer-token-for-pi5.txt`; `deploy/pi/pair.sh` does the Pi's
    half in one command. After that every node pulls from its peers every `PEER_SYNC_HOURS` (default 6)
    on its own; "Sync now" is for impatience.
 4. **Shadow for two weeks**, label on `/admin` -> Train, then `SHADOW=0` and `python -m sentinel mode enforce`.

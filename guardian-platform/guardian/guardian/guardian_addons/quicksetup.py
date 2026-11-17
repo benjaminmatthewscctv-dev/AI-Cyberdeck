@@ -29,7 +29,7 @@ Security rules
 Where server.env is (in this order)
     1. app.state.quicksetup.env_path_override   tests point this at a temp file
     2. $GUARDIAN_ENV_FILE                        deploy/windows/launch.py sets it to the file it loaded
-    3. <DATA_DIR>/../server.env                  the Windows layout (E:\\Guardian\\sentinel\\data -> ...\\server.env);
+    3. <DATA_DIR>/../server.env                  the Windows layout (D:\\Guardian\\sentinel\\data -> ...\\server.env);
                                                  covers a server started by an older launch.py
     Not found -> settings are read from the running process and saving answers 503 with a plain reason.
 

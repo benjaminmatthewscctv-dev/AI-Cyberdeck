@@ -1,7 +1,7 @@
 // Harbor 2 (CONTRACT-PART4.md, Mobile): every main screen of the new shell, rendered with realistic fake data at a
 // phone size (412×915) and a tablet size (1280×800), light and dark. The node's replies are faked (no network).
 // SHOTS=<dir> also writes a PNG of each screen so the owner can see the real-world look:
-//   SHOTS=E:\Guardian\guardian2-shots flutter test test\guardian2_screens_test.dart
+//   SHOTS=D:\Guardian\guardian2-shots flutter test test\guardian2_screens_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';

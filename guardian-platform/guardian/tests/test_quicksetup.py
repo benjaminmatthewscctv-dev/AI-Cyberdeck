@@ -11,7 +11,7 @@ import pytest
 from guardian.guardian_addons import quicksetup as qmod
 
 ENV_TEXT = ("# Harbor server settings\r\n"
-            "DATA_DIR=E:\\Guardian\\sentinel\\data\r\n"
+            "DATA_DIR=D:\\Guardian\\sentinel\\data\r\n"
             "\r\n"
             "# alerts\r\n"
             "NTFY_URL=https://old.example/old-topic\r\n"
@@ -344,7 +344,7 @@ def test_admin_page_has_quick_setup_and_the_link_handshake():
     nav = re.findall(r'<a href="#(\w+)" data-sec>', html)
     assert nav[0] == "quick" and 'id="quick"' in html
     for text in ("Link this browser", "Send a test alert", "Settings and keys", "Restart Harbor", "Restart Harbor to apply",
-                 "Install the extension first", r"E:\salavage\AI-Cyberdeck\guardian-platform\extension"):
+                 "Install the extension first", r"D:\salavage\AI-Cyberdeck\guardian-platform\extension"):
         assert text in html, text
     assert "document.documentElement.dataset.guardianExtension" in html
     assert 'window.postMessage({ source: "guardian-admin", type: "link", payload }, location.origin)' in html

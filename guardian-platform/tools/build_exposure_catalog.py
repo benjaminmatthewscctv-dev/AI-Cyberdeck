@@ -7,8 +7,8 @@ A page that answers 403/404/5xx or does not answer is dropped and listed under "
 owner can see it and add it back through POST /api/admin/exposure/catalog if the page works in a browser
 (people-search sites often block anything that is not a browser; Harbor never works around that).
 
-    E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py          (needs the network)
-    E:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py --privacy
+    D:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py          (needs the network)
+    D:\\Guardian\\sentinel\\venv\\Scripts\\python.exe tools\\build_exposure_catalog.py --privacy
         Part 7B only: keep the Part 7 entries as bundled, and (re)read each broker's privacy page for privacy_email,
         add form_fields / requires / typical_days, drop brokers whose domain now shows a court-transfer notice, and
         check the statewide / national opt-outs (kind "optout", California DROP verified on cppa.ca.gov).

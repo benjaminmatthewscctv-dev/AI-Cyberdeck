@@ -4,12 +4,12 @@
 # requests, the home PC's Ollama over Tailscale for big ones), and exchanges what it learns with the
 # home PC through the admin panel's peer sync.
 #
-#   from the home PC:  scp -r E:\salavage\AI-Cyberdeck\guardian-platform techup-dev0@deckhub:~/
+#   from the home PC:  scp -r D:\salavage\AI-Cyberdeck\guardian-platform techup-dev0@deckhub:~/
 #   on the Pi:         bash ~/guardian-platform/deploy/pi/install.sh
 #
 # Then open http://deckhub:8081/admin (password in ~/.guardian/data/admin_password.txt), Peers ->
 # "Pull from a peer": name laptop, URL http://100.101.188.108:8080, token from the home PC's
-# %LOCALAPPDATA%\guardian-sentinel\peer-token-for-pi5.txt. Mint a token on the Pi the same way and
+# D:\Guardian\sentinel\peer-token-for-pi5.txt. Mint a token on the Pi the same way and
 # add deckhub as a peer on the home PC. Each node then pulls the other's lists, deep verdicts and
 # cluster indicators with one click (or a cron line: see the README).
 set -euo pipefail

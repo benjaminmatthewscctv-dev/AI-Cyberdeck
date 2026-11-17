@@ -12,7 +12,7 @@
 # store and the scheduler (as SYSTEM or the user) could not find them ("The system cannot find the file specified").
 # The install sits on the same drive as this checkout (<drive>:\Guardian\sentinel), so moving both to another drive needs
 # no edits here (the live install moved from E: to D: on 2026-11-07).
-param([switch]$Install, [string]$Home_ = $(if (Test-Path "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\venv") { "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel" } else { "$env:LOCALAPPDATA\guardian-sentinel" }))
+param([switch]$Install, [string]$Home_ = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel")
 $ErrorActionPreference = "Stop"
 $fallbackLog = "C:\Windows\Temp\guardian-ensure-running.log"
 $homeLog = Join-Path $Home_ "logs\ensure-running.log"

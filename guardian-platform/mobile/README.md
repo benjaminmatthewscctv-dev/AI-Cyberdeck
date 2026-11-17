@@ -106,7 +106,7 @@ foreground, plus "Check for updates now" in Settings. A release marked *mandator
 that cannot be dismissed. Publish with `powershell -File build.ps1 -Publish -Notes "..."`: it bumps the
 build number in `pubspec.yaml`, builds the arm64 and universal APKs, and uploads both to this PC's node;
 the Pi gets them on the next peer sync. Every build must be signed with the same key (currently the
-debug keystore, backed up to `%LOCALAPPDATA%\guardian-sentinelndroid-debug.keystore`) or Android
+debug keystore, backed up to `D:\Guardian\sentinel\android-debug.keystore`; release builds use the key in `D:\Guardian\release-key`) or Android
 refuses the update. There is no push channel: a true push needs FCM, which this app avoids.
 
 ## Call records (Harbor capture)

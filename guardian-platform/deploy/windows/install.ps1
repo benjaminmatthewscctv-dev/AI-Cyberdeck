@@ -7,7 +7,7 @@
 #   * links the sentinel to the local server, mints an extension token (written to a file, never printed)
 # Firewall rules need an elevated shell: run deploy\windows\firewall.ps1 separately.
 param(
-    [string]$Install = "$env:LOCALAPPDATA\guardian-sentinel",
+    [string]$Install = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel",   # D:\Guardian\sentinel; never %LOCALAPPDATA% (see ensure-running.ps1)
     [string]$Model = "qwen3.5:9b",                     # any model `ollama list` shows; change later from /admin
     [string]$NodeName = $env:COMPUTERNAME.ToLower(),
     [switch]$NoTasks

@@ -18,7 +18,7 @@ What this does NOT touch, on purpose:
 Usage (on the home PC):
     python tools/rotate_secrets.py --dry-run                 # show what would change, change nothing
     python tools/rotate_secrets.py --apply                   # actually rotate
-    python tools/rotate_secrets.py --apply --data-dir E:\\Guardian\\sentinel\\data
+    python tools/rotate_secrets.py --apply --data-dir D:\\Guardian\\sentinel\\data
     python tools/rotate_secrets.py --apply --only admin      # just the admin password  (admin|peers|partner)
 Nothing is changed unless --apply is given.
 """

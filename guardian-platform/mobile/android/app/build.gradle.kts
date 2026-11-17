@@ -9,13 +9,13 @@ plugins {
 // Release signing key (both apps share it: LinkShareActivity, RouteActivity and MoneyStatusProvider are signature
 // permissions, so the two apps only trust each other while they are signed alike). The key and its passwords live
 // outside the repo: key.properties (storeFile, storePassword, keyAlias, keyPassword) at -PreleaseKeyProperties=<path>,
-// else env RELEASE_KEY_PROPERTIES, else %LOCALAPPDATA%\guardian-sentinel\release. Read here, outside android { },
+// else env RELEASE_KEY_PROPERTIES, else <drive>:\Guardian\release-key (the checkout's drive). Read here, outside android { },
 // where `java` would mean Gradle's java extension. Without it a release build falls back to the debug key, and
 // build.ps1 -Publish refuses to publish that.
 val keyFile: File? = listOfNotNull(
     project.findProperty("releaseKeyProperties")?.toString(),
     System.getenv("RELEASE_KEY_PROPERTIES"),
-    System.getenv("LOCALAPPDATA")?.let { "$it/guardian-sentinel/release/key.properties" },
+    rootDir.toPath().root?.let { "${it}Guardian/release-key/key.properties" },
 ).map { file(it) }.firstOrNull { it.isFile }
 val keyProps = Properties().apply { keyFile?.inputStream()?.use { load(it) } }
 

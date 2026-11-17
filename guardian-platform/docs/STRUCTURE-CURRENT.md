@@ -182,7 +182,7 @@ flat folder.
 
 | Task | Command or file |
 |---|---|
-| Build, sign, publish both apps | `mobile/build.ps1 -Publish -Production` (release key from `%LOCALAPPDATA%\guardian-sentinel\release`) |
+| Build, sign, publish both apps | `mobile/build.ps1 -Publish -Production` (release key from `D:\Guardian\release-key`) |
 | Restart the node | `deploy/windows/restart-server.ps1` (elevated) |
 | Start what is down | `deploy/windows/ensure-running.ps1` |
 | Rename an app or the platform | `tools/rebrand.py` |

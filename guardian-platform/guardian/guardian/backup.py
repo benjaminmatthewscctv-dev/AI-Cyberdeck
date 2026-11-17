@@ -17,9 +17,9 @@ app_signing.key, ...) are not copied here: keep them with any off-machine copy o
 
 From the command line (the venv python, run from the guardian folder; DATA_DIR from the environment or --data-dir):
 
-    python -m guardian.backup --data-dir E:\\Guardian\\sentinel\\data list
-    python -m guardian.backup --data-dir E:\\Guardian\\sentinel\\data now
-    python -m guardian.backup --data-dir E:\\Guardian\\sentinel\\data restore 2026-11-08   (or 2026-W45, or a folder)
+    python -m guardian.backup --data-dir D:\\Guardian\\sentinel\\data list
+    python -m guardian.backup --data-dir D:\\Guardian\\sentinel\\data now
+    python -m guardian.backup --data-dir D:\\Guardian\\sentinel\\data restore 2026-11-08   (or 2026-W45, or a folder)
 
 Restore refuses while something answers on API_PORT (stop the guardian-server task first). Every database it
 replaces is kept beside it as <name>.db.pre-restore-<time> (its -wal / -shm files too). All copies in the
@@ -312,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--force", action="store_true", help="restore even though something answers on API_PORT")
     a = ap.parse_args(argv)
     if not a.data_dir:
-        print("Set DATA_DIR or pass --data-dir (for example E:\\Guardian\\sentinel\\data).", file=sys.stderr)
+        print("Set DATA_DIR or pass --data-dir (for example D:\\Guardian\\sentinel\\data).", file=sys.stderr)
         return 2
     data_dir = Path(a.data_dir)
     dest = Path(a.backup_dir) if a.backup_dir else backup_dir(data_dir)
