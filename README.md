@@ -161,6 +161,13 @@ built without breaking what already runs:
 Routing is decided by measurable properties - prompt size, requested output, whether an image is attached - never by guessing intent, and
 any caller can force a backend with `model: "home:devstral:24b"` or `{"deck_route": "home"}`. See `pi/deckrouter/router.yaml`.
 
+## Offline map on the home PC - `offline-map/`
+
+A full street map of a chosen region (any Geofabrik region, up to the whole planet), with search for addresses, places,
+businesses, streets, coordinates and saved waypoints. It runs in the browser from a small Python server and needs no internet once
+set up. Set it up once with `setup-windows.bat texas`, then start it with `start-map.bat`. Waypoints can be imported and exported as GPX.
+`serve --host 0.0.0.0` shares it with the deck and phone over the LAN or Tailscale. See `offline-map/README.md`.
+
 ## Guardian: scam protection on the home PC and the Pi 5 - `guardian-platform/`
 
 The Security Center platform (filtering DNS, browser extension, desktop sentinel, phone app, capture
