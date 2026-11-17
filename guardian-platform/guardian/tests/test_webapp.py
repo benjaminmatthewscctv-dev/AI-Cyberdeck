@@ -309,6 +309,7 @@ CALLS = {   # every API path in app.html -> a concrete request to it
     "/api/f/trail/watch/connect": ("GET", "/api/f/trail/watch/connect"),          # admin: link the watch mailbox
     "/api/f/trail/watch/disconnect": ("POST", "/api/f/trail/watch/disconnect"),   # admin
     "/api/f/trail/scan": ("POST", "/api/f/trail/scan"),                           # admin: read it now (counts only)
+    "/api/app/catalog": ("GET", "/api/app/catalog"),                              # Part 11: which apps the household runs
 }
 
 
@@ -661,3 +662,27 @@ def test_part8b_fields_the_page_reads(client):
     assert client.post("/api/login", json={"password": "correct horse"}).status_code == 200
     fam = client.get("/api/f/family").json()
     assert {"scamwatch", "covered", "trail"} <= fam.keys()
+
+
+def test_money_web_app(client):
+    """Part 11: /app/money is Harbor Money: the same page told it is the money app, with its own manifest."""
+    from guardian import brand
+    page = client.get("/app")
+    assert 'data-app="money"' not in page.text
+    r = client.get("/app/money")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert '<html lang="en" data-app="money">' in r.text and 'href="/app/money/manifest.webmanifest"' in r.text
+    assert f"<title>{brand.name('money')}</title>" in r.text and r.headers.get("x-frame-options") == "DENY"
+    m = client.get("/app/money/manifest.webmanifest")
+    assert m.headers["content-type"].startswith("application/manifest+json")
+    man = m.json()
+    assert man["name"] == brand.name("money") and man["start_url"] == "/app/money" and "share_target" not in man
+    assert "/app/money" in client.get("/app/sw.js").text
+
+
+def test_each_web_app_shows_only_its_own_tabs():
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    for needle in ('const APP_VIEWS = { security: ["home", "check", "protect", "identity", "circle", "more"], money: ["money", "circle", "more"] }',
+                   'api("/api/app/catalog")', 'id="home-money-card"', 'id="money-off-card"', 'id="money-security-card"',
+                   'if (v !== "link" && !APP_VIEWS[APP].includes(v)) v = START;'):
+        assert needle in html, needle

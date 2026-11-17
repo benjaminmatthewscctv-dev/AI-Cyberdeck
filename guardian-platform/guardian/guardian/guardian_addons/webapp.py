@@ -5,6 +5,8 @@
     GET /app/icon-180.png         home-screen icon (iOS wants a PNG apple-touch-icon)
     GET /app/icon-512.png
     GET /app/sw.js                offline shell; browsers only run it over HTTPS (e.g. tailscale serve)
+    GET /app/money                the money app (Part 11): the same page with only the money tab, its own manifest
+    GET /app/money/manifest.webmanifest   so it installs as its own home-screen app
 
 The page signs in the same way the Android app does: a link code minted in the admin panel (the protected
 person's phone) or a circle invite code (a verifier). The code is kept in the browser's storage for this
@@ -20,7 +22,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
@@ -82,9 +84,28 @@ MANIFEST = {
 
 # Cache only the app shell; API answers are never cached (they carry the household's state). The node list
 # is cached too, so an installed app still knows its failover peers when its own node's web server is down.
+# Part 11: /app is the protection app, /app/money the money app: one page (app.html), told which app it is by
+# <html data-app="money">, with only that app's tabs. The money app's manifest has its own name and start page.
+def money_manifest() -> dict:
+    from .. import brand
+    m = {k: v for k, v in MANIFEST.items() if k != "share_target"}    # sharing a link goes to the protection app
+    m.update({"name": brand.name("money"), "short_name": "Money", "start_url": "/app/money", "scope": "/app/money"})
+    return m
+
+
+def money_page() -> str:
+    from .. import brand
+    html = (STATIC / "app.html").read_text(encoding="utf-8")
+    html = html.replace('<html lang="en">', '<html lang="en" data-app="money">', 1)
+    html = html.replace('href="/app/manifest.webmanifest"', 'href="/app/money/manifest.webmanifest"', 1)
+    html = re.sub(r"<title>[^<]*</title>", lambda _: f"<title>{brand.name('money')}</title>", html, count=1)
+    html = re.sub(r'(<meta name="apple-mobile-web-app-title" content=")[^"]*', lambda m: m.group(1) + "Money", html, count=1)
+    return html
+
+
 SERVICE_WORKER = """
-const SHELL = 'sc-shell-v2';
-const FILES = ['/app', '/app/manifest.webmanifest', '/app/icon-180.png', '/app/nodes.json'];
+const SHELL = 'sc-shell-v3';
+const FILES = ['/app', '/app/manifest.webmanifest', '/app/money', '/app/money/manifest.webmanifest', '/app/icon-180.png', '/app/nodes.json'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -147,6 +168,14 @@ def mount_webapp(app: FastAPI) -> None:
     @app.get("/app", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "app.html", headers={"cache-control": "no-cache", **headers})
+
+    @app.get("/app/money", include_in_schema=False)
+    def money_app():
+        return HTMLResponse(money_page(), headers={"cache-control": "no-cache", **headers})
+
+    @app.get("/app/money/manifest.webmanifest", include_in_schema=False)
+    def money_app_manifest():
+        return Response(json.dumps(money_manifest()), media_type="application/manifest+json")
 
     @app.get("/app/share", include_in_schema=False)
     def share_landing():

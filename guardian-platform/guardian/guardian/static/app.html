@@ -140,6 +140,7 @@
   .overlay { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 616px; margin: 0 auto; z-index: 6;
     box-shadow: 0 10px 40px rgba(0, 0, 0, .35); border-color: var(--accent); }
   nav button { min-width: 0; }
+  .app-off { display: none !important; }   /* Part 11: the part of the page this household's apps do not include */
 </style>
 </head>
 <body>
@@ -178,9 +179,15 @@
     <div id="cert-details" class="hidden" aria-live="polite"></div>
   </div>
   <div class="card status" id="home-status"></div>
+  <!-- Part 11: money has its own web app (/app/money); offered only when the household runs it -->
+  <div class="card hidden" id="home-money-card">
+    <h2>Harbor Money</h2>
+    <p class="muted small">Purchase approvals, budgets, cards and assistants are in Harbor Money, the household's money app.</p>
+    <div class="row"><button id="home-money-open">Open Harbor Money</button></div>
+  </div>
   <div class="card" id="ask-guardian-card">
     <h2>Ask Harbor</h2>
-    <p class="muted small">Ask about your budget, a purchase that is waiting, or what something in this app does. For example: "How much is left for groceries?"</p>
+    <p class="muted small" id="ag-help">Ask about your budget, a purchase that is waiting, or what something in this app does. For example: "How much is left for groceries?"</p>
     <div class="inline"><input id="ag-q" autocomplete="off" maxlength="500" placeholder="Type your question" aria-label="Your question for Harbor"><button id="ag-go">Ask</button></div>
     <div id="ag-out" aria-live="polite"></div>
   </div>
@@ -201,6 +208,12 @@
 
 <!-- money: purchase approvals, budget, cards, assistants (Harbor 2) -->
 <main id="v-money" class="hidden">
+  <!-- Part 11: Harbor Money in a household that has not switched it on -->
+  <div class="card hidden" id="money-off-card">
+    <h2>Harbor Money isn't switched on here</h2>
+    <p class="muted small">This household runs Harbor only. Whoever looks after the home PC can switch Harbor Money on in Quick setup, under Apps and devices, and restart it.</p>
+    <div class="row"><button id="money-off-again">Check again</button></div>
+  </div>
   <div class="jump" role="navigation" aria-label="Parts of this page">
     <button data-jump="money-pending-card">Waiting</button>
     <button data-jump="budget-card">Budget</button>
@@ -282,6 +295,12 @@
     <h2>Purchase history</h2>
     <p class="muted small">The last 30 days. Harbor keeps the shop, the amount and the kind of spending for 13 months for your budget. It never keeps card numbers.</p>
     <ul class="list" id="history-list"></ul>
+  </div>
+  <!-- Part 11: the household's protection app, offered only when the household runs it -->
+  <div class="card hidden" id="money-security-card">
+    <h2>Harbor</h2>
+    <p class="muted small">Checks for links, calls and messages, identity protection and your trusted circle are in Harbor.</p>
+    <div class="row"><button class="ghost" id="money-security-open">Open Harbor</button></div>
   </div>
 </main>
 
@@ -1013,6 +1032,7 @@
 
   // ---------------------------------------------------------------- views
   function show(v) {
+    if (v !== "link" && !APP_VIEWS[APP].includes(v)) v = START;      // a view of the other app: this app's start
     view = v;
     for (const id of ["link", "home", "money", "check", "protect", "identity", "circle", "more"]) $("v-" + id).classList.toggle("hidden", id !== v);
     $("nav").classList.toggle("hidden", v === "link");
@@ -1022,7 +1042,7 @@
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
     const titles = { link: "Harbor", home: "Harbor", money: "Money", check: "Check", protect: "Protect", identity: "Identity Shield", circle: "Trusted circle", more: "More" };
-    $("title").textContent = titles[v];
+    $("title").textContent = APP === "money" && v === "money" ? "Harbor Money" : titles[v];
     $("subtitle").classList.toggle("hidden", v !== "home" && v !== "link");
     window.scrollTo(0, 0);
     if (v === "home") loadHome();
@@ -1033,6 +1053,41 @@
     if (v === "more") loadMore();
   }
   for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.v));
+
+  // ---------------------------------------------------------------- the two apps (Part 11)
+  // /app is Harbor (protection) and /app/money is Harbor Money: one page, two apps, each with only its own tabs.
+  // The household's tier (/api/app/catalog, GUARDIAN_APPS on the node) decides whether the other app is offered at
+  // all, and Harbor Money says plainly when it is switched off. No answer from the node keeps what was last known
+  // (both, the first time): a slow node never hides anything. Linking once links both (same address, same code).
+  const APP = document.documentElement.dataset.app === "money" ? "money" : "security";
+  const APP_VIEWS = { security: ["home", "check", "protect", "identity", "circle", "more"], money: ["money", "circle", "more"] };
+  const START = APP === "money" ? "money" : "home";
+  let appsOn = ["security", "money"];
+  try { const a = JSON.parse(store.get("sc_apps") || "null"); if (Array.isArray(a) && a.length) appsOn = a.map(String); } catch (e) {}
+  const appOn = a => appsOn.includes(a);
+  function applyApps() {
+    for (const b of document.querySelectorAll("nav button")) b.classList.toggle("hidden", !APP_VIEWS[APP].includes(b.dataset.v));
+    if (APP === "money") $("subtitle").textContent = "Purchases your family can trust";
+    if (!appOn("money")) $("ag-help").textContent = "Ask about a message, a call, a link, or what something in this app does. For example: \"Is a text about a missed parcel a scam?\"";
+    $("home-money-card").classList.toggle("hidden", APP !== "security" || !appOn("money"));
+    $("money-security-card").classList.toggle("hidden", APP !== "money" || !appOn("security"));
+    const off = APP === "money" && !appOn("money");
+    $("money-off-card").classList.toggle("hidden", !off);
+    for (const c of $("v-money").children) if (c.id !== "money-off-card" && c.id !== "money-security-card") c.classList.toggle("app-off", off);
+  }
+  async function loadApps() {
+    try {
+      const c = await api("/api/app/catalog");
+      if (c && Array.isArray(c.enabled) && c.enabled.length) { appsOn = c.enabled.map(String); store.set("sc_apps", JSON.stringify(appsOn)); }
+    } catch (e) { /* an older node, or no answer: keep what was known */ }
+    applyApps();
+  }
+  $("home-money-open").addEventListener("click", () => { location.href = "/app/money"; });
+  $("money-security-open").addEventListener("click", () => { location.href = "/app"; });
+  $("money-off-again").addEventListener("click", async () => {
+    await loadApps();
+    if (appOn("money")) loadMoneyTab(); else toast("Harbor Money is still switched off on the home PC.");
+  });
 
   // ---------------------------------------------------------------- linking
   $("link-go").addEventListener("click", async () => {
@@ -1050,7 +1105,8 @@
         await api("/api/ext/policy");              // proves the link code is known here
       }
       store.set("sc_token", token);
-      show(pendingShare ? "check" : "home");
+      show(pendingShare ? "check" : START);
+      loadApps();
     } catch (e) {
       if (kind === "token") token = "";
       $("link-err").textContent = e.message;
@@ -1084,7 +1140,7 @@
     $("home-recent").replaceChildren(...(recent.length ? recent.map(r => el("li", {},
       el("div", {}, r.label), el("span", { class: "muted small" }, (r.device || "") + " · " + ago(r.ts)))) : [el("li", { class: "muted" }, "Nothing this week.")]));
     updateBadge(open + (d.pending_holds || 0));
-    refreshMoneyBadge();                                               // purchases waiting for a yes or no (Money tab)
+    if (appOn("money")) refreshMoneyBadge();                           // purchases waiting for a yes or no (Harbor Money)
   }
   $("home-check").addEventListener("click", () => show("check"));
   $("home-ask").addEventListener("click", () => { show("circle"); setTimeout(() => $("ask-text").focus(), 200); });
@@ -3179,6 +3235,7 @@
   const reasonsOf = p => (Array.isArray(p.reasons) ? p.reasons : []).map(str).filter(Boolean).slice(0, 4);
 
   async function loadMoneyTab() {
+    if (!appOn("money")) return;                                       // switched off: the money-off card says so
     await ensureCircle();
     const cg = isCaregiver();
     for (const id of ["card-add-form", "agent-add-form"]) $(id).classList.toggle("hidden", cg);
@@ -3215,6 +3272,7 @@
   function setMoneyBadge(n) {
     $("nav-money-badge").textContent = n;
     $("nav-money-badge").classList.toggle("hidden", !n);
+    $("home-money-open").textContent = n ? "Open Harbor Money (" + n + " waiting)" : "Open Harbor Money";
   }
   async function refreshMoneyBadge() {
     try { const r = await api("/api/f/purchases/pending"); setMoneyBadge(pendingRows(r).length); } catch (e) {}
@@ -4366,14 +4424,15 @@
   }
 
   // ---------------------------------------------------------------- start
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); if (view === "money") loadPending(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { if (view === "home") loadHome(); if (view === "circle") loadCircle(); if (view === "money" && appOn("money")) loadPending(); } });
   setInterval(() => {
     if (document.hidden || !token) return;
-    if (view === "home") loadHome(); else if (view === "circle") loadCircle(); else if (view === "money") loadPending();
+    if (view === "home") loadHome(); else if (view === "circle") loadCircle(); else if (view === "money" && appOn("money")) loadPending();
   }, 30000);
   if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => {});
   shareLanding();
-  loadNodes().then(() => show(token ? (pendingShare ? "check" : "home") : "link"));
+  applyApps();
+  loadNodes().then(() => { show(token ? (pendingShare ? "check" : START) : "link"); if (token) loadApps(); });
 })();
 </script>
 </body>
