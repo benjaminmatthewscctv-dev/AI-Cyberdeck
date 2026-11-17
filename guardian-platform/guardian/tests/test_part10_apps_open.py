@@ -91,8 +91,8 @@ def test_tiers_and_names(monkeypatch):
     monkeypatch.setenv("GUARDIAN_APPS", "typo")                 # never switches an app off by accident
     assert brand.enabled_apps() == ("security", "money")
     assert brand.names()["money"] == "Guardian Money"
-    monkeypatch.setenv("BRAND_SECURITY", "Harbor  Watch")
-    assert brand.name("security") == "Harbor Watch" and brand.file_stem("security") == "HarborWatch"
+    monkeypatch.setenv("BRAND_SECURITY", "Lantern  Watch")
+    assert brand.name("security") == "Lantern Watch" and brand.file_stem("security") == "LanternWatch"
     assert brand.APPS["security"]["package"] == "com.guardian.securitycenter"     # the package never follows the name
 
 
@@ -117,10 +117,10 @@ def test_catalog_and_releases_follow_the_tier(tmp_path, monkeypatch):
     assert got["release"] is None and got["enabled"] is False
     assert c.get("/api/app/latest", headers=h).json()["release"]["build"] == 18
 
-    monkeypatch.setenv("BRAND_SECURITY", "Harbor Watch")
-    assert c.get("/api/app/catalog", headers=h).json()["apps"][0]["name"] == "Harbor Watch"
+    monkeypatch.setenv("BRAND_SECURITY", "Lantern Watch")
+    assert c.get("/api/app/catalog", headers=h).json()["apps"][0]["name"] == "Lantern Watch"
     rid = c.get("/api/app/latest", headers=h).json()["release"]["id"]
-    assert "HarborWatch-0.3.0" in c.get(f"/api/app/download/{rid}", headers=h).headers["content-disposition"]
+    assert "LanternWatch-0.3.0" in c.get(f"/api/app/download/{rid}", headers=h).headers["content-disposition"]
 
 
 def test_the_same_file_cannot_sit_on_two_apps_channels(tmp_path, monkeypatch):
