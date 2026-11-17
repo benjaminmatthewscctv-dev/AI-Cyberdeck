@@ -1,8 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing key (both apps share it: LinkShareActivity, RouteActivity and MoneyStatusProvider are signature
+// permissions, so the two apps only trust each other while they are signed alike). The key and its passwords live
+// outside the repo: key.properties (storeFile, storePassword, keyAlias, keyPassword) at -PreleaseKeyProperties=<path>,
+// else env RELEASE_KEY_PROPERTIES, else %LOCALAPPDATA%\guardian-sentinel\release. Read here, outside android { },
+// where `java` would mean Gradle's java extension. Without it a release build falls back to the debug key, and
+// build.ps1 -Publish refuses to publish that.
+val keyFile: File? = listOfNotNull(
+    project.findProperty("releaseKeyProperties")?.toString(),
+    System.getenv("RELEASE_KEY_PROPERTIES"),
+    System.getenv("LOCALAPPDATA")?.let { "$it/guardian-sentinel/release/key.properties" },
+).map { file(it) }.firstOrNull { it.isFile }
+val keyProps = Properties().apply { keyFile?.inputStream()?.use { load(it) } }
 
 android {
     namespace = "com.guardian.securitycenter"
@@ -53,18 +68,7 @@ android {
         }
     }
 
-    // Release signing key (both apps share it: LinkShareActivity, RouteActivity and MoneyStatusProvider are
-    // signature permissions, so the two apps only trust each other while they are signed alike). The key and its
-    // passwords live outside the repo: key.properties (storeFile, storePassword, keyAlias, keyPassword) at
-    // -PreleaseKeyProperties=<path>, else env RELEASE_KEY_PROPERTIES, else %LOCALAPPDATA%\guardian-sentinel\release.
-    // Without it a release build falls back to the debug key, and build.ps1 -Publish refuses to publish that.
-    val keyProps = java.util.Properties()
-    val keyFile = listOfNotNull(
-        project.findProperty("releaseKeyProperties")?.toString(),
-        System.getenv("RELEASE_KEY_PROPERTIES"),
-        System.getenv("LOCALAPPDATA")?.let { "$it/guardian-sentinel/release/key.properties" },
-    ).map { file(it) }.firstOrNull { it.isFile }
-    if (keyFile != null) keyFile.inputStream().use { keyProps.load(it) }
+    // Release signing key: read at the top of this file (keyFile, keyProps).
     signingConfigs {
         if (keyFile != null) {
             create("release") {

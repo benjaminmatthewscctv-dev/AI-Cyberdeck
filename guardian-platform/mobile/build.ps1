@@ -100,6 +100,9 @@ if ($Install) {
 }
 
 if ($Publish) {
+    # 0.4.0 (2026-11-17): PowerShell 5.1 closed the 33 MB upload with "unexpected error on a send" while the same PUT
+    # from Python went through; it asks the server "Expect: 100-continue" first. Send the body straight away.
+    [System.Net.ServicePointManager]::Expect100Continue = $false
     $pw = (Get-Content $PasswordFile -Raw).Trim()
     Invoke-RestMethod -Uri "$Node/api/login" -Method Post -ContentType "application/json" -Body (@{password=$pw} | ConvertTo-Json) -SessionVariable web | Out-Null
     # Harbor Money first: a phone that updates Harbor and is sent to the Money app must find it there.
