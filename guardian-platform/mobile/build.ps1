@@ -10,18 +10,25 @@
 #                                                    refuses an update whose version code is lower)
 #   powershell -File build.ps1 -Install              also adb-install on the attached phone (USB or wireless adb)
 #   powershell -File build.ps1 -App money -Install   just Guardian Money
-# Toolchain: Flutter SDK in E:\tools\flutter, Android Studio's JDK 21, the Android SDK in %LOCALAPPDATA%.
-# Signing: the debug keystore (~\.android\debug.keystore, backed up to %LOCALAPPDATA%\guardian-sentinel).
-# Every build must use the same key or Android refuses the update; add a real keystore before Play.
+# Toolchain: Flutter SDK in <drive>:\tools\flutter (this checkout's drive), Android Studio's JDK 21, the Android SDK
+# in %LOCALAPPDATA%.
+# Signing: the release key (key.properties in %LOCALAPPDATA%\guardian-sentinel\release, or -KeyProperties; read by
+# android/app/build.gradle.kts). Both apps must carry it: they trust each other through signature permissions, and
+# Android refuses an update signed with another key. Without it a build is signed with the debug key, and -Publish
+# refuses to publish (it also checks each APK's certificate before uploading).
 param([switch]$Install, [switch]$Publish, [switch]$Production, [string]$Version = "", [string]$Notes = "", [switch]$Mandatory,
       [ValidateSet("both", "security", "money")][string]$App = "both", [string]$Device = "",
-      [string]$Flutter = "E:\tools\flutter", [string]$Node = "http://127.0.0.1:8080",
+      [string]$Flutter = "$(Split-Path -Qualifier $PSScriptRoot)\tools\flutter",
+      [string]$KeyProperties = "$env:LOCALAPPDATA\guardian-sentinel\release\key.properties", [string]$Node = "http://127.0.0.1:8080",
       [string]$PasswordFile = "$(Split-Path -Qualifier $PSScriptRoot)\Guardian\sentinel\data\admin_password.txt")   # the real install (see deploy/windows/ensure-running.ps1)
 $ErrorActionPreference = "Stop"
 $env:PATH = "$Flutter\bin;$env:PATH"
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 Set-Location $PSScriptRoot
+if (Test-Path -LiteralPath $KeyProperties) { $env:RELEASE_KEY_PROPERTIES = $KeyProperties; Write-Output "signing: release key" }
+elseif ($Publish) { throw "No release key at ${KeyProperties}: a published build must be signed with the release key." }
+else { Write-Output "signing: DEBUG key (no release key found; this build cannot be published)" }
 
 # ---- version: pubspec "version: X.Y.Z+N"; -Publish bumps N (and sets X.Y.Z with -Version; N never goes back down)
 # read and write as UTF-8 without a BOM: Windows PowerShell 5.1 otherwise reads it as ANSI (mangling any non-ASCII
@@ -70,6 +77,14 @@ foreach ($a in $apps) {
     $arm = "$env:USERPROFILE\Downloads\$name-$ver-arm64.apk"; $all = "$env:USERPROFILE\Downloads\$name-$ver.apk"
     Copy-Item "build\app\outputs\flutter-apk\app-arm64-v8a-$a-release.apk" $arm -Force
     Copy-Item "build\app\outputs\flutter-apk\app-$a-release.apk" $all -Force
+    if ($Publish) {
+        # what Android will see: each APK's real certificate must be the release key, never the debug one
+        $apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools\*\apksigner.bat" | Sort-Object FullName | Select-Object -Last 1
+        foreach ($f in @($arm, $all)) {
+            $certs = (cmd /c "`"$($apksigner.FullName)`" verify --print-certs `"$f`" 2>&1") -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $certs -match "CN=Android Debug") { throw "$f is not signed with the release key" }
+        }
+    }
     Write-Output "APK: $arm"; Write-Output "APK: $all"
     $built += @{ app = $a; arm = $arm; all = $all }
     $ErrorActionPreference = "Continue"

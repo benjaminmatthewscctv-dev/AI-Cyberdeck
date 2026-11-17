@@ -53,11 +53,32 @@ android {
         }
     }
 
+    // Release signing key (both apps share it: LinkShareActivity, RouteActivity and MoneyStatusProvider are
+    // signature permissions, so the two apps only trust each other while they are signed alike). The key and its
+    // passwords live outside the repo: key.properties (storeFile, storePassword, keyAlias, keyPassword) at
+    // -PreleaseKeyProperties=<path>, else env RELEASE_KEY_PROPERTIES, else %LOCALAPPDATA%\guardian-sentinel\release.
+    // Without it a release build falls back to the debug key, and build.ps1 -Publish refuses to publish that.
+    val keyProps = java.util.Properties()
+    val keyFile = listOfNotNull(
+        project.findProperty("releaseKeyProperties")?.toString(),
+        System.getenv("RELEASE_KEY_PROPERTIES"),
+        System.getenv("LOCALAPPDATA")?.let { "$it/guardian-sentinel/release/key.properties" },
+    ).map { file(it) }.firstOrNull { it.isFile }
+    if (keyFile != null) keyFile.inputStream().use { keyProps.load(it) }
+    signingConfigs {
+        if (keyFile != null) {
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // R8 keep rules: WorkManager's database class is created by reflection, the WireGuard library binds JNI by name (see proguard-rules.pro)
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
