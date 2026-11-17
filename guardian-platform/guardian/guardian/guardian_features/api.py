@@ -326,6 +326,9 @@ def mount_features(app: FastAPI, *, require_auth: Callable, device_auth: Callabl
             if handle is not None and hasattr(handle, "start") and hasattr(handle, "stop"):
                 workers.append(handle)
 
+    # the household's tier: money routes refused unless the money app is switched on (common.require_money_app)
+    from .common import gate_money_routes
+    gate_money_routes(r)
     app.include_router(r)
     return Features(store, ai, habits, scanner, checker, breach, workers)
 

@@ -296,7 +296,7 @@
     const r = await send({ type: "purchase-request", req });
     busy = false;
     if (r && r.ok && r.decision) { last.id = r.decision.request_id || null; last.decision = r.decision; render(r.decision); }
-    else if (r && r.error === "not-linked") { box.hidden = true; }
+    else if (r && (r.error === "not-linked" || r.error === "off")) { box.hidden = true; }
     else show("none", "Guardian couldn't check this purchase", ["Security Center didn't answer. If anything about this feels wrong, stop and ask your family before you pay."], [["Try again", () => { last.hash = null; evaluate(); }]]);
   }
 

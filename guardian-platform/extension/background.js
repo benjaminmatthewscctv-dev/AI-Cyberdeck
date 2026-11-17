@@ -183,8 +183,9 @@ async function linkFromAdmin(payload, origin) {
 // here with the device token, so the page never sees it. The merchant domain is always taken from the tab's own
 // address, not from what the page says. Nothing is sent from a page that is not a checkout (checkout.js decides).
 async function purchaseGuardOn() {
-  const s = await chrome.storage.local.get({ server: "", token: "", enabled: true, checkPurchases: true });
-  return !!(s.server && s.token && s.enabled && s.checkPurchases);
+  const s = await chrome.storage.local.get({ server: "", token: "", enabled: true, checkPurchases: true, moneyOffUntil: 0 });
+  // a household without the money app: purchase checks stay quiet, and the node is asked again after an hour
+  return !!(s.server && s.token && s.enabled && s.checkPurchases) && !(Date.now() < s.moneyOffUntil);
 }
 const money2 = (v) => Math.round(Number(v) * 100) / 100;
 function cleanPurchase(req, tabUrl) {
@@ -235,6 +236,10 @@ async function purchaseMessage(msg, sender) {
       return { ok: true, asked_circle: true };
     }
   } catch (e) {
+    if (e && e.message === "app-off") {
+      await chrome.storage.local.set({ moneyOffUntil: Date.now() + 3600e3 });
+      return { ok: false, error: "off" };
+    }
     return { ok: false, error: e && e.message === "not-linked" ? "not-linked" : "unreachable" };
   }
   return { ok: false };

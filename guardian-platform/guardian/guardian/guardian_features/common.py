@@ -126,3 +126,36 @@ def verify_signed(store, keys: dict[str, str], headers, body: bytes, *, nonce_ta
         raise HTTPException(401, "This request was already seen (replay)")
     store.x(f"INSERT INTO {nonce_table}(key_id,nonce,ts) VALUES(?,?,?)", (kid, nonce, now))
     return kid
+
+
+# ---------------- tiers: the money routes answer only in a household that runs the money app ----------------
+# GUARDIAN_APPS (brand.tier) picks the apps a household runs. Phones are only offered the apps that are on; these
+# routes are also refused, so a household on the security tier cannot use purchases, budget, cards or assistants
+# through an old app, the extension or the API. What stays open on every tier: money *watch* (scam signs in bank
+# and payment notifications), the bank's "is this transfer safe?" hook, payment pause and the safe word: those are
+# protections, not the money app. The refusal carries X-App-Off so a client can tell it from any other 403.
+MONEY_PATHS = ("/api/f/purchases", "/api/f/budget", "/api/f/cards", "/api/f/agents", "/mcp")
+
+
+def is_money_path(path: str) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in MONEY_PATHS)
+
+
+async def require_money_app():
+    from .. import brand
+    if not brand.enabled("money"):
+        raise HTTPException(403, f"{brand.name('money')} is not switched on for this household.",
+                            headers={"X-App-Off": "money"})
+
+
+def gate_money_routes(router) -> int:
+    """Put require_money_app in front of every money route on this router. Call it before the router is included in
+    the app (tests/test_part11_tiers.py calls every money route in the OpenAPI schema and expects the refusal).
+    Returns how many routes were gated."""
+    from fastapi.routing import APIRoute
+    n = 0
+    for route in router.routes:
+        if isinstance(route, APIRoute) and is_money_path(route.path):
+            route.dependencies.insert(0, Depends(require_money_app))
+            n += 1
+    return n
