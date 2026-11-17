@@ -23,10 +23,10 @@ update that line.
 
 Sentinel commands run from `guardian-platform\agent` with `GUARDIAN_SRC` pointing at `guardian-platform\guardian`:
 ```
-set GUARDIAN_SRC=E:\salavage\AI-Cyberdeck\guardian-platform\guardian
-%LOCALAPPDATA%\guardian-sentinel\venv\Scripts\python -m sentinel status
-%LOCALAPPDATA%\guardian-sentinel\venv\Scripts\python -m sentinel mode enforce
-%LOCALAPPDATA%\guardian-sentinel\venv\Scripts\python -m sentinel hook
+set GUARDIAN_SRC=D:\salavage\AI-Cyberdeck\guardian-platform\guardian
+D:\Guardian\sentinel\venv\Scripts\python -m sentinel status
+D:\Guardian\sentinel\venv\Scripts\python -m sentinel mode enforce
+D:\Guardian\sentinel\venv\Scripts\python -m sentinel hook
 ```
 
 Database backups: every night at `BACKUP_HOUR` (default 3:00) and at start-up when the newest copy is more
@@ -35,12 +35,12 @@ than a day old, the server copies every `*.db` in `data\` with SQLite's online b
 `BACKUP_DIR` moves them (for example to a second drive). Quick setup shows the last copy. The key files in
 `data\` are not part of it: keep `session.key`, `exposure_ids.key` and `app_signing.key` with any off-machine copy.
 ```
-cd /d E:\salavage\AI-Cyberdeck\guardian-platform\guardian
-E:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir E:\Guardian\sentinel\data list
-E:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir E:\Guardian\sentinel\data now
+cd /d D:\salavage\AI-Cyberdeck\guardian-platform\guardian
+D:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir D:\Guardian\sentinel\data list
+D:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir D:\Guardian\sentinel\data now
 rem restore: stop the server first (it refuses while port 8080 answers), then start the task again
 schtasks /End /TN guardian-server
-E:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir E:\Guardian\sentinel\data restore 2026-11-08
+D:\Guardian\sentinel\venv\Scripts\python -m guardian.backup --data-dir D:\Guardian\sentinel\data restore 2026-11-08
 schtasks /Run /TN guardian-server
 ```
 The databases it replaces stay next to them as `*.pre-restore-<time>`.

@@ -1,6 +1,6 @@
 # remove-tunnel.ps1 - undo setup-tunnel.ps1 (steps 2 to 5): turn Harbor's home tunnel off on this PC.
 # The OWNER runs this from an ELEVATED PowerShell (Run as administrator). Safe to run again; it only removes what is there.
-#   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\remove-tunnel.ps1
+#   powershell -ExecutionPolicy Bypass -File D:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\remove-tunnel.ps1
 #
 # What it does, step by step:
 #   1. server.env: takes 10.66.66.1 out of DNS_BIND and 10.66.66.0/24 out of ALLOWED_CLIENT_NETS (a dated backup first,

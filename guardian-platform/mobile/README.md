@@ -28,7 +28,7 @@ Money got its own app so neither is cluttered. Both are built from this project 
 - **Tiers.** The node's `GUARDIAN_APPS` (`both` | `security` | `money`) says which apps a household runs
   (`/api/app/catalog`); each app hides its pointers to one that is off. Each app works alone.
 - **Names.** `../brand.json` + `python ../tools/rebrand.py --security "New Name" --apply` rename an app everywhere
-  people read it. Packages and ids never change. See `E:\Guardian\six-areas\CONTRACT-PART10.md`.
+  people read it. Packages and ids never change. See `D:\Guardian\six-areas\CONTRACT-PART10.md` and `CONTRACT-PART11.md`.
 
 What it does
 - **Listen along.** Person puts a suspicious call on speaker, taps the button.

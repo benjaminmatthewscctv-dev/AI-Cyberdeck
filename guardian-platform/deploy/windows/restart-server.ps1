@@ -1,6 +1,6 @@
 # restart-server.ps1 - restart the Harbor server that the "guardian-server" task runs as SYSTEM, and prove it.
 # Run from an ELEVATED PowerShell (the server belongs to SYSTEM):
-#   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\restart-server.ps1
+#   powershell -ExecutionPolicy Bypass -File D:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\restart-server.ps1
 # Finds the server by the process that owns port 8080 (no -State filter: on this PC Windows reports that socket without
 # a Listen state, which made "Get-NetTCPConnection -State Listen" return nothing and the old one-liner stop nothing),
 # stops it and its launcher, starts the task, then waits for /api/health and the three DNS listeners.

@@ -1,7 +1,7 @@
 # setup-tunnel.ps1 - Home protection when away (Part 6): set up Harbor's own WireGuard tunnel on this PC.
 # The OWNER runs this once from an ELEVATED PowerShell (Run as administrator). It is safe to run again: every step checks
 # what is already in place and only does what is missing.
-#   powershell -ExecutionPolicy Bypass -File E:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\setup-tunnel.ps1
+#   powershell -ExecutionPolicy Bypass -File D:\salavage\AI-Cyberdeck\guardian-platform\deploy\windows\setup-tunnel.ps1
 #
 # What it does, step by step (each step prints what it did; a checklist comes at the end):
 #   1. Checks it runs as administrator and that WireGuard for Windows is installed. If not, it downloads the official

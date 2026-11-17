@@ -7,7 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File ensure-running.ps1 -Install   also add the Startup shortcut
 # Every run appends to <Home_>\logs\ensure-running.log AND to C:\Windows\Temp\guardian-ensure-running.log
 # (a path SYSTEM can always write), so a task that fails can be diagnosed even when the first cannot be written.
-# Default install: E:\Guardian\sentinel - a real path. The earlier %LOCALAPPDATA% install was created from inside
+# Default install: D:\Guardian\sentinel - a real path. The earlier %LOCALAPPDATA% install was created from inside
 # the Claude desktop app's sandbox, which virtualizes AppData\Local: those files exist only inside its package
 # store and the scheduler (as SYSTEM or the user) could not find them ("The system cannot find the file specified").
 # The install sits on the same drive as this checkout (<drive>:\Guardian\sentinel), so moving both to another drive needs
@@ -26,7 +26,7 @@ $py = Join-Path $Home_ "venv\Scripts\pythonw.exe"           # windowless, for in
 $pyConsole = Join-Path $Home_ "venv\Scripts\python.exe"     # for session 0 (a boot task): no window station there
 $launch = Join-Path $PSScriptRoot "launch.py"
 # the owning user's profile: the one that holds the sentinel's link marker (.guardian-agent). Under SYSTEM
-# $env:USERPROFILE is the system profile and the install folder (E:\Guardian\sentinel) says nothing about the user.
+# $env:USERPROFILE is the system profile and the install folder (D:\Guardian\sentinel) says nothing about the user.
 $userProfile = (Get-ChildItem (Split-Path $env:PUBLIC) -Directory -ErrorAction SilentlyContinue |
                 Where-Object { Test-Path (Join-Path $_.FullName ".guardian-agent\config.json") } | Select-Object -First 1).FullName
 if (-not $userProfile) { $userProfile = $env:USERPROFILE }
