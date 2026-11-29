@@ -11,8 +11,9 @@ What it does, every couple of seconds:
     link board does not take it for an app and switch its WiFi off.
   - gone for 8 s, or twice silent: power-cycle the USB ports with uhubctl (the Pi 5 feeds them from one switch, so this is a real
     power cycle for everything on USB - the link board restarts with it).
-  - never more than once a minute; after 4 cycles in a row that did not help, it waits 10 minutes (an overloaded supply would
-    otherwise keep tripping).
+  - never more than once a minute; after 4 cycles in a row that did not help, it stops and leaves USB alone until the display
+    is back and working by itself (replugged or powered again, then in use or answering). It used to try again every 10 minutes
+    for ever: with the gauge unplugged or dead that reset the 7" screen and dropped every USB device all day long.
   - only a display that was running and then went away is revived. One that is simply not plugged in (not seen since the service
     started) is left alone: every power cycle surges the 5 V rail, which resets the 7" screen's controller (screen-keeper then
     brings it back, but there is no reason to do that every minute for a gauge that is not there).
@@ -31,7 +32,7 @@ except ImportError:
 BY_ID = "/dev/serial/by-id/*DiaGauge*"
 HUBS = os.environ.get("GAUGE_REVIVER_HUBS", "1 2 3 4").split()
 POLL_S, CHECK_EVERY_S, ABSENT_S = 2.0, 30.0, 8.0
-MIN_GAP_S, GIVE_UP_AFTER, GIVE_UP_WAIT_S = 60.0, 4, 600.0
+MIN_GAP_S, GIVE_UP_AFTER = 60.0, 4
 STATE = "/run/gauge-reviver.json"
 
 state = {"display": "unknown", "last_ok": None, "last_cycle": None, "cycles": 0, "note": "starting"}
@@ -89,7 +90,7 @@ def power_cycle(reason):
 
 def main():
     absent_since, silent, failed_cycles, last_check, last_cycle = None, 0, 0, 0.0, 0.0
-    seen, said_not_seen, said_given_up = False, False, False
+    seen, said_not_seen, gave_up = False, False, False
     log("watching for the DiaGauge display")
     while True:
         now = time.time()
@@ -105,31 +106,30 @@ def main():
             if now - absent_since >= ABSENT_S: trouble = "not on USB for %d s" % (now - absent_since)
         else:
             if not seen: log("display on USB"); seen = True
-            said_given_up = False
             if absent_since is not None: log("display is back on USB")
             absent_since = None
             if now - last_check >= CHECK_EVERY_S:
                 last_check = now
                 if in_use(port):
                     state["display"] = "in use"; silent = 0
+                    if gave_up: log("display is in use again - reviving is back on"); gave_up = False; failed_cycles = 0
                 elif answers(port):
                     if state["display"] != "ok": log("display answers")
-                    state["display"] = "ok"; state["last_ok"] = now; silent = 0; failed_cycles = 0
+                    state["display"] = "ok"; state["last_ok"] = now; silent = 0; failed_cycles = 0; gave_up = False
                 else:
                     silent += 1; state["display"] = "silent"
-                    log("display on USB but not answering (%d)" % silent)
+                    if not gave_up: log("display on USB but not answering (%d)" % silent)
                     if silent >= 2: trouble = "on USB but not answering"
         if trouble:
-            wait = GIVE_UP_WAIT_S if failed_cycles >= GIVE_UP_AFTER else MIN_GAP_S
-            if now - last_cycle >= wait:
-                if failed_cycles >= GIVE_UP_AFTER: log("trying again after a %d min pause" % (GIVE_UP_WAIT_S / 60)); failed_cycles = 0
+            if gave_up:
+                state["display"] = "given up"             # no more cycles until it is in use or answers again
+            elif failed_cycles >= GIVE_UP_AFTER:
+                gave_up = True; state["display"] = "given up"
+                log("%d power cycles did not bring it back - leaving USB alone until the display is back and working "
+                    "(check its power and cable)" % GIVE_UP_AFTER)
+            elif now - last_cycle >= MIN_GAP_S:
                 power_cycle(trouble); last_cycle = time.time(); failed_cycles += 1
                 absent_since = None; silent = 0; last_check = time.time() - CHECK_EVERY_S + 10   # check it ~10 s after power returns
-            elif failed_cycles >= GIVE_UP_AFTER:
-                state["display"] = "given up"
-                if not said_given_up:
-                    log("%d power cycles did not bring it back - check its power (see README); retrying in 10 min" % GIVE_UP_AFTER)
-                    said_given_up = True
         save()
         time.sleep(POLL_S)
 
