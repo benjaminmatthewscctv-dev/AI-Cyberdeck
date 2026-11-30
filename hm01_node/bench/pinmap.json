@@ -1,0 +1,18 @@
+{
+  "board": "AEE HM01-GPS V1.3",
+  "connector": "P1",
+  "numbering": "Positions 1-10 counted left to right, component side facing you, connector at top. Our numbering, not the manufacturer's.",
+  "measured_on": "2026-11-29",
+  "pins": [
+    {"pos": 1, "function": "barometer top-row pad 1 (leftmost)", "status": "measured"},
+    {"pos": 2, "function": "barometer top-row pad 2", "status": "measured"},
+    {"pos": 3, "function": "barometer top-row pad 3", "status": "measured"},
+    {"pos": 4, "function": "barometer top-row pad 4 (rightmost)", "status": "measured"},
+    {"pos": 5, "function": "bare R15 pads; likely compass line, unused", "status": "measured to R15, purpose inferred"},
+    {"pos": 6, "function": "bare R14 pads; likely compass line, unused", "status": "measured to R14, purpose inferred"},
+    {"pos": 7, "function": "GPS TX (u-blox MAX-6Q pad 2)", "status": "measured", "uno_r4": "D0"},
+    {"pos": 8, "function": "GPS RX (u-blox MAX-6Q pad 3)", "status": "measured", "uno_r4": "D1 through 2.2k (top) / 3.3k (to GND) divider, else unconnected"},
+    {"pos": 9, "function": "ground", "status": "measured", "uno_r4": "GND"},
+    {"pos": 10, "function": "power in", "status": "confirmed 2026-11-29: 5 V in gives 3.3 V at module pad 8 (on-board regulator)", "uno_r4": "5V"}
+  ]
+}

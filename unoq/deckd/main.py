@@ -13,6 +13,7 @@ from brain import Brain, Voice
 from ota import Ota
 from apps import Apps
 from avsat import AV
+from gpsnode import GpsNode
 from urllib.parse import urlparse, parse_qs
 
 VERSION = "0.1"
@@ -34,6 +35,7 @@ class Deck:
 
     def start(self):
         SysMon(self.state).start(); Sensors(self.cfg, self.state).start(); self.av.start(); self.giga.start(); self.net.start(); self.gauge.start()
+        GpsNode(self.cfg, self.state).start()
         threading.Thread(target=self.housekeeping, daemon=True).start()
         threading.Thread(target=self.brain.set_profile, args=(self.cfg["ai"]["default_profile"],), daemon=True).start()
 

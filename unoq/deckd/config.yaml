@@ -148,6 +148,10 @@ apps:                        # app store / launcher (web dashboard "Apps", GIGA 
 router:                      # the request router on the Pi 5 (pi/deckrouter). Console buttons switch its local model through this.
   url: "http://deckhub:8100"
 
+gpsnode:                     # HM01 GPS node (hm01_node/: UNO R4 WiFi + salvaged drone GPS): finds deckd by itself, shares net.token
+  port: 47804                # UDP, one datagram per update. Live values under hm01.* ; links.hm01 = seen in the last 10 s
+  feed_gps: true             # also fill gps.* while the node has a fix (turn off if the UNO Q's own GPS should be the only source)
+
 av:                          # ESP32-S3 audio/video satellite (esp32_av/deck_av): finds deckd by itself, shares net.token
   button_prompt: "Describe what you see."     # single tap of its BOOT button: snapshot + this question to the vision model
   button_mode: ASK                            # what holding BOOT does with the recording: ASK (talk to the assistant) or DICTATE (type it)
