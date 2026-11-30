@@ -1,0 +1,6 @@
+# USB network device (CDC-NCM): the Pi sees an Ethernet adapter
+CONFIG_TINYUSB_NET_MODE_NCM=y
+# No serial console: USB is the network device, and UART0 (GPIO43/44) is the board's Qwiic connector
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
