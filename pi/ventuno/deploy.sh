@@ -1,0 +1,26 @@
+#!/bin/bash
+# Put the dispatcher on the VENTUNO Q over the home network (or, away from home, its Tailscale address). Run from this folder on the PC:
+#   ./deploy.sh [address]          keeps the board's previous files as <file>.bak-<date-time>; prints how to go back
+set -eu
+cd "$(dirname "$0")"
+B="arduino@${1:-192.168.1.127}"; K=(-i "$HOME/.ssh/id_ed25519_bimo" -o BatchMode=yes -o ConnectTimeout=8 -o HostKeyAlias=192.168.1.127); S=".bak-$(date +%Y%m%d-%H%M%S)"
+T=$(ssh "${K[@]}" "$B" 'mktemp -d')
+scp -q "${K[@]}" ../deckdispatch/{deckdispatch.py,page.html,test_deckdispatch.py,test_selector.py} ../deckrouter/router.py deckdispatch.json deckrouter.yaml open.sh dispatcher.desktop "$B:$T/"
+ssh "${K[@]}" "$B" "T=$T S=$S bash -s" <<'R'
+set -eu
+cd "$T"; sed -i 's/\r$//' *
+python3 -m py_compile deckdispatch.py router.py
+python3 -c "import json,yaml; json.load(open('deckdispatch.json')); yaml.safe_load(open('deckrouter.yaml'))"
+put() { [ ! -e "$2" ] || cmp -s "$1" "$2" || cp -p "$2" "$2$S"; install -D -m "${3:-644}" "$1" "$2"; }
+put deckdispatch.py ~/deckdispatch/deckdispatch.py; put page.html ~/deckdispatch/page.html; put open.sh ~/deckdispatch/open.sh 755
+put test_deckdispatch.py ~/deckdispatch/test_deckdispatch.py; put test_selector.py ~/deckdispatch/test_selector.py
+put router.py ~/deckrouter/router.py; put deckdispatch.json ~/.config/deckdispatch/config.json; put deckrouter.yaml ~/.config/deckrouter/router.yaml
+put dispatcher.desktop ~/.local/share/applications/dispatcher.desktop; put dispatcher.desktop ~/Desktop/dispatcher.desktop 755
+gio set ~/Desktop/dispatcher.desktop metadata::trusted true 2>/dev/null || true
+W=~/.config/systemd/user/deckdispatch.service.d/board.conf      # it waited for Tailscale at start: no longer needed
+[ ! -e "$W" ] || mv "$W" "$W$S"
+systemctl --user daemon-reload; systemctl --user restart deckrouter deckdispatch; sleep 4
+systemctl --user is-active deckrouter deckdispatch
+curl -s -m 20 http://127.0.0.1:8145/api/state | python3 -c "import sys,json; d=json.load(sys.stdin)['dispatch']; print({k:d.get(k) for k in ('mode','home','home_why','loaded','loading','model_name')})"
+rm -rf "$T"; echo "previous files end in $S"
+R

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dispatcher
+Comment=Ask the main PC's models or this board's own
+Exec=/home/arduino/deckdispatch/open.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;

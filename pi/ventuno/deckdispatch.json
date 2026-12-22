@@ -1,0 +1,33 @@
+{
+  "machine": "an Arduino VENTUNO Q board (Ubuntu, 16 GB, Qualcomm NPU) that runs the owner's cyberdeck. There is no sudo password for you: use docker or the user's own services",
+  "lan": true,
+  "selector": true,
+  "default_mode": "pc",
+  "offline_models": {
+    "general": "general"
+  },
+  "local_extra": {
+    "*": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      },
+      "reasoning_budget": 0
+    },
+    "code": {
+      "chat_template_kwargs": {
+        "enable_thinking": true
+      },
+      "reasoning_budget": -1,
+      "thinking_budget_tokens": 400
+    }
+  },
+  "local_chars": 40000,
+  "result_max": 12000,
+  "offload": {
+    "enabled": false
+  },
+  "model_hunt": false,
+  "big_local": "",
+  "models_dir": "/mnt/llm/models/llm",
+  "model_max_gb": 6
+}
