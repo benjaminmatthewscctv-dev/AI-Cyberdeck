@@ -27,3 +27,20 @@ Tests: `python3 -m unittest test_selector test_deckdispatch` in `deckdispatch/`.
 Code with the 9B, second set of ten: thinking off 8/10 at 20 s each; thinking capped at 400 tokens 9/10 at 89 s each (in use for
 code); thinking uncapped took over 8 minutes on one question. Shell one-liners it writes still need a look.
 To answer code faster: remove `"code"` from `local_extra`.
+
+## Sealed labs (pentest / reverse engineering)
+
+A pentest or RE task runs inside a throwaway Docker lab, never on the board itself: the dispatcher is the only door to it, and in
+phase 1 the lab has no network at all. See `../deckdispatch/lab.py` and `../deckdispatch/decklab/`.
+
+- **Build the image once, on the board** (that one build needs internet): `bash ~/deckdispatch/decklab/build.sh`. Kit: binutils
+  (objdump/readelf/nm), gdb + gef, capstone/cstool, binwalk/foremost, upx, strace/ltrace, python3 + pwntools. About 634 MB, on the
+  root disk; engagement data lives on the SSD.
+- **Engagements** live at `/mnt/llm/engagements/<id>/`: `work/` is bind-mounted into the lab at `/work`; `log.jsonl` and
+  `timeline.md` are the datalogger - every command with its output and exit, and each file brought in or out.
+- **API.** `POST /api/lab/open {"name"}` starts an engagement and its lab; `POST /api/lab/close {"id"}` removes the lab (the folder
+  stays); `GET /api/lab/engagements` lists them. A task runs in a lab when `POST /api/dispatch` carries `{"engagement": "<id>"}`:
+  it then gets only the lab tools (`lab_run`, `lab_put`, `lab_get`, `lab_note`) and the sealed-lab prompt, and never goes to the PC.
+- Config: the `labs` block in `deckdispatch.json` (enabled, dir, image, user `1000:1000`, `network: none`, memory/cpu caps). The lab
+  runs as the deck user so loot and logs stay owner-writable.
+- Phase 2 (planned): an egress gateway with a per-engagement allowlist and owner approval, to reach in-scope targets for bounties.

@@ -29,5 +29,14 @@
   "model_hunt": false,
   "big_local": "",
   "models_dir": "/mnt/llm/models/llm",
-  "model_max_gb": 6
+  "model_max_gb": 6,
+  "labs": {
+    "enabled": true,
+    "dir": "/mnt/llm/engagements",
+    "image": "decklab:v1",
+    "user": "1000:1000",
+    "network": "none",
+    "mem": "3g",
+    "cpus": "4"
+  }
 }
