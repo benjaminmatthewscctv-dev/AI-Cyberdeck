@@ -49,3 +49,6 @@ See `../deckdispatch/lab.py` and `../deckdispatch/decklab/`.
   does nothing.
 - Config: the `labs` block in `deckdispatch.json` (enabled, dir, image, user `1000:1000`, `egress`, `gw_image`, memory/cpu caps).
   The lab runs as the deck user so loot and logs stay owner-writable.
+- **On the page.** A **Labs** button opens a panel to start an engagement, see its state and allowlist, pick the active lab ("Work
+  here") and close it. While a lab is active the composer shows a "Lab: <name>" chip and sends tasks into it; a lab task's card is
+  tagged with the engagement, and each `scope_add` shows up as an Approve/Deny prompt naming the host.
