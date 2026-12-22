@@ -3,6 +3,6 @@ Type=Application
 Name=Dispatcher
 Comment=Ask the main PC's models or this board's own
 Exec=/home/arduino/deckdispatch/open.sh
-Icon=utilities-terminal
+Icon=/home/arduino/deckdispatch/dispatcher.svg
 Terminal=false
 Categories=Utility;
