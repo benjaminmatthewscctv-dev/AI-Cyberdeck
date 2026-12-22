@@ -31,7 +31,12 @@ DEFAULTS = {
     "dir": "~/.local/share/deckdispatch/engagements",
     "image": "decklab:v1",
     "user": "1000:1000",            # the lab runs as the deck user, so /work stays owner-writable
-    "network": "none",             # phase 1: air-gapped. Phase 2 swaps this for an internal net + egress gateway.
+    "network": "none",             # the record of a lab's actual network ("none" air-gapped, or the per-engagement net name)
+    "egress": "none",              # "none" = air-gapped (phase 1). "gateway" = default-deny allowlist via an egress proxy (phase 2)
+    "gw_image": "deckgw:v1",
+    "proxy_port": 8888,
+    "connect_ports": [80, 443, 8080, 8443],
+    "net_prefix": "decklab-net-", "gw_prefix": "deckgw-", "gw_alias": "deckgw",
     "mem": "2g", "cpus": "2",      # the board shares memory with the model: keep a lab modest
     "name_prefix": "decklab-",
     "run_timeout": 600, "run_timeout_max": 1800,
@@ -62,6 +67,8 @@ class Engagements:
         self.mem = str(c["mem"]); self.cpus = str(c["cpus"]); self.prefix = str(c["name_prefix"])
         self.run_timeout = int(c["run_timeout"]); self.run_timeout_max = int(c["run_timeout_max"])
         self.get_max = int(c["get_max"]); self.put_max = int(c["put_max_mb"]) * (1 << 20); self.keep = int(c["keep"])
+        self.egress = str(c["egress"]); self.gw_image = str(c["gw_image"]); self.proxy_port = int(c["proxy_port"])
+        self.connect_ports = list(c["connect_ports"]); self.net_prefix = str(c["net_prefix"]); self.gw_prefix = str(c["gw_prefix"]); self.gw_alias = str(c["gw_alias"])
         self.run = run or self._run
         self.clock = clock
         self.lock = threading.RLock()
@@ -130,23 +137,76 @@ class Engagements:
         if not self.enabled: raise LabError("labs are not enabled on this deck")
 
     def open(self, name):
-        """make an engagement and start its (air-gapped) lab. -> the engagement."""
+        """make an engagement and start its lab: air-gapped, or sealed behind an egress gateway. -> the engagement."""
         self._require()
         with self.lock:
             eid = time.strftime("%Y%m%d", time.localtime(self.clock())) + "_" + slug(name) + "_" + uuid.uuid4().hex[:4]
             d = self._dir(eid); work = os.path.join(d, "work")
             os.makedirs(work, exist_ok=True)                        # made by the deck user, BEFORE the mount, so it is not root's
             e = {"id": eid, "name": str(name)[:80], "created": self.clock(), "state": "open",
-                 "container": self.prefix + eid, "image": self.image, "network": self.net, "hosts": [], "events": 0}
+                 "container": self.prefix + eid, "image": self.image, "egress": self.egress,
+                 "network": "none", "gateway": None, "hosts": [], "events": 0}
+            run_args = ["run", "-d", "--name", e["container"], "--user", self.user,
+                        "--memory", self.mem, "--cpus", self.cpus, "-v", work + ":/work", "-w", "/work"]
+            if self.egress == "gateway":                            # phase 2: internal net, no route out but the allowlisting proxy
+                net = self.net_prefix + eid; gw = self.gw_prefix + eid
+                e["network"] = net; e["gateway"] = gw; self._save(e)
+                self._start_gateway(e, d, net, gw)                  # starts default-deny (empty allowlist): the lab reaches nothing yet
+                proxy = "http://%s:%d" % (self.gw_alias, self.proxy_port)
+                run_args += ["--network", net]
+                for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"): run_args += ["-e", "%s=%s" % (k, proxy)]
+                run_args += ["-e", "no_proxy=localhost,127.0.0.1"]
+            else:                                                   # phase 1: no network at all
+                run_args += ["--network", "none"]
             self._save(e)
-            rc, out = self.run(["run", "-d", "--name", e["container"], "--network", self.net,
-                                "--user", self.user, "--memory", self.mem, "--cpus", self.cpus,
-                                "-v", work + ":/work", "-w", "/work", self.image, "sleep", "infinity"], timeout=120)
+            rc, out = self.run(run_args + [self.image, "sleep", "infinity"], timeout=120)
             if rc != 0:
-                e["state"] = "failed"; e["error"] = out[-400:]; self._save(e)
+                self._teardown(e); e["state"] = "failed"; e["error"] = out[-400:]; self._save(e)
                 raise LabError("could not start the lab (image %s): %s" % (self.image, out[-300:]))
-            e["started"] = self.clock(); self._log(e, "open", {"name": e["name"], "image": self.image, "network": self.net}); self._save(e)
+            e["started"] = self.clock()
+            self._log(e, "open", {"name": e["name"], "image": self.image, "egress": self.egress, "network": e["network"]}); self._save(e)
             return e
+
+    # ---- the egress gateway (phase 2): a tinyproxy with a default-deny allowlist, bind-mounted from the engagement
+    def _gw_conf(self):
+        lines = ["Port %d" % self.proxy_port, "Listen 0.0.0.0", "Timeout 600", "Allow 0.0.0.0/0",
+                 'PidFile "/tmp/tinyproxy.pid"', "Syslog On", 'Filter "/etc/tinyproxy/allow.txt"',
+                 "FilterDefaultDeny Yes", "FilterExtended On", "FilterCaseSensitive Off", "DisableViaHeader Yes"]
+        lines += ["ConnectPort %d" % p for p in self.connect_ports]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _host_re(h):
+        if h.startswith("*."): return r"(^|\.)" + re.escape(h[2:]) + "$"   # the domain and any subdomain
+        return "^" + re.escape(h) + "$"
+
+    def _write_allow(self, e):
+        gwdir = os.path.join(self._dir(e["id"]), "gw"); os.makedirs(gwdir, exist_ok=True)
+        lines = [self._host_re(h) for h in (e.get("hosts") or [])] or ["^$"]      # empty = a line that no real host matches: deny all
+        with open(os.path.join(gwdir, "allow.txt"), "w", encoding="utf-8") as f: f.write("\n".join(lines) + "\n")
+
+    def _start_gateway(self, e, d, net, gw):
+        gwdir = os.path.join(d, "gw"); os.makedirs(gwdir, exist_ok=True)
+        with open(os.path.join(gwdir, "tinyproxy.conf"), "w", encoding="utf-8") as f: f.write(self._gw_conf())
+        self._write_allow(e)
+        rc, out = self.run(["network", "create", "--internal", net], timeout=40)
+        if rc != 0 and "already exists" not in out: raise LabError("could not make the lab network: %s" % out[-200:])
+        rc, out = self.run(["run", "-d", "--name", gw, "--network", net, "--network-alias", self.gw_alias,
+                            "-v", gwdir + ":/etc/tinyproxy:ro", self.gw_image], timeout=90)
+        if rc != 0: raise LabError("could not start the egress gateway (image %s): %s" % (self.gw_image, out[-250:]))
+        rc, out = self.run(["network", "connect", "bridge", gw], timeout=40)      # the gateway's own way out to the internet
+        if rc != 0: raise LabError("could not give the gateway internet: %s" % out[-200:])
+
+    def _reload_gw(self, e):
+        gw = e.get("gateway")
+        if not gw: return
+        rc, _ = self.run(["kill", "-s", "HUP", gw], timeout=30)                   # tinyproxy re-reads its filter on SIGHUP
+        if rc != 0: self.run(["restart", gw], timeout=60)
+
+    def _teardown(self, e):
+        self.run(["rm", "-f", e["container"]], timeout=90)
+        if e.get("gateway"): self.run(["rm", "-f", e["gateway"]], timeout=60)
+        if e.get("network") and e["network"] != "none": self.run(["network", "rm", e["network"]], timeout=40)
 
     def get(self, eid):
         e = self.engs.get(str(eid))
@@ -163,9 +223,9 @@ class Engagements:
     def close(self, eid):
         e = self.get(eid)
         with self.lock:
-            rc, out = self.run(["rm", "-f", e["container"]], timeout=90)
+            self._teardown(e)                                   # lab, gateway, and network all go
             e["state"] = "closed"; e["closed"] = self.clock()
-            self._log(e, "close", {"removed": rc == 0, "detail": out[-200:] if rc else ""}); self._save(e)
+            self._log(e, "close", {}); self._save(e)
         return e
 
     def _alive(self, e):
@@ -218,5 +278,24 @@ class Engagements:
     def note(self, eid, text):
         e = self.get(eid); self._log(e, "note", {"text": str(text)[:1000]}); return {"ok": True}
 
+    def scope_add(self, eid, host, why=""):
+        """owner-approved: allow one host out of the lab through the egress gateway (phase 2)."""
+        e = self.get(eid)
+        if e.get("state") != "open": raise LabError("this engagement is closed; open a new one")
+        if e.get("egress") != "gateway": raise LabError("this engagement is air-gapped: there is no egress to open")
+        h = str(host or "").strip().lower()
+        h = re.sub(r"^\w+://", "", h).split("/")[0].split("?")[0].strip().strip("[]")
+        if h.count(":") == 1: h = h.split(":")[0]          # drop a trailing :port, but leave IPv6 (many colons) alone
+        if not (re.fullmatch(r"[a-z0-9_*-]+(?:\.[a-z0-9_*-]+)*", h) or re.fullmatch(r"[0-9a-f:.]+", h)):
+            raise LabError("that does not look like a host or IP: %s" % host)
+        hosts = list(e.get("hosts") or [])
+        if h in hosts:
+            return {"ok": True, "host": h, "already": True, "allowlist": hosts}
+        hosts.append(h); e["hosts"] = hosts
+        with self.lock:
+            self._save(e); self._write_allow(e); self._reload_gw(e)
+            self._log(e, "scope", {"host": h, "why": str(why)[:200], "allowlist": hosts})
+        return {"ok": True, "host": h, "allowlist": hosts}
+
     def view(self, e):
-        return {k: e.get(k) for k in ("id", "name", "created", "state", "image", "network", "hosts", "events", "error")}
+        return {k: e.get(k) for k in ("id", "name", "created", "state", "image", "egress", "network", "hosts", "events", "error")}

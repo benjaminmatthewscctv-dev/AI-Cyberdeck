@@ -65,6 +65,7 @@ import lab as _lab
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCOPES = ("look", "act", "full")
+FORCED_APPROVAL = ("scope_add",)       # tools the owner must approve every single time, whatever the task's standing grant
 LIVE = ("queued", "running", "needs_approval")
 KINDS = ("quick", "general", "code", "reasoning", "writing")
 DEFAULTS = {
@@ -124,9 +125,9 @@ BOARD_SYSTEM = """You are the dispatcher on %s. The owner asks a question or giv
 If you cannot call tools natively, write one call per reply as:
 <tool_call>{"name": "tool_name", "arguments": {...}}</tool_call>
 and wait for the result."""
-LAB_SYSTEM = """You are a reverse-engineering and security analyst working for the owner inside a SEALED LAB on %s: an isolated Linux container with no network at all. Everything you do is recorded.
-- Act only through the lab tools. lab_run runs a shell command in the lab (objdump/readelf/nm, gdb/gef, capstone/cstool, binwalk, strace/ltrace, file, upx, python3 with pwntools). lab_put brings a file from the deck into /work; lab_get reads a file the lab made. The target and your loot live in /work.
-- The lab has no internet: do not try to fetch anything. If a tool or file is missing, say so.
+LAB_SYSTEM = """You are a reverse-engineering and security analyst working for the owner inside a SEALED LAB on %s: an isolated Linux container. Everything you do is recorded.
+- Act only through the lab tools. lab_run runs a shell command in the lab (objdump/readelf/nm, gdb/gef, capstone/cstool, binwalk, strace/ltrace, file, upx, curl, python3 with pwntools). lab_put brings a file from the deck into /work; lab_get reads a file the lab made. The target and your loot live in /work.
+- The lab reaches ONLY targets the owner has approved, and starts able to reach nothing. To work against a live host, call scope_add with its hostname; the owner must approve it before any connection works. If a connection fails, the host is not approved yet - do not retry blindly.
 - Work step by step toward the owner's goal: look first (file, strings, headers), then dig in. Save useful output to files in /work so it is kept, and use lab_note for a finding worth recording.
 - Never claim a result unless a tool result shows it. If a command fails, read the error and adapt.
 - Answer the owner in a few plain sentences: what you found, and where in /work the detail is.
@@ -259,8 +260,9 @@ class Tools:
         "lab_put": ("act", "Copy a file from the deck into the lab's /work so it can be analysed.", {"path": "the file's path on the deck"}),
         "lab_get": ("look", "Read a file the lab produced, from /work (text, or a hex preview of a binary).", {"path": "the file name under /work"}),
         "lab_note": ("look", "Record a note in the engagement's log: an observation or a finding.", {"text": "the note"}),
+        "scope_add": ("full", "Request that the owner allow one live host out of the lab (default-deny: the lab reaches nothing until a host is approved). The owner approves each one. Use only for hosts in the engagement's scope.", {"host": "the hostname or IP to allow", "why": "why it is in scope (optional)"}),
     }
-    OPTIONAL = ("timeout", "start", "offset", "baud", "send", "seconds")
+    OPTIONAL = ("timeout", "start", "offset", "baud", "send", "seconds", "why")
 
     def __init__(self, cfg=None, http=http_json, fetch=http_text, serial_mod=None):
         cfg = dict(DEFAULTS, **(cfg or {}))
@@ -581,6 +583,13 @@ class Tools:
     def t_lab_note(self, text):
         if not self.labs or not self.engagement: return {"ok": False, "error": "no engagement is open for this task"}
         return self.labs.note(self.engagement, text)
+
+    def t_scope_add(self, host, why=""):
+        if not self.labs or not self.engagement: return {"ok": False, "error": "no engagement is open for this task"}
+        try:
+            return self.labs.scope_add(self.engagement, host, why)   # the owner has already approved this call (forced-approval tool)
+        except _lab.LabError as e:
+            return {"ok": False, "error": str(e)}
 
 
 # ----------------------------------------------------------------------------------------------------------------- offload
@@ -995,18 +1004,23 @@ class Dispatcher:
         if self.brains.mode == "pc" and h.get("shared"): return []
         self.settle(); return []
 
-    def _allowed(self, t, name, scope):
+    def _allowed(self, t, name, scope, args=None):
         """True when the tool may run now; otherwise stop at needs_approval until the owner answers"""
+        forced = name in FORCED_APPROVAL                            # scope_add and the like: the owner approves every call, whatever the grant
         guard = scope == "full" and self.cfg.get("moving_guard") and self.tools.moving()
-        if rank(scope) <= rank(t["grant"]) and not guard: return True
-        why = "the car is moving" if guard and rank(scope) <= rank(t["grant"]) else "%s control" % scope
-        t["state"] = "needs_approval"; t["ask"] = {"tool": name, "scope": scope, "why": why}
+        if not forced and rank(scope) <= rank(t["grant"]) and not guard: return True
+        host = (args or {}).get("host") if isinstance(args, dict) else None
+        if forced: why = "allow the target %s" % host if host else "allow a target out of the lab"
+        elif guard and rank(scope) <= rank(t["grant"]): why = "the car is moving"
+        else: why = "%s control" % scope
+        t["state"] = "needs_approval"; t["ask"] = {"tool": name, "scope": scope, "why": why, "host": host}
         self._event(t, "ask", "approve %s? (%s)" % (name, why))
         ev = threading.Event(); self.waits[t["id"]] = ev
-        ev.wait(); self.waits.pop(t["id"], None)
+        if "_answer" not in t: ev.wait()                            # unless the owner already answered in the window before we registered
+        self.waits.pop(t["id"], None)
         if t.get("_cancel"): return False
         yes = bool(t.pop("_answer", False)); t["state"] = "running"; t["ask"] = None
-        if yes and not guard: t["grant"] = scope                    # approved: this task may use that much from here on
+        if yes and not guard and not forced: t["grant"] = scope     # approved: this task may use that much from here on (forced tools never escalate the grant)
         self._event(t, "status", "approved" if yes else "denied")
         return yes
 
@@ -1018,7 +1032,13 @@ class Dispatcher:
         if not h["home"] and not self.brains.mode: self.offload.engage(self.tools.route_active(), note)     # offline: the deck's other work makes room first
         try: cands = self.brains.candidates(t["kind"], t.get("_model"), note, h)
         except RuntimeError as e: return self._end(t, "failed", "no on-board model", error=str(e))
-        if t.get("engagement"): sysmsg = LAB_SYSTEM.replace("%s", self.cfg["machine"] or "this deck", 1)
+        if t.get("engagement"):
+            sysmsg = LAB_SYSTEM.replace("%s", self.cfg["machine"] or "this deck", 1)
+            eng = self.labs.engs.get(t["engagement"]) if self.labs else None
+            if (eng or {}).get("egress") == "gateway":
+                sysmsg += "\nThis engagement can reach owner-approved targets; its allowlist is %s." % (", ".join(eng.get("hosts") or []) or "empty, so scope_add a host first")
+            else:
+                sysmsg += "\nThis engagement is fully air-gapped: there is no network at all, so do not try to reach anything and scope_add will not help."
         else: sysmsg = BOARD_SYSTEM.replace("%s", self.cfg["machine"], 1) if self.cfg["machine"] else SYSTEM
         msgs = [{"role": "system", "content": sysmsg}]
         for q, a in self._thread(t.get("after")): msgs += [{"role": "user", "content": q[:3000]}, {"role": "assistant", "content": a[:3000]}]
@@ -1054,7 +1074,7 @@ class Dispatcher:
                 if scope is None: res = {"ok": False, "error": "no such tool: %s" % c["name"]}
                 else:
                     if rank(scope) > rank(t["scope"]): t["scope"] = scope
-                    if not self._allowed(t, c["name"], scope):
+                    if not self._allowed(t, c["name"], scope, c.get("args")):
                         if t.get("_cancel"): return self._end(t, "cancelled", "cancelled")
                         res = {"ok": False, "error": "the owner said no to this"}
                     else:

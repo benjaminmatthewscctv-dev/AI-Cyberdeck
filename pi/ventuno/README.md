@@ -30,17 +30,22 @@ To answer code faster: remove `"code"` from `local_extra`.
 
 ## Sealed labs (pentest / reverse engineering)
 
-A pentest or RE task runs inside a throwaway Docker lab, never on the board itself: the dispatcher is the only door to it, and in
-phase 1 the lab has no network at all. See `../deckdispatch/lab.py` and `../deckdispatch/decklab/`.
+A pentest or RE task runs inside a throwaway Docker lab, never on the board itself: the dispatcher is the only door to it. A lab is
+either air-gapped (`egress: none`) or sealed behind an egress gateway (`egress: gateway`) that reaches only owner-approved hosts.
+See `../deckdispatch/lab.py` and `../deckdispatch/decklab/`.
 
-- **Build the image once, on the board** (that one build needs internet): `bash ~/deckdispatch/decklab/build.sh`. Kit: binutils
-  (objdump/readelf/nm), gdb + gef, capstone/cstool, binwalk/foremost, upx, strace/ltrace, python3 + pwntools. About 634 MB, on the
-  root disk; engagement data lives on the SSD.
+- **Build the images once, on the board** (that one build needs internet): `bash ~/deckdispatch/decklab/build.sh`. It builds
+  `decklab` - binutils (objdump/readelf/nm), gdb + gef, capstone/cstool, binwalk/foremost, upx, strace/ltrace, curl, python3 +
+  pwntools, ~634 MB - and `deckgw`, a tiny tinyproxy gateway. Images live on the root disk; engagement data lives on the SSD.
 - **Engagements** live at `/mnt/llm/engagements/<id>/`: `work/` is bind-mounted into the lab at `/work`; `log.jsonl` and
-  `timeline.md` are the datalogger - every command with its output and exit, and each file brought in or out.
-- **API.** `POST /api/lab/open {"name"}` starts an engagement and its lab; `POST /api/lab/close {"id"}` removes the lab (the folder
-  stays); `GET /api/lab/engagements` lists them. A task runs in a lab when `POST /api/dispatch` carries `{"engagement": "<id>"}`:
-  it then gets only the lab tools (`lab_run`, `lab_put`, `lab_get`, `lab_note`) and the sealed-lab prompt, and never goes to the PC.
-- Config: the `labs` block in `deckdispatch.json` (enabled, dir, image, user `1000:1000`, `network: none`, memory/cpu caps). The lab
-  runs as the deck user so loot and logs stay owner-writable.
-- Phase 2 (planned): an egress gateway with a per-engagement allowlist and owner approval, to reach in-scope targets for bounties.
+  `timeline.md` are the datalogger - every command with its output and exit, each file brought in or out, and each scope change.
+- **API.** `POST /api/lab/open {"name"}` starts an engagement and its lab; `POST /api/lab/close {"id"}` tears down the lab, its
+  gateway and network (the folder stays); `GET /api/lab/engagements` lists them. A task runs in a lab when `POST /api/dispatch`
+  carries `{"engagement": "<id>"}`: it then gets only the lab tools and the sealed-lab prompt, and never goes to the PC.
+- **Egress (phase 2).** With `egress: gateway` the lab sits on an internal Docker network with no route out; its only way out is a
+  per-engagement tinyproxy whose allowlist starts empty (default-deny). The agent requests a target with the `scope_add` tool, the
+  owner must approve each host (a `needs_approval` gate, whatever the task's standing grant), and only then can the lab reach it.
+  `*.example.com` covers subdomains. Every approval is logged. With `egress: none` the lab has no network at all and `scope_add`
+  does nothing.
+- Config: the `labs` block in `deckdispatch.json` (enabled, dir, image, user `1000:1000`, `egress`, `gw_image`, memory/cpu caps).
+  The lab runs as the deck user so loot and logs stay owner-writable.

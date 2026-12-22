@@ -32,6 +32,14 @@ def cfg(d):
     return {"enabled": True, "dir": d, "image": "decklab:test"}
 
 
+def gcfg(d):                                                     # phase 2: a lab sealed behind an egress gateway
+    return {"enabled": True, "dir": d, "image": "decklab:test", "egress": "gateway", "gw_image": "deckgw:test"}
+
+
+def allow_txt(root, eid):
+    with open(os.path.join(root, eid, "gw", "allow.txt")) as f: return f.read()
+
+
 class LabUnit(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix="lab-"); self.addCleanup(shutil.rmtree, self.d, True)
@@ -90,13 +98,60 @@ class LabUnit(unittest.TestCase):
         self.assertIn(e["id"], again.engs); self.assertEqual(again.get(e["id"])["name"], "keep me")
 
 
+class LabGateway(unittest.TestCase):
+    """phase 2: the engagement opens sealed behind an egress gateway, and the owner opens holes one host at a time"""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="labg-"); self.addCleanup(shutil.rmtree, self.d, True)
+        self.dk = FakeDocker(); self.e = L.Engagements(gcfg(self.d), run=self.dk)
+
+    def test_open_starts_a_gateway_and_an_internal_lab_that_starts_sealed(self):
+        e = self.e.open("acme web")
+        self.assertEqual(e["egress"], "gateway"); self.assertTrue(e["gateway"])
+        cr = [c for c in self.dk.calls if c[0] == "network" and c[1] == "create"][0]
+        self.assertIn("--internal", cr)                                              # the lab net has no route out of its own
+        gw = [c for c in self.dk.calls if c[0] == "run" and "deckgw:test" in c][0]
+        self.assertIn("--network-alias", gw); self.assertIn("deckgw", gw)
+        self.assertTrue(any(c[0] == "network" and c[1] == "connect" for c in self.dk.calls))   # gateway gets its own way out
+        lab = [c for c in self.dk.calls if c[0] == "run" and "decklab:test" in c][0]
+        self.assertIn(e["network"], lab)                                             # lab is on the internal net, not "none"
+        self.assertTrue(any(str(x).startswith("HTTP_PROXY=http://deckgw:") for x in lab))
+        self.assertEqual(allow_txt(self.d, e["id"]).strip(), "^$")                    # empty allowlist: deny all
+
+    def test_scope_add_allows_a_host_reloads_the_gateway_and_is_logged(self):
+        e = self.e.open("acme web"); self.dk.calls.clear()
+        r = self.e.scope_add(e["id"], "https://api.example.com/v1", why="in scope")
+        self.assertTrue(r["ok"]); self.assertEqual(r["allowlist"], ["api.example.com"])   # scheme/path/port stripped
+        self.assertIn("api\\.example\\.com", allow_txt(self.d, e["id"]))
+        self.assertTrue(any(c[0] == "kill" or c[0] == "restart" for c in self.dk.calls))   # the gateway was reloaded
+        with open(os.path.join(self.d, e["id"], "log.jsonl")) as f: self.assertIn('"scope"', f.read())
+
+    def test_scope_add_wildcard_covers_subdomains(self):
+        e = self.e.open("acme web"); self.e.scope_add(e["id"], "*.example.com")
+        self.assertIn("(^|\\.)example\\.com$", allow_txt(self.d, e["id"]))
+
+    def test_scope_add_rejects_rubbish(self):
+        e = self.e.open("acme web")
+        self.assertRaises(L.LabError, self.e.scope_add, e["id"], "not a host!!")
+
+    def test_scope_add_on_an_airgapped_engagement_is_refused(self):
+        air = L.Engagements(cfg(self.d), run=FakeDocker()); e = air.open("re only")
+        self.assertRaises(L.LabError, air.scope_add, e["id"], "example.com")
+
+    def test_close_tears_down_lab_gateway_and_network(self):
+        e = self.e.open("acme web"); self.dk.calls.clear(); self.e.close(e["id"])
+        self.assertTrue(any(c == ["rm", "-f", e["container"]] for c in self.dk.calls))
+        self.assertTrue(any(c == ["rm", "-f", e["gateway"]] for c in self.dk.calls))
+        self.assertTrue(any(c[0] == "network" and c[1] == "rm" for c in self.dk.calls))
+
+
 class LabTask(unittest.TestCase):
     def make(self, rt, dk, **extra):
         self.d = tempfile.mkdtemp(prefix="labt-"); self.addCleanup(shutil.rmtree, self.d, True)
-        c = dict({"data": self.d, "config_dir": self.d, "machine": "a test board", "offload": {"enabled": False},
-                  "labs": {"enabled": True, "dir": os.path.join(self.d, "eng"), "image": "decklab:test"}}, **extra)
-        labs = L.Engagements(c["labs"], run=dk)
-        return D.Dispatcher(c, brains=D.Brains(c, post=rt.post, get=rt.get), labs=labs)
+        labs = dict({"enabled": True, "image": "decklab:test"}, **(extra.pop("labs", None) or {}))
+        labs["dir"] = os.path.join(self.d, "eng")
+        c = dict({"data": self.d, "config_dir": self.d, "machine": "a test board", "offload": {"enabled": False}, "labs": labs}, **extra)
+        return D.Dispatcher(c, brains=D.Brains(c, post=rt.post, get=rt.get), labs=L.Engagements(labs, run=dk))
 
     def wait(self, d, t):
         end = time.time() + 8
@@ -113,7 +168,27 @@ class LabTask(unittest.TestCase):
         with open(os.path.join(self.d, "eng", e["id"], "log.jsonl")) as f: self.assertIn("file /work/t", f.read())
         body = rt.seen[0][1]
         self.assertIn("SEALED LAB", body["messages"][0]["content"])                 # the lab system prompt, not the deck one
-        self.assertEqual({f["function"]["name"] for f in body["tools"]}, {"lab_run", "lab_put", "lab_get", "lab_note"})
+        self.assertEqual({f["function"]["name"] for f in body["tools"]}, {"lab_run", "lab_put", "lab_get", "lab_note", "scope_add"})
+
+    def test_scope_add_needs_owner_approval_then_opens_the_allowlist(self):
+        dk = FakeDocker()
+        rt = Router(local=[native("scope_add", {"host": "api.example.com"}), say("api.example.com is now in scope.")], home_up=False, loaded="gen")
+        d = self.make(rt, dk, labs={"egress": "gateway", "gw_image": "deckgw:test"})
+        e = d.open_engagement("acme web")
+        t = d.submit("probe api.example.com", engagement=e["id"])
+        end = time.time() + 8                                                        # let it reach the approval gate, then approve
+        while time.time() < end and d.get(t["id"])["state"] != "needs_approval":
+            if d.get(t["id"])["state"] == "done": break
+            time.sleep(0.02)
+        self.assertEqual(d.get(t["id"])["state"], "needs_approval")
+        self.assertEqual(d.get(t["id"])["ask"]["host"], "api.example.com")
+        d.decide(t["id"], True)
+        end = time.time() + 8
+        while time.time() < end and d.get(t["id"])["state"] != "done": time.sleep(0.02)
+        t = d.get(t["id"])
+        self.assertEqual(t["state"], "done")
+        self.assertIn("api.example.com", d.labs.get(e["id"])["hosts"])
+        self.assertIn("api\\.example\\.com", allow_txt(os.path.join(self.d, "eng"), e["id"]))
 
     def test_an_unknown_engagement_is_refused(self):
         d = self.make(Router(local=[say("x")], home_up=False, loaded="gen"), FakeDocker())

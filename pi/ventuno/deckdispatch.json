@@ -35,7 +35,8 @@
     "dir": "/mnt/llm/engagements",
     "image": "decklab:v1",
     "user": "1000:1000",
-    "network": "none",
+    "egress": "gateway",
+    "gw_image": "deckgw:v1",
     "mem": "3g",
     "cpus": "4"
   }

@@ -15,7 +15,7 @@ python3 -c "import json,yaml; json.load(open('deckdispatch.json')); yaml.safe_lo
 put() { [ ! -e "$2" ] || cmp -s "$1" "$2" || cp -p "$2" "$2$S"; install -D -m "${3:-644}" "$1" "$2"; }
 put deckdispatch.py ~/deckdispatch/deckdispatch.py; put lab.py ~/deckdispatch/lab.py; put page.html ~/deckdispatch/page.html; put open.sh ~/deckdispatch/open.sh 755; put dispatcher.svg ~/deckdispatch/dispatcher.svg
 put test_deckdispatch.py ~/deckdispatch/test_deckdispatch.py; put test_selector.py ~/deckdispatch/test_selector.py; put test_lab.py ~/deckdispatch/test_lab.py
-put decklab/Dockerfile ~/deckdispatch/decklab/Dockerfile; put decklab/build.sh ~/deckdispatch/decklab/build.sh 755
+put decklab/Dockerfile ~/deckdispatch/decklab/Dockerfile; put decklab/deckgw.Dockerfile ~/deckdispatch/decklab/deckgw.Dockerfile; put decklab/build.sh ~/deckdispatch/decklab/build.sh 755
 put router.py ~/deckrouter/router.py; put deckdispatch.json ~/.config/deckdispatch/config.json; put deckrouter.yaml ~/.config/deckrouter/router.yaml
 put dispatcher.desktop ~/.local/share/applications/dispatcher.desktop; cmp -s dispatcher.desktop ~/Desktop/dispatcher.desktop || install -m 755 dispatcher.desktop ~/Desktop/dispatcher.desktop
 export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
