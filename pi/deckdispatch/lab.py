@@ -200,8 +200,7 @@ class Engagements:
     def _reload_gw(self, e):
         gw = e.get("gateway")
         if not gw: return
-        rc, _ = self.run(["kill", "-s", "HUP", gw], timeout=30)                   # tinyproxy re-reads its filter on SIGHUP
-        if rc != 0: self.run(["restart", gw], timeout=60)
+        self.run(["restart", gw], timeout=60)                                     # tinyproxy loads allow.txt only at start (SIGHUP does not re-read it), so restart
 
     def _teardown(self, e):
         self.run(["rm", "-f", e["container"]], timeout=90)

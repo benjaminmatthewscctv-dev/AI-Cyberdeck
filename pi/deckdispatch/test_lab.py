@@ -123,7 +123,7 @@ class LabGateway(unittest.TestCase):
         r = self.e.scope_add(e["id"], "https://api.example.com/v1", why="in scope")
         self.assertTrue(r["ok"]); self.assertEqual(r["allowlist"], ["api.example.com"])   # scheme/path/port stripped
         self.assertIn("api\\.example\\.com", allow_txt(self.d, e["id"]))
-        self.assertTrue(any(c[0] == "kill" or c[0] == "restart" for c in self.dk.calls))   # the gateway was reloaded
+        self.assertTrue(any(c[0] == "restart" for c in self.dk.calls))             # the gateway was reloaded to pick up allow.txt
         with open(os.path.join(self.d, e["id"], "log.jsonl")) as f: self.assertIn('"scope"', f.read())
 
     def test_scope_add_wildcard_covers_subdomains(self):
