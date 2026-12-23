@@ -1,4 +1,4 @@
-// Guardian 2: how a purchase and its decision look everywhere (Today, Money, Family, Try a tap, "I'm about to buy").
+// Harbor 2: how a purchase and its decision look everywhere (Today, Money, Family, Try a tap, "I'm about to buy").
 //   • ApprovalCard   — a waiting request: amount, who, why, big Approve (fingerprint first) / Decline
 //   • PurchaseRow    — one line of history with the level badge; tap for "why"
 //   • DecisionPanel  — the live result of a request or a simulated tap
@@ -47,7 +47,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
           LevelBadge(l),
           if (p.expiresAt != null) Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.schedule, size: 16, color: cs.onSurfaceVariant), const SizedBox(width: 4),
-            Text('Ends ${agoOf(p.expiresAt)}', style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+            Flexible(child: Text('Ends ${agoOf(p.expiresAt)}', style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant))),
           ]),
         ]),
         const SizedBox(height: Gap.m),
@@ -58,9 +58,12 @@ class _ApprovalCardState extends State<ApprovalCard> {
             Text(p.merchant.isEmpty ? 'A purchase' : p.merchant, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800), maxLines: 2, overflow: TextOverflow.ellipsis),
             Text([if (who.isNotEmpty) who, if (p.category.isNotEmpty) categoryName(p.category), if (p.at != null) agoOf(p.at)].join(' · '),
                 style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+            if (largeText(context)) Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
           ])),
-          const SizedBox(width: Gap.s),
-          Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()])),
+          if (!largeText(context)) ...[
+            const SizedBox(width: Gap.s),
+            Text(money(p.amount, currency: p.currency), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
         ]),
         if (p.reasons.isNotEmpty) ...[
           const SizedBox(height: Gap.m),
@@ -146,7 +149,7 @@ class DecisionPanel extends StatelessWidget {
         if (b.isNotEmpty && numOf(b['limit']) != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(
             '${categoryName(str(b['envelope'] ?? d.category))}: ${money(numOf(b['after'] ?? b['spent']), currency: d.currency)} of ${money(numOf(b['limit']), currency: d.currency)} after this',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-        if (simulated) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('Sandbox: a practice tap. No money moved.',
+        if (simulated) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text('A practice tap. No money moved.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic))),
       ]));
   }
@@ -179,7 +182,7 @@ Future<void> showPurchaseSheet(BuildContext context, Purchase p, {MoneyModel? mo
       ],
       const SizedBox(height: Gap.l),
       Text('Why', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-      if (p.reasons.isEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Inside your limits and your budget, at a shop Guardian knows.', style: t.bodyLarge)),
+      if (p.reasons.isEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Inside your limits and your budget, at a shop Harbor knows.', style: t.bodyLarge)),
       for (final r in p.reasons) Padding(padding: const EdgeInsets.only(top: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Padding(padding: EdgeInsets.only(top: 6), child: Icon(Icons.circle, size: 7)), const SizedBox(width: 10),
         Expanded(child: Text(r, style: t.bodyLarge)),
@@ -193,8 +196,8 @@ Future<void> showPurchaseSheet(BuildContext context, Purchase p, {MoneyModel? mo
       ],
       if (p.ai['used'] == true || raised != null) Padding(padding: const EdgeInsets.only(top: Gap.l), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(Icons.auto_awesome_outlined, size: 18, color: cs.tertiary), const SizedBox(width: 8),
-        Expanded(child: Text(raised != null ? 'Guardian\'s AI raised this to ${raised.code}${str(p.ai['note']).isNotEmpty ? ': ${p.ai['note']}' : '.'} It can raise a level, never lower one.'
-            : 'Guardian\'s AI looked at this too. It can raise a level, never lower one.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
+        Expanded(child: Text(raised != null ? 'Harbor\'s AI raised this to ${raised.code}${str(p.ai['note']).isNotEmpty ? ': ${p.ai['note']}' : '.'} It can raise a level, never lower one.'
+            : 'Harbor\'s AI looked at this too. It can raise a level, never lower one.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
       ])),
       if (p.decidedBy != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text('Decided by ${p.decidedBy}', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
       if (p.pending && model != null) ...[

@@ -2,8 +2,8 @@
 loads KEY=VALUE lines from an env file, points logging at a rotating file (pythonw has no console) and
 runs the requested component from the right working directory.
 
-    pythonw launch.py server   C:\\Users\\you\\AppData\\Local\\guardian-sentinel\\server.env
-    pythonw launch.py sentinel C:\\Users\\you\\AppData\\Local\\guardian-sentinel
+    pythonw launch.py server   D:\\Guardian\\sentinel\\server.env
+    pythonw launch.py sentinel D:\\Guardian\\sentinel
 """
 from __future__ import annotations
 

@@ -1,15 +1,23 @@
-// Guardian 2: everything the Today, Money and Family tabs show about approvals, budget, cards and assistants,
+// Harbor 2: everything the Today, Money and Family tabs show about approvals, budget, cards and assistants,
 // fetched together and kept fresh. Each piece is fetched on its own so one missing server module (they are built in
 // parallel) leaves only its own section empty.
 import 'package:flutter/material.dart';
 import '../api.dart';
 import 'levels.dart';
 import 'models.dart';
+import 'ui.dart' show plainError;
 import 'unlock.dart';
 
 class MoneyModel extends ChangeNotifier {
   final Api api;
   MoneyModel(this.api);
+
+  /// Build 17: whether this app posts the Approve / Decline notifications. Harbor Money always does; Harbor
+  /// only while Harbor Money is not on the phone, so a purchase is never notified twice and never missed.
+  static bool postNotifications = true;
+  /// Part 10: false in Harbor when the household does not run the Money app (GuardianApps.has): nothing
+  /// about purchases is fetched or shown there.
+  static bool enabled = true;
 
   List<Purchase> pending = [], history = [];
   Budget? budget;
@@ -30,13 +38,19 @@ class MoneyModel extends ChangeNotifier {
   List<Purchase> get mine => pending.where((p) => p.level != Level.family).toList();
   List<Purchase> get forFamily => pending.where((p) => p.level == Level.family).toList();
 
+  /// Post the Approve / Decline notification for everything waiting (each request once), when this app is the one
+  /// that posts them. Also called the moment this app takes over, without waiting for the next refresh.
+  void notifyPending() {
+    if (postNotifications && enabled) { for (final p in pending) { PurchaseAlerts.notify(p); } }
+  }
+
   Future<void> refresh() async {
-    if (!api.linked || loading) return;
+    if (!api.linked || loading || !enabled) return;
     loading = true;
     notifyListeners();
     final errors = <String>[];
     Future<void> part(String name, Future<void> Function() f) async {
-      try { await f(); available.add(name); } catch (e) { errors.add(e.toString()); }
+      try { await f(); available.add(name); } catch (e) { errors.add(plainError(e)); }
     }
     await Future.wait([
       part('pending', () async => pending = listIn(await api.purchasesPending(), ['pending', 'requests', 'items']).map(Purchase.fromJson).where((p) => p.id.isNotEmpty).toList()),
@@ -55,7 +69,7 @@ class MoneyModel extends ChangeNotifier {
     error = available.isEmpty && errors.isNotEmpty ? errors.first : null;
     loading = false; loaded = true; updated = DateTime.now();
     notifyListeners();
-    for (final p in pending) { PurchaseAlerts.notify(p); }
+    notifyPending();
   }
 
   void _readInsights(Map<String, dynamic> r) {
@@ -100,8 +114,8 @@ class MoneyModel extends ChangeNotifier {
       PurchaseAlerts.cancel(p.id);
       refresh();
       final m = str(r['message']);
-      return m.isNotEmpty ? m : approve ? 'Approved. Guardian will let this purchase through.' : 'Declined. Nothing was paid.';
-    } catch (e) { return e.toString(); }
+      return m.isNotEmpty ? m : approve ? 'Approved. Harbor will let this purchase through.' : 'Declined. Nothing was paid.';
+    } catch (e) { return plainError(e); }
   }
 
   void clear() { pending = []; history = []; budget = null; cards = []; agents = []; policy = null; briefing = null; insights = []; available.clear(); loaded = false; notifyListeners(); }

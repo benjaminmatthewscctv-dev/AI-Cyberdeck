@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatcher</title>
+<style>
+:root { --bg:#12161a; --panel:#1b2127; --line:#303a43; --text:#e9edf0; --dim:#9aa7b2; --pc:#6fb1ff; --off:#f2b04a; --ok:#6fce97; --bad:#ff8577; --accent:var(--pc); }
+body.offline { --accent:var(--off); }
+* { box-sizing:border-box; }
+html, body { height:100%; margin:0; }
+body { background:var(--bg); color:var(--text); font:18px/1.5 "Ubuntu", "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; }
+button, select, textarea, input { font:inherit; color:inherit; }
+button { min-height:48px; padding:0 18px; border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+header { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); }
+h1 { font-size:20px; margin:0; font-weight:600; }
+.switch { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.switch button { border:0; border-radius:0; min-height:56px; min-width:150px; color:var(--dim); }
+.switch button[aria-checked=true] { background:var(--accent); color:#101418; font-weight:600; }
+#status { color:var(--dim); flex:1 1 260px; }
+#status b { color:var(--text); font-weight:500; }
+main { flex:1; overflow-y:auto; padding:20px; }
+.wrap { max-width:1000px; margin:0 auto; }
+.empty { color:var(--dim); margin-top:12vh; text-align:center; }
+article { border-bottom:1px solid var(--line); padding:0 0 18px; margin:0 0 18px; }
+.q { white-space:pre-wrap; overflow-wrap:anywhere; font-weight:600; margin:0 0 6px; }
+.a { overflow-wrap:anywhere; }
+.a p { white-space:pre-wrap; margin:0 0 10px; }
+.code { position:relative; margin:0 0 12px; }
+pre { margin:0; padding:14px; background:#0c0f12; border:1px solid var(--line); border-radius:8px; overflow-x:auto; font:15px/1.5 "Ubuntu Mono", Consolas, monospace; }
+.code button { position:absolute; top:6px; right:6px; min-height:40px; padding:0 12px; font-size:15px; }
+.meta { color:var(--dim); font-size:15px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+.meta button { min-height:44px; font-size:16px; }
+.err { color:var(--bad); }
+.ask { border:1px solid var(--off); border-radius:8px; padding:12px; margin:8px 0; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+details { font-size:15px; color:var(--dim); }
+summary { min-height:40px; display:flex; align-items:center; cursor:pointer; }
+details ol { margin:0; padding-left:22px; overflow-wrap:anywhere; }
+form { border-top:1px solid var(--line); padding:14px 20px; }
+form .wrap { display:grid; gap:10px; }
+textarea { width:100%; min-height:64px; max-height:40vh; resize:vertical; padding:12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.kinds { display:flex; gap:6px; }
+.kinds button[aria-checked=true] { border-color:var(--accent); color:var(--accent); }
+#follow { color:var(--dim); font-size:15px; flex:1; }
+#send { background:var(--accent); color:#101418; border-color:transparent; font-weight:600; min-width:120px; }
+dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; max-width:480px; }
+dialog input { width:100%; min-height:48px; padding:0 12px; background:var(--bg); border:1px solid var(--line); border-radius:8px; margin:10px 0; }
+#labsBtn { min-height:44px; color:var(--dim); }
+#labsBtn.on { color:var(--off); border-color:var(--off); }
+.engrow { border-top:1px solid var(--line); padding:12px 0; }
+.engrow:first-child { border-top:0; }
+.engname { font-weight:600; }
+.engmeta { color:var(--dim); font-size:15px; margin:2px 0 8px; overflow-wrap:anywhere; }
+.engmeta .seal { color:var(--off); }
+.chip { color:var(--off); font-weight:600; align-self:center; }
+#engchip { color:var(--off); font-size:15px; display:flex; align-items:center; gap:10px; flex:1; }
+#engchip button { min-height:40px; font-size:15px; }
+.labtag { color:var(--off); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dispatcher</h1>
+  <div class="switch" role="radiogroup" aria-label="Where the models run">
+    <button type="button" role="radio" data-mode="pc" aria-checked="false">Main PC</button>
+    <button type="button" role="radio" data-mode="offline" aria-checked="false">Offline</button>
+  </div>
+  <div id="status" role="status">Connecting…</div>
+  <button type="button" id="labsBtn" title="Sealed pentest / RE labs">Labs</button>
+</header>
+<main id="main"><div class="wrap" id="list"></div></main>
+<form id="form"><div class="wrap">
+  <label for="text" hidden>Question or job</label>
+  <textarea id="text" placeholder="Ask a question, or give it a job"></textarea>
+  <div class="row">
+    <div class="kinds" role="radiogroup" aria-label="Kind of question">
+      <button type="button" role="radio" data-kind="" aria-checked="true">Auto</button>
+      <button type="button" role="radio" data-kind="general" aria-checked="false">General</button>
+      <button type="button" role="radio" data-kind="code" aria-checked="false">Code</button>
+    </div>
+    <span id="engchip" hidden></span>
+    <span id="follow"></span>
+    <button type="button" id="fresh" hidden>New topic</button>
+    <button id="send">Send</button>
+  </div>
+</div></form>
+<dialog id="labs"><div style="min-width:min(90vw,520px)">
+  <div class="row" style="justify-content:space-between;margin-bottom:6px">
+    <strong>Sealed labs</strong>
+    <span class="row"><button type="button" id="newEng">New engagement</button> <button type="button" id="labsClose">Close</button></span>
+  </div>
+  <p style="color:var(--dim);font-size:15px;margin:0 0 6px">A pentest / RE task runs in a throwaway, sealed lab. Open one, press "Work here", then send tasks; the agent asks before any new target is allowed out.</p>
+  <div id="engs"></div>
+</div></dialog>
+<dialog id="pair"><form method="dialog" style="border:0;padding:4px">
+  <div>This device is not paired. Enter the board's token, found on the board in <code>~/.config/deckdispatch/token</code>.</div>
+  <input id="tok" type="password" autocomplete="off" aria-label="Token"><button>Pair</button>
+</form></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), LIVE = ["queued", "running", "needs_approval"];
+let token = localStorage.getItem("deck-token") || "", kind = "", after = null, mode = null, full = {}, shown = "", timer = 0, open = new Set(), eng = null, engMap = {};
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function btn(text, fn) { const b = el("button", "", text); b.type = "button"; b.onclick = fn; return b; }
+
+async function api(path, body) {
+  const h = { "Content-Type": "application/json" }; if (token) h["X-Deck-Token"] = token;
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: h, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { if (!$("pair").open) $("pair").showModal(); throw new Error("not paired"); }
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+$("pair").addEventListener("close", () => { token = $("tok").value.trim(); localStorage.setItem("deck-token", token); $("tok").value = ""; refresh(); });
+
+function status(d) {
+  mode = d.mode; document.body.classList.toggle("offline", mode === "offline");
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
+  const s = $("status"); s.replaceChildren();
+  const say = (a, b) => { s.append(el("b", "", a), document.createTextNode(" " + b)); };
+  if (mode === "pc") d.home ? say("Main PC connected.", "Its models answer.") : say("Main PC is not answering.", (d.home_why ? "It said: " + d.home_why + ". " : "") + "Offline still works.");
+  else if (d.loading) say("Offline.", "Getting the model ready, about half a minute…");
+  else if (d.loaded) say("Offline.", "Using " + d.model_name + " on this board.");
+  else say("Offline.", d.mode_note || "The model loads with the first question.");
+}
+
+function answer(text) {
+  const out = el("div", "a");
+  text.split(/```/).forEach((part, i) => {
+    if (i % 2) {
+      const code = part.replace(/^[\w+#.-]*\n/, "").replace(/\s+$/, ""), box = el("div", "code");
+      box.append(el("pre", "", code), btn("Copy", async e => {
+        try { await navigator.clipboard.writeText(code); } catch { const t = el("textarea"); t.value = code; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+        e.target.textContent = "Copied"; }));
+      out.append(box);
+    } else if (part.trim()) out.append(el("p", "", part.trim()));
+  });
+  return out;
+}
+
+function card(t) {
+  const a = el("article");
+  if (t.engagement) a.append(el("div", "labtag", "Lab · " + (engMap[t.engagement] || t.engagement)));
+  a.append(el("p", "q", t.text));
+  if (t.result) a.append(answer(t.result));
+  if (t.error) a.append(el("p", "err", t.error));
+  if (t.state === "needs_approval") {
+    const b = el("div", "ask"); b.append(el("span", "", t.status), btn("Approve", () => act("approve", t.id)), btn("Deny", () => act("deny", t.id))); a.append(b);
+  }
+  const m = el("div", "meta"), live = LIVE.includes(t.state);
+  if (live) m.append(el("span", "", t.status + "…"), btn("Cancel", () => act("cancel", t.id)));
+  else {
+    const secs = t.started && t.ended ? Math.round(t.ended - t.started) + " s" : "";
+    m.append(el("span", "", [t.brain === "home" ? "Main PC" : t.brain === "local" ? "On board" : "", t.model, secs].filter(Boolean).join(" · ")));
+    if (t.result && t.brain) m.append(btn("Follow up", () => { after = t.id; follow(); $("text").focus(); }));
+    if (t.state === "failed" && mode === "pc") m.append(btn("Switch to Offline and ask again", async () => { await setMode("offline"); send(t.text, t.kind, t.after); }));
+    else if (t.state === "failed") m.append(btn("Try again", () => send(t.text, t.kind, t.after)));
+  }
+  a.append(m);
+  const ev = (t.events || []).filter(e => e.kind !== "result" && !["waiting", "thinking", "done"].includes(e.text));
+  if (ev.length) {
+    const d = el("details"), o = el("ol"); d.open = open.has(t.id); d.ontoggle = () => d.open ? open.add(t.id) : open.delete(t.id);
+    ev.forEach(e => o.append(el("li", "", e.text))); d.append(el("summary", "", "Steps (" + ev.length + ")"), o); a.append(d);
+  }
+  return a;
+}
+
+async function refresh() {
+  clearTimeout(timer); let wait = 5000;
+  try {
+    const d = (await api("/api/state")).dispatch; status(d);
+    const ts = d.tasks.slice().reverse();
+    await Promise.all(ts.map(async t => { if (!full[t.id] || full[t.id].updated !== t.updated) full[t.id] = await api("/api/dispatch/task?id=" + encodeURIComponent(t.id)); }));
+    const sig = mode + JSON.stringify(ts.map(t => [t.id, full[t.id].updated]));
+    if (sig !== shown) {
+      const m = $("main"), low = !shown || m.scrollHeight - m.scrollTop - m.clientHeight < 160; shown = sig;
+      $("list").replaceChildren(...(ts.length ? ts.map(t => card(full[t.id])) : [el("p", "empty", "Nothing asked yet.")]));
+      if (low) m.scrollTop = m.scrollHeight;
+    }
+    if (d.loading || ts.some(t => LIVE.includes(t.state))) wait = 1200;
+    if ($("labs").open || ts.some(t => full[t.id] && full[t.id].engagement && !engMap[full[t.id].engagement])) loadEngs();   // keep the panel current, and learn names for lab tags
+  } catch (e) { $("status").textContent = e.message === "not paired" ? "This device is not paired." : "The dispatcher is not answering. Trying again…"; }
+  timer = setTimeout(refresh, wait);
+}
+async function act(what, id) { try { await api("/api/dispatch/" + what, { id }); } catch (e) { $("status").textContent = e.message; } refresh(); }
+async function setMode(m) { try { await api("/api/dispatch/mode", { mode: m }); shown = ""; } catch (e) { $("status").textContent = e.message; } await refresh(); }
+async function send(text, k, prev) {
+  const t = await api("/api/dispatch", { text, source: "page", actor: "page", kind: eng ? undefined : (k || undefined),
+                                         after: eng ? undefined : (prev || undefined), engagement: eng ? eng.id : undefined });
+  after = eng ? null : t.id; follow(); $("main").scrollTop = $("main").scrollHeight; shown = ""; refresh();
+}
+function follow() { $("follow").textContent = after ? "Continues the last answer" : ""; $("fresh").hidden = !after; }
+
+let engSig = "";
+async function loadEngs() {
+  let list;
+  try { list = (await api("/api/lab/engagements")).engagements || []; }
+  catch (e) { $("engs").replaceChildren(el("p", "err", e.message)); engSig = ""; return; }
+  const before = JSON.stringify(engMap); engMap = {}; list.forEach(e => engMap[e.id] = e.name);
+  if (JSON.stringify(engMap) !== before) shown = "";                 // names changed: let the task cards pick up their lab tag
+  if (eng && !list.some(e => e.id === eng.id && e.state === "open")) { eng = null; updateEng(); }   // it was closed elsewhere
+  const sig = JSON.stringify(list.map(e => [e.id, e.state, e.hosts])) + "|" + (eng && eng.id);
+  if (sig === engSig) return;                                        // nothing changed: leave the rows (and their buttons) alone
+  engSig = sig;
+  $("engs").replaceChildren(...(list.length ? list.map(engRow) : [el("p", "", "No engagements yet. Open one to start.")]));
+}
+function engRow(e) {
+  const d = el("div", "engrow");
+  const where = e.egress === "gateway"
+    ? (e.hosts && e.hosts.length ? "allows " + e.hosts.join(", ") : el("span", "seal", "sealed - nothing allowed yet"))
+    : el("span", "seal", "air-gapped");
+  d.append(el("div", "engname", e.name));
+  const meta = el("div", "engmeta"); meta.append(document.createTextNode(e.state + " · "), typeof where === "string" ? document.createTextNode(where) : where); d.append(meta);
+  const r = el("div", "row");
+  if (e.state === "open") {
+    if (eng && eng.id === e.id) r.append(el("span", "chip", "Working here"), btn("Leave", () => { eng = null; updateEng(); }));
+    else r.append(btn("Work here", () => { eng = { id: e.id, name: e.name }; after = null; updateEng(); $("labs").close(); $("text").focus(); }));
+    r.append(btn("Close lab", async () => {
+      if (!confirm("Close \"" + e.name + "\"? The lab is destroyed; the engagement's record and files stay.")) return;
+      try { await api("/api/lab/close", { id: e.id }); } catch (x) { alert("Could not close: " + x.message); }
+      if (eng && eng.id === e.id) { eng = null; updateEng(); }
+      loadEngs();
+    }));
+  } else r.append(el("span", "", "closed"));
+  d.append(r); return d;
+}
+function updateEng() {
+  const c = $("engchip");
+  if (eng) { c.hidden = false; c.replaceChildren(el("span", "", "Lab: " + eng.name), btn("Leave", () => { eng = null; updateEng(); })); }
+  else { c.hidden = true; c.replaceChildren(); }
+  $("labsBtn").classList.toggle("on", !!eng);
+  $("text").placeholder = eng ? "Give the lab a reverse-engineering or pentest task" : "Ask a question, or give it a job";
+}
+async function newEng() {
+  const name = (prompt("Name this engagement (e.g. acme web):") || "").trim(); if (!name) return;
+  try { const e = await api("/api/lab/open", { name }); eng = { id: e.id, name: e.name }; after = null; updateEng(); }
+  catch (x) { alert("Could not open: " + x.message); }
+  loadEngs();
+}
+
+document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => { kind = b.dataset.kind; document.querySelectorAll("[data-kind]").forEach(x => x.setAttribute("aria-checked", String(x === b))); });
+$("fresh").onclick = () => { after = null; follow(); $("text").focus(); };
+$("labsBtn").onclick = () => { loadEngs(); $("labs").showModal(); };
+$("labsClose").onclick = () => $("labs").close();
+$("newEng").onclick = newEng;
+$("form").onsubmit = async e => {
+  e.preventDefault(); const text = $("text").value.trim(); if (!text) return;
+  $("send").disabled = true;
+  try { await send(text, kind, after); $("text").value = ""; } catch (x) { $("status").textContent = "Not sent: " + x.message; }
+  $("send").disabled = false;
+};
+$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
+refresh();
+</script>
+</body>
+</html>

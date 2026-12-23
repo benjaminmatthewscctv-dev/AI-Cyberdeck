@@ -1,4 +1,4 @@
-"""Budget (Guardian 2, Part 4): categories, monthly envelopes and the budget check every purchase goes through.
+"""Budget (Harbor 2, Part 4): categories, monthly envelopes and the budget check every purchase goes through.
 
 Categories (fixed): groceries, dining, shopping, subscriptions, gifts, travel, utilities, health, entertainment,
 kids, transport, gift_cards, crypto, money_transfer, other.
@@ -492,7 +492,7 @@ def spend_by_category(store, start: int, end: int, member: str | None = None, ho
             continue
         lo, hi = BUCKET_RANGE[bucket]
         if any(abs(a["created"] - ev["ts"]) <= SAME_PURCHASE_S and lo <= float(a["amount"]) < hi for a in approved):
-            continue                                       # the same purchase Guardian already approved
+            continue                                       # the same purchase Harbor already approved
         add(_mw_category(ev["kind"], ev["app"]), BUCKET_MIDPOINT[bucket], True)
     for e in out.values():
         e["spent"] = round(e["spent"], 2)
@@ -649,7 +649,7 @@ def rule_insights(facts: dict) -> list[str]:
         out.append(f"There was {money(u['spent'])} in {u['label']} this month. If anyone asked you to pay that way, "
                    f"please talk to a family member.")
     if not facts["envelopes"]:
-        out.append("You haven't set a budget yet. Tap 'Suggest my budget' and Guardian will propose one from your spending.")
+        out.append("You haven't set a budget yet. Tap 'Suggest my budget' and Harbor will propose one from your spending.")
     if not out:
         out.append("Everything is inside your budget this month. Nice work.")
     return out[:6]
@@ -783,7 +783,7 @@ def may_manage(deps: dict, caller: str | None, member: str | None) -> bool:
     return _role(deps, caller, hh) == "verifier"
 
 
-NOT_YOURS = "Only the person, the family's verifiers and the Security Center admin can see or change this."
+NOT_YOURS = "Only the person, the family's verifiers and the Harbor admin can see or change this."
 
 
 def _hh(deps: dict, me: str | None, member: str | None) -> str:

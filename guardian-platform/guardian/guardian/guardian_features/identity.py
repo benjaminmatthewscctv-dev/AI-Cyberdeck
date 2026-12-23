@@ -1,5 +1,5 @@
 """Identity Shield (Part 8, module A): "is it really you?", "is it really them?", the official numbers, a
-minimum-data identity vault, one Identity Shield score, and a ledger of everything Guardian did for the member.
+minimum-data identity vault, one Identity Shield score, and a ledger of everything Harbor did for the member.
 
   * Step-up ("is it really you?")   Each phone enrols one hardware-backed key: an Android Keystore EC P-256 key
                                     that needs the fingerprint (or the phone's PIN) for every use. The phone
@@ -12,13 +12,13 @@ minimum-data identity vault, one Identity Shield score, and a ledger of everythi
                                     `X-Guardian-Presence` header. A phone that has not enrolled a key yet keeps
                                     working exactly as before (the reply says `presence: "not_enrolled"`).
                                     The web app has no keystore: once the household turns "Confirm admin
-                                    changes" on, the admin gets a token by typing the Security Center password
+                                    changes" on, the admin gets a token by typing the Harbor password
                                     again, or by approving on an enrolled phone ("Approve on your phone").
                                     An attestation chain, when sent, is checked for consistency (the leaf
                                     carries the enrolled key; each certificate is signed by the next). The
                                     Google root is not pinned here, so the result is recorded as
                                     "chain_ok", never as "hardware proven".
-  * Verify a contact                From the protected person's phone: "is this really my grandson?" Guardian
+  * Verify a contact                From the protected person's phone: "is this really my grandson?" Harbor
                                     asks the claimed person's own phone "Are you contacting Mom right now by
                                     phone call?" (Yes / No / Not me). Only people who switched on "Let my family
                                     check it's really me" can be asked (on by default for verifiers). No answer
@@ -41,7 +41,7 @@ minimum-data identity vault, one Identity Shield score, and a ledger of everythi
   * Identity Shield score           0-100 from step-up, verify-contact, freezes, the vault, port-out PIN, IP PIN,
                                     My exposure findings and email aliases in use. Feeds the assurance
                                     `identity` layer (elder / adult) and the family page (counts only).
-  * Action ledger                   identity_actions: every sensitive action and everything Guardian did for the
+  * Action ledger                   identity_actions: every sensitive action and everything Harbor did for the
                                     member (actor human | ai), with whether a presence check was passed.
                                     `record_action(...)` is the hook for other modules (the advisor's actions).
 
@@ -175,10 +175,10 @@ ACTIONS: dict[str, str] = {
     "purchase_approve": "approve a purchase",
     "alias_create": "create an email alias",
     "alias_delete": "turn off or delete an email alias",
-    "ai_action": "let Guardian do this for you",
+    "ai_action": "let Harbor do this for you",
     "identity_key": "change your fingerprint key",
     "identity_settings": "change your Identity Shield settings",
-    "web_stepup": "change how Security Center confirms admin changes",
+    "web_stepup": "change how Harbor confirms admin changes",
     "covered_consent": "change who may check your (or your family member's) exposure",
     "covered_lookup": "run an exposure check on a family member",
     "trail_choice": "choose where your alias email goes",
@@ -235,7 +235,7 @@ def _now() -> int:
 
 def _label(store, device: str | None) -> str:
     if device in (None, ADMIN):
-        return "Security Center"
+        return "Harbor"
     r = store.q("SELECT label FROM device_meta WHERE device=?", (device,))
     return (r[0]["label"] if r and r[0]["label"] else None) or "A family member"
 
@@ -291,7 +291,7 @@ def load_public_key(spki_b64: str):
         else:
             pub = serialization.load_der_public_key(_b64(text, 4096))
     except Exception:  # noqa: BLE001
-        raise ValueError("That isn't a public key Guardian can read.") from None
+        raise ValueError("That isn't a public key Harbor can read.") from None
     if not isinstance(pub, ec.EllipticCurvePublicKey) or pub.curve.name != "secp256r1":
         raise ValueError("The key must be an EC P-256 key from the phone's secure hardware.")
     return pub
@@ -419,7 +419,7 @@ def _consume(store, token: str, action: str, member: str) -> str | None:
 
 def _refuse(action: str, admin: bool) -> HTTPException:
     how = "password_or_phone" if admin else "fingerprint"
-    msg = (f"To {ACTIONS.get(action, 'do this')}, confirm it's you first: type your Security Center password again, "
+    msg = (f"To {ACTIONS.get(action, 'do this')}, confirm it's you first: type your Harbor password again, "
            "or approve on your phone." if admin else
            f"To {ACTIONS.get(action, 'do this')}, confirm it's you with your fingerprint first.")
     return HTTPException(403, detail={"message": msg, "presence": "required", "action": action, "how": how},
@@ -555,10 +555,10 @@ def _approve_web(store, ch, member: str) -> dict:
     store.x("UPDATE identity_challenges SET status='closed' WHERE web_id=? AND status='pending'", (ch["web_id"],))
     ok = bool(st) and st[0]["status"] == "approved" and st[0]["decided_by"] == member
     if ok:
-        record_action(store, ch["household"], member, "human", ch["action"], "Security Center on the web", "approved", True,
+        record_action(store, ch["household"], member, "human", ch["action"], "Harbor on the web", "approved", True,
                       "approved a web change on this phone")
     return {"approved": ok, "action": ch["action"], "for": "web",
-            "message": "Done — Security Center can go ahead." if ok else "That request was already answered or has expired."}
+            "message": "Done — Harbor can go ahead." if ok else "That request was already answered or has expired."}
 
 
 def _admin_password(deps: dict) -> str:
@@ -605,7 +605,7 @@ async def request_web_approval(deps: dict, household: str, action: str, member: 
     store = deps["store"]
     targets = approvers(store, deps, household, member)
     if not targets:
-        raise HTTPException(409, "No phone has fingerprint confirmation set up yet. Type your Security Center password instead.")
+        raise HTTPException(409, "No phone has fingerprint confirmation set up yet. Type your Harbor password instead.")
     now, wid = _now(), uuid.uuid4().hex
     store.x("INSERT INTO identity_web_requests(id,household,action,created,expires) VALUES(?,?,?,?,?)",
             (wid, household, action, now, now + CHALLENGE_TTL_S))
@@ -613,12 +613,12 @@ async def request_web_approval(deps: dict, household: str, action: str, member: 
         new_challenge(store, household, t, action, kind="web", web_id=wid)
         try:
             await call(deps["notify"], t, "identity_approval",
-                       f"Security Center on the web wants to {ACTIONS[action]}. If that's you, open Guardian and approve "
+                       f"Harbor on the web wants to {ACTIONS[action]}. If that's you, open Harbor and approve "
                        "with your fingerprint. If not, tap Deny.", escalate=False)
         except Exception:  # noqa: BLE001
             log.exception("approval push failed")
     return {"request_id": wid, "action": action, "expires_in": CHALLENGE_TTL_S, "sent_to": len(targets),
-            "message": "Approve on your phone: open Guardian and confirm with your fingerprint."}
+            "message": "Approve on your phone: open Harbor and confirm with your fingerprint."}
 
 
 def poll_web_approval(store, household: str, wid: str) -> dict:
@@ -650,7 +650,7 @@ def pending_approvals(store, member: str) -> list[dict]:
     tag = device_tag(member)
     return [{"challenge_id": r["id"], "nonce": r["nonce"], "action": r["action"], "device": tag,
              "message": f"{r['nonce']}|{r['action']}|{tag}", "expires_in": max(0, r["expires"] - now),
-             "label": f"Security Center on the web wants to {ACTIONS.get(r['action'], 'make a change')}"} for r in rows]
+             "label": f"Harbor on the web wants to {ACTIONS.get(r['action'], 'make a change')}"} for r in rows]
 
 
 def deny_approval(store, member: str, challenge_id: str) -> dict:
@@ -660,7 +660,7 @@ def deny_approval(store, member: str, challenge_id: str) -> dict:
     ch = rows[0]
     store.x("UPDATE identity_web_requests SET status='denied', decided_by=? WHERE id=? AND status='pending'", (member, ch["web_id"]))
     store.x("UPDATE identity_challenges SET status='closed' WHERE web_id=? AND status='pending'", (ch["web_id"],))
-    record_action(store, ch["household"], member, "human", ch["action"], "Security Center on the web", "denied", False,
+    record_action(store, ch["household"], member, "human", ch["action"], "Harbor on the web", "denied", False,
                   "turned down a web change on this phone")
     return {"ok": True, "denied": True, "message": "Turned down. If you didn't expect this, tell your family."}
 
@@ -718,7 +718,7 @@ def _resolve(store, deps: dict, household: str, asker: str, claimed: str) -> dic
     ppl = people(store, deps, household, exclude=asker)
     hit = [p for p in ppl if p["member"] == c] or [p for p in ppl if p["label"].lower() == c.lower()]
     if not hit:
-        raise HTTPException(404, "Guardian couldn't find that person in your family circle.")
+        raise HTTPException(404, "Harbor couldn't find that person in your family circle.")
     if len(hit) > 1:
         raise HTTPException(409, "More than one family phone has that name. Pick the person from the list.")
     return hit[0]
@@ -742,7 +742,7 @@ async def start_verify(store, deps: dict, household: str, asker: str, claimed: s
     asker_label = _label(store, asker)
     try:
         await call(deps["notify"], who["member"], "verify_contact",
-                   f"Are you contacting {asker_label} right now by {CHANNELS[channel]}? Open Guardian to answer Yes, No or Not me.",
+                   f"Are you contacting {asker_label} right now by {CHANNELS[channel]}? Open Harbor to answer Yes, No or Not me.",
                    escalate=False)
     except Exception:  # noqa: BLE001
         log.exception("verify-contact push failed")
@@ -876,10 +876,10 @@ def official_lookup(q: str | None, limit: int = 8) -> dict:
         hits = [e for e in d["entries"] if any(_digits(p["number"]) == digits for p in e.get("phones", []))]
         if hits:
             return {**base, "matches": [_public(e, True) for e in hits], "number_known": True,
-                    "message": "That is one of the official numbers Guardian knows. If they called you, it can still be "
+                    "message": "That is one of the official numbers Harbor knows. If they called you, it can still be "
                                "faked — hang up and call that number yourself."}
         return {**base, "matches": [], "number_known": False,
-                "message": "That number isn't one of the official numbers Guardian knows. Hang up and call the number on your "
+                "message": "That number isn't one of the official numbers Harbor knows. Hang up and call the number on your "
                            "card, your bill or the organisation's own website."}
     norm = re.sub(r"[^a-z0-9& ]", " ", text)
     norm_sp = f" {' '.join(norm.split())} "
@@ -904,7 +904,7 @@ def official_lookup(q: str | None, limit: int = 8) -> dict:
     scored.sort(key=lambda t: -t[0])
     out = {**base, "matches": [_public(e) for _, e in scored[:limit]]}
     if not scored:
-        out["message"] = ("Guardian doesn't have that organisation's number. Hang up and call the number on your card, your bill "
+        out["message"] = ("Harbor doesn't have that organisation's number. Hang up and call the number on your card, your bill "
                           "or the organisation's own website — never one from the call, text or email.")
     return out
 
@@ -1167,7 +1167,7 @@ def vault_view(store, deps: dict, member: str, household: str) -> dict:
     return {"items": items, "kinds": [{"id": k, "label": v} for k, v in VAULT_KINDS.items()],
             "reminders": reminders(store, member), "freezes": freezes(store, member), "checklist": checklist(store, member),
             "presence_action": "vault_edit",
-            "note": "Guardian keeps only masked values (like •••-••-1234) and a fingerprint of the full number for leak "
+            "note": "Harbor keeps only masked values (like •••-••-1234) and a fingerprint of the full number for leak "
                     "matching. The full number is never stored."}
 
 
@@ -1198,7 +1198,7 @@ def score(store, deps: dict, member: str, household: str, now: int | None = None
                       "next": None if points >= mx else nxt})
 
     part("stepup", "Confirm it's you with your fingerprint", 20 if st["enrolled"] else 0, 20,
-         "Turn on fingerprint confirmation: Guardian app → Protect → Identity → Confirm it's me.")
+         "Turn on fingerprint confirmation: Harbor app → Protect → Identity → Confirm it's me.")
     part("verify_contact", "Family can check it's really you", 10 if st["let_family_check"] else 0, 10,
          "Switch on \"Let my family check it's really me\" under Protect → Identity.")
     fz = {f["bureau"]: f["status"] for f in freezes(store, member)}
@@ -1256,11 +1256,11 @@ def member_summary(store, deps: dict, member: str, household: str) -> dict:
 def layer_fact(store, deps: dict, member: str, label_possessive: str, household: str = "home") -> tuple[bool, str | None]:
     """The assurance 'identity' layer: fingerprint confirmation on and an Identity Shield score of at least 60."""
     if not enrolled(store, member):
-        return (False, f"{label_possessive} hasn't turned on fingerprint confirmation — Guardian app → Protect → Identity "
+        return (False, f"{label_possessive} hasn't turned on fingerprint confirmation — Harbor app → Protect → Identity "
                        "→ Confirm it's me.")
     s = score(store, deps, member, household)
     if s["score"] < 60:
-        nxt = s["next_steps"][0] if s["next_steps"] else "open Guardian app → Protect → Identity."
+        nxt = s["next_steps"][0] if s["next_steps"] else "open Harbor app → Protect → Identity."
         return (False, f"The Identity Shield score on {label_possessive} is {s['score']} of 100 — next: {nxt}")
     return (True, None)
 
@@ -1372,7 +1372,7 @@ def mount(r, deps: dict):
                     raise HTTPException(400, str(e)) from None
             if not x_guardian_presence:
                 raise HTTPException(409, detail={"message": "This phone already has a fingerprint key. Confirm with it to "
-                                                            "replace it, ask the Security Center admin to remove it, or "
+                                                            "replace it, ask the Harbor admin to remove it, or "
                                                             f"request a new key (it switches on after {RECOVERY_HOURS} hours).",
                                                  "presence": "required", "action": "identity_key", "recover": True,
                                                  "recover_hours": RECOVERY_HOURS})
@@ -1400,7 +1400,7 @@ def mount(r, deps: dict):
                       f"switches on in {RECOVERY_HOURS} h unless cancelled")
         who = _label(store, device)
         text = (f"A new fingerprint key was requested for {who}'s phone. It switches on in {RECOVERY_HOURS} hours. If that "
-                "wasn't you, open Guardian, Identity, and tap Cancel, or remove the key in Security Center.")
+                "wasn't you, open Harbor, Identity, and tap Cancel, or remove the key in Harbor.")
         for t in {device, *approvers(store, deps, household)}:
             try:
                 await call(deps["notify"], t, "identity_key_recovery", text, escalate=False)
@@ -1434,7 +1434,7 @@ def mount(r, deps: dict):
             raise HTTPException(404, "No such key")
         store.x("UPDATE identity_keys SET revoked=1 WHERE id=?", (key_id,))
         record_action(store, household, rows[0]["member"], "human", "identity_key", "fingerprint key", "removed",
-                      pres.get("presence") == VERIFIED, "removed by Security Center" if me is None else None)
+                      pres.get("presence") == VERIFIED, "removed by Harbor" if me is None else None)
         return {"ok": True, "enrolled": enrolled(store, rows[0]["member"]), "presence": pres["presence"]}
 
     @r.post("/api/f/identity/challenge")
@@ -1584,7 +1584,7 @@ def mount(r, deps: dict):
     @r.get("/api/f/identity/ledger")
     async def identity_ledger(days: int = 90, member: str | None = None, me: str | None = Depends(either)):
         if me is not None and member not in (None, "", me):
-            raise HTTPException(403, "You can see what Guardian did for you. Ask them to open their own list.")
+            raise HTTPException(403, "You can see what Harbor did for you. Ask them to open their own list.")
         return ledger(store, me if me is not None else (member or None), hh(me), days)
 
     return None

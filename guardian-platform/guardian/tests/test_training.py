@@ -83,8 +83,9 @@ def test_ftc_rate_limit_is_a_note_not_a_failure(tmp_path):
     assert r["ok"] and "rate limit" in r["note"]
 
 
-def test_domain_feeds_block_but_never_popular_sites(tmp_path):
+def test_domain_feeds_block_but_never_popular_sites(tmp_path, monkeypatch):
     import asyncio
+    monkeypatch.setenv("MALWAREBAZAAR_KEY", "test-abusech-key")      # ThreatFox needs the abuse.ch key
     c, db = _app(tmp_path)
     intel = c.app.state.intel
     lines = "\n".join(["# header", "evil-login-portal.example", "paypal.com", "docs.google.com", "scam-shop.weebly.com"]

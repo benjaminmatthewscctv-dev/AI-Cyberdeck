@@ -17,7 +17,9 @@ import java.net.URL
 /**
  * Plain-words local notifications for the phone-side watchers (accessibility grants, SIM changes, a child's
  * purchase, a money event, a new app, a crypto ATM), and the GET/POST helpers that reach the person's own node
- * with the phone's link code, the way NodeCheck does for links. Both nodes are tried, like api.dart does.
+ * with the phone's link code, the way NodeCheck does for links. All candidate paths (configured servers,
+ * WireGuard tunnel 10.66.66.1, and home LAN 192.168.1.32) are tried with sticky path caching, keeping only the
+ * addresses this build may use (NodeAddress: a production build never sends plain http to the home network).
  */
 object PhoneAlerts {
     private const val CHANNEL = "phone_safety"
@@ -28,6 +30,8 @@ object PhoneAlerts {
     const val EXTRA_KID_CARD_JSON = "kid_card_json"
     /** Part 3 #11: the JSON of an app-install verdict card to show. */
     const val EXTRA_INSTALL_CARD = "install_card"
+
+    @Volatile private var stickyBase: String? = null
 
     /** The label the node shows for this phone in computer events. */
     fun phoneLabel(): String {
@@ -56,19 +60,24 @@ object PhoneAlerts {
             .setAutoCancel(true).setContentIntent(pi).build())
     }
 
-    /** The phone's link token and node addresses from shared_preferences, or null when not linked. */
+    /** The phone's link token and ordered candidate node addresses from shared_preferences, or null when not linked. */
     private fun link(ctx: Context): Pair<String, List<String>>? {
         val p = ctx.getSharedPreferences("FlutterSharedPreferences", 0)
         val token = p.getString("flutter.token", null)?.takeIf { it.isNotEmpty() } ?: return null
         val servers = LinkedHashSet<String>()
-        // shared_preferences stores a string list with a type prefix before the JSON
+        stickyBase?.let { servers.add(it) }
         p.getString("flutter.servers", null)?.let { raw ->
             val i = raw.indexOf('[')
             if (i >= 0) try { val a = org.json.JSONArray(raw.substring(i)); for (k in 0 until a.length()) servers.add(a.getString(k).trimEnd('/')) } catch (_: Exception) {}
         }
         p.getString("flutter.server", null)?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { servers.add(it) }
         if (servers.isEmpty()) return null
-        return Pair(token, servers.toList())
+        servers.add("http://10.66.66.1:8080")
+        servers.add("http://192.168.1.32:8080")
+        // Part 9 P1: only addresses this build may use (production: https, plus plain http to the tunnel address and
+        // loopback; see NodeAddress and lib/testing_phase.dart)
+        val testing = NodeAddress.testingBuild()
+        return Pair(token, servers.filter { NodeAddress.allowed(it, testing) })
     }
 
     /** POST [body] to [path] on the person's node(s). Null when the phone is not linked or nothing answered. */
@@ -89,12 +98,13 @@ object PhoneAlerts {
         for (base in servers) {
             val c = try { URL("$base$path").openConnection() as HttpURLConnection } catch (_: Exception) { continue }
             try {
-                c.requestMethod = method; c.connectTimeout = 4000; c.readTimeout = 8000
+                c.requestMethod = method; c.connectTimeout = 1800; c.readTimeout = 6000
                 c.setRequestProperty("content-type", "application/json"); c.setRequestProperty("authorization", "Bearer $token")
                 if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) } }
                 val code = c.responseCode
-                if (code in 502..504) continue                      // the proxy is up but the node is not: try the other one
+                if (code in 502..504) continue
                 val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
+                stickyBase = base
                 if (code == 200 && text.isNotBlank() && !text.trim().startsWith("{")) return Reply(code, JSONObject().put("value", text))
                 val json = try { if (text.trim().startsWith("{")) JSONObject(text) else JSONObject() } catch (_: Exception) { if (code == 200) continue else JSONObject() }
                 return Reply(code, json)

@@ -71,14 +71,14 @@ class _AccountChecklistScreenState extends State<AccountChecklistScreen> {
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { h = await widget.api.accountHealth(); err = null; } catch (e) { err = e.toString(); }
+    try { h = await widget.api.accountHealth(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
   Future<void> _tick(String id, bool done) async {
     final list = (h?['checklist'] as List?) ?? const [];
     for (final c in list) { if (c is Map && c['id'] == id) c['done'] = done; }
     setState(() {});
-    try { await widget.api.accountChecklist(id, done); await _load(); } catch (e) { if (mounted) setState(() => err = e.toString()); }
+    try { await widget.api.accountChecklist(id, done); await _load(); } catch (e) { if (mounted) setState(() => err = plainError(e)); }
   }
   @override
   Widget build(BuildContext context) {
@@ -100,7 +100,7 @@ class _AccountChecklistScreenState extends State<AccountChecklistScreen> {
           if (breaches > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               '$breaches of your watched email ${breaches == 1 ? 'address was' : 'addresses were'} in a data breach. Change that password, then tick it off below.', style: t.bodyMedium)),
         ])),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         const SectionHeader('Protections'),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           if (h != null && list.isEmpty) Padding(padding: const EdgeInsets.all(14), child: Text('Nothing to do right now.', style: t.bodyLarge)),

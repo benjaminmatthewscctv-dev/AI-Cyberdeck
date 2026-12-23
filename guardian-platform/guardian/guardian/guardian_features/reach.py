@@ -1,10 +1,10 @@
-"""Reach (#28, #10): bring protection to phones Guardian cannot run an app on.
+"""Reach (#28, #10): bring protection to phones Harbor cannot run an app on.
 
 #28  iPhones: an Apple configuration profile that turns on DNS-over-HTTPS to this home node for every app
      on the phone, so scam sites are blocked system-wide without an App Store build. The profile points at
      the node's existing per-device DoH path (/dns-query/<device token>). Because a .mobileconfig must be
      fetched without a login screen, the download link carries a one-time token minted by the linked app.
-     The web app's manifest also gains a share target so "Share -> Security Center" opens the Check tab.
+     The web app's manifest also gains a share target so "Share -> Harbor" opens the Check tab.
 
 #10  Landlines: a plain guide for forwarding a landline to a Google Voice number that the phone's
      connected-apps watch already screens, plus the ATA option, and a checklist item `landline_covered`.
@@ -72,15 +72,15 @@ def mobileconfig(host: str, doh_token: str) -> str:
       </dict>
       <key>OnDemandRules</key>
       <array><dict><key>Action</key><string>Connect</string></dict></array>
-      <key>PayloadDescription</key><string>Sends DNS to Security Center so scam sites are blocked in every app.</string>
-      <key>PayloadDisplayName</key><string>Security Center DNS</string>
+      <key>PayloadDescription</key><string>Sends DNS to Harbor so scam sites are blocked in every app.</string>
+      <key>PayloadDisplayName</key><string>Harbor DNS</string>
       <key>PayloadIdentifier</key><string>com.guardian.securitycenter.dns</string>
       <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
       <key>PayloadUUID</key><string>{u(0)}</string>
       <key>PayloadVersion</key><integer>1</integer>
     </dict>
   </array>
-  <key>PayloadDisplayName</key><string>Security Center</string>
+  <key>PayloadDisplayName</key><string>Harbor</string>
   <key>PayloadDescription</key><string>Protects this iPhone by filtering scam and malware websites.</string>
   <key>PayloadIdentifier</key><string>com.guardian.securitycenter</string>
   <key>PayloadRemovalDisallowed</key><false/>
@@ -92,14 +92,14 @@ def mobileconfig(host: str, doh_token: str) -> str:
 
 LANDLINE_GUIDE = {
     "title": "Protect a home landline",
-    "intro": "Guardian cannot run on a landline, but you can send its calls through a free Google Voice number "
+    "intro": "Harbor cannot run on a landline, but you can send its calls through a free Google Voice number "
              "that your phone already screens. Scam calls then get the same warnings as calls to the cell phone.",
     "steps": [
         {"id": "gv_get_number", "text": "On the smartphone, open voice.google.com and get a free Google Voice number."},
         {"id": "gv_forward", "text": "Ask your phone company to forward the landline to that Google Voice number "
                                      "(call them, or use their website; it is usually free)."},
         {"id": "gv_screen", "text": "In Google Voice settings, turn on 'Screen calls' so unknown callers say who they are first."},
-        {"id": "gv_app", "text": "Install the Google Voice app on the smartphone. Security Center's connected-apps "
+        {"id": "gv_app", "text": "Install the Google Voice app on the smartphone. Harbor's connected-apps "
                                  "watch then listens along for scam patterns, the same as a normal call."},
     ],
     "ata_option": {
@@ -156,7 +156,7 @@ def mount(r, deps: dict):
         now = int(time.time())
         row = store.q("SELECT device, doh_token, created, used FROM ios_profile_links WHERE token=?", (t,))
         if not row:
-            raise HTTPException(404, "This profile link is not valid. Make a new one in Security Center.")
+            raise HTTPException(404, "This profile link is not valid. Make a new one in Harbor.")
         rec = row[0]
         if rec["used"] or now - rec["created"] > LINK_TTL_S:
             raise HTTPException(410, "This profile link has already been used or has expired. Make a new one.")

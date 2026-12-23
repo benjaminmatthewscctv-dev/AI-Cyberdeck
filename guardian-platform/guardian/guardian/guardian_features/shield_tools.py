@@ -1,6 +1,6 @@
 """Identity Shield tools (Part 8, module B): protective checks on things that were sent TO a family member.
 
-Guardian checks what someone sent you; it does not investigate people. Everything here is about a message, number,
+Harbor checks what someone sent you; it does not investigate people. Everything here is about a message, number,
 link, file, photo or string that reached the member, or about the member's own email aliases.
 
 Routes (bearer device token unless noted; member = the phone asking):
@@ -611,11 +611,11 @@ def score_number(facts: dict, claim: str | None = None, said: str | None = None,
     if reputation:
         cat = str(reputation.get("category") or "unknown")
         if cat == "scam":
-            reasons.append("Other Guardian families reported this number as a scam" +
+            reasons.append("Other Harbor families reported this number as a scam" +
                            (f" ({reputation['reason']})" if reputation.get("reason") else ""))
             score += 50
         elif cat in ("spam", "robocall"):
-            reasons.append(f"Other Guardian families reported this number as {cat}")
+            reasons.append(f"Other Harbor families reported this number as {cat}")
             score += 25
     score = max(0, min(100, score))
     lvl = checker_mod.level(score)
@@ -885,7 +885,7 @@ def identify(text: str) -> dict:
     found.sort(key=lambda f: SEVERITY.index(f["type"]))
     top = found[0] if found else None
     return {"matches": found, "count": len(found), "top": top["type"] if top else None,
-            "advice": top["advice"] if top else "Guardian doesn't recognise this. If someone asked you for it, or to "
+            "advice": top["advice"] if top else "Harbor doesn't recognise this. If someone asked you for it, or to "
                                                  "send money to it, check with your circle first."}
 
 
@@ -1197,7 +1197,7 @@ class Shield:
     async def lookat_submit(self, member: str, url: str) -> dict:
         key = self.key("URLSCAN_KEY")
         if not key:
-            raise ProviderError(503, "Safe preview isn't switched on for this Guardian yet (the owner adds a urlscan.io key in Quick setup).")
+            raise ProviderError(503, "Safe preview isn't switched on for this Harbor yet (the owner adds a urlscan.io key in Quick setup).")
         u = public_url(url)
         try:
             r = await self._req("POST", URLSCAN_SUBMIT, timeout=8.0, headers={"API-Key": key},
@@ -1212,7 +1212,7 @@ class Shield:
             raise ProviderError(400, "That page couldn't be opened safely (it may not exist any more).")
         uuid = str((r.json() or {}).get("uuid") or "")
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
-            raise ProviderError(502, "The safe-preview service gave an answer Guardian didn't understand.")
+            raise ProviderError(502, "The safe-preview service gave an answer Harbor didn't understand.")
         self._scans = {k: v for k, v in self._scans.items() if v[1] > self.now() - 3600}
         self._scans[uuid] = (member, self.now())
         return {"scan_id": uuid, "status": "pending", "poll": f"/api/f/shield/lookat/{uuid}",
@@ -1282,7 +1282,7 @@ class Shield:
             reps.append(await asyncio.to_thread(filescan.malwarebazaar_reputation, h, 6.0))
         rep = filescan.combine_reputation(*reps)
         if rep is None:
-            raise ProviderError(503, "File checks aren't switched on for this Guardian yet (the owner adds a "
+            raise ProviderError(503, "File checks aren't switched on for this Harbor yet (the owner adds a "
                                      "MetaDefender key in Quick setup).")
         verdict = "danger" if rep["known_bad"] else "caution" if rep["suspicious"] else "safe"
         advice = {"danger": "This exact file is known malware. Delete it and don't open it.",
@@ -1329,7 +1329,7 @@ class Shield:
         except httpx.HTTPError:
             raise ProviderError(502, "Couldn't reach the alias service. Try again in a minute.") from None
         except ValueError:
-            raise ProviderError(502, "The alias service gave an answer Guardian didn't understand.") from None
+            raise ProviderError(502, "The alias service gave an answer Harbor didn't understand.") from None
 
     @staticmethod
     def _raise_for(r: httpx.Response, name: str) -> None:
@@ -1351,7 +1351,7 @@ class Shield:
             if host:
                 params["hostname"] = host
             r = await self._req("POST", f"{base}/api/alias/random/new", headers=h, params=params,
-                                json={"note": f"Made by Guardian for {kw['site']}"})
+                                json={"note": f"Made by Harbor for {kw['site']}"})
             self._raise_for(r, "SimpleLogin")
             d = r.json()
             return {"provider_id": str(d["id"]), "email": str(d["email"]), "enabled": bool(d.get("enabled", True))}
@@ -1378,7 +1378,7 @@ class Shield:
         if op == "create":
             r = await self._req("POST", f"{base}/api/v1/aliases", headers=h,
                                 json={"domain": self.key("ADDY_DOMAIN") or ADDY_DEFAULT_DOMAIN,
-                                      "description": f"Made by Guardian for {kw['site']}", "format": "random_words"})
+                                      "description": f"Made by Harbor for {kw['site']}", "format": "random_words"})
             self._raise_for(r, "addy.io")
             d = (r.json() or {}).get("data") or {}
             return {"provider_id": str(d["id"]), "email": str(d["email"]), "enabled": bool(d.get("active", True))}
@@ -1449,7 +1449,7 @@ class Shield:
         if provider not in avail:
             name = getattr(self.alias_providers.get(provider), "label", None) or (
                 "SimpleLogin" if provider == "simplelogin" else "addy.io")
-            raise ProviderError(503, f"{name} isn't set up on this Guardian.")
+            raise ProviderError(503, f"{name} isn't set up on this Harbor.")
         hostname = None
         guess = site.lower().removeprefix("https://").removeprefix("http://").split("/")[0]
         if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", guess):
@@ -1671,7 +1671,7 @@ def mount(r, deps: dict) -> Shield:
                 "steps": ["Save the photo someone sent you to your phone.",
                           "Open one of these sites and upload the photo yourself.",
                           "If the same face shows up under a different name, or on a stock-photo site, the profile is fake."],
-                "safety": "Guardian never uploads your photos anywhere. Don't upload pictures of children or ID documents."}
+                "safety": "Harbor never uploads your photos anywhere. Don't upload pictures of children or ID documents."}
 
     @r.get("/api/f/shield/canary")
     async def canary(device: str = Depends(device_auth)):

@@ -64,7 +64,7 @@ class Scanner:
             if escalated and self.notify:
                 await self.notify(r["device"], v["category"],
                                   "Something you checked earlier looks like a scam after a closer look. "
-                                  "Don't reply or pay. Open Guardian for details.",
+                                  "Don't reply or pay. Open Harbor for details.",
                                   escalate=v["score"] >= 85)
             out.append({"id": r["id"], "score": v["score"], "escalated": escalated})
         return out

@@ -227,7 +227,7 @@ def mount_corrections(app: FastAPI, *, conn: sqlite3.Connection, tokens: TokenSt
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         return d
 
     def _hash(d: Device) -> str:

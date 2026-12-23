@@ -280,7 +280,7 @@ class Overlay:
         except Exception as exc:
             log.warning("INTERRUPT (no display: %s): %s", exc, state["message"])
             return
-        root.title("Security Center")
+        root.title("Harbor")
         root.configure(bg="#7a1f1a")
         try:
             root.attributes("-fullscreen", True)

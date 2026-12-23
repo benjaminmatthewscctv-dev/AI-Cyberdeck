@@ -12,7 +12,7 @@ Databases managed here
     corpus      accuracy runs from `python -m corpus`, launched here as background jobs
     patterns    tag weights derived in the analysis environment
     ai          which OpenAI-compatible node the judge uses (this PC's Ollama, the Pi 5 router, ...)
-    peers       other Guardian nodes that exchange knowledge (lists, deep verdicts, indicators)
+    peers       other Harbor nodes that exchange knowledge (lists, deep verdicts, indicators)
     sentinel    the desktop agent on this machine (~/.guardian-agent)
 
 Routes

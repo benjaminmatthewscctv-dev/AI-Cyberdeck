@@ -1,11 +1,11 @@
 // Part 8B (CONTRACT-PART8B.md, Module E) - Scam watch on the phone.
 //   SafeLookScreen  - "Safe look at a link" is the scam-watch report: urlscan.io opens the page on its own computers
-//                     (an unlisted scan, never from home), and Guardian reads what it found by rules: what the page asks
+//                     (an unlisted scan, never from home), and Harbor reads what it found by rules: what the page asks
 //                     for, where it sends what you type, the brand it shows against its real address, and how old the
 //                     site is. One plain verdict, a picture of the page, and report links the member opens and sends.
-//   LookalikesScreen - fake copies of the family's real sites that Guardian blocks at home (read-only on a phone; the
-//                     owner unblocks one in Security Center).
-// Guardian never types anything into a page and never submits a form. Replies are read defensively.
+//   LookalikesScreen - fake copies of the family's real sites that Harbor blocks at home (read-only on a phone; the
+//                     owner unblocks one in Harbor).
+// Harbor never types anything into a page and never submits a form. Replies are read defensively.
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api.dart';
@@ -80,7 +80,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
   Future<void> _look() async {
     final u = ctl.text.trim();
     if (u.isEmpty || busy) return;
-    if (!widget.api.linked) { setState(() => error = 'Link this phone to Security Center first.'); return; }
+    if (!widget.api.linked) { setState(() => error = 'Link this phone to Harbor first.'); return; }
     setState(() { busy = true; error = null; r = null; waiting = null; });
     try {
       var v = await widget.api.scamwatchReport(u);
@@ -97,7 +97,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
       } else {
         setState(() => r = v);
       }
-    } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() { busy = false; waiting = null; });
   }
 
@@ -111,10 +111,10 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final v = r;
     return Scaffold(appBar: AppBar(title: const Text('Safe look at a link')), body: SafeArea(child: PageBody(maxWidth: 760, children: [
-      Text('See what a page really is before you open it. A scanning service opens it on its own computers, privately, and Guardian '
+      Text('See what a page really is before you open it. A scanning service opens it on its own computers, privately, and Harbor '
           'reads what it found: what the page asks for, where it sends it, and who it pretends to be. Nothing is typed into the page.',
           style: t.bodyLarge),
       const SizedBox(height: Gap.m),
@@ -131,7 +131,7 @@ class _SafeLookScreenState extends State<SafeLookScreen> {
         const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4)), const SizedBox(width: Gap.m),
         Expanded(child: Text(waiting!, style: t.bodyMedium)),
       ])),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...ScamReportView.build(context, v, onReport: _report, onOpen: _open),
       const G2Section('Look it up in the archives'),
       G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -216,7 +216,7 @@ class ScamReportView {
               title: str(l['label']).isEmpty ? 'Report it' : str(l['label']), subtitle: str(l['paste']).isNotEmpty ? 'Copies the link for you to paste' : null,
               trailing: const Icon(Icons.open_in_new), onTap: () => onReport(l)),
           Padding(padding: const EdgeInsets.only(top: Gap.xs, bottom: Gap.xs), child: Text(
-              str(links.first['note']).isNotEmpty ? str(links.first['note']) : 'Guardian does not send these for you: you open each one, check it and press send yourself.',
+              str(links.first['note']).isNotEmpty ? str(links.first['note']) : 'Harbor does not send these for you: you open each one, check it and press send yourself.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
         ])),
       ]);
@@ -244,7 +244,7 @@ class _LookalikesScreenState extends State<LookalikesScreen> {
 
   Future<void> _load() async {
     try { final v = await widget.api.scamwatchLookalikes(); if (mounted) setState(() { r = v; error = null; }); }
-    catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   @override
@@ -256,12 +256,12 @@ class _LookalikesScreenState extends State<LookalikesScreen> {
     final sites = numOf(w['sites']) ?? (w['sites'] is List ? (w['sites'] as List).length : null);
     final last = whenOf(v?['last_run']);
     return Scaffold(appBar: AppBar(title: const Text('Lookalikes blocked')), body: SafeArea(child: PageBody(onRefresh: _load, maxWidth: 760, children: [
-      Text('Scammers set up fake copies of real websites, with names that look almost the same. Guardian watches for new ones made to '
+      Text('Scammers set up fake copies of real websites, with names that look almost the same. Harbor watches for new ones made to '
           'look like your family\'s sites and blocks them on your home network before anyone gets there.', style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (rows == null) Skeleton.card()
       else if (rows.isEmpty) G2Card(child: EmptyState(icon: Icons.shield_outlined, title: error != null ? 'Not available right now' : 'No lookalikes found yet',
-          body: error ?? 'Guardian looks once a day. If it finds a fake copy of one of your sites, it is listed here.'))
+          body: error ?? 'Harbor looks once a day. If it finds a fake copy of one of your sites, it is listed here.'))
       else G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
         for (final l in rows) G2Row(key: ValueKey('lookalike-${str(l['domain'])}'),
             leading: StatusDot(str(l['status']) == 'blocked' ? Level.block.accent : str(l['status']) == 'unblocked' ? cs.outline : Level.confirm.accent, size: 12),
@@ -277,7 +277,7 @@ class _LookalikesScreenState extends State<LookalikesScreen> {
       Text([
         if (sites != null) 'Watching ${sites.toInt()} of your family\'s sites.',
         if (last != null) 'Last looked ${agoOf(last)}.',
-        'Only the owner can unblock one, in Security Center.',
+        'Only the owner can unblock one, in Harbor.',
       ].join(' '), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ])));
   }

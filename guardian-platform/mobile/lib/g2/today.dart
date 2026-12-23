@@ -1,5 +1,6 @@
-// Guardian 2 — Today: a greeting with the advisor's one-line briefing, the protection certificate chip, what is
-// waiting for this person's OK (fingerprint approve), the budget pulse and a timeline of the last 20 things.
+// Harbor 2 — Today (Harbor): a greeting with the advisor's one-line briefing, the protection certificate
+// chip, alerts from the circle, quick actions and a timeline of the last 20 things. Build 17: purchases and the budget
+// moved to Harbor Money; Today only shows a card that opens it when something is waiting.
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../assurance.dart';
@@ -9,11 +10,12 @@ import '../computers_screen.dart';
 import '../messages.dart';
 import '../theme.dart';
 import '../updater.dart';
-import 'decision.dart';
 import 'exposure.dart';
 import 'home_tunnel.dart';
 import 'identity.dart';
+import 'intervention_card.dart';
 import 'levels.dart';
+import 'money_app.dart';
 import 'models.dart';
 import 'money_model.dart';
 import 'optout.dart';
@@ -22,7 +24,7 @@ import 'ui.dart';
 class TodayTab extends StatelessWidget {
   final Api api; final CircleModel circle; final MoneyModel money; final CallStore calls; final MessageStore messages;
   final UpdateInfo? update; final VoidCallback? onUpdate;
-  /// Opens an app route ("money.cards", "ask", "family"…): see the router in main.dart.
+  /// Opens an app route ("protect.calls", "ask", "family"…): see the router in main.dart. Money routes open Harbor Money.
   final void Function(String route) open;
   final VoidCallback onListen, onCheck, onAsk;
   const TodayTab({super.key, required this.api, required this.circle, required this.money, required this.calls, required this.messages,
@@ -52,8 +54,10 @@ class TodayTab extends StatelessWidget {
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+    final problem = api.linked ? (circle.error ?? money.error) : null;
     final left = <Widget>[
-      _Briefing(api: api, money: money, onAsk: () => open('ask'), onSetup: () => open('settings')),
+      _Briefing(api: api, money: money, offline: isOffline(problem), onAsk: () => open('ask'), onSetup: () => open('settings')),
+      if (problem != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(child: ErrorNote(problem, padding: EdgeInsets.zero, onRetry: _refresh))),
       if (api.linked) CertificateChip(api: api, stamp: circle.updated, onOpenTab: (tab) => open(tab)),
       HomeTunnelChip(stamp: circle.updated, onOpen: () => open('protect.tunnel')),
       if (api.linked) ExposureTodayCard(api: api, stamp: circle.updated, onOpen: () => open('protect.exposure')),
@@ -62,54 +66,29 @@ class TodayTab extends StatelessWidget {
       if (update != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: cs.primaryContainer, onTap: onUpdate, child: Row(children: [
         Icon(Icons.system_update, color: cs.onPrimaryContainer), const SizedBox(width: Gap.m),
         Expanded(child: Text('Update available: ${update!.label}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer))),
-        FilledButton(onPressed: onUpdate, style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), child: const Text('Install')),
+        FilledButton(onPressed: onUpdate, child: const Text('Install')),
       ]))),
       if (api.linked) ArmedBanner(api: api, stamp: circle.updated),
-      for (final a in circle.alerts.take(2)) Padding(padding: const EdgeInsets.only(top: Gap.m), child: G2Card(color: Level.block.wash(context),
-          border: Level.block.accent, onTap: () => open('family.circle'), child: Row(children: [
-        Icon(Icons.warning_amber_rounded, color: Level.block.ink(context), size: 30), const SizedBox(width: Gap.m),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(a['kind'] == 'call' ? '${a['from']} is on a call that looks like a scam' : '${a['from']} needs you now', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-          Text(a['kind'] == 'call' ? 'Call them now. ${a['summary']}' : '${a['summary']}', style: t.bodyMedium, maxLines: 3, overflow: TextOverflow.ellipsis),
-        ])),
-      ]))),
+      for (final a in circle.alerts.take(2)) Padding(padding: const EdgeInsets.only(top: Gap.m), child: InterventionCard(
+        title: a['kind'] == 'call' ? '${str(a['from'])} is on a call that looks like a scam' : '${str(a['from'])} needs you now',
+        body: a['kind'] == 'call' ? 'Call them now. ${str(a['summary'])}' : str(a['summary']),
+        action: a['kind'] == 'call' ? 'See what is happening' : 'Answer them',
+        onAction: () => open('family.circle'),
+      )),
 
-      if (api.linked) ...[
-        G2Section('Needs your OK', action: money.history.isEmpty ? null : 'History', onAction: () => open('money.approvals'),
-            trailing: mine.isEmpty ? null : _CountBubble(mine.length, Level.confirm)),
-        if (!money.loaded && money.loading) Skeleton.card(lines: 2)
-        else if (mine.isEmpty) G2Card(child: Row(children: [
-          IconTile(Icons.check_circle_outline, color: Level.auto.ink(context)), const SizedBox(width: Gap.m),
-          Expanded(child: Text('Nothing is waiting for you. Big or unusual purchases will appear here for a quick fingerprint OK.', style: t.bodyLarge)),
-        ]))
-        else for (final p in mine.take(3)) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: ApprovalCard(p: p, model: money)),
-        if (money.forFamily.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Gap.s), child: G2Card(onTap: () => open('family'), child: Row(children: [
-          IconTile(Icons.diversity_3, color: Level.family.ink(context)), const SizedBox(width: Gap.m),
-          Expanded(child: Text('${money.forFamily.length} family purchase${money.forFamily.length == 1 ? '' : 's'} waiting for you as a verifier', style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
-          const Icon(Icons.chevron_right),
-        ]))),
-      ],
+      if (api.linked && (mine.isNotEmpty || money.forFamily.isNotEmpty))
+        MoneyWaitingCard(mine: mine.length, family: money.forFamily.length, onOpen: () => open(mine.isNotEmpty ? 'money.approvals' : 'money.family')),
 
       const G2Section('Quick actions'),
       TileGrid(min: 150, children: [
-        _Action(icon: Icons.shopping_cart_checkout, label: "I'm about to buy", color: Level.notify.ink(context), onTap: () => open('money.buy')),
-        _Action(icon: Icons.link, label: 'Check a link', color: cs.primary, onTap: onCheck),
-        _Action(icon: Icons.hearing, label: 'Listen to a call', color: cs.tertiary, onTap: onListen),
-        _Action(icon: Icons.front_hand_outlined, label: 'Ask my circle', color: cs.secondary, onTap: onAsk),
+        _Action(icon: Icons.contact_phone_outlined, label: "Who's this number?", sub: 'Before you call back', color: Level.notify.ink(context), onTap: () => open('identity.number')),
+        _Action(icon: Icons.link, label: 'Check a link', sub: 'Scan any web address', color: cs.primary, onTap: onCheck),
+        _Action(icon: Icons.hearing, label: 'Listen to a call', sub: 'Live scam detector', color: cs.tertiary, onTap: onListen),
+        _Action(icon: Icons.front_hand_outlined, label: 'Ask my circle', sub: 'Get a second opinion', color: cs.secondary, onTap: onAsk),
       ]),
     ];
 
-    final pulse = money.budget?.nearest(3) ?? const <Envelope>[];
     final right = <Widget>[
-      if (api.linked) ...[
-        G2Section('Budget pulse', action: 'All envelopes', onAction: () => open('money.envelopes')),
-        if (!money.loaded && money.loading) Skeleton.card()
-        else if (pulse.isEmpty) G2Card(child: EmptyState(icon: Icons.savings_outlined, title: 'No budget yet',
-            body: 'Envelopes keep each kind of spending in its lane. Guardian can suggest them from the last three months.', action: 'Set up my budget', onAction: () => open('money.envelopes')))
-        else G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
-          for (final e in pulse) _PulseRow(e: e, onTap: () => open('money.envelope:${e.category}')),
-        ])),
-      ],
       G2Section('Timeline', action: api.linked ? 'This week in numbers' : null, onAction: () => open('overview')),
       _Timeline(items: _timeline(context)),
     ];
@@ -125,14 +104,6 @@ class TodayTab extends StatelessWidget {
 
   List<_TL> _timeline(BuildContext context) {
     final out = <_TL>[];
-    for (final p in money.history.take(20)) {
-      final l = p.level;
-      out.add(_TL(p.at ?? DateTime(2000), p.declined ? Icons.block : p.pending ? Icons.hourglass_top : p.byAgent ? Icons.smart_toy_outlined : categoryIcon(p.category),
-          p.declined ? Level.block.ink(context) : l?.ink(context) ?? Level.auto.ink(context),
-          '${p.declined ? (l == Level.block ? 'Blocked' : 'Declined') : p.pending ? 'Waiting' : 'Paid'} ${fmtMoney(p.amount, currency: p.currency)} at ${p.merchant.isEmpty ? 'a shop' : p.merchant}',
-          [if (p.reasons.isNotEmpty && !p.approved) p.reasons.first else categoryName(p.category), if (p.byAgent) 'by an assistant'].join(' · '),
-          () => showPurchaseSheet(context, p, model: money), l));
-    }
     for (final e in ((circle.dash?['recent'] as List?) ?? const []).whereType<Map>()) {
       final s = str(e['status']);
       out.add(_TL(whenOf(e['ts']) ?? DateTime(2000), s == 'pending' ? Icons.pause_circle_outline : s == 'approved' ? Icons.check_circle_outline : Icons.gpp_bad_outlined,
@@ -154,49 +125,89 @@ class TodayTab extends StatelessWidget {
 
 }
 
-class _CountBubble extends StatelessWidget {
-  final int n; final Level l;
-  const _CountBubble(this.n, this.l);
-  @override
-  Widget build(BuildContext context) => Container(margin: const EdgeInsets.only(right: 4), padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-      decoration: BoxDecoration(color: l.accent, borderRadius: BorderRadius.circular(999)),
-      child: Text('$n', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800)));
-}
 
 /// The hero: the advisor's line for today, or a "set up" card on an unlinked phone.
 class _Briefing extends StatelessWidget {
-  final Api api; final MoneyModel money; final VoidCallback onAsk, onSetup;
-  const _Briefing({required this.api, required this.money, required this.onAsk, required this.onSetup});
+  final Api api; final MoneyModel money; final VoidCallback onAsk, onSetup; final bool offline;
+  const _Briefing({required this.api, required this.money, required this.onAsk, required this.onSetup, this.offline = false});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final linked = api.linked;
-    final text = !linked ? 'Link this phone to your Guardian at home, or join a family member\'s circle.'
-        : money.briefing ?? (money.loaded ? 'All quiet. Guardian is checking calls, links and purchases for you.' : null);
+    final text = !linked ? 'Link this phone to your Harbor at home, or join a family member\'s circle.'
+        : offline ? 'Protection on this phone keeps working while Harbor at home is not answering.'
+        // build 17: the advisor's line is about money (budgets, purchases) and lives in Harbor Money now; here the
+        // briefing says what Harbor is doing, and never "nothing is waiting" while a purchase is
+        : money.pending.isNotEmpty ? 'Harbor is checking calls, links and messages. ${money.pending.length == 1 ? 'A purchase is' : 'Purchases are'} waiting in Harbor Money.'
+        : 'All quiet. Harbor is checking calls, links and messages for you.';
     return Container(
       padding: const EdgeInsets.all(Gap.xl - 2),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(26),
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: linked ? kProtected : kSetup),
-          boxShadow: [BoxShadow(color: kProtected.first.withValues(alpha: .25), blurRadius: 18, offset: const Offset(0, 8))]),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: linked ? kProtected : kSetup),
+        border: Border.all(color: Colors.white.withValues(alpha: .16)),
+        boxShadow: [BoxShadow(color: kProtected.first.withValues(alpha: .28), blurRadius: 22, offset: const Offset(0, 10))],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .2), borderRadius: BorderRadius.circular(12)),
-              child: Icon(linked ? Icons.auto_awesome : Icons.link_off, color: Colors.white, size: 20)),
+        Wrap(spacing: Gap.s, runSpacing: Gap.s, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: Colors.white.withValues(alpha: .22)),
+            ),
+            child: Icon(linked ? Icons.shield_rounded : Icons.link_off_rounded, color: Colors.white, size: 19),
+          ),
           const SizedBox(width: Gap.s),
-          Expanded(child: Text(linked ? 'Your briefing' : 'Not linked yet', style: t.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700))),
+          Flexible(
+            child: Text(
+              linked ? 'Your briefing' : 'Not linked yet',
+              style: t.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .2),
+            ),
+          )]),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: .22),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.white.withValues(alpha: .22)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: linked && !offline ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                !linked ? 'Set up' : offline ? 'Offline' : 'On',
+                style: t.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .6),
+              ),
+            ]),
+          ),
         ]),
         const SizedBox(height: Gap.m),
-        if (text == null) ...[
-          Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8))),
-          const SizedBox(height: 8),
-          FractionallySizedBox(widthFactor: .6, child: Container(height: 18, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(8)))),
-        ] else AnimatedSwitcher(duration: motion(context, 300), child: Text(text, key: ValueKey(text),
-            style: t.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.3))),
+        AnimatedSwitcher(duration: motion(context, 200), child: Text(text, key: ValueKey(text),
+            style: t.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.32))),
         const SizedBox(height: Gap.l),
-        FilledButton.icon(onPressed: linked ? onAsk : onSetup, icon: Icon(linked ? Icons.chat_bubble_outline : Icons.settings_outlined),
-            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: kProtected.first, minimumSize: const Size(0, 46)),
-            label: Text(linked ? 'Ask Guardian' : 'Set up this phone')),
-      ]));
+        FilledButton.icon(
+          onPressed: linked ? onAsk : onSetup,
+          icon: Icon(linked ? Icons.chat_bubble_outline_rounded : Icons.settings_outlined, size: 19),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF0A2463),
+            minimumSize: const Size(0, 46),
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          ),
+          label: Text(linked ? 'Ask Harbor' : 'Set up this phone', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
   }
 }
 
@@ -209,13 +220,21 @@ class CertificateChip extends StatefulWidget {
 }
 
 class _CertificateChipState extends State<CertificateChip> {
-  Map<String, dynamic>? card; bool failed = false;
+  static Map<String, dynamic>? _cachedCard;
+  Map<String, dynamic>? card = _cachedCard;
+  bool failed = false;
   @override
   void initState() { super.initState(); _load(); }
   @override
   void didUpdateWidget(CertificateChip old) { super.didUpdateWidget(old); if (old.stamp != widget.stamp) _load(); }
   Future<void> _load() async {
-    try { final r = await widget.api.assuranceCard(); if (mounted) setState(() { card = r; failed = false; }); } catch (_) { if (mounted) setState(() => failed = true); }
+    try {
+      final r = await widget.api.assuranceCard();
+      _cachedCard = r;
+      if (mounted) setState(() { card = r; failed = false; });
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
   }
   @override
   Widget build(BuildContext context) {
@@ -224,52 +243,50 @@ class _CertificateChipState extends State<CertificateChip> {
     final unknown = card == null;
     final color = ok ? Level.auto.ink(context) : unknown ? cs.onSurfaceVariant : Level.confirm.ink(context);
     return Padding(padding: const EdgeInsets.only(top: Gap.m), child: Material(color: Colors.transparent, child: InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(16),
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CertificateScreen(api: widget.api, onOpenTab: widget.onOpenTab))).then((_) => _load()),
-      child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(999), color: color.withValues(alpha: .10), border: Border.all(color: color.withValues(alpha: .4))),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: color.withValues(alpha: .09), border: Border.all(color: color.withValues(alpha: .35))),
         child: Row(children: [
-          Icon(ok ? Icons.workspace_premium_outlined : unknown ? Icons.hourglass_empty : Icons.report_gmailerrorred_outlined, color: color, size: 20),
+          Icon(ok ? Icons.verified_user_rounded : unknown ? Icons.hourglass_empty : Icons.report_gmailerrorred_outlined, color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(child: Text(unknown && failed ? 'Certificate not available right now' : ok ? title : detail.isNotEmpty ? '$title · $detail' : title,
               maxLines: 2, overflow: TextOverflow.ellipsis, style: t.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w700))),
-          Icon(Icons.chevron_right, color: color, size: 20),
+          Icon(Icons.chevron_right_rounded, color: color, size: 20),
         ])))));
   }
 }
 
-class _PulseRow extends StatelessWidget {
-  final Envelope e; final VoidCallback onTap;
-  const _PulseRow({required this.e, required this.onTap});
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
-    final l = e.hint;
-    final over = e.remaining < 0;
-    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(14), child: Padding(padding: const EdgeInsets.symmetric(vertical: Gap.m), child: Column(children: [
-      Row(children: [
-        Icon(categoryIcon(e.category), size: 20, color: l.ink(context)), const SizedBox(width: Gap.s),
-        Expanded(child: Text(categoryName(e.category), style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
-        Text(over ? '${moneyShort(-e.remaining)} over' : '${moneyShort(e.remaining)} left',
-            style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: over || e.ratio >= .8 ? l.ink(context) : null)),
-      ]),
-      const SizedBox(height: 8),
-      Bar(value: e.ratio, color: l == Level.auto ? cs.primary : l.accent),
-      const SizedBox(height: 4),
-      Align(alignment: Alignment.centerLeft, child: Text('${moneyShort(e.spent)} of ${moneyShort(e.limit)}${e.estimated ? ' (some estimated)' : ''}',
-          style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
-    ])));
-  }
-}
 
 class _Action extends StatelessWidget {
-  final IconData icon; final String label; final Color color; final VoidCallback onTap;
-  const _Action({required this.icon, required this.label, required this.color, required this.onTap});
+  final IconData icon; final String label; final String? sub; final Color color; final VoidCallback onTap;
+  const _Action({required this.icon, required this.label, this.sub, required this.color, required this.onTap});
   @override
-  Widget build(BuildContext context) => G2Card(onTap: onTap, padding: const EdgeInsets.symmetric(vertical: Gap.l, horizontal: Gap.m), child: Row(children: [
-    IconTile(icon, color: color, size: 40), const SizedBox(width: Gap.m),
-    Expanded(child: Text(label, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2))),
-  ]));
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return G2Card(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: Gap.m),
+      child: Row(children: [
+        IconTile(icon, color: color, size: 40),
+        const SizedBox(width: Gap.m),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.18), maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (sub != null) ...[
+                const SizedBox(height: 2),
+                Text(sub!, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.15), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 class _TL {

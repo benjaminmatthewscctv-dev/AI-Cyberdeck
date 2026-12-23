@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Security Center settings</title><link rel="stylesheet" href="style.css">
+<title>Harbor settings</title><link rel="stylesheet" href="style.css">
 <style> main { max-width: 36rem; margin: 3rem auto; padding: 0 1.5rem; } </style></head>
 <body><main>
   <h1>Link this browser</h1>
   <p id="linkedFromAdmin" hidden style="font-weight:600;color:var(--safe)"></p>
-  <p>The easy way: on this PC, open the Guardian admin panel, go to <strong>Quick setup</strong> and press <strong>Link this browser</strong>. Nothing to copy.</p>
-  <p>Or by hand: in Security Center, open <strong>Devices</strong>, choose <strong>Link a browser</strong>, and copy the code it shows. Paste it here.</p>
-  <label for="server">Security Center address</label>
+  <p>The easy way: on this PC, open the Harbor admin panel, go to <strong>Quick setup</strong> and press <strong>Link this browser</strong>. Nothing to copy.</p>
+  <p>Or by hand: in Harbor, open <strong>Devices</strong>, choose <strong>Link a browser</strong>, and copy the code it shows. Paste it here.</p>
+  <label for="server">Harbor address</label>
   <input type="url" id="server" placeholder="https://guard.example.com">
   <label for="token">Link code</label>
   <input type="password" id="token" placeholder="gd_…" autocomplete="off">
@@ -16,21 +16,21 @@
   </div>
   <h2>Purchases</h2>
   <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="checkPurchases" checked> Check purchases before I pay</label>
-  <p>On a checkout page, Security Center looks at the shop, the total and the items, and tells you in a small box whether it's OK to pay, whether it's waiting for your OK on your phone or for your family, or why it stopped it. If it stops a purchase, it covers the "Place order" button; you can ask your family to look. Only checkout pages are read. Card numbers and addresses are never read or sent.</p>
+  <p>On a checkout page, Harbor looks at the shop, the total and the items, and tells you in a small box whether it's OK to pay, whether it's waiting for your OK on your phone or for your family, or why it stopped it. If it stops a purchase, it covers the "Place order" button; you can ask your family to look. Only checkout pages are read. Card numbers and addresses are never read or sent.</p>
   <h2>Privacy</h2>
   <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="gpc" checked> Send Global Privacy Control</label>
   <p>Tells every website "do not sell or share my personal information" (the Global Privacy Control signal). In several states, including California, websites must honour it. Nothing about you is sent.</p>
-  <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="trailOffer" checked> Offer a Guardian alias on sign-up forms</label>
-  <p>On a sign-up form, a small button offers a Guardian email alias made for that one site, so Guardian can later show you who else the site gave your address to. It is filled in only when you click it, and only into that field. The form is never sent for you.</p>
+  <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="trailOffer" checked> Offer a Harbor alias on sign-up forms</label>
+  <p>On a sign-up form, a small button offers a Harbor email alias made for that one site, so Harbor can later show you who else the site gave your address to. It is filled in only when you click it, and only into that field. The form is never sent for you.</p>
   <h2>Local agent</h2>
-  <p>If the Guardian desktop sentinel is installed on this PC, the extension can tell it which sites, searches and downloads it sees so the sentinel can spot a scam in progress. Nothing leaves this computer through this setting; the sentinel has its own link to Security Center.</p>
+  <p>If the Harbor desktop sentinel is installed on this PC, the extension can tell it which sites, searches and downloads it sees so the sentinel can spot a scam in progress. Nothing leaves this computer through this setting; the sentinel has its own link to Harbor.</p>
   <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="agentEnabled"> Send browser events to the local agent</label>
   <label for="agentPort">Agent port</label>
   <input type="number" id="agentPort" min="1024" max="65535" value="8377" style="width:8rem">
   <label for="agentSecret">Agent secret (from <code>python -m sentinel hook</code>)</label>
   <input type="password" id="agentSecret" autocomplete="off" placeholder="paste the secret the sentinel prints">
   <h2>What this extension does</h2>
-  <p>Before a page loads, it asks Security Center whether the site is a known scam. On the page, it looks for fake sign-in forms and fake virus warnings. It stops downloads of remote-control programs. On checkout pages it checks the purchase first (you can turn that off above). Allowed sites are never logged.</p>
+  <p>Before a page loads, it asks Harbor whether the site is a known scam. On the page, it looks for fake sign-in forms and fake virus warnings. It stops downloads of remote-control programs. On checkout pages it checks the purchase first (you can turn that off above). Allowed sites are never logged.</p>
 </main>
 <script type="module" src="options.js"></script>
 </body></html>

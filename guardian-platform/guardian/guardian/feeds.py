@@ -10,6 +10,7 @@ import asyncio
 import csv
 import io
 import logging
+import os
 import time
 import zipfile
 from pathlib import Path
@@ -22,9 +23,29 @@ from . import domains
 log = logging.getLogger("guardian.feeds")
 
 THREAT_FEEDS = {
-    "urlhaus": "https://urlhaus.abuse.ch/downloads/hostfile/",
+    "urlhaus": "https://urlhaus-api.abuse.ch/v2/files/exports/{key}/recent.csv",   # needs the abuse.ch key
     "openphish": "https://openphish.com/feed.txt",
 }
+# Since 2025 every abuse.ch download needs the account's free Auth-Key (auth.abuse.ch), carried in the URL path for
+# exports. One key serves MalwareBazaar, URLhaus and ThreatFox: Quick setup's MALWAREBAZAAR_KEY ("abuse.ch key").
+# The key never reaches logs or the feed pins (pinned under the URL with the key replaced).
+
+
+def abusech_key() -> str:
+    return (os.environ.get("ABUSECH_AUTH_KEY") or os.environ.get("MALWAREBAZAAR_KEY") or "").strip()
+
+
+def urlhaus_hosts_from_csv(text: str) -> set[str]:
+    """URLhaus recent.csv (# comments, then id,dateadded,url,url_status,...) -> the hosts of the listed URLs."""
+    out = set()
+    rows = csv.reader(line for line in text.splitlines() if line and not line.startswith("#"))
+    for row in rows:
+        if len(row) < 3:
+            continue
+        host = urlparse(row[2]).hostname or ""
+        if host and "." in host and not domains.is_ip(host):
+            out.add(domains.normalize(host))
+    return out
 TRANCO_URL = "https://tranco-list.eu/top-1m.csv.zip"
 
 # Used only until the first Tranco download succeeds.
@@ -42,7 +63,8 @@ espn.com cnn.com foxnews.com nytimes.com msn.com adobe.com dropbox.com hulu.com 
 
 # #31 hash-pinning: the node's own lifelines, and the "refuse a poisoned update" thresholds.
 FEED_ESSENTIAL = {"raw.githubusercontent.com", "api.ui.com", "controlplane.tailscale.com", "login.tailscale.com",
-                  "log.tailscale.io", "openphish.com", "urlhaus.abuse.ch", "tranco-list.eu"}
+                  "log.tailscale.io", "openphish.com", "urlhaus.abuse.ch", "urlhaus-api.abuse.ch",
+                  "threatfox-api.abuse.ch", "tranco-list.eu"}
 PIN_DROP_FRACTION = 0.30
 
 
@@ -206,17 +228,31 @@ class FeedStore:
         if self.s.offline or self.client is None:
             return
         for name, url in THREAT_FEEDS.items():
+            pin_url = url
+            if "{key}" in url:
+                key = abusech_key()
+                if not key:
+                    log.info("%s skipped: it needs the free abuse.ch key (Quick setup: abuse.ch key)", name)
+                    continue
+                pin_url, url = url.replace("{key}", "<key>"), url.replace("{key}", key)
             try:
                 r = await self.client.get(url, timeout=60, follow_redirects=True)
                 r.raise_for_status()
-                hosts = self.parse_urls(r.text) if name == "openphish" else self.parse_hosts(r.text)
-                ok, reason = self.accept_list(url, r.text, hosts)
+                if name == "urlhaus":
+                    hosts = urlhaus_hosts_from_csv(r.text)
+                    body = "\n".join(sorted(hosts)) + "\n"          # stored one host per line (parse_hosts reads it)
+                else:
+                    hosts = self.parse_urls(r.text) if name == "openphish" else self.parse_hosts(r.text)
+                    body = r.text
+                ok, reason = self.accept_list(pin_url, body, hosts)
                 if ok:
-                    (self.dir / f"{name}.txt").write_text(r.text)
+                    (self.dir / f"{name}.txt").write_text(body)
                 else:
                     log.warning("Kept previous %s list: %s", name, reason)
+            except httpx.HTTPStatusError as exc:     # never the URL: for abuse.ch it carries the key
+                log.warning("Could not download %s: HTTP %s", name, exc.response.status_code)
             except httpx.HTTPError as exc:
-                log.warning("Could not download %s: %s", name, exc)
+                log.warning("Could not download %s: %s", name, type(exc).__name__)
         tranco = self.dir / "tranco.txt"
         if not tranco.exists() or time.time() - tranco.stat().st_mtime > 7 * 86400:
             try:

@@ -58,7 +58,7 @@ from pydantic import BaseModel, Field
 log = logging.getLogger("guardian.accounts")
 STATIC = Path(__file__).resolve().parents[1] / "static"
 USER_COOKIE = "guardian_user"
-USER_TTL = 30 * 86400
+USER_TTL = 7 * 86400              # an owner/contact session is worth the admin password: same week as the admin cookie
 STEPS = ("account", "plan", "contact", "devices", "dns", "done")
 
 PLANS: dict[str, dict] = {
@@ -263,7 +263,11 @@ class Stripe:
     async def _post(self, path: str, data: dict) -> dict:
         r = await self.http.post("https://api.stripe.com/v1" + path, data=data, auth=(self.secret, ""), timeout=15)
         if r.status_code >= 400:
-            log.warning("stripe %s -> %s %s", path, r.status_code, r.text[:200])
+            try:                                                   # the body can carry the customer's email
+                kind = (r.json().get("error") or {}).get("type", "")
+            except ValueError:
+                kind = ""
+            log.warning("stripe %s -> %s %s", path, r.status_code, kind)
             raise HTTPException(502, "Billing service error")
         return r.json()
 
@@ -325,9 +329,10 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
     def sign(payload: str) -> str:
         return hmac.new(session_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
-    def set_session(response: Response, uid: int) -> None:
+    def set_session(response: Response, uid: int, request: Request | None = None) -> None:
         exp = str(int(time.time()) + USER_TTL)
-        response.set_cookie(USER_COOKIE, f"{uid}.{exp}.{sign(f'{uid}.{exp}')}", max_age=USER_TTL, httponly=True, samesite="strict")
+        response.set_cookie(USER_COOKIE, f"{uid}.{exp}.{sign(f'{uid}.{exp}')}", max_age=USER_TTL, httponly=True, samesite="strict",
+                            secure=request is not None and request.url.scheme == "https", path="/")
 
     def current_user(request: Request) -> dict:
         tok = request.cookies.get(USER_COOKIE, "")
@@ -372,7 +377,7 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
         throttle("signup:" + (request.client.host if request.client else "?"), limit=10)
         hid = store.create_household(body.household_name)
         uid = store.create_user(hid, body.email, body.password, "owner", body.name)
-        set_session(response, uid)
+        set_session(response, uid, request)
         return {"ok": True, "household_id": hid, "next": "plan"}
 
     @acc.post("/login")
@@ -382,7 +387,7 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
         u = store.verify(body.email, body.password)
         if not u:
             raise HTTPException(401, "Email or password doesn't match")
-        set_session(response, u["id"])
+        set_session(response, u["id"], request)
         return {"ok": True, "role": u["role"]}
 
     @acc.post("/logout")
@@ -412,7 +417,7 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
     def accept(body: AcceptBody, request: Request, response: Response):
         throttle("accept:" + (request.client.host if request.client else "?"), limit=10)
         u = store.accept(body.code, body.email, body.password)
-        set_session(response, u["id"])
+        set_session(response, u["id"], request)
         return {"ok": True, "role": u["role"], "household_id": u["household_id"]}
 
     @acc.post("/contact")
@@ -485,7 +490,7 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
             elif etype == "invoice.payment_failed":
                 store.set_plan(hid, store.household(hid)["plan"], "past_due")
                 if notify:
-                    notify("Payment problem", "Security Center could not charge your card. Protection continues for 14 days.")
+                    notify("Payment problem", "Harbor could not charge your card. Protection continues for 14 days.")
             elif etype == "customer.subscription.deleted":
                 store.set_plan(hid, "free", "canceled")
             elif etype == "customer.subscription.updated" and obj.get("status") == "active" and meta.get("plan"):
@@ -518,14 +523,14 @@ def mount_accounts(app: FastAPI, *, conn: sqlite3.Connection, session_secret: st
 <plist version="1.0"><dict>
   <key>PayloadContent</key><array><dict>
     <key>DNSSettings</key><dict><key>DNSProtocol</key><string>HTTPS</string><key>ServerURL</key><string>https://{host}/dns-query</string></dict>
-    <key>PayloadDescription</key><string>Sends DNS to Security Center so scam sites are blocked in every app.</string>
-    <key>PayloadDisplayName</key><string>Security Center DNS</string>
+    <key>PayloadDescription</key><string>Sends DNS to Harbor so scam sites are blocked in every app.</string>
+    <key>PayloadDisplayName</key><string>Harbor DNS</string>
     <key>PayloadIdentifier</key><string>com.guardian.securitycenter.dns.{uid[:8]}</string>
     <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
     <key>PayloadUUID</key><string>{uid[:8]}-{uid[8:12]}-{uid[12:16]}-{uid[16:20]}-{uid[20:32]}</string>
     <key>PayloadVersion</key><integer>1</integer>
   </dict></array>
-  <key>PayloadDisplayName</key><string>Security Center</string>
+  <key>PayloadDisplayName</key><string>Harbor</string>
   <key>PayloadIdentifier</key><string>com.guardian.securitycenter.{uid[:8]}</string>
   <key>PayloadRemovalDisallowed</key><false/>
   <key>PayloadType</key><string>Configuration</string>

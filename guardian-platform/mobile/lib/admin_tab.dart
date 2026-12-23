@@ -2,9 +2,9 @@
 // and user management (phone/device tokens, trusted-circle roles and invites). Backed by AdminApi, which
 // signs in with the admin password once and keeps only the node's 7-day session cookie.
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'admin_api.dart';
 import 'api.dart';
+import 'pairing.dart';
 import 'assurance.dart';
 import 'g2/manage_money.dart';
 import 'g2/quick_actions.dart';
@@ -41,26 +41,6 @@ Future<String?> _prompt(BuildContext context, String title, String label, {Strin
             ],
           ));
 }
-
-Future<void> _showCode(BuildContext context, String title, String code, String note) => showDialog<void>(
-    context: context,
-    builder: (d) => AlertDialog(
-          title: Text(title),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SelectableText(code, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, fontFamily: 'monospace')),
-            const SizedBox(height: 10),
-            Text(note),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: code));
-                  Navigator.pop(d);
-                },
-                child: const Text('Copy')),
-            FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
-          ],
-        ));
 
 class AdminTab extends StatefulWidget {
   final Api api;
@@ -112,7 +92,7 @@ class _AdminTabState extends State<AdminTab> {
           child: const ListTile(leading: Icon(Icons.router_outlined), title: Text('Router checks', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('Guest isolation, UPnP, remote admin, firmware, open ports'), trailing: Icon(Icons.chevron_right))),
       const SizedBox(height: 12),
-      // Guardian 2: every waiting purchase in the household and each member's approval limits
+      // Harbor 2: every waiting purchase in the household and each member's approval limits
       Panel(padding: const EdgeInsets.symmetric(vertical: 2), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HouseholdMoneyScreen(admin: admin))),
           child: const ListTile(leading: Icon(Icons.fact_check_outlined), title: Text('Approvals and limits', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text("Purchases waiting across the household, and each member's thresholds"), trailing: Icon(Icons.chevron_right))),
@@ -158,7 +138,7 @@ class _SignInState extends State<_SignIn> {
       _pw.clear();
       widget.onDone();
     } catch (e) {
-      setState(() => err = e.toString());
+      setState(() => err = plainError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -175,11 +155,11 @@ class _SignInState extends State<_SignIn> {
     final t = Theme.of(context).textTheme;
     final node = widget.admin.api.primary.isNotEmpty ? widget.admin.api.primary : widget.admin.api.server;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
-      Text('Admin', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const PageHeader('Admin'),
       const SizedBox(height: 12),
       Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Sign in with the Security Center admin password to see the full detection log, customize blocking, '
+        Text('Sign in with the Harbor admin password to see the full detection log, customize blocking, '
             'and manage phones and the trusted circle.', style: t.bodyMedium),
         const SizedBox(height: 6),
         Text(node.isEmpty ? 'Link this phone first (Settings) so the app knows your node.' : 'Node: $node', style: t.bodySmall),
@@ -188,7 +168,7 @@ class _SignInState extends State<_SignIn> {
             decoration: const InputDecoration(labelText: 'Admin password'), onSubmitted: (_) => _go()),
         const SizedBox(height: 12),
         FilledButton(onPressed: busy || node.isEmpty ? null : _go, child: Text(busy ? 'Signing in…' : 'Sign in')),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+        if (err != null) ErrorNote(err),
         const SizedBox(height: 8),
         Text('Only the node\'s 7-day session is kept on this phone, never the password.', style: t.bodySmall),
       ])),
@@ -236,7 +216,7 @@ class _LogSectionState extends State<_LogSection> {
         shadow = [];
       }
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -252,7 +232,7 @@ class _LogSectionState extends State<_LogSection> {
       widget.say(what == 'deny' ? 'Kept blocked.' : (what == 'day' ? 'Allowed for a day.' : 'Allowed always.'));
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -301,7 +281,7 @@ class _LogSectionState extends State<_LogSection> {
       widget.say(v == 'correct' ? 'Marked as a correct block.' : 'Marked as fine (would be a false alarm).');
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -331,11 +311,11 @@ class _LogSectionState extends State<_LogSection> {
           controller: _q,
           decoration: InputDecoration(
               labelText: 'Search address, device or category',
-              suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _load)),
+              suffixIcon: IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: _load)),
           onSubmitted: (_) => _load()),
       const SizedBox(height: 8),
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
       CourtsSection(admin: widget.admin, say: widget.say),
       SectionHeader('Detections (${events.length})'),
       if (events.isEmpty && !busy) Panel(child: Text('Nothing here yet.', style: t.bodyMedium)),
@@ -352,7 +332,7 @@ class _LogSectionState extends State<_LogSection> {
         SectionHeader('Shadow mode: would have blocked (${shadow.length})'),
         Panel(
             child: Text(
-                'Shadow mode scores everything but blocks nothing. Confirm each one so Guardian learns before blocking is switched on.'
+                'Shadow mode scores everything but blocks nothing. Confirm each one so Harbor learns before blocking is switched on.'
                 '${shadowSummary != null ? '  Open: ${shadowSummary!['open'] ?? ''}' : ''}',
                 style: t.bodySmall)),
         for (final r in shadow.cast<Map<String, dynamic>>())
@@ -416,7 +396,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
       categories = ((await widget.admin.categories())['categories'] as List?) ?? [];
       callers = await widget.admin.callers();
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -428,7 +408,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
       widget.say(ok);
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -448,7 +428,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
     final list = _listName == 'allow' ? allowList : blockList;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
 
       const SectionHeader('Overrides (household-wide, win over everything)'),
       Panel(
@@ -479,6 +459,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
             title: Text(o['domain']?.toString() ?? ''),
             subtitle: Text('${o['action']} · ${o['device_name'] ?? 'whole household'}${o['expires_at'] != null ? ' · expires' : ''}'),
             trailing: IconButton(
+                tooltip: 'Remove',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _run(() => widget.admin.deleteOverride(o['id'] as int), 'Override removed')),
           ),
@@ -555,6 +536,7 @@ class _CustomizeSectionState extends State<_CustomizeSection> {
             title: Text('${o['category']}${(o['note'] ?? '').toString().isNotEmpty ? ' · ${o['note']}' : ''}'),
             subtitle: Text('number ${(o['nhash'] ?? '').toString().substring(0, 10)}… · ${_ago(o['created_at'])}'),
             trailing: IconButton(
+                tooltip: 'Remove',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _run(() => widget.admin.deleteCallerOverride(o['nhash'].toString()), 'Override removed')),
           ),
@@ -594,7 +576,7 @@ class _UsersSectionState extends State<_UsersSection> {
       tokens = await widget.admin.tokens();
       circle = await widget.admin.circle();
     } catch (e) {
-      err = e.toString();
+      err = plainError(e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -606,21 +588,31 @@ class _UsersSectionState extends State<_UsersSection> {
       widget.say(ok);
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
   Future<void> _linkPhone() async {
-    final name = await _prompt(context, 'Link a new phone', 'Whose phone? (e.g. Mom)');
+    final name = await _prompt(context, 'Link a new phone', 'Device name (e.g. Galaxy Z Fold 7)');
     if (name == null || name.isEmpty || !mounted) return;
     try {
-      final r = await widget.admin.mintToken(name, 'phone');
+      final r = await widget.admin.invite(name, role: 'owner');
       if (!mounted) return;
-      await _showCode(context, 'Link code for $name', r['token'].toString(),
-          'Enter this in Security Center on their phone (Settings → Link). It is shown once; make a new one if lost.');
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: r['code'].toString(),
+          server: widget.admin.server,
+          name: name,
+          role: 'owner',
+          showQr: false,
+        ),
+      );
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -630,11 +622,21 @@ class _UsersSectionState extends State<_UsersSection> {
     try {
       final r = await widget.admin.invite(name);
       if (!mounted) return;
-      await _showCode(context, 'Invite code for $name', r['code'].toString(),
-          'They enter it in Security Center ("Join with invite"). Single use, expires in a day.');
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: r['code'].toString(),
+          server: widget.admin.server,
+          name: name,
+          role: 'verifier',
+          showQr: true,
+        ),
+      );
       _load();
     } catch (e) {
-      widget.say(e.toString());
+      widget.say(plainError(e));
     }
   }
 
@@ -645,7 +647,7 @@ class _UsersSectionState extends State<_UsersSection> {
     final pendingInvites = circle['pending_invites'] ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (busy) const LinearProgressIndicator(),
-      if (err != null) Text(err!, style: const TextStyle(color: Risk.danger)),
+      if (err != null) ErrorNote(err),
 
       SectionHeader('Linked phones and devices (${tokens.length})'),
       Panel(

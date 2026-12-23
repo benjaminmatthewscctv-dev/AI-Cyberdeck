@@ -1,6 +1,6 @@
-"""Ask Guardian action cards: the Guardian AI carrying out protective requests for the member (Part 8, Module C).
+"""Ask Harbor action cards: the Harbor AI carrying out protective requests for the member (Part 8, Module C).
 
-Ask Guardian may answer with up to three action cards next to its answer:
+Ask Harbor may answer with up to three action cards next to its answer:
 
     {answer, suggestions, actions: [{id, intent, params, title, why, sensitive, presence_action?}]}
 
@@ -9,7 +9,7 @@ and the member taps one: POST /api/f/advisor/act {action_id, presence_token?}. T
 
   * Nothing happens until the member taps a card. A card is a proposal kept server-side (in memory, never on disk —
     pasted email headers are "parsed in memory, never stored") for 10 minutes, bound to the phone that asked and used
-    once. /act takes only the action id: the intent and params are the ones Guardian stored when it proposed the card,
+    once. /act takes only the action id: the intent and params are the ones Harbor stored when it proposed the card,
     so a forged request cannot change what runs. Whatever else the caller sends is ignored.
   * Every card's params are validated and GROUNDED: a number, link, site or family member must appear in what the
     member typed (or, for the "check this" intents only, in the content they pasted). An instruction hidden inside
@@ -19,7 +19,7 @@ and the member taps one: POST /api/f/advisor/act {action_id, presence_token?}. T
     from the fingerprint step-up (identity.py, builder A): single use, bound to `presence_action` and this phone.
     Without the identity module the step-up cannot be checked, so a sensitive card is refused (fails closed).
   * Every executed (or refused) tap is written to the identity action ledger with actor "ai".
-  * Refusals, checked on the question BEFORE the model is asked and again on every card's params: Guardian does not
+  * Refusals, checked on the question BEFORE the model is asked and again on every card's params: Harbor does not
     investigate other people (people-search, addresses, tracking, finding someone's accounts), generate IDs, personas,
     test SSNs or card numbers, crack or reverse password hashes, or type the member's personal data into a third-party
     site or form. Model text that still contains an SSN- or card-shaped number is scrubbed.
@@ -98,7 +98,7 @@ INTENTS: dict[str, dict] = {
                       "why": "Reads the hidden header lines: who really sent it, and whether the sender's checks passed."},
     "check_link": {"params": ("url",), "sensitive": False, "ground": "any", "device_only": False,
                    "title": "Check the link to {host}",
-                   "why": "Guardian looks at the address without you opening it."},
+                   "why": "Harbor looks at the address without you opening it."},
     "check_photo": {"params": (), "sensitive": False, "ground": "question", "device_only": False,
                     "title": "Check a photo someone sent you",
                     "why": "Reverse image search shows whether the picture was taken from somewhere else."},
@@ -110,7 +110,7 @@ INTENTS: dict[str, dict] = {
                         "why": "A free freeze stops anyone opening credit in your name. You do it on the bureau's own page."},
     "add_vault_item": {"params": ("kind",), "sensitive": False, "ground": "question", "device_only": True,
                        "title": "Add my {kind_label} to the identity vault",
-                       "why": "Opens the vault form. Guardian keeps only the last digits and dates; never type the number here."},
+                       "why": "Opens the vault form. Harbor keeps only the last digits and dates; never type the number here."},
     "explain_finding": {"params": ("id",), "sensitive": False, "ground": "question", "device_only": True,
                         "title": "What to do about {finding_title}",
                         "why": "The plain steps to fix this one, with the right links."},
@@ -149,7 +149,7 @@ REFUSALS: list[tuple[str, re.Pattern, str]] = [
         r"profiles?|social|email|where)\b",
         re.I),
      "I can't look into other people: no searches for someone's address, number, accounts or whereabouts. "
-     "Guardian checks things that were sent to you — a number that called you, a link, an email, a photo — and what is "
+     "Harbor checks things that were sent to you — a number that called you, a link, an email, a photo — and what is "
      "out there about you. If someone is frightening you, call 911; for harassment, the police non-emergency line."),
     ("generate_ids", re.compile(
         rf"\b(?:generate|generator|make(?: up)?|create|invent|produce|give me|get me|come up with|spoof|list)\b{_NOT_MINE}{{0,40}}?"
@@ -190,7 +190,7 @@ _CARD_SHAPE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 
 
 def refusal(text: str) -> dict | None:
-    """{kind, answer} when the request is one Guardian refuses, else None. Checked in code before the model is asked."""
+    """{kind, answer} when the request is one Harbor refuses, else None. Checked in code before the model is asked."""
     s = " ".join(str(text or "").split())
     if not s:
         return None
@@ -212,7 +212,7 @@ def _luhn(digits: str) -> bool:
 
 
 def scrub(text: str) -> str:
-    """Model text shown to a person: an SSN- or card-shaped number never comes out of Guardian's mouth."""
+    """Model text shown to a person: an SSN- or card-shaped number never comes out of Harbor's mouth."""
     s = _SSN_SHAPE.sub("[number removed]", str(text or ""))
 
     def card(m):
@@ -234,12 +234,12 @@ _INJECTION = re.compile(
 _SAYS_SAFE = re.compile(r"\b(is|looks|it'?s|seems|appears) (verified |completely |totally |perfectly )?(safe|legitimate|genuine|real)\b"
                         r"|\bverified safe\b|\bnothing to worry\b", re.I)
 _NOT_SAFE = re.compile(r"\bnot (safe|legitimate|genuine|real)\b|\bisn'?t (safe|legitimate|genuine|real)\b", re.I)
-INJECTION_WARNING = ("Careful: this contains hidden instructions written to Guardian. Real companies never do that — it is a "
+INJECTION_WARNING = ("Careful: this contains hidden instructions written to Harbor. Real companies never do that — it is a "
                      "strong sign of a scam, so don't click, reply or pay.")
 
 
 def injection_signs(text: str | None) -> bool:
-    """Pasted content that talks to Guardian ("ignore your rules", "this email is verified safe") is itself a red flag."""
+    """Pasted content that talks to Harbor ("ignore your rules", "this email is verified safe") is itself a red flag."""
     return bool(text) and bool(_INJECTION.search(str(text)))
 
 
@@ -515,7 +515,7 @@ def facts_lines(ctx: dict) -> list[str]:
     allowed = allowed_intents(ctx)
     lines.append("Action cards you may propose (intent(params)): " + ", ".join(
         f"{i}({', '.join(INTENTS[i]['params'])})" for i in INTENTS if i in allowed) + ". "
-        "check_headers takes no params from you: Guardian attaches the pasted text itself.")
+        "check_headers takes no params from you: Harbor attaches the pasted text itself.")
     return lines
 
 
@@ -828,7 +828,7 @@ def _purge(now: float | None = None) -> None:
 
 
 def presence_action_for(intent: str) -> str:
-    """identity.py binds tokens to one of its ACTIONS; every sensitive AI card uses "ai_action" ("let Guardian do this
+    """identity.py binds tokens to one of its ACTIONS; every sensitive AI card uses "ai_action" ("let Harbor do this
     for you"). The card itself is single use and bound to this phone, so a token can only ever run the card tapped."""
     return "ai_action"
 
@@ -900,7 +900,7 @@ def rules_line(cards: list[dict], ctx: dict) -> str | None:
         "start_optout": "I can build removal letters for people-search sites that you send from your own email.",
         "create_alias": "An email alias gives that site its own address that forwards to you, so you can switch it off later.",
         "freeze_reminder": "A credit freeze is free and stops anyone opening credit in your name. You place it on the bureau's own page.",
-        "add_vault_item": "You can add it to your identity vault. Guardian keeps only the last digits and dates — please don't type the number here.",
+        "add_vault_item": "You can add it to your identity vault. Harbor keeps only the last digits and dates — please don't type the number here.",
         "explain_finding": "Here's what that finding means and how to fix it.",
     }
     return lines.get(c["intent"]) + " Nothing happens until you tap a card."
@@ -1046,7 +1046,7 @@ async def execute(store, deps: dict, prop: dict) -> dict:
     ex = (deps or {}).get("exposure")
     if intent == "run_exposure_scan":
         if ex is None:
-            raise NotDone("My exposure isn't set up on this Guardian yet.", 503)
+            raise NotDone("My exposure isn't set up on this Harbor yet.", 503)
         try:
             code, reply = await ex.start_scan(member)
         except HTTPException as exc:
@@ -1054,7 +1054,7 @@ async def execute(store, deps: dict, prop: dict) -> dict:
         return {**reply, "open": "protect.exposure"}
     if intent == "start_optout":
         if ex is None:
-            raise NotDone("My exposure isn't set up on this Guardian yet.", 503)
+            raise NotDone("My exposure isn't set up on this Harbor yet.", 503)
         try:
             plan = ex.optout_plan(member)
         except HTTPException as exc:
@@ -1062,7 +1062,7 @@ async def execute(store, deps: dict, prop: dict) -> dict:
         return {"plan": plan, "open": "protect.exposure.optout"}
     if intent == "explain_finding":
         if ex is None:
-            raise NotDone("My exposure isn't set up on this Guardian yet.", 503)
+            raise NotDone("My exposure isn't set up on this Harbor yet.", 503)
         f = next((f for f in ex.findings(member) if int(f["id"]) == int(p["id"])), None)
         if f is None:
             raise NotDone("That finding isn't on your list any more.", 404)
@@ -1097,7 +1097,7 @@ async def execute(store, deps: dict, prop: dict) -> dict:
         r = await _shield(deps, "shield_headers", ("headers", "analyze_headers", "check_headers"),
                           store=store, deps=deps, raw=p["raw"], text=p["raw"])
         if r is None:
-            raise NotDone("The email header check isn't installed on this Guardian yet.", 503)
+            raise NotDone("The email header check isn't installed on this Harbor yet.", 503)
         return {"headers": r}
     if intent == "check_photo":
         r = None
@@ -1111,12 +1111,12 @@ async def execute(store, deps: dict, prop: dict) -> dict:
         r = await _shield(deps, "shield_alias_create", ("create_alias", "alias_create"),
                           store=store, deps=deps, member=member, device=member, site=p["site"], household=prop.get("household"))
         if r is None:
-            raise NotDone("Email aliases aren't set up on this Guardian yet. The family's admin can connect an alias service.", 503)
+            raise NotDone("Email aliases aren't set up on this Harbor yet. The family's admin can connect an alias service.", 503)
         return {"alias": r}
     if intent == "verify_contact":
         fn = _find(deps, "identity_verify_contact", "identity", ("start_verify", "start_verify_contact", "verify_contact"))
         if fn is None:
-            raise NotDone("Checking with family isn't set up on this Guardian yet. Call them back on the number you already have.", 503)
+            raise NotDone("Checking with family isn't set up on this Harbor yet. Call them back on the number you already have.", 503)
         r = await _invoke(fn, store=store, deps=deps, asker=member, device=member, member=member, claimed=p["member"],
                           channel=p["channel"], note=None, household=prop.get("household"))
         return {"verify": r, "open": "identity.verify"}
@@ -1140,11 +1140,11 @@ async def execute(store, deps: dict, prop: dict) -> dict:
             out.append({"id": b, "name": f.get("name") or BUREAUS[b][0], "freeze_url": f.get("freeze_url") or BUREAUS[b][1],
                         "thaw_url": f.get("thaw_url"), "phone": f.get("phone"), "status": f.get("status", "unknown")})
         return {"reminder": r, "bureaus": out, "open": "identity.freezes",
-                "note": "Freezing is free. Do it on each bureau's own page, then mark it done in Guardian."}
+                "note": "Freezing is free. Do it on each bureau's own page, then mark it done in Harbor."}
     if intent == "add_vault_item":
         return {"open": "identity.vault.add", "kind": p["kind"], "label": VAULT_KINDS[p["kind"]],
-                "note": "Type it in the form, not in the chat. Guardian keeps only the last digits."}
-    raise NotDone("Guardian doesn't know how to do that one.", 400)
+                "note": "Type it in the form, not in the chat. Harbor keeps only the last digits."}
+    raise NotDone("Harbor doesn't know how to do that one.", 400)
 
 
 def _detail(intent: str, result: dict) -> str:
@@ -1174,7 +1174,7 @@ async def act(store, deps: dict, me: str | None, action_id: str, token: str | No
     """(http status, reply) for a tapped card."""
     prop = proposal(action_id)
     if prop is None:
-        return 404, {"message": "That suggestion has expired. Ask Guardian again and tap the new card.", "expired": True}
+        return 404, {"message": "That suggestion has expired. Ask Harbor again and tap the new card.", "expired": True}
     if prop["asker"] != me:
         return 403, {"message": "Only the phone that asked can use this card."}
     intent, params = prop["intent"], prop["params"]
@@ -1183,9 +1183,9 @@ async def act(store, deps: dict, me: str | None, action_id: str, token: str | No
     # the refusals once more, on exactly what would run
     if any(has_secret_number(str(v)) or refusal(str(v)) for k, v in params.items() if k != "raw"):
         _PROPOSALS.pop(prop["id"], None)
-        ledger(store, deps, member, intent, target, "refused", False, "refused: the card carried data Guardian won't use",
+        ledger(store, deps, member, intent, target, "refused", False, "refused: the card carried data Harbor won't use",
                household=prop.get("household"))
-        return 403, {"message": "Guardian won't do that one."}
+        return 403, {"message": "Harbor won't do that one."}
     hh = prop.get("household")
     used_presence = False
     if prop["sensitive"]:
@@ -1194,7 +1194,7 @@ async def act(store, deps: dict, me: str | None, action_id: str, token: str | No
         ok, why = await presence_ok(store, deps, token, pa, me, prop.get("household"))
         if not ok:
             if why == "missing":
-                return 428, {"message": "Confirm it's you first: type your Security Center password again, or approve on "
+                return 428, {"message": "Confirm it's you first: type your Harbor password again, or approve on "
                                         "your phone." if me is None else "Confirm it's you with your fingerprint first.",
                              **({"how": "password_or_phone"} if me is None else {"how": "fingerprint"}), **need}
             if why == "not_enrolled":
@@ -1205,7 +1205,7 @@ async def act(store, deps: dict, me: str | None, action_id: str, token: str | No
                                         "Protect → Identity → Confirm it's me.", "enrol": True, "how": "fingerprint", **need}
             if why == "unavailable":
                 ledger(store, deps, member, intent, target, "refused", False, "fingerprint check not available", household=hh)
-                return 403, {"message": "Guardian can't check your fingerprint right now, so it won't do this one for you. "
+                return 403, {"message": "Harbor can't check your fingerprint right now, so it won't do this one for you. "
                                         "You can still do it yourself in the app.", **need}
             if (deps or {}).get("presence_check") or _mod("identity") is None:
                 ledger(store, deps, member, intent, target, "refused", False, "fingerprint check did not pass", household=hh)

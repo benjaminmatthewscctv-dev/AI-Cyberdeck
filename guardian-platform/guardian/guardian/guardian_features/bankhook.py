@@ -1,8 +1,8 @@
 """Bank / card partner hook (Part 3: #2, B2B2C).
 
-A bank or credit union can ask Guardian, from inside its own app, "should this transfer go ahead?"
+A bank or credit union can ask Harbor, from inside its own app, "should this transfer go ahead?"
 before the money moves. The bank never learns who the family is: it holds only an opaque
-*household token* the family created in Guardian and can revoke at any time. Guardian never learns
+*household token* the family created in Harbor and can revoke at any time. Harbor never learns
 the account, the payee or the exact amount: the bank sends an amount bucket, the payment method,
 whether the recipient is new, and (optionally) the person's answers to the payment-pause questions.
 
@@ -59,7 +59,7 @@ MIN_NONCE_LEN = 16
 TOKEN_PREFIX = "gh_"
 MAX_BODY = 16 * 1024
 NEW_RECIPIENT_BUMP = 15
-UNCONFIGURED = ("The bank connection is not switched on for this Guardian yet. The family's own phone checks still work; "
+UNCONFIGURED = ("The bank connection is not switched on for this Harbor yet. The family's own phone checks still work; "
                 "a bank can only ask once a partner key is set up on the home PC.")
 
 
@@ -91,7 +91,7 @@ def create_link(store, household: str, device: str | None, label: str | None = N
                   (household, device, _hash(token), token[:8], (label or "").strip()[:60] or None, now))
     return {"id": lid, "household_token": token, "prefix": token[:8], "label": (label or "").strip()[:60] or None,
             "created": now,
-            "note": "Give this to your bank's Guardian setting once. It is shown only now; you can revoke it here any time."}
+            "note": "Give this to your bank's Harbor setting once. It is shown only now; you can revoke it here any time."}
 
 
 def list_links(store, household: str) -> list[dict]:
@@ -189,7 +189,7 @@ def openapi_document(server_url: str = "") -> dict:
                                "cool_off_minutes": {"type": "integer", "description": "0 go, 30 slow_down, 1440 stop."},
                                "message": {"type": "string"}, "score": {"type": "integer", "minimum": 0, "maximum": 100}}}
     pretransfer = {"type": "object", "required": ["household_token", "amount_bucket", "method"],
-                   "properties": {"household_token": {"type": "string", "description": "Opaque token the family created in Guardian (POST /api/f/bank/link). Never an account or a person."},
+                   "properties": {"household_token": {"type": "string", "description": "Opaque token the family created in Harbor (POST /api/f/bank/link). Never an account or a person."},
                                   "amount_bucket": {"type": "string", "enum": list(payment_pause.AMOUNT_RISK)},
                                   "method": {"type": "string", "enum": list(payment_pause.METHOD_RISK)},
                                   "recipient_new": {"type": "boolean", "default": False},
@@ -200,9 +200,9 @@ def openapi_document(server_url: str = "") -> dict:
     ok = lambda schema, d="OK": {"description": d, "content": {"application/json": {"schema": schema}}}  # noqa: E731
     doc = {
         "openapi": "3.1.0",
-        "info": {"title": "Guardian Security Center — payment pause and bank hook", "version": "1.0.0",
-                 "summary": "Ask the family's Guardian before money leaves.",
-                 "description": ("Privacy: Guardian receives an amount bucket, a payment method and whether the recipient is new. "
+        "info": {"title": "Harbor — payment pause and bank hook", "version": "1.0.0",
+                 "summary": "Ask the family's Harbor before money leaves.",
+                 "description": ("Privacy: Harbor receives an amount bucket, a payment method and whether the recipient is new. "
                                  "It never receives account numbers, payee names or exact amounts, and the bank never learns "
                                  "who the household is (the token is opaque and revocable).")},
         "servers": [{"url": server_url or "/"}],
@@ -219,7 +219,7 @@ def openapi_document(server_url: str = "") -> dict:
                 "requestBody": {"required": True, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreTransferRequest"}}}},
                 "responses": {"200": ok({"$ref": "#/components/schemas/Decision"}, "The decision"),
                               "400": err("Bad body"), "401": err("Bad key, signature, timestamp, nonce or household token"),
-                              "503": err("The bank connection is not configured on this Guardian")}}},
+                              "503": err("The bank connection is not configured on this Harbor")}}},
             "/api/f/bank/link": {
                 "post": {"operationId": "createHouseholdToken", "summary": "Family: create a household token (shown once)",
                          "security": [{"deviceToken": []}],
@@ -289,7 +289,7 @@ def mount(r, deps: dict):
     async def unlink_all(device: str | None = Depends(either)):
         n = revoke_all(store, household_for(deps, device))
         return {"ok": True, "revoked": n, "linked": False,
-                "message": "Your bank can no longer ask Guardian about transfers. Create a new link any time."}
+                "message": "Your bank can no longer ask Harbor about transfers. Create a new link any time."}
 
     @r.delete("/api/f/bank/link/{lid}")
     async def unlink(lid: int, device: str | None = Depends(either)):
@@ -328,7 +328,7 @@ def mount(r, deps: dict):
                 (household, link_row["id"], kid, now, method, bucket, int(recipient_new), d["decision"], int(d["armed"])))
         if d["decision"] == "stop":
             dev = store.q("SELECT device FROM bank_links WHERE id=?", (link_row["id"],))[0]["device"] or household
-            await call(notify, dev, "payment_bank", "The bank asked Guardian before a transfer and it was stopped because it had "
+            await call(notify, dev, "payment_bank", "The bank asked Harbor before a transfer and it was stopped because it had "
                        "the signs of a scam. Please give them a call.", escalate=True)
         return {"decision": d["decision"], "armed": d["armed"], "reasons": d["reasons"], "cool_off_minutes": d["cool_off_minutes"],
                 "message": d["message"], "score": d["score"]}

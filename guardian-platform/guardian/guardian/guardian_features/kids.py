@@ -97,7 +97,7 @@ KID_PATTERNS = [
 ]
 PATTERN_BY_ID = {p["id"]: p for p in KID_PATTERNS}
 PATTERN_LABELS = {p["category"]: p["label"] for p in KID_PATTERNS}
-CONSENT_TEXT = ("Guardian will match chat notifications on this phone against a short list of scam and grooming phrases. "
+CONSENT_TEXT = ("Harbor will match chat notifications on this phone against a short list of scam and grooming phrases. "
                 "The matching happens on the phone. Only the kind of phrase, the app and the time are kept; the words and who "
                 "sent them never leave the phone. The child's app shows that this is on. Switching it off deletes everything kept.")
 
@@ -168,7 +168,7 @@ def set_patterns_consent(store, child: str, on: bool, by: str | None) -> dict:
     if not on:
         store.x("DELETE FROM kid_pattern_hits WHERE device=?", (child,))
     return {"device": child, "patterns_consent": bool(on),
-            "message": ("Message patterns are on for this phone. The child's Guardian app will show that it is on."
+            "message": ("Message patterns are on for this phone. The child's Harbor app will show that it is on."
                         if on else "Message patterns are off for this phone and everything kept has been deleted.")}
 
 
@@ -176,7 +176,7 @@ def patterns_payload(store, device: str) -> dict:
     return {"patterns": [{k: p[k] for k in ("id", "category", "label", "phrases")} for p in KID_PATTERNS],
             "consent": patterns_consent(store, device),
             "rule": "Match on the phone. Post only pattern ids and the app name. Never post the message or the sender.",
-            "notice": "Guardian is watching for scam patterns in chat notifications on this phone. It does not read your messages."}
+            "notice": "Harbor is watching for scam patterns in chat notifications on this phone. It does not read your messages."}
 
 
 def pattern_hit(store, household: str, device: str, pattern_ids: list, app: str | None) -> dict:
@@ -196,7 +196,7 @@ def pattern_hit(store, household: str, device: str, pattern_ids: list, app: str 
     when = time.strftime("%I:%M %p", time.localtime(now)).lstrip("0")
     kinds = " and ".join(PATTERN_LABELS[c].lower() for c in cats)
     parent = (f"{label}'s phone saw a message in {app_short} at {when} with the signs of a scam: {kinds}. "
-              + ("Please check in with them soon, calmly." if escalate else "Nothing to do right now; Guardian showed them why it looks wrong."))
+              + ("Please check in with them soon, calmly." if escalate else "Nothing to do right now; Harbor showed them why it looks wrong."))
     card = {"title": "Something about that message looks like a scam. Here's why.",
             "lines": [PATTERN_BY_ID[i]["kid_line"] for i in ids] + [CARD["lines"][-1]]}
     return {"ok": True, "categories": cats, "escalate": escalate, "card": card, "parent_message": parent,

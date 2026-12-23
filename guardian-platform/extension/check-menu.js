@@ -1,4 +1,4 @@
-// Right-click > "Check with Guardian" for selected text, links and pages.
+// Right-click > "Check with Harbor" for selected text, links and pages.
 // Imported by background.js; reuses the server/token the extension already stores (api.js).
 import { call, settings } from "./api.js";
 
@@ -11,7 +11,7 @@ const LEVEL_TEXT = {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: "guardian-check",
-    title: "Check with Guardian",
+    title: "Check with Harbor",
     contexts: ["selection", "link", "page"],
   });
 });
@@ -21,14 +21,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const content = (info.selectionText || info.linkUrl || info.pageUrl || tab?.url || "").slice(0, 8000);
   const { server, token } = await settings();
   if (!server || !token) {
-    return notify("Guardian isn't linked yet", "Open the extension options to link it.");
+    return notify("Harbor isn't linked yet", "Open the extension options to link it.");
   }
   try {
     const v = await call("/api/f/check", { content });
     notify(LEVEL_TEXT[v.level] || "Checked",
       [v.advice, ...(v.reasons || []).slice(0, 2)].filter(Boolean).join("\n"));
   } catch {
-    notify("Couldn't check right now", "Guardian couldn't be reached. Try again in a minute.");
+    notify("Couldn't check right now", "Harbor couldn't be reached. Try again in a minute.");
   }
 });
 

@@ -287,7 +287,7 @@ def test_smtp_sender_insists_on_starttls(monkeypatch):
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
     cfg = exposure.smtp_config(SMTP_ENV)
     assert cfg["host"] == "mail.example.net" and cfg["port"] == 587 and cfg["ssl"] is False
-    exposure.smtp_send(cfg, EMAIL, "Your Guardian code", "123456")
+    exposure.smtp_send(cfg, EMAIL, "Your Harbor code", "123456")
     assert calls.index("starttls") < calls.index(("login", "guardian")) < calls.index(("send", EMAIL, "guardian@example.net"))
     assert exposure.smtp_config({"SMTP_URL": "smtp://h"}) is None and exposure.smtp_config({}) is None
 

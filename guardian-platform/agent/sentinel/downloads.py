@@ -300,7 +300,7 @@ class DecisionWindow:
             return bool(self._thread and self._thread.is_alive())
 
     def show(self, headline: str, lines: list[str], advice: str, buttons: list[tuple[str, str]],
-             on_choice: Callable[[str], None] | None, colour: str = COLOUR["caution"], title: str = "Security Center") -> str:
+             on_choice: Callable[[str], None] | None, colour: str = COLOUR["caution"], title: str = "Harbor") -> str:
         state = {"headline": headline, "lines": list(lines), "advice": advice, "buttons": list(buttons),
                  "on_choice": on_choice, "colour": colour, "title": title}
         if not self.available:

@@ -452,7 +452,7 @@ def mount_tactics(app, *, conn: sqlite3.Connection, settings, require_auth: Call
     def phone_cues(authorization: str | None = Header(default=None)):
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         if not tokens or not tokens.lookup(tok):
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         corr = getattr(app.state, "corrections", None)
         return {"version": max(store.version(), corr.version() if corr else 0),
                 "patterns": [{"signal": s, "pattern": p} for s, p in store.approved()],

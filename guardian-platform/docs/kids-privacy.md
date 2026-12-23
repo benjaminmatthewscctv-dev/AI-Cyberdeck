@@ -1,11 +1,11 @@
-# Kids protection: what Guardian reads, keeps and shows
+# Kids protection: what Harbor reads, keeps and shows
 
 Status: **message-pattern detection is built (item #25, October 2026), behind a parent's consent switch.**
 This page describes exactly what it does. The code is `guardian/guardian_features/kids.py` (server) and the
 phone's MessageWatch; the phrase list is `KID_PATTERNS` in `kids.py`, mirrored to the phone by
 `GET /api/f/kids/patterns`.
 
-## What Guardian does for a child's phone
+## What Harbor does for a child's phone
 
 | Feature | What is read | What is kept | Who sees it |
 |---|---|---|---|
@@ -16,7 +16,7 @@ phone's MessageWatch; the phrase list is `KID_PATTERNS` in `kids.py`, mirrored t
 | **Message patterns** (off until a parent switches it on) | See below | See below | See below |
 | Teen cue pack (#24) | Only what the teen chooses to paste into "Is this legit?" | The same as any check: a score and a category, never the text | The teen; the family page shows a weekly count per teen |
 
-No contacts, no location, no browsing history. The DNS category applies to the whole household (Guardian
+No contacts, no location, no browsing history. The DNS category applies to the whole household (Harbor
 blocks by name for every device), so switching it on for a child also blocks "free Robux" sites on grandma's
 tablet, which nobody minds.
 
@@ -24,7 +24,7 @@ tablet, which nobody minds.
 
 ### What is read
 * Chat notifications on the child's phone (Discord, Roblox chat, Snapchat, game chats, SMS), through the
-  same Android notification listener the purchase alerts use. Only the notification text: Guardian cannot
+  same Android notification listener the purchase alerts use. Only the notification text: Harbor cannot
   read inside an app, and reads nothing when the setting is off.
 * Each notification is matched **on the phone** against the fixed phrase list below. The text itself is never
   sent to the server, never sent to the AI node, never written to disk on the phone.
@@ -40,7 +40,7 @@ tablet, which nobody minds.
 | `photo_request` | Asks for a photo or the camera | "send a pic", "turn on your camera", "show me your face", "pics for robux" |
 | `currency_ask` | Asks for game currency codes or gift cards | "robux code", "gift card code", "v-bucks code", "send me the code" |
 
-The whole list is visible to the child in their Guardian app. There is no hidden list.
+The whole list is visible to the child in their Harbor app. There is no hidden list.
 
 ### What is sent and kept
 * For an ordinary message: **nothing**. Not the text, not who it was from, not a count.
@@ -56,7 +56,7 @@ The whole list is visible to the child in their Guardian app. There is no hidden
   pattern, not that a parent reads over their shoulder.
 * **The parents' phones** (every non-child phone in the household): one line with the category, the app and
   the time, for example *"Ellie's phone saw a message in Discord at 4:12 PM with the signs of a scam: asks to
-  keep it secret. Nothing to do right now; Guardian showed them why it looks wrong."*
+  keep it secret. Nothing to do right now; Harbor showed them why it looks wrong."*
   The alert is loud (`escalate`, goes through the assurance court like every serious alert) **only** for a
   photo request, or for a move-to-private-chat together with secrecy in the same message. Everything else is
   a quiet note.
@@ -70,10 +70,10 @@ The whole list is visible to the child in their Guardian app. There is no hidden
    A child's phone trying to switch it on for itself or for another child gets `403`.
 2. The switch shows this summary (the server returns it as `consent_text`) and needs a tap on "I understand".
 3. The server records who switched it on and when (`patterns_consent_by`, `patterns_consent_ts`).
-4. The child's phone shows a plain-words notice while it is on: *"Guardian is watching for scam patterns in
+4. The child's phone shows a plain-words notice while it is on: *"Harbor is watching for scam patterns in
    chat notifications on this phone. It does not read your messages."* The setting is visible in the child's
    app, not hidden, and the full phrase list is one tap away.
-5. Teenagers (13+) should be told too: the child's app shows the same notice with "OK, I know". Guardian
+5. Teenagers (13+) should be told too: the child's app shows the same notice with "OK, I know". Harbor
    cannot verify age; the parent chooses.
 
 ### How to turn it off

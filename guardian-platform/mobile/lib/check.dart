@@ -38,7 +38,7 @@ class _CheckScreenState extends State<CheckScreen> {
     url = found == null ? null : (found.toLowerCase().startsWith('http') ? found : 'https://$found');
     if (found != null && widget.api.linked) {
       try { r = await widget.api.check(url!); }
-      catch (e) { err = e.toString(); }
+      catch (e) { err = plainError(e); }
     } else if (found != null) {
       err = 'Link this phone in Settings to have the link itself checked.';
     }
@@ -56,7 +56,7 @@ class _CheckScreenState extends State<CheckScreen> {
     if (!widget.api.linked) {
       err = 'Link this phone in Settings to have the code checked.';
     } else {
-      try { fr = await widget.api.checkQr(code); } catch (e) { err = e.toString(); }
+      try { fr = await widget.api.checkQr(code); } catch (e) { err = plainError(e); }
     }
     if (mounted) setState(() { busy = false; done = true; });
   }
@@ -82,7 +82,7 @@ class _CheckScreenState extends State<CheckScreen> {
       appBar: AppBar(title: const Text('Check a link or message')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Text('Got a link or a message you are not sure about? Paste it here before you act on it. '
-            'You can also share it to Security Center from any app.', style: t.bodyLarge),
+            'You can also share it to Harbor from any app.', style: t.bodyLarge),
         const SizedBox(height: 16),
         TextField(controller: c, keyboardType: TextInputType.multiline, minLines: 1, maxLines: 6, autofocus: widget.initial.isEmpty,
             decoration: const InputDecoration(hintText: 'Paste the link or the message', prefixIcon: Icon(Icons.content_paste))),
@@ -95,10 +95,10 @@ class _CheckScreenState extends State<CheckScreen> {
           Expanded(child: OutlinedButton.icon(onPressed: busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photograph it'))),
         ]),
         const SizedBox(height: 6),
-        Text('Photograph a text or email on another screen, or a printed QR code, and it is read by your own Security Center node.',
+        Text('Photograph a text or email on another screen, or a printed QR code, and it is read by Harbor at home.',
             style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 20),
-        if (err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(err!, style: t.bodyLarge?.copyWith(color: Risk.caution))),
+        if (err != null) ErrorNote(err),
         if (done && !nothing) Panel(color: color.withValues(alpha: .13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Icon(bad ? Icons.dangerous_outlined : careful ? Icons.warning_amber_rounded : Icons.check_circle_outline, color: color, size: 30),

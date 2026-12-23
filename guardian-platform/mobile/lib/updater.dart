@@ -7,8 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'api.dart';
+import 'apps.dart';
 
-/// Self-update from the linked Security Center node.
+/// Self-update from the linked Harbor node.
 ///
 /// The node hosts APK revisions (`/api/app/latest`, `/api/app/download/{id}`). The phone compares
 /// (version, build) with what it runs, downloads over its own bearer token, verifies the SHA-256 the
@@ -22,20 +23,24 @@ import 'api.dart';
 /// publish a key yet (older build) falls back to the checksum alone and says so in the dialog.
 class UpdateInfo {
   final int id; final String version; final int build; final String abi, notes, sha256, url; final int size; final bool mandatory;
+  /// Which app this release is (build 17): "security" (Harbor, also every release from before the split) or "money".
+  final String app;
   /// base64 Ed25519 signature over the canonical manifest, or '' when the node did not send one.
   final String signature;
   UpdateInfo.fromJson(Map<String, dynamic> j)
     : id = (j['id'] as num).toInt(), version = j['version'].toString(), build = (j['build'] as num).toInt(), abi = (j['abi'] ?? 'arm64-v8a').toString(),
       notes = (j['notes'] ?? '').toString(), sha256 = (j['sha256'] ?? '').toString().toLowerCase(), url = (j['url'] ?? '').toString(),
-      size = ((j['size'] as num?) ?? 0).toInt(), mandatory = j['mandatory'] == true,
+      size = ((j['size'] as num?) ?? 0).toInt(), mandatory = j['mandatory'] == true, app = (j['app'] ?? 'security').toString(),
       signature = (j['signature'] ?? j['manifest_signature'] ?? j['sig'] ?? '').toString();
 
   String get label => '$version (build $build)';
   /// Exactly what the node signed: sorted keys, no spaces.
-  String get canonicalManifest => canonicalManifestFor(version: version, build: build, sha256: sha256);
+  String get canonicalManifest => canonicalManifestFor(version: version, build: build, sha256: sha256, app: app);
 
-  static String canonicalManifestFor({required String version, required int build, required String sha256}) =>
-      '{"build":$build,"sha256":${jsonEncode(sha256)},"version":${jsonEncode(version)}}';
+  /// Harbor's manifest is the three keys every phone since #31 checks; another app's also signs its name
+  /// (sorted first: {"app":"money","build":…}), so one app's release can't be passed off as the other's.
+  static String canonicalManifestFor({required String version, required int build, required String sha256, String app = 'security'}) =>
+      '{${app == 'security' ? '' : '"app":${jsonEncode(app)},'}"build":$build,"sha256":${jsonEncode(sha256)},"version":${jsonEncode(version)}}';
 }
 
 /// How the manifest was checked, for the dialog: signed and verified, or checksum-only on a node without a key.
@@ -44,7 +49,9 @@ enum ManifestTrust { signed, checksumOnly }
 class Updater {
   static const _ch = MethodChannel('securitycenter/update');
   final Api api;
-  Updater(this.api);
+  /// The release channel this updater follows: this app's own ("security" or "money").
+  final String app;
+  Updater(this.api, {GuardianApp? app}) : app = GuardianApps.channelOf(app ?? GuardianApps.current);
 
   static Future<String> abi() async {
     try { return (await _ch.invokeMethod<String>('abi')) ?? 'arm64-v8a'; } catch (_) { return 'arm64-v8a'; }
@@ -65,17 +72,28 @@ class Updater {
     return false;
   }
 
-  /// Newer release for this phone's ABI, or null. Never throws (an unreachable node is just "no update").
-  Future<UpdateInfo?> check() async {
+  /// The newest release of [app] for this phone's ABI, installed or not; null when the node has none.
+  /// Harbor uses it to install Harbor Money from home. Never throws.
+  Future<UpdateInfo?> latest() async {
     if (!api.linked) return null;
     try {
-      final r = await api.appLatest(await abi());
+      final r = await api.appLatest(await abi(), app: app);
       var rel = r['release'];
       if (rel is! Map<String, dynamic>) return null;
-      // the node answers {release, manifest: {version, build, sha256, signature, algorithm} | null}
+      // the node answers {release, manifest: {version, build, sha256, signature, algorithm[, app]} | null}
       final man = r['manifest'];
       if (man is Map && rel['signature'] == null && man['signature'] != null) rel = {...rel, 'signature': man['signature']};
       final info = UpdateInfo.fromJson(rel);
+      return info.app == app ? info : null;           // an older node without the split only has Harbor releases
+    } catch (_) { return null; }
+  }
+
+  /// Newer release of this app for this phone's ABI, or null. Never throws (an unreachable node is just "no update").
+  Future<UpdateInfo?> check() async {
+    if (!api.linked) return null;
+    try {
+      final info = await latest();
+      if (info == null) return null;
       final p = await PackageInfo.fromPlatform();
       return newer(info.version, info.build, p.version, int.tryParse(p.buildNumber) ?? 0) ? info : null;
     } catch (_) { return null; }
@@ -111,10 +129,10 @@ class Updater {
 
   /// Pure check, used by the tests: does [signatureB64] sign the canonical manifest under [publicKey]?
   static Future<bool> verifyManifest({required String version, required int build, required String sha256,
-      required String signatureB64, required List<int> publicKey}) async {
+      required String signatureB64, required List<int> publicKey, String app = 'security'}) async {
     final sig = decodeSignature(signatureB64);
     if (sig == null || publicKey.length != 32) return false;
-    final msg = utf8.encode(UpdateInfo.canonicalManifestFor(version: version, build: build, sha256: sha256));
+    final msg = utf8.encode(UpdateInfo.canonicalManifestFor(version: version, build: build, sha256: sha256, app: app));
     try {
       return await Ed25519().verify(msg, signature: Signature(sig, publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519)));
     } catch (_) { return false; }
@@ -128,7 +146,7 @@ class Updater {
       final r = await api.appPubkey();
       key = decodePublicKey(r['public_key'] ?? r['pubkey'] ?? r['key']);
       if (key == null && r.isNotEmpty && (r['public_key'] ?? r['pubkey'] ?? r['key']) != null) {
-        throw ApiError('The node\'s signing key could not be read, so this update was not installed.');
+        throw ApiError('Harbor at home\'s signing key could not be read, so this update was not installed.');
       }
     } on ApiError catch (e) {
       // 404 / "not found" style answers mean an older node without signing; anything else is a real refusal
@@ -136,9 +154,9 @@ class Updater {
       if (m.contains('not found') || m.contains('404') || m.contains('not answer')) { key = null; } else { rethrow; }
     }
     if (key == null) return ManifestTrust.checksumOnly;
-    if (info.signature.isEmpty) throw ApiError('This release is not signed by your node, so it was not installed.');
-    final ok = await verifyManifest(version: info.version, build: info.build, sha256: info.sha256, signatureB64: info.signature, publicKey: key);
-    if (!ok) throw ApiError('The release\'s signature did not match your node\'s key, so it was not installed.');
+    if (info.signature.isEmpty) throw ApiError('This release is not signed by Harbor at home, so it was not installed.');
+    final ok = await verifyManifest(version: info.version, build: info.build, sha256: info.sha256, signatureB64: info.signature, publicKey: key, app: info.app);
+    if (!ok) throw ApiError('The release\'s signature did not match Harbor at home\'s key, so it was not installed.');
     return ManifestTrust.signed;
   }
 
@@ -146,10 +164,10 @@ class Updater {
   Future<String> download(UpdateInfo info, void Function(double) onProgress, {void Function(ManifestTrust)? onTrust}) async {
     final trust = await verifyRelease(info);                                    // before a single byte is fetched
     onTrust?.call(trust);
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(info.sha256)) throw ApiError('The node did not publish a checksum for this release, so it was not installed.');
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(info.sha256)) throw ApiError('Harbor at home did not publish a checksum for this release, so it was not installed.');
     final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
     await dir.create(recursive: true);
-    final file = File('${dir.path}/SecurityCenter-${info.version}-${info.build}.apk');
+    final file = File('${dir.path}/${info.app == 'money' ? 'HarborMoney' : 'Harbor'}-${info.version}-${info.build}.apk');
     final client = http.Client();
     try {
       final resp = await client.send(api.request('GET', info.url));
@@ -166,7 +184,7 @@ class Updater {
     final digest = await sha256.bind(file.openRead()).first;
     if (digest.toString() != info.sha256) {
       await file.delete();
-      throw ApiError('The downloaded file did not match the node\'s checksum, so it was discarded.');
+      throw ApiError('The downloaded file did not match Harbor at home\'s checksum, so it was discarded.');
     }
     return file.path;
   }
@@ -175,5 +193,15 @@ class Updater {
     try { return (await _ch.invokeMethod<bool>('canInstall')) ?? false; } catch (_) { return false; }
   }
   Future<void> openInstallSettings() => _ch.invokeMethod('openInstallSettings');
-  Future<void> install(String path) => _ch.invokeMethod('install', {'path': path});
+  /// Hands the file to Android's installer. The native side first checks the file really is [app]'s package
+  /// (a release filed under the wrong app on the node is refused, never installed).
+  Future<void> install(String path, {String? app}) async {
+    final a = (app ?? this.app) == 'money' ? GuardianApp.money : GuardianApp.security;
+    try {
+      await _ch.invokeMethod('install', {'path': path, 'package': GuardianApps.packageOf(a)});
+    } on PlatformException catch (e) {
+      if (e.code == 'wrong_app') throw ApiError('That download is not ${GuardianApps.nameOf(a)}, so it was not installed. Tell the household admin.');
+      rethrow;
+    }
+  }
 }

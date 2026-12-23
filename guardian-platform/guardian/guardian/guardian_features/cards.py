@@ -1,4 +1,4 @@
-"""Cards (Guardian 2): every card charge passes through the same approval check as every other purchase.
+"""Cards (Harbor 2): every card charge passes through the same approval check as every other purchase.
 
 The card partner's issuing processor is not available yet (its API comes after the NDA), so the card side is an
 adapter boundary plus a sandbox issuer. Nothing here holds a real card number, moves money or claims processor
@@ -78,7 +78,7 @@ TXN_REPEAT_S = 10 * 60                 # the same txn_id again inside this windo
 RESTAURANT_MCC = {"5812", "5813", "5814"}
 TIP_TOLERANCE = 0.20
 MAX_BODY = 16 * 1024
-UNCONFIGURED = ("The card partner connection is not switched on for this Guardian yet. The sandbox card simulator "
+UNCONFIGURED = ("The card partner connection is not switched on for this Harbor yet. The sandbox card simulator "
                 "still works; a partner can only ask once CARD_PARTNER_KEYS is set up on the home PC.")
 NOT_BUILT = ("The card partner connection is not finished yet: it needs the partner's processor documentation. "
              "Use CARD_ADAPTER=sandbox until then.")
@@ -174,8 +174,8 @@ def _month_start(now: float) -> int:
 
 # ---------------- the adapter boundary ----------------
 class IssuerAdapter(ABC):
-    """What Guardian needs from whoever issues the cards. Everything else (the decision) is issuer-agnostic:
-    an adapter turns its issuer's authorization message into Guardian's `auth` dict and calls `decide_authorization`."""
+    """What Harbor needs from whoever issues the cards. Everything else (the decision) is issuer-agnostic:
+    an adapter turns its issuer's authorization message into Harbor's `auth` dict and calls `decide_authorization`."""
     name = "abstract"
 
     def __init__(self, store, deps: dict):
@@ -195,7 +195,7 @@ class IssuerAdapter(ABC):
         """The member's cards (None = every card of the household this adapter serves)."""
 
     async def create_card(self, household: str, member: str, label: str, created_by: str | None) -> dict:
-        raise NotImplementedError("This issuer does not create cards from Guardian")
+        raise NotImplementedError("This issuer does not create cards from Harbor")
 
 
 class SandboxIssuer(IssuerAdapter):
@@ -243,21 +243,21 @@ class ProcessorAdapter(IssuerAdapter):
         signing (can they sign like X-Guardian-Signature, or do we verify theirs?), retries and idempotency key.
       * Controls API: which controls live at the processor (spend limits, MCC allow/block, merchant locks, card
         freeze) so they hold even when the home PC is offline, and how we push changes (`set_controls`).
-      * Card display widget: the PCI-scoped iframe/SDK the app embeds to show the card number to its owner — Guardian
+      * Card display widget: the PCI-scoped iframe/SDK the app embeds to show the card number to its owner — Harbor
         must never see or store the number.
-      * Disputes: how a member raises one from Guardian, what evidence (our approval record, cart hash) the processor
+      * Disputes: how a member raises one from Harbor, what evidence (our approval record, cart hash) the processor
         accepts, and the chargeback timeline.
       * Card lifecycle: create / replace / close virtual and physical cards, and the cardholder ↔ member mapping.
     """
     name = "processor"
 
     async def authorize(self, auth: dict) -> dict:
-        """TODO: translate the processor's authorization message into Guardian's auth dict, call
+        """TODO: translate the processor's authorization message into Harbor's auth dict, call
         decide_authorization, and answer in the processor's response format within its timeout."""
         raise NotImplementedError(NOT_BUILT)
 
     async def set_controls(self, card_id: str, controls: dict) -> dict:
-        """TODO: map Guardian controls onto the processor's controls API (velocity / MCC / merchant / freeze)."""
+        """TODO: map Harbor controls onto the processor's controls API (velocity / MCC / merchant / freeze)."""
         raise NotImplementedError(NOT_BUILT)
 
     async def list_cards(self, member: str | None) -> list[dict]:
@@ -297,7 +297,7 @@ def _controls_check(store, card, amount: float, merchant: str, mcc: str | None, 
     if card["status"] == "closed":
         return "This card has been closed."
     if c.get("locked") or card["status"] == "locked":
-        return "This card is locked. Unlock it in Guardian if you want to use it."
+        return "This card is locked. Unlock it in Harbor if you want to use it."
     if c.get("per_txn_max") is not None and amount > float(c["per_txn_max"]):
         return f"${amount:,.2f} is over this card's limit of ${float(c['per_txn_max']):,.2f} per purchase."
     if mcc and mcc in (c.get("block_mcc") or []):
@@ -328,7 +328,7 @@ def _match_live(store, deps: dict, card, amount: float, merchant: str, mcc: str 
         if hit and hit.get("approval_token"):
             v = mod.verify(store, deps, hit["approval_token"], hit.get("cart_hash"), amount, merchant, consume=True)
             if v.get("valid"):
-                return _answer(True, "confirm", "You approved this in Guardian.", v.get("request_id") or hit.get("request_id"),
+                return _answer(True, "confirm", "You approved this in Harbor.", v.get("request_id") or hit.get("request_id"),
                                matched=True)
     rows = store.q("SELECT * FROM card_pending WHERE card_id=? AND used_ts IS NULL AND expires>? ORDER BY created DESC",
                    (card["id"], int(now)))
@@ -346,10 +346,10 @@ def _match_live(store, deps: dict, card, amount: float, merchant: str, mcc: str 
             store.x("UPDATE card_pending SET used_ts=? WHERE request_id=? AND used_ts IS NULL", (int(now), p["request_id"]))
             _record_tip(store, deps, card, st, amount - float(p["amount"]), p["request_id"])
             who = "Your family approved" if level == "family" else "You approved"
-            return _answer(True, level, f"{who} this in Guardian.", p["request_id"], matched=True)
+            return _answer(True, level, f"{who} this in Harbor.", p["request_id"], matched=True)
         if dec == "declined":
             store.x("UPDATE card_pending SET used_ts=? WHERE request_id=?", (int(now), p["request_id"]))
-            return _answer(False, level, "This purchase was declined in Guardian.", p["request_id"], matched=True)
+            return _answer(False, level, "This purchase was declined in Harbor.", p["request_id"], matched=True)
         return _answer(False, level, _wait_text(level, still=True), p["request_id"], pending=True, matched=True)
     return None
 
@@ -370,8 +370,8 @@ def _record_tip(store, deps: dict, card, state: dict, extra: float, request_id: 
 
 def _wait_text(level: str, still: bool = False) -> str:
     if level == "family":
-        return ("Still waiting for your family to approve this in Guardian. Try again once they have." if still else
-                "This needs a family member's OK. We've asked them in Guardian — try again once they approve.")
+        return ("Still waiting for your family to approve this in Harbor. Try again once they have." if still else
+                "This needs a family member's OK. We've asked them in Harbor — try again once they approve.")
     return ("Still waiting for your OK. Approve it on your phone and try again." if still else
             "Approve it on your phone and try again.")
 
@@ -382,7 +382,7 @@ async def decide_authorization(store, deps: dict, card, auth: dict) -> dict:
     now = time.time()
     simulated = bool(auth.get("simulated"))
     if card is None:
-        return _answer(False, "block", "This card is not known to Guardian.", simulated=simulated)
+        return _answer(False, "block", "This card is not known to Harbor.", simulated=simulated)
     m = auth.get("merchant") if isinstance(auth.get("merchant"), dict) else {}
     merchant = str(m.get("name") or "").strip()[:120]
     if not merchant:
@@ -423,7 +423,7 @@ async def decide_authorization(store, deps: dict, card, auth: dict) -> dict:
 async def _fresh(store, deps, card, amount, currency, merchant, mcc, country, simulated, t0, now) -> dict:
     mod = ag.purchases_mod(deps)
     if mod is None or not callable(getattr(mod, "evaluate", None)):
-        return _answer(False, "block", "Purchase approvals are not switched on in this Guardian yet, so cards are declined.")
+        return _answer(False, "block", "Purchase approvals are not switched on in this Harbor yet, so cards are declined.")
     req = {"actor": {"kind": "card", "id": card["id"], "name": card["label"]}, "member": card["member"],
            "merchant": {"name": merchant, **({"mcc": mcc} if mcc else {}), **({"country": country} if country else {})},
            "amount": amount, "currency": currency, "channel": "card",
@@ -433,21 +433,21 @@ async def _fresh(store, deps, card, amount, currency, merchant, mcc, country, si
         d = dict(await asyncio.wait_for(call(mod.evaluate, store, deps, req), left))
     except asyncio.TimeoutError:
         log.warning("card authorize: purchases.evaluate exceeded %.0f ms", left * 1000)
-        return _answer(False, "block", "Guardian could not check this in time. Please try again.")
+        return _answer(False, "block", "Harbor could not check this in time. Please try again.")
     except Exception:  # noqa: BLE001 - fail closed, but calmly
         log.exception("card authorize: evaluate failed")
-        return _answer(False, "block", "Guardian could not check this just now. Please try again.")
+        return _answer(False, "block", "Harbor could not check this just now. Please try again.")
     level, dec, rid = str(d.get("level") or ""), d.get("decision"), d.get("request_id")
     reasons = list(d.get("reasons") or [])
     if dec == "approved":
-        return _answer(True, level, reasons[0] if reasons else "Approved by Guardian.", rid)
+        return _answer(True, level, reasons[0] if reasons else "Approved by Harbor.", rid)
     if dec == "pending":
         if rid:
             store.x("INSERT OR REPLACE INTO card_pending(request_id,card_id,member,merchant,mcc,amount,currency,created,expires) "
                     "VALUES(?,?,?,?,?,?,?,?,?)", (rid, card["id"], card["member"], merchant, mcc, amount, currency,
                                                   int(now), int(now) + PENDING_TTL_S))
         return _answer(False, level, _wait_text(level), rid, pending=True)
-    return _answer(False, level or "block", (d.get("advice") or (reasons[0] if reasons else "Guardian declined this.")), rid)
+    return _answer(False, level or "block", (d.get("advice") or (reasons[0] if reasons else "Harbor declined this.")), rid)
 
 
 def summary(store, household: str) -> dict:
@@ -492,7 +492,7 @@ def mount(r, deps: dict):
             raise HTTPException(400, "That person is not in this household")
         store.touch_device(device)
         card = await _run(_adapter().create_card, household, member, str(body.get("label") or ""), device)
-        card["note"] = "A practice card: it has no real card number and no money moves. Try a tap to see Guardian decide."
+        card["note"] = "A practice card: it has no real card number and no money moves. Try a tap to see Harbor decide."
         return card
 
     @r.get("/api/f/cards")

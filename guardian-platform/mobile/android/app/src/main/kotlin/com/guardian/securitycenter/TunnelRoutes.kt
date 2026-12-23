@@ -15,7 +15,7 @@ import java.net.InetAddress
  *    subnets), 169.254.0.0/16 (link-local), 224.0.0.0/4 and 255.255.255.255/32 (mDNS/SSDP discovery for displays and
  *    casting); IPv6 fe80::/10, fc00::/7, ff00::/8.
  *  * Always kept in the tunnel: the tunnel's own subnet (10.66.66.0/24, so DNS to 10.66.66.1 is still filtered by
- *    Guardian) and 100.64.0.0/10 (carrier-grade NAT / Tailscale; it is simply not excluded).
+ *    Harbor) and 100.64.0.0/10 (carrier-grade NAT / Tailscale; it is simply not excluded).
  */
 object TunnelRoutes {
     const val FULL = "0.0.0.0/0, ::/0"
@@ -122,6 +122,19 @@ object TunnelRoutes {
         if (!direct) return FULL
         val keepOk = keep.mapNotNull { k -> try { parse(k); k.trim() } catch (_: Exception) { null } }
         return (complement(32, DIRECT_V4, keepOk) + complement(128, DIRECT_V6, keepOk)).joinToString(", ")
+    }
+
+    /**
+     * Split-tunnel scam shield routes: routes ONLY the Harbor tunnel subnet (10.66.66.0/24, for scam-filtering DNS
+     * and the Harbor API) and any explicit [keep] addresses through WireGuard, while 100% of general internet
+     * traffic (and the fallback DNS) goes straight out over the phone's own Wi-Fi / mobile data.
+     */
+    fun serviceOnlyIps(keep: List<String> = listOf(TUNNEL_SUBNET)): String {
+        val keepOk = keep.mapNotNull { k -> try { parse(k); k.trim() } catch (_: Exception) { null } }
+        if (keepOk.isEmpty()) return TUNNEL_SUBNET
+        val v4 = merge(keepOk.map(::parse).filter { it.bits == 32 }.map { it.lo to it.hi }).flatMap { toCidrs(32, it.first, it.second) }
+        val v6 = merge(keepOk.map(::parse).filter { it.bits == 128 }.map { it.lo to it.hi }).flatMap { toCidrs(128, it.first, it.second) }
+        return (v4 + v6).ifEmpty { listOf(TUNNEL_SUBNET) }.joinToString(", ")
     }
 
     /** The /24 around a tunnel address such as "10.66.66.7/32" (IPv4 only), for [allowedIps]'s keep list. */

@@ -10,7 +10,7 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/** A FragmentActivity so local_auth can show the fingerprint / face prompt (Guardian 2 approvals). */
+/** A FragmentActivity so local_auth can show the fingerprint / face prompt (Harbor 2 approvals). */
 class MainActivity : FlutterFragmentActivity() {
     private var calls: MethodChannel? = null
     private var launchedFor: String? = null
@@ -31,10 +31,39 @@ class MainActivity : FlutterFragmentActivity() {
     private var launchVerify: String? = null
     private var launchContact: List<String>? = null
     private var pendingCallPermission: MethodChannel.Result? = null
+    // build 17: Harbor and Harbor Money (AppLinks.kt)
+    private var apps: MethodChannel? = null
+    private var launchRoute: String? = null
+    private var pendingLink: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         UpdateInstaller.register(this, MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/update"))
+        // build 17: which app this is, the other app (installed? open it at a route), and Harbor Money's link handoff
+        val ac = MethodChannel(engine.dartExecutor.binaryMessenger, "guardian/apps")
+        apps = ac
+        launchRoute = AppLinks.takeRoute(this)          // handed over by the other app through RouteActivity, taken once
+        ac.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "which" -> result.success(if (AppLinks.isMoney(this)) "money" else "security")
+                "installed" -> result.success(AppLinks.installed(this, call.argument<String>("pkg") ?: AppLinks.other(this)))
+                "open" -> result.success(AppLinks.open(this, call.argument<String>("pkg") ?: AppLinks.other(this), call.argument<String>("route")))
+                "launchRoute" -> { result.success(launchRoute ?: AppLinks.takeRoute(this)); launchRoute = null }
+                // who posts purchase notifications (AppLinks.moneyReady / reportReady)
+                "moneyReady" -> result.success(AppLinks.moneyReady(this))
+                "reportReady" -> { AppLinks.reportReady(this, call.argument<Boolean>("ready") ?: false); result.success(null) }
+                "linkFromSecurity" -> {
+                    if (!AppLinks.isMoney(this)) result.success(mapOf("ok" to false, "error" to "not_money"))
+                    else if (pendingLink != null) result.success(mapOf("ok" to false, "error" to "busy"))
+                    else {
+                        pendingLink = result
+                        val err = AppLinks.requestLink(this)
+                        if (err != null) { pendingLink = null; result.success(mapOf("ok" to false, "error" to err)) }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/callerid")
         CallerBridge.channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -78,7 +107,7 @@ class MainActivity : FlutterFragmentActivity() {
         launchKidCardKind = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_KIND) ?: "purchase"
         launchKidCardJson = intent?.getStringExtra(PhoneAlerts.EXTRA_KID_CARD_JSON)
         launchInstallCard = intent?.getStringExtra(PhoneAlerts.EXTRA_INSTALL_CARD)
-        // Guardian 2: L2/L3 purchase notifications (PurchaseAlerts.kt). Approve opens the app for the fingerprint check;
+        // Harbor 2: L2/L3 purchase notifications (PurchaseAlerts.kt). Approve opens the app for the fingerprint check;
         // decline is handled by PurchaseActionReceiver straight from the notification.
         val pc = MethodChannel(engine.dartExecutor.binaryMessenger, "securitycenter/purchases")
         purchases = pc
@@ -89,6 +118,8 @@ class MainActivity : FlutterFragmentActivity() {
                     call.argument<String>("title") ?: "A purchase is waiting", call.argument<String>("text") ?: ""))
                 "cancel" -> { PurchaseAlerts.cancel(this, call.argument<String>("id") ?: ""); result.success(null) }
                 "startWatch" -> { try { PurchaseWatch.schedule(this) } catch (_: Throwable) { }; result.success(null) }
+                "stopWatch" -> { PurchaseAlerts.stop(this); result.success(null) }
+                "withdraw" -> { PurchaseAlerts.withdraw(this); result.success(null) }
                 "launch" -> { result.success(launchApprove); launchApprove = null }
                 else -> result.notImplemented()
             }
@@ -167,10 +198,12 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
-        if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
-        SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
-        CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
-        InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
+        if (!AppLinks.isMoney(this)) {                          // Harbor Money runs none of the phone protections
+            if (HomeTunnel.enabled(this)) HomeTunnelWatch.start(this)   // the watcher may have been stopped by the system
+            SimCanary.start(this)                                   // no-op until the person turns SIM swap alerts on
+            CryptoAtm.start(this)                                   // no-op until "Warn me near crypto ATMs" is on
+            InstallGuard.register(this)                             // PACKAGE_ADDED needs a runtime receiver on Android 8+
+        }
         wc.setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> result.success(MessageWatch.enabled(this))
@@ -216,7 +249,7 @@ class MainActivity : FlutterFragmentActivity() {
     /** A scammer's "allow accessibility" is usually granted while the app is in the background: look on every return. */
     override fun onResume() {
         super.onResume()
-        try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
+        if (!AppLinks.isMoney(this)) try { AccessibilityWatch.check(this); SimCanary.start(this); CryptoAtm.check(this) } catch (_: Throwable) { }
     }
 
     private fun enableTunnel(result: MethodChannel.Result) =
@@ -239,16 +272,24 @@ class MainActivity : FlutterFragmentActivity() {
             if (resultCode == RESULT_OK) enableTunnel(r) else r.success(mapOf("ok" to false, "error" to "consent"))
             return
         }
+        if (requestCode == AppLinks.LINK_REQUEST) {
+            val r = pendingLink; pendingLink = null
+            r?.success(AppLinks.linkFromResult(resultCode, data))
+            return
+        }
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onDestroy() { try { InstallGuard.unregister(this); VoicemailPlayer.stop() } catch (_: Throwable) { }; super.onDestroy() }
 
-    private fun sharedText(i: Intent?): String? =
-        if (i?.action == Intent.ACTION_SEND && i.type == "text/plain") i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000) else null
+    private fun sharedText(i: Intent?): String? = when {
+        i?.action == Intent.ACTION_SEND && i.type == "text/plain" -> i.getStringExtra(Intent.EXTRA_TEXT)?.take(4000)
+        i?.action == Intent.ACTION_VIEW && i.data != null -> i.data.toString().take(4000)
+        else -> null
+    }
 
-    /** A picture shared in ("Share" → Security Center): copied into this app's cache so Flutter can read it after the grant lapses. */
+    /** A picture shared in ("Share" → Harbor): copied into this app's cache so Flutter can read it after the grant lapses. */
     private fun sharedImage(i: Intent?): String? = sharedFile(i, "image/", "img", 12L * 1024 * 1024)   // the phone shrinks it, but not a 40 MB RAW
 
     /** Part 3 #9: a voicemail recording shared in, copied the same way for VoicemailPlayer. */
@@ -284,6 +325,7 @@ class MainActivity : FlutterFragmentActivity() {
         IdentityAlerts.sharedEmail(this, intent)?.let { identity?.invokeMethod("sharedEmail", it) }
         intent.getStringExtra(IdentityAlerts.EXTRA_VERIFY_JSON)?.let { identity?.invokeMethod("verify", it) }
         IdentityAlerts.sharedContactNumbers(this, intent)?.let { identity?.invokeMethod("sharedContact", it) }
+        AppLinks.takeRoute(this)?.let { apps?.invokeMethod("route", it) }
     }
 
     private fun hasRole(): Boolean {

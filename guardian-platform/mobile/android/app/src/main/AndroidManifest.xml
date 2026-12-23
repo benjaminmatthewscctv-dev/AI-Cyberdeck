@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Part 3 #11 install guard (InstallGuard.kt): "Delete" opens Android's own uninstall confirmation -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
-    <!-- Guardian 2: approving a purchase asks for the fingerprint / face first (local_auth) -->
+    <!-- Harbor 2: approving a purchase asks for the fingerprint / face first (local_auth) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Part 6: Home protection when away (HomeTunnel.kt). The quiet "watching for when you leave home" notification is a
          foreground service so the tunnel can come up after the app is closed; it restarts after a reboot or an update. -->
@@ -25,13 +25,19 @@
          only when that button is tapped. Not required hardware: tablets without a SIM still install the app. -->
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+    <!-- Build 17: Harbor hands this phone's Harbor link to Harbor Money (AppLinks.kt). Only apps signed with
+         the same key hold this permission; both apps declare it so either can be installed first. -->
+    <permission android:name="com.guardian.permission.SHARE_LINK" android:protectionLevel="signature"/>
+    <uses-permission android:name="com.guardian.permission.SHARE_LINK"/>
     <application
-        android:label="Security Center"
+        android:label="@string/app_name"
         android:name=".GuardianApp"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="${cleartextTraffic}">
-        <!-- [TESTING-PHASE] cleartextTraffic comes from build.gradle.kts (gradle property TESTING_PHASE): plain HTTP to
-             LAN / Tailscale nodes while testing; a production build sets it to false and a public box must be https -->
+        android:networkSecurityConfig="${networkSecurityConfig}">
+        <!-- [TESTING-PHASE] networkSecurityConfig comes from build.gradle.kts (gradle property TESTING_PHASE):
+             @xml/network_security_testing (plain HTTP to LAN / Tailscale nodes) while testing; production builds get
+             @xml/network_security_production: https everywhere, plain HTTP only to the tunnel address 10.66.66.1 and
+             loopback -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -84,7 +90,28 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="audio/*"/>
             </intent-filter>
+            <!-- Invite & Pairing Links: clicking guardian://pair?code=... or /pair in Email or SMS opens Harbor directly -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="guardian" android:host="pair"/>
+                <data android:scheme="guardian" android:host="join"/>
+                <data android:scheme="guardian" android:host="invite"/>
+            </intent-filter>
+            <!-- No http(s) /pair filter: it matched /pair on every website. The node's /pair page hands over to
+                 guardian://pair itself. -->
         </activity>
+        <!-- Build 17: "open at this screen" from the other app (AppLinks.kt). Exported, but only an app signed with the same
+             key holds the permission; the route is kept privately and MainActivity takes it once. -->
+        <activity
+            android:name=".RouteActivity"
+            android:exported="true"
+            android:permission="com.guardian.permission.SHARE_LINK"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay"/>
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.fileprovider"
                   android:exported="false"
@@ -100,14 +127,14 @@
         </service>
         <!-- Connected apps (MessageWatch.kt): off until the person turns on notification access in system settings -->
         <service android:name=".MessageWatch"
-                 android:label="Security Center message check"
+                 android:label="Harbor message check"
                  android:exported="true"
                  android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
-        <!-- Guardian 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
+        <!-- Harbor 2: "Decline" on a purchase notification (PurchaseAlerts.kt); only this app's own PendingIntent reaches it -->
         <receiver android:name=".PurchaseActionReceiver" android:exported="false"/>
         <!-- Part 8: Yes / No / Not me on "is it really you contacting them?" (IdentityAlerts.kt); only this app's own PendingIntents reach it -->
         <receiver android:name=".IdentityAnswerReceiver" android:exported="false"/>
@@ -146,6 +173,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- build 17: each app checks whether the other is installed and opens it (AppLinks.kt) -->
+        <package android:name="com.guardian.securitycenter"/>
+        <package android:name="com.guardian.money"/>
         <!-- so Connected apps can show which of the supported apps are installed -->
         <package android:name="com.google.android.apps.googlevoice"/>
         <package android:name="com.google.android.apps.messaging"/>

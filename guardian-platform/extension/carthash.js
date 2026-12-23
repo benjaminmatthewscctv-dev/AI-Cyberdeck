@@ -19,7 +19,7 @@
 //       separators "," and ":" with no spaces; JSON escaping as JSON.stringify / json.dumps(ensure_ascii=False).
 //   No items -> "items":[]. The hex digest is lower-case.
 //
-// An approval is bound to this hash: if the cart changes after Guardian said yes, the hash changes and the old
+// An approval is bound to this hash: if the cart changes after Harbor said yes, the hash changes and the old
 // approval no longer matches. A classic script (no import/export) so it loads as a content script ahead of
 // checkout.js, and as a CommonJS module under node for the unit tests (extension/test/carthash.test.js and
 // guardian/tests/test_ext_carthash.py, which compares against the real Python function).

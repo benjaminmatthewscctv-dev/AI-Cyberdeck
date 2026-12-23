@@ -1,4 +1,4 @@
-# Privacy Policy — Guardian Security Center (draft)
+# Privacy Policy — Harbor (draft)
 
 > **Draft for counsel review.** This describes what the software actually does, so a lawyer can turn
 > it into a policy for your jurisdiction. Do not publish as-is. Nothing here is legal advice.
@@ -14,7 +14,7 @@ _Last updated: [date]. Operated by [legal entity], Huntsville, Alabama._
 - Call listening happens **on your phone**. No audio is recorded or uploaded, ever.
 - If you choose to send a scam record, personal details are **removed on your device first**, and the
   record is **sealed so our servers cannot read it**.
-- If you use purchase approvals and budgeting, Guardian keeps **what you bought from whom and for how much**
+- If you use purchase approvals and budgeting, Harbor keeps **what you bought from whom and for how much**
   (merchant, category, amount) for 13 months, so it can keep your budget. Never a card or account number.
 - We do not sell data, show ads, or share your information with advertisers.
 
@@ -29,18 +29,18 @@ _Last updated: [date]. Operated by [legal entity], Huntsville, Alabama._
 | Caller reputation reports (phone numbers, **salted and hashed**) | to warn everyone about numbers hitting many people | our server | 30-day decay |
 | Scam records you choose to send (see below) | to improve detection and report scam operations | sealed envelope on our server; opened only on an offline analysis machine | envelope deleted after 7 days; derived patterns (counts only) kept |
 | Desktop sentinel telemetry (program names, signers, window titles with details removed) | to spot remote-control scams in progress | your PC; sent only inside a sealed scam record | see above |
-| **Purchase records** (Guardian 2): merchant name, website, category, amount, currency, which family member, and who acted (the person, an AI assistant or a card); item lines keep only name, quantity and price | to approve purchases before they happen and to keep the family's budget | the household's Guardian | 13 months |
-| Budget envelopes and approval limits (category, monthly limit, rollover; the three approval thresholds, blocked categories, allowed / blocked merchants) | to decide which purchases need a tap or a family sign-off | the household's Guardian | until you change or delete them |
-| Approval tokens (stored as a hash, bound to one cart) | to prove at checkout that this exact cart was approved | the household's Guardian | 1 day (each is usable once, for 15 minutes) |
-| AI-assistant ("agent") tokens (stored as a hash) and their spending limits | so an assistant can ask before it buys | the household's Guardian | until you revoke the assistant |
-| Card controls (lock, limits, allowed / blocked merchant types) for a Guardian card | to apply the family's rules to every charge | the household's Guardian | until the card is removed |
-| Your onboarding answers and spending profile (comfort with technology, money goals, who signs off; spend by category, hour and weekday, usual merchants) | so explanations and suggestions fit you | the household's Guardian | until you change them; the profile is recomputed from purchase records |
+| **Purchase records** (Harbor 2): merchant name, website, category, amount, currency, which family member, and who acted (the person, an AI assistant or a card); item lines keep only name, quantity and price | to approve purchases before they happen and to keep the family's budget | the household's Harbor | 13 months |
+| Budget envelopes and approval limits (category, monthly limit, rollover; the three approval thresholds, blocked categories, allowed / blocked merchants) | to decide which purchases need a tap or a family sign-off | the household's Harbor | until you change or delete them |
+| Approval tokens (stored as a hash, bound to one cart) | to prove at checkout that this exact cart was approved | the household's Harbor | 1 day (each is usable once, for 15 minutes) |
+| AI-assistant ("agent") tokens (stored as a hash) and their spending limits | so an assistant can ask before it buys | the household's Harbor | until you revoke the assistant |
+| Card controls (lock, limits, allowed / blocked merchant types) for a Harbor card | to apply the family's rules to every charge | the household's Harbor | until the card is removed |
+| Your onboarding answers and spending profile (comfort with technology, money goals, who signs off; spend by category, hour and weekday, usual merchants) | so explanations and suggestions fit you | the household's Harbor | until you change them; the profile is recomputed from purchase records |
 
-### Budgeting and purchase approvals (Guardian 2)
-Approving purchases and keeping a budget cannot work on counts alone, so — unlike the rest of Guardian — purchase
+### Budgeting and purchase approvals (Harbor 2)
+Approving purchases and keeping a budget cannot work on counts alone, so — unlike the rest of Harbor — purchase
 records keep the **merchant name and the amount**. They never keep a card number, an account number, a card security
-code or a delivery address. A purchase made by a Guardian card in sandbox mode is simulated; no real card number exists.
-When a card partner is connected, the partner's issuing processor holds the card number and Guardian sees only the
+code or a delivery address. A purchase made by a Harbor card in sandbox mode is simulated; no real card number exists.
+When a card partner is connected, the partner's issuing processor holds the card number and Harbor sees only the
 merchant, the amount and the decision. Your purchase records are visible to you and, for purchases that need a family
 sign-off, to the verifiers in your trusted circle; a caregiver can see them but cannot approve. The AI that writes the
 explanations runs on the household's own PC and reads only your own records (or, for a verifier, the records they are

@@ -1,4 +1,4 @@
-"""Guardian add-ons: extension API, caller reputation, live call cues.
+"""Harbor add-ons: extension API, caller reputation, live call cues.
 
 Imports are lazy so that the desktop sentinel can use redact / attackshape / sealed without
 pulling in FastAPI."""

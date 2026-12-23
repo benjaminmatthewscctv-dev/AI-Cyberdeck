@@ -1,4 +1,4 @@
-// Guardian 2 — first launch after the update: the advisor's five questions (GET /api/f/advisor/onboarding; a bundled
+// Harbor 2 — first launch after the update: the advisor's five questions (GET /api/f/advisor/onboarding; a bundled
 // copy when the node has not got them yet), posted to /api/f/advisor/profile, then the limits that follow and the
 // suggested envelopes to keep.
 import 'package:flutter/material.dart';
@@ -31,13 +31,13 @@ const kDefaultQuestions = [
   OnboardingQuestion('member_type', 'Who is this phone for?', [('adult', 'Me'), ('elder', 'An older family member'), ('teen', 'A teenager'), ('child', 'A child'),
       ('caregiver', 'I am a caregiver for someone')], help: 'This sets sensible limits. You can change them later.'),
   OnboardingQuestion('comfort', 'How comfortable are you with technology?', [('plain', 'Keep it simple'), ('standard', 'Comfortable'), ('detailed', 'Show me the details')],
-      help: 'Guardian explains things in the way you prefer.'),
+      help: 'Harbor explains things in the way you prefer.'),
   OnboardingQuestion('goals', 'What matters most with money?', [('stay_safe', 'Stay safe from scams'), ('save', 'Save more each month'), ('teach_kids', 'Teach the kids about money'),
       ('watch_subscriptions', 'Keep an eye on subscriptions')], multi: true, help: 'Pick as many as you like.'),
   OnboardingQuestion('signoff', 'Who should sign off on big purchases?', [('family', 'A family member I trust'), ('me', 'Only me'), ('none', 'Nobody, just tell me')],
       help: 'Big or unusual purchases can wait for a second pair of eyes.'),
   OnboardingQuestion('agents', 'Does an AI assistant buy things for you?', [('none', 'No'), ('yes', 'Yes, sometimes'), ('later', 'Not yet, maybe later')],
-      help: 'If one does, Guardian gives it its own key and limits.'),
+      help: 'If one does, Harbor gives it its own key and limits.'),
 ];
 
 class OnboardingScreen extends StatefulWidget {
@@ -47,7 +47,19 @@ class OnboardingScreen extends StatefulWidget {
   /// Whether to show it on this launch: linked, and not answered (or skipped) yet.
   static Future<bool> due(Api api) async {
     if (!api.linked) return false;
-    try { return !((await SharedPreferences.getInstance()).getBool(kOnboardedPref) ?? false); } catch (_) { return false; }
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(kOnboardedPref) ?? false) return false;
+      // build 17: answered already in the other app (or before the apps were split)? The node remembers; don't ask twice.
+      try {
+        final r = await api.advisorProfile();
+        if (r['onboarded'] == true || (r['profile'] is Map && (r['profile'] as Map)['onboarded'] == true)) {
+          await p.setBool(kOnboardedPref, true);
+          return false;
+        }
+      } catch (_) { /* node not answering: ask as before */ }
+      return true;
+    } catch (_) { return false; }
   }
 
   @override
@@ -100,8 +112,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       });
     } catch (e) {
       // e.g. 403: a member sets their own type only once, and a child cannot change their own. The node's words are calm already.
-      err = e.toString().contains('Server error') || e.toString().contains('did not answer')
-          ? 'Your answers could not be saved just now. You can answer again from Explore.' : '${e.toString()} The rest of your answers still help.';
+      err = isOffline(e) || plainError(e) != (e is ApiError ? e.message.trim() : '')
+          ? 'Your answers could not be saved just now. You can answer again from Explore.' : '${plainError(e)} The rest of your answers still help.';
     }
     try {
       var pol = Policy.fromJson(await widget.api.purchasePolicy());
@@ -136,7 +148,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final total = qs.length + 1;
     return Scaffold(
-      appBar: AppBar(title: const Text('Welcome to Guardian 2'), actions: [if (!_onSummary) TextButton(onPressed: () => _finish(skipped: true), child: const Text('Later'))]),
+      appBar: AppBar(title: const Text('Money safety'), actions: [if (!_onSummary) TextButton(onPressed: () => _finish(skipped: true), child: const Text('Later'))]),
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680), child: Padding(padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.l),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TweenAnimationBuilder<double>(tween: Tween(end: (step + 1) / total), duration: motion(context, 350),
@@ -153,7 +165,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Expanded(flex: 2, child: FilledButton(onPressed: (answers[qs[step].id]?.isEmpty ?? true) || saving ? null
                 : step == qs.length - 1 ? _submit : () => setState(() => step++),
                 child: Text(saving ? 'Saving…' : step == qs.length - 1 ? 'Finish' : 'Next'))),
-          ]) else FilledButton(onPressed: () => _finish(), child: Text(keep.isEmpty ? 'Start using Guardian' : 'Keep ${keep.length} envelope${keep.length == 1 ? '' : 's'} and start')),
+          ]) else FilledButton(onPressed: () => _finish(), child: Text(keep.isEmpty ? 'Start using Harbor' : 'Keep ${keep.length} envelope${keep.length == 1 ? '' : 's'} and start')),
         ]))))));
   }
 
@@ -183,8 +195,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     final p = policy;
     return ListView(children: [
-      Text('Here is how Guardian will look after your money', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(err!, style: t.bodyMedium?.copyWith(color: Level.confirm.ink(context)))),
+      Text('Here is how Harbor will look after your money', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      if (err != null) ErrorNote(err),
       const SizedBox(height: Gap.l),
       if (p != null) G2Card(child: Column(children: [
         for (final (l, text) in [
@@ -196,7 +208,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ])),
       const SizedBox(height: Gap.l),
       Text('Suggested envelopes', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-      if (suggested.isEmpty) Padding(padding: const EdgeInsets.only(top: Gap.xs), child: Text('Guardian will suggest a budget once it has seen a few weeks of spending.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)))
+      if (suggested.isEmpty) Padding(padding: const EdgeInsets.only(top: Gap.xs), child: Text('Harbor will suggest a budget once it has seen a few weeks of spending.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)))
       else for (var i = 0; i < suggested.length; i++) CheckboxListTile(contentPadding: EdgeInsets.zero, value: keep.contains(i),
           onChanged: (v) => setState(() => v == true ? keep.add(i) : keep.remove(i)), secondary: Icon(categoryIcon(str(suggested[i]['category']))),
           title: Text('${categoryName(str(suggested[i]['category']))} · ${moneyShort(numOf(suggested[i]['limit'] ?? suggested[i]['amount']))} a month', style: const TextStyle(fontWeight: FontWeight.w700)),

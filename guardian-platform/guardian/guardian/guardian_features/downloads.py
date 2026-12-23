@@ -209,9 +209,9 @@ class Downloads:
         self.store.x("UPDATE downloads SET decision=?, decided_ts=?, watch_until=? WHERE id=?",
                      ("keep" if keep else "delete", now, watch_until, rid))
         if keep:
-            msg = ("Kept. Guardian will watch for a day and let you know if it reaches a server it never mentioned."
+            msg = ("Kept. Harbor will watch for a day and let you know if it reaches a server it never mentioned."
                    if d["verdict"] != "danger" else
-                   "Kept against advice. Guardian will watch it closely for a day.")
+                   "Kept against advice. Harbor will watch it closely for a day.")
         else:
             msg = "Removed. Nothing to worry about."
         return {"ok": True, "id": rid, "decision": "keep" if keep else "delete", "watch_until": watch_until, "message": msg}

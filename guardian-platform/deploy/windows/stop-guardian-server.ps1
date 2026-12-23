@@ -1,4 +1,4 @@
-# Stops the Guardian server on this PC: ends the guardian-server scheduled task, kills whatever listens on its port, and (with
+# Stops the Harbor server on this PC: ends the guardian-server scheduled task, kills whatever listens on its port, and (with
 # -Disable, the default) keeps the task from starting it again. Self-elevates: the server runs as SYSTEM, so a normal shell
 # cannot stop it; Windows shows one UAC prompt.
 #

@@ -48,7 +48,7 @@ STEPS = {
     "sx_block_report_platform": (2, "Block them and report the account to the app", "Instagram, Snapchat, Discord, TikTok and the rest have a report option for exactly this. Report first, then block. Set your accounts to private for a while."),
     "sx_take_it_down": (2, "Use Take It Down to stop the pictures spreading", "takeitdown.ncmec.org is a free service for anyone under 18 (or who was under 18 in the pictures). It helps the big platforms find and remove the images without anyone seeing them. You don't have to give your name."),
     "sx_report_fbi": (3, "Report it to the FBI", "Go to tips.fbi.gov or call 1-800-CALL-FBI (1-800-225-5324). Also report it at report.cybertip.org (NCMEC). You will not be in trouble for reporting."),
-    "sx_tell_adult": (3, "Tell one adult you trust", "A parent, a grandparent, an older sibling, a teacher, a coach. You don't have to tell everyone, just one person, so you aren't carrying this alone. If you want, start with someone in your Guardian circle."),
+    "sx_tell_adult": (3, "Tell one adult you trust", "A parent, a grandparent, an older sibling, a teacher, a coach. You don't have to tell everyone, just one person, so you aren't carrying this alone. If you want, start with someone in your Harbor circle."),
     "sx_crisis": (4, "If you feel like you can't cope, talk to someone right now", "Call or text 988 (the Suicide and Crisis Lifeline, free, 24 hours) or text HOME to 741741. The person on the other end has heard this before and will not judge you."),
 }
 

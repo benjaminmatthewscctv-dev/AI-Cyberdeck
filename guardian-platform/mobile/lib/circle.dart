@@ -1,9 +1,7 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'pairing.dart';
 import 'assurance.dart';
 import 'drills.dart';
 import 'theme.dart';
@@ -63,7 +61,7 @@ class CircleModel extends ChangeNotifier {
       final r = await Future.wait([api.circle(), api.dashboard()]);
       view = r[0]; dash = r[1]; error = null; updated = DateTime.now();
     } catch (e) {
-      error = e.toString();
+      error = plainError(e);
     }
     try { profiles = ((await api.members())['members'] as List? ?? []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList(); } catch (_) {}
     try {
@@ -120,7 +118,7 @@ class CircleTab extends StatelessWidget {
   void _say(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _run(BuildContext c, Future<void> Function() f, [String? done]) async {
-    try { await f(); if (done != null && c.mounted) _say(c, done); } catch (e) { if (c.mounted) _say(c, e.toString()); }
+    try { await f(); if (done != null && c.mounted) _say(c, done); } catch (e) { if (c.mounted) _say(c, plainError(e)); }
     await model.refresh();
   }
 
@@ -129,7 +127,7 @@ class CircleTab extends StatelessWidget {
     final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
     if (!api.linked) {
       return SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Trusted circle', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const PageHeader('Trusted circle'),
         const SizedBox(height: 16),
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.diversity_3, size: 36, color: cs.primary),
@@ -147,18 +145,15 @@ class CircleTab extends StatelessWidget {
     final mine = model.requests.where((r) => r['from_you'] == true).toList();
     final answeredByMe = model.requests.where((r) => r['from_you'] != true && r['status'] != 'open').take(10).toList();
     return SafeArea(child: RefreshIndicator(onRefresh: model.refresh, child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
-      Row(children: [
-        Expanded(child: Text('Trusted circle', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
-        Pill(model.roleLabel, color: model.isCaregiver ? cs.secondary : model.isVerifier ? cs.tertiary : cs.primary,
-            icon: model.isCaregiver ? Icons.volunteer_activism_outlined : model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
-      ]),
+      PageHeader('Trusted circle', trailing: Pill(model.roleLabel, color: model.isCaregiver ? cs.secondary : model.isVerifier ? cs.tertiary : cs.primary,
+            icon: model.isCaregiver ? Icons.volunteer_activism_outlined : model.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined)),
       const SizedBox(height: 6),
       Text(model.isCaregiver
           ? 'You help look after the person this circle protects. You can see alerts, letters, payees and computers here; decisions stay with the family, and what you do is noted for them.'
           : model.isVerifier
           ? 'You check things for the person this circle protects. Their requests and held sites appear here.'
           : 'Not sure about a call, a link or a message? Ask. The people below can answer from their own phones.', style: t.bodyLarge),
-      if (model.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(model.error!, style: TextStyle(color: cs.error))),
+      if (model.error != null) ErrorNote(model.error, onRetry: model.refresh),
 
       if (model.toAnswer.isNotEmpty || model.holds.isNotEmpty) SectionHeader(model.canDecide ? 'Waiting for you' : 'Waiting for the family'),
       for (final r in model.toAnswer) Padding(padding: const EdgeInsets.only(bottom: 10), child: _RequestCard(r: r, onAnswer: !model.canDecide ? null : (v) async {
@@ -280,16 +275,19 @@ class CircleTab extends StatelessWidget {
     final name = TextEditingController();
     var role = 'verifier';
     final go = await showDialog<bool>(context: context, builder: (d) => StatefulBuilder(builder: (d, set) => AlertDialog(
-      title: const Text('Add a trusted person'),
+      title: const Text('Add a trusted person or link device'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(role == 'caregiver'
+        Text(role == 'owner'
+            ? 'Generate a pairing code to link another of your own phones or tablets. You can send it by email, text, or type it in.'
+            : role == 'caregiver'
             ? 'A caregiver can see alerts, letters, payees and computers, but cannot decide held sites, add payees or change who is who. Everything they do is noted for the family.'
             : 'They will be able to answer your questions and decide held sites. They never see your calls, numbers or browsing.'),
         const SizedBox(height: 12),
-        TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'Their name')),
+        TextField(controller: name, maxLength: 60, decoration: InputDecoration(labelText: role == 'owner' ? 'Device name (e.g. Tablet)' : 'Their name')),
         RadioGroup<String>(groupValue: role, onChanged: (v) => set(() => role = v ?? role), child: const Column(children: [
           RadioListTile<String>(value: 'verifier', contentPadding: EdgeInsets.zero, title: Text('Family member who decides', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A son, daughter or close friend')),
           RadioListTile<String>(value: 'caregiver', contentPadding: EdgeInsets.zero, title: Text('Caregiver', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('A helper who reads but does not decide')),
+          RadioListTile<String>(value: 'owner', contentPadding: EdgeInsets.zero, title: Text('Link another of my devices', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text('Send a pairing code via email, text, or type it in')),
         ])),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
@@ -299,12 +297,21 @@ class CircleTab extends StatelessWidget {
       final r = await api.circleInvite(name.text, role: role);
       if (!context.mounted) return;
       final code = r['code'] as String;
-      // the node that made the invite goes first: that is where the code is known
-      final servers = [api.server, ...api.servers.where((s) => s != api.server)];
-      await showModalBottomSheet(context: context, showDragHandle: true, isScrollControlled: true,
-          builder: (_) => _InviteSheet(code: code, payload: jsonEncode({'join': code, 'servers': servers}), address: api.server));
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => InvitePairingSheet(
+          code: code,
+          server: api.server,
+          backup: api.backup,
+          name: name.text.trim(),
+          role: role,
+          showQr: api.linked && role != 'owner',
+        ),
+      );
     } catch (e) {
-      if (context.mounted) _say(context, e.toString());
+      if (context.mounted) _say(context, plainError(e));
     }
     await model.refresh();
   }
@@ -327,31 +334,6 @@ class _MemberExtras extends StatelessWidget {
   }
 }
 
-class _InviteSheet extends StatelessWidget {
-  final String code, payload, address;
-  const _InviteSheet({required this.code, required this.payload, required this.address});
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), child: Column(children: [
-      Text('Invite code', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 6),
-      Text('On their phone: install Security Center, open Circle, choose "Join with an invite code" and scan this, '
-          'or type the code and the address. It works once and expires in a day.', style: t.bodyMedium, textAlign: TextAlign.center),
-      const SizedBox(height: 16),
-      Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-          child: QrImageView(data: payload, size: 210, backgroundColor: Colors.white)),
-      const SizedBox(height: 16),
-      InkWell(onTap: () { Clipboard.setData(ClipboardData(text: code)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied'))); },
-          child: Text(code, style: t.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 3, fontFeatures: const [FontFeature.tabularFigures()]))),
-      const SizedBox(height: 4),
-      SelectableText(address, style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      const SizedBox(height: 16),
-      FilledButton.tonal(onPressed: () => Navigator.pop(context), child: const Text('Done')),
-    ])));
-  }
-}
-
 class _RequestCard extends StatelessWidget {
   final Map<String, dynamic> r; final void Function(String verdict)? onAnswer;
   const _RequestCard({required this.r, this.onAnswer});
@@ -363,12 +345,11 @@ class _RequestCard extends StatelessWidget {
     final (label, color) = switch (status) {
       'scam' => ('Scam', Risk.danger), 'safe' => ('Safe', Risk.ok), 'expired' => ('No answer', cs.outline), _ => ('Waiting', Risk.caution) };
     return Panel(color: alert && status == 'open' ? Risk.danger.withValues(alpha: .13) : null, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Icon(alert ? Icons.warning_amber_rounded : kind.$2, size: 20, color: alert ? Risk.danger : cs.onSurfaceVariant), const SizedBox(width: 8),
-        Expanded(child: Text(r['from_you'] == true ? 'You asked · ${timeAgo(r['ts'] as num?)}' : '${r['from']} · ${timeAgo(r['ts'] as num?)}',
-            style: t.labelLarge?.copyWith(color: cs.onSurfaceVariant))),
-        Pill(label, color: color),
-      ]),
+      SpreadRow(gap: 8, leading: Icon(alert ? Icons.warning_amber_rounded : kind.$2, size: 20, color: alert ? Risk.danger : cs.onSurfaceVariant),
+        main: Text(r['from_you'] == true ? 'You asked · ${timeAgo(r['ts'] as num?)}' : '${r['from']} · ${timeAgo(r['ts'] as num?)}',
+            style: t.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+        trailing: Pill(label, color: color),
+      ),
       const SizedBox(height: 10),
       Text(alert ? (r['kind'] != 'call' ? 'Needs you now' : r['from_you'] == true ? 'Your circle was told about a risky call' : 'On a call that looks like a scam. Call them now.') : kind.$1, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),

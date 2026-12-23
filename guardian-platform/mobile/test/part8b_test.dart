@@ -75,7 +75,7 @@ class FakeApi extends Api {
   @override Future<Map<String, dynamic>> coveredPhotos({String? member, String? presence}) async {
     log.add('photos:${member ?? 'me'}:${presence ?? '-'}');
     return {'member': member ?? 'mom-phone', 'own': member == null, 'links': [{'id': 'tineye', 'name': 'TinEye', 'url': 'https://tineye.com/', 'steps': ['Upload the photo.']}],
-      'steps': ['Use a profile picture.'], 'note': 'Guardian never uploads or keeps the photo.'};
+      'steps': ['Use a profile picture.'], 'note': 'Harbor never uploads or keeps the photo.'};
   }
   @override Future<Map<String, dynamic>> exposure({String? member, String? presence}) async {
     log.add('exposure:${member ?? 'me'}:${presence ?? '-'}');
@@ -117,14 +117,14 @@ class FakeApi extends Api {
     'scanned_where': 'household', 'note': null, 'limits': ['Email Trail shows who emails an alias.']};
   @override Future<Map<String, dynamic>> trailDelete(Object id, String presence) async {
     log.add('trail-del:$id:$presence');
-    return {'deleted': true, 'id': id, 'message': 'Guardian stopped tracking this alias.', 'kill_switch': {
+    return {'deleted': true, 'id': id, 'message': 'Harbor stopped tracking this alias.', 'kill_switch': {
       'gmail_filter': {'where': 'In the watch mailbox: Settings, Filters', 'to': 'x', 'text': 'Gmail filter - To: mom.shopco.k3x9q@trail.example.org -> Skip the Inbox'},
-      'routing_rule': {'where': 'Google Admin console', 'text': 'Description: Guardian - block'}}};
+      'routing_rule': {'where': 'Google Admin console', 'text': 'Description: Harbor - block'}}};
   }
   @override Future<Map<String, dynamic>> trailOptout(Object id, {bool refresh = false}) async {
     log.add('optout:$id:$refresh');
     return {'alias_id': id, 'alias': 'mom.shopco.k3x9q@trail.example.org', 'site': 'shopco.com',
-      'send_from': {'address': 'watch@trail.example.org', 'how': 'Send these from watch@trail.example.org. Guardian never sends them for you.'},
+      'send_from': {'address': 'watch@trail.example.org', 'how': 'Send these from watch@trail.example.org. Harbor never sends them for you.'},
       'law': {'name': 'the California Consumer Privacy Act', 'short': 'CCPA', 'response_days': 45}, 'deadline_days': 45,
       'letters': [
         {'company': 'shopco.com', 'domain': 'shopco.com', 'kind': 'delete_and_opt_out', 'to': 'privacy@shopco.com', 'why': 'The site you gave this address to.',
@@ -336,10 +336,10 @@ void main() {
   });
 
   group('Email Trail', () {
-    testWidgets('not set up: a plain explanation pointing to Security Center setup', (t) async {
+    testWidgets('not set up: a plain explanation pointing to Harbor setup', (t) async {
       await _show(t, TrailHubScreen(api: FakeApi()..trailOn = false));
       expect(find.byKey(const ValueKey('trail-not-setup')), findsOneWidget);
-      expect(find.textContaining('Security Center'), findsWidgets);
+      expect(find.textContaining('Harbor'), findsWidgets);
       expect(find.byKey(const ValueKey('trail-make')), findsNothing);
     });
 

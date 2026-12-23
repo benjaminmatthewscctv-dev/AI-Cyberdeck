@@ -29,7 +29,7 @@ Security rules
 Where server.env is (in this order)
     1. app.state.quicksetup.env_path_override   tests point this at a temp file
     2. $GUARDIAN_ENV_FILE                        deploy/windows/launch.py sets it to the file it loaded
-    3. <DATA_DIR>/../server.env                  the Windows layout (E:\\Guardian\\sentinel\\data -> ...\\server.env);
+    3. <DATA_DIR>/../server.env                  the Windows layout (D:\\Guardian\\sentinel\\data -> ...\\server.env);
                                                  covers a server started by an older launch.py
     Not found -> settings are read from the running process and saving answers 503 with a plain reason.
 
@@ -76,7 +76,7 @@ BACK_IN_S = 15
 RESTART_EVERY_S = 60
 TEST_ALERT_EVERY_S = 5
 BACKUPS_KEPT = 5
-TEST_MESSAGE = "Test from Guardian: alerts reach this phone."
+TEST_MESSAGE = "Test from Harbor: alerts reach this phone."
 BOM = b"\xef\xbb\xbf"
 
 SCHEMA = """
@@ -106,7 +106,7 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
                         "Dynamic DNS), for example home.example.ui.com, or your home's public internet address. "
                         "Phones use it to reach home through the tunnel.", "host"),
     "DUCKDNS_DOMAIN": ("Home network", "Free home name (DuckDNS)",
-                       "The name you picked at duckdns.org, for example smith-home (Guardian adds .duckdns.org). Guardian keeps it pointed at your home, so phones can find home through the tunnel. Needs the DuckDNS token too.",
+                       "The name you picked at duckdns.org, for example smith-home (Harbor adds .duckdns.org). Harbor keeps it pointed at your home, so phones can find home through the tunnel, and gets a free https certificate for it (Let's Encrypt) so family phones reach the app without Tailscale. Needs the DuckDNS token too.",
                        "duckdns"),
     "DUCKDNS_TOKEN": ("Home network", "DuckDNS token", "Shown at the top of duckdns.org after you sign in.", "secret"),
     "GMAIL_CLIENT_ID": ("Mail", "Gmail client ID", "From the Google Cloud console, OAuth client for a web application.", "secret"),
@@ -116,15 +116,25 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     "MAIL_REDIRECT_URI": ("Mail", "Mail sign-in return address",
                           "Only if the default does not work: the address the mail provider sends you back to.", "url"),
     "HIBP_API_KEY": ("Threat lookups", "Have I Been Pwned key", "Turns on breach alerts for the family's email addresses.", "secret"),
-    "MALWAREBAZAAR_KEY": ("Threat lookups", "MalwareBazaar key", "Lets Guardian look up downloaded files by their fingerprint.", "secret"),
+    "MALWAREBAZAAR_KEY": ("Threat lookups", "abuse.ch key",
+                          "Free key from auth.abuse.ch. Turns on the URLhaus and ThreatFox scam-site lists and lets "
+                          "Harbor look up downloaded files (MalwareBazaar).", "secret"),
     "FTC_API_KEY": ("Threat lookups", "FTC data key", "Reads the FTC's do-not-call complaints at the full rate (api.data.gov).", "secret"),
     "BANK_PARTNER_KEYS": ("Bank and cards", "Bank partner keys",
                           "One or more id:secret pairs, separated by commas, given to your bank's alert service.", "partner"),
     "CARD_PARTNER_KEYS": ("Bank and cards", "Card partner keys",
                           "One or more id:secret pairs, separated by commas, given to your card processor.", "partner"),
     "CARD_ADAPTER": ("Bank and cards", "Card connection", "\"sandbox\" for testing, \"processor\" for a real card processor.", "choice"),
+    # Part 10: which phone apps this household runs, and devices left out of the filter on purpose
+    "GUARDIAN_APPS": ("Apps and devices", "Apps for this household",
+                      "\"both\" (the security app and Harbor Money), \"security\" or \"money\". Each app works on its own; "
+                      "the one you leave out is not offered to phones.", "choice"),
+    "OPEN_CLIENT_IPS": ("Apps and devices", "Devices left open",
+                        "IP addresses of devices Harbor should not filter at all, separated by commas, for example "
+                        "192.168.1.50. Nothing is blocked, paused or recorded for them. Give each one a fixed address "
+                        "on the router first, or the opening moves to whichever device gets that address next.", "ips"),
     "MCP_ALLOWED_ORIGINS": ("Assistants", "Assistant web pages allowed",
-                            "Web addresses (origins) of assistant pages that may talk to Guardian, separated by commas.", "urls"),
+                            "Web addresses (origins) of assistant pages that may talk to Harbor, separated by commas.", "urls"),
     # Part 8 Identity Shield: the owner's own optional keys (shield_tools.py); each one only adds a check
     "METADEFENDER_KEY": ("Identity Shield", "MetaDefender key",
                          "Checks downloaded files against many virus scanners by their fingerprint (metadefender.com, free key).", "secret"),
@@ -142,24 +152,24 @@ SETTINGS: dict[str, tuple[str, str, str, str]] = {
     # Part 8B Email Trail (trail.py): the alias domain added to Google Workspace and its one watch mailbox user
     "TRAIL_DOMAIN": ("Email Trail", "Alias domain",
                      "The domain (or subdomain) added to Google Workspace for sign-up aliases, for example trail.example.com. "
-                     "Every alias Guardian makes ends in it.", "domain"),
+                     "Every alias Harbor makes ends in it.", "domain"),
     "TRAIL_MAILBOX": ("Email Trail", "Watch mailbox",
                       "The Workspace user that the alias domain's catch-all delivers to, for example trail@example.com. "
-                      "Link it in Security Center after saving.", "email"),
+                      "Link it in Harbor after saving.", "email"),
     "TRAIL_GMAIL_CLIENT_ID": ("Email Trail", "Watch mailbox client ID",
                               "Optional: the Internal OAuth client from the Workspace's own Cloud project. Without it the "
                               "Gmail client ID above is used.", "secret"),
     "TRAIL_GMAIL_CLIENT_SECRET": ("Email Trail", "Watch mailbox client secret", "Shown next to the watch mailbox client ID.", "secret"),
 }
 ALLOWED = tuple(SETTINGS)
-CHOICES = {"CARD_ADAPTER": ("sandbox", "processor")}
+CHOICES = {"CARD_ADAPTER": ("sandbox", "processor"), "GUARDIAN_APPS": ("both", "security", "money")}
 
 # optional integrations shown on the checklist: id -> (title, keys needed together, alternative key sets)
 INTEGRATIONS: list[tuple[str, str, list[tuple[str, ...]]]] = [
     ("unifi", "Home network check (UniFi)", [("UNIFI_URL", "UNIFI_API_KEY")]),
     ("mail", "Mailbox scanning", [("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"), ("MS_CLIENT_ID", "MS_CLIENT_SECRET")]),
     ("breach", "Breach alerts", [("HIBP_API_KEY",)]),
-    ("files", "Download checks (MalwareBazaar)", [("MALWAREBAZAAR_KEY",)]),
+    ("files", "abuse.ch lists and download checks", [("MALWAREBAZAAR_KEY",)]),
     ("ftc", "Do-not-call complaints (FTC)", [("FTC_API_KEY",)]),
     ("bank", "Bank alerts", [("BANK_PARTNER_KEYS",)]),
     ("cards", "Card alerts", [("CARD_PARTNER_KEYS",)]),
@@ -337,6 +347,10 @@ def validate(key: str, value: str) -> str:
         value = value.lower()
         if value not in CHOICES[key]:
             raise ValueError("Choose " + " or ".join(CHOICES[key]) + ".")
+    elif kind == "ips":
+        from ..config import parse_open_clients
+        nets = parse_open_clients(value)             # ValueError carries the plain reason
+        value = ",".join(str(n.network_address) if n.num_addresses == 1 else str(n) for n in nets)
     elif kind == "host":
         from ..guardian_features.tunnel import validate_endpoint
         value = validate_endpoint(value)            # ValueError carries the plain reason
@@ -369,6 +383,8 @@ def hint_of(key: str, value: str) -> str:
         return ""
     kind = SETTINGS[key][3]
     if kind == "host":                              # a home address is a host name already, never a secret
+        return value
+    if kind in ("ips", "choice"):                   # a device list or a choice is no secret: show what is set
         return value
     if kind == "duckdns":
         return value + ".duckdns.org"
@@ -461,6 +477,75 @@ def _clock(ts: float) -> str:
     return time.strftime("%b %d %H:%M", time.localtime(ts))
 
 
+def _on(value: str | None) -> bool:
+    return (value or "").strip().strip('"').lower() in ("1", "true", "yes", "on")
+
+
+def production_items(qs: "QuickSetup", s: Any, now: float) -> list[dict]:
+    """Shadow mode, the testing-phase allowances and the nightly backup, in plain words. Status only: SHADOW and
+    TESTING_PHASE are changed in server.env on the PC (they are not Quick setup settings)."""
+    from .. import backup
+    from .shadow import shadow_enabled
+    saved: dict[str, str] = {}
+    path = qs.env_path()
+    if path is not None:
+        try:
+            saved = read_env(path)
+        except OSError:
+            saved = {}
+
+    def later(key: str, running: bool) -> str:
+        if key in saved and _on(saved[key]) != running:
+            return f" server.env now says {key}={saved[key]}; restart Harbor to apply it."
+        return ""
+
+    out = []
+    shadow = shadow_enabled()
+    out.append({"id": "shadow", "title": "Blocking", "ok": not shadow,
+                "detail": ("Shadow mode: Harbor only watches \u2014 it never blocks. What it would have stopped is "
+                           "listed in Harbor. To start blocking, set SHADOW=0 in server.env on the PC and restart."
+                           if shadow else "On: Harbor blocks the scam sites it finds.") + later("SHADOW", shadow)})
+    testing = bool(getattr(s, "testing_phase", False))
+    out.append({"id": "testing", "title": "Test allowances", "ok": not testing,
+                "detail": ("Test allowances on: Tailscale devices may use the home filter directly, http:// links and "
+                           "peers are accepted, and the panel shows a test banner. For everyday use set TESTING_PHASE=0 "
+                           "in server.env on the PC and restart."
+                           if testing else "Off: production settings.") + later("TESTING_PHASE", testing)})
+    try:
+        b = backup.backup_status(s.data_dir)
+    except Exception:   # noqa: BLE001
+        b = {}
+    last = b.get("last_ok")
+    keep = f"{b.get('daily', 0)} daily and {b.get('weekly', 0)} weekly copies kept in {b.get('dir', 'the backups folder')}."
+    if b.get("last_error"):
+        ok, detail = False, f"The last backup failed ({b['last_error']}). {keep}"
+    elif not last:
+        ok, detail = False, (f"No backup yet. Harbor copies its databases when it starts and every night at "
+                             f"{b.get('hour', 3)}:00.")
+    elif now - float(last) > 36 * 3600:
+        ok, detail = False, f"The last good copy is from {_ago(now - float(last))}. {keep}"
+    else:
+        ok, detail = True, f"Last copy {_ago(now - float(last))}. {keep}"
+    out.append({"id": "backups", "title": "Nightly backup", "ok": ok,
+                "detail": detail + " To put one back: stop Harbor, then python -m guardian.backup restore <day>."})
+    # Part 10: devices left open are easy to forget, so they are always shown; and which apps this household runs
+    from .. import brand
+    open_nets = list(getattr(s, "open_client_nets", None) or [])
+    shown = ", ".join(str(n.network_address) if n.num_addresses == 1 else str(n) for n in open_nets)
+    out.append({"id": "open_devices", "title": "Devices left open", "ok": True,
+                "detail": (f"Not filtered at all: {shown}. Nothing is blocked, paused or recorded for "
+                           f"{'this device' if len(open_nets) == 1 else 'these devices'}. Change the list in Quick setup, "
+                           "Apps and devices." if open_nets else "None: every device that uses Harbor is filtered.")
+                + (" The saved list is different; restart Harbor to apply it."
+                   if "OPEN_CLIENT_IPS" in saved and saved["OPEN_CLIENT_IPS"].strip().strip('"') != shown else "")})
+    names = brand.names()
+    on = brand.enabled_apps()
+    out.append({"id": "apps", "title": "Apps for this household", "ok": True,
+                "detail": " and ".join(names[a] for a in on) + ("." if len(on) > 1 else
+                          f" only. {names[[a for a in brand.APP_IDS if a not in on][0]]} is not offered to phones.")})
+    return out
+
+
 # ---------------------------------------------------------------- state
 class QuickSetup:
     """Everything the routes need that tests swap out: where server.env is, how to restart, how to push."""
@@ -523,7 +608,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
     async def default_push(title: str, message: str) -> tuple[bool, str | None]:
         n = ctx.notifier
         if not getattr(n, "enabled", False):
-            return False, "Alerts are not set up yet. Add the alert address under Settings and keys, then restart Guardian."
+            return False, "Alerts are not set up yet. Add the alert address under Settings and keys, then restart Harbor."
         params = {"title": title, "priority": "high", "tags": "white_check_mark"}
         if s.dashboard_url:
             params["click"] = s.dashboard_url
@@ -555,7 +640,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         if d.kind != "agent":
             raise HTTPException(403, "Only the desktop sentinel can register its hook.")
         return d
@@ -645,13 +730,13 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             raise HTTPException(400, str(exc))
         path = qs.env_path()
         if path is None:
-            raise HTTPException(503, "Guardian could not find its server.env file on this machine, so nothing was saved.")
+            raise HTTPException(503, "Harbor could not find its server.env file on this machine, so nothing was saved.")
         with qs.lock:
             try:
                 write_env(path, key, value)
             except (OSError, UnicodeDecodeError):
                 log.exception("Saving a setting to server.env failed")
-                raise HTTPException(500, "Guardian could not save the settings file. Nothing was changed.")
+                raise HTTPException(500, "Harbor could not save the settings file. Nothing was changed.")
         log.info("Admin panel %s %s in server.env", "set" if value else "cleared", key)   # the key only
         return {"ok": True, "key": key, "set": bool(value), "restart_needed": True}
 
@@ -662,7 +747,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             raise HTTPException(429, "A test alert was just sent. Wait a few seconds.")
         qs.last_test_try = now
         try:
-            sent, error = await qs.send_push("Security Center test", TEST_MESSAGE)
+            sent, error = await qs.send_push("Harbor test", TEST_MESSAGE)
         except Exception as exc:   # noqa: BLE001 - a broken notifier is a result, not an outage
             sent, error = False, f"Sending failed ({type(exc).__name__})."
         db.kv_set("quick:last_test", json.dumps({"ts": now, "sent": bool(sent), "error": None if sent else (error or "")}))
@@ -673,19 +758,19 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         if body.confirm != "restart":
             raise HTTPException(400, "Confirm the restart first.")
         if not qs.windows:
-            raise HTTPException(501, "Restarting from the panel works only on the Windows PC that runs Guardian. "
+            raise HTTPException(501, "Restarting from the panel works only on the Windows PC that runs Harbor. "
                                      "Restart it by hand on this machine.")
         now = time.time()
         with qs.lock:
             if now - qs.last_restart < RESTART_EVERY_S:
-                raise HTTPException(429, "Guardian is already restarting. Wait a minute and try again.")
+                raise HTTPException(429, "Harbor is already restarting. Wait a minute and try again.")
             qs.last_restart = now
         try:
             qs.spawn(restart_command())
         except OSError as exc:
             qs.last_restart = 0.0
             log.warning("Could not start the restart helper: %s", exc)
-            raise HTTPException(500, "Guardian could not start the restart. It is still running as before.")
+            raise HTTPException(500, "Harbor could not start the restart. It is still running as before.")
         log.warning("Restart requested from the admin panel; this server exits in about a second")
 
         def leave_soon() -> None:
@@ -722,12 +807,12 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         if qs.commit:
             bits.append(f"Code version {qs.commit}.")
         bits.append("Settings file found." if from_file else "Settings file not found, so settings can't be saved from here.")
-        items.append({"id": "server", "title": "Guardian server", "ok": True, "detail": " ".join(bits),
-                      "action": {"kind": "restart", "label": "Restart Guardian"}})
+        items.append({"id": "server", "title": "Harbor server", "ok": True, "detail": " ".join(bits),
+                      "action": {"kind": "restart", "label": "Restart Harbor"}})
         if pend:
             items.append({"id": "restart", "title": "Saved changes waiting", "ok": False,
                           "detail": f"{len(pend)} saved setting{'s' if len(pend) != 1 else ''} take effect after a restart.",
-                          "action": {"kind": "restart", "label": "Restart Guardian"}})
+                          "action": {"kind": "restart", "label": "Restart Harbor"}})
 
         # ---- DNS listeners
         h = getattr(app.state, "dns_handler", None)
@@ -743,7 +828,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                       f"{up} of {total} DNS listeners are answering." + (f" Not answering: {', '.join(down)}." if down else ""))
             item = {"id": "dns", "title": "Home DNS filter", "ok": ok, "detail": detail}
             if not ok:
-                item["action"] = {"kind": "restart", "label": "Restart Guardian"}
+                item["action"] = {"kind": "restart", "label": "Restart Harbor"}
             items.append(item)
 
         # ---- notifications
@@ -756,8 +841,8 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                           "action": {"kind": "settings", "key": "NTFY_URL", "label": "Add the alert address"}})
         elif file_set and not running:
             items.append({"id": "notifications", "title": "Alerts to your phone", "ok": False,
-                          "detail": "The alert address is saved. Restart Guardian to start sending alerts.",
-                          "action": {"kind": "restart", "label": "Restart Guardian"}})
+                          "detail": "The alert address is saved. Restart Harbor to start sending alerts.",
+                          "action": {"kind": "restart", "label": "Restart Harbor"}})
         else:
             if lt and lt.get("sent"):
                 ok, detail = True, f"Set up. The last test alert went out {_ago(now - float(lt['ts']))}."
@@ -826,7 +911,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
         items.append({"id": "phones", "title": "Phones", "ok": bool(fresh) if phones else False, "detail": " ".join(parts),
                       "action": {"kind": "open", "href": "/admin#circle", "label": "Open Circle"}})
 
-        # ---- home protection when away (Part 6: Guardian's own WireGuard tunnel)
+        # ---- home protection when away (Part 6: Harbor's own WireGuard tunnel)
         tunnel = getattr(app.state, "tunnel", None)
         if tunnel is not None:
             items.append(await tunnel.quick_item())
@@ -834,12 +919,22 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
             items.append({"id": "tunnel", "title": "Home protection when away", "ok": None,
                           "detail": "The home tunnel is not part of this server."})
 
+        # ---- HTTPS for the app (Part 9 P1: DuckDNS certificate, guardian_features/certs.py)
+        certs = getattr(app.state, "certs", None)
+        if certs is not None:
+            try:
+                items.append(certs.quick_item(saved))
+            except Exception:   # noqa: BLE001 - one item must never break the checklist
+                log.exception("Could not check HTTPS for the app")
+                items.append({"id": "https", "title": "HTTPS for the app", "ok": None,
+                              "detail": "HTTPS for the app could not be checked right now."})
+
         # ---- AI node
         features = getattr(app.state, "features", None)
         ai = getattr(features, "ai", None)
         if ai is None or not getattr(ai, "configured", False):
             items.append({"id": "ai", "title": "AI reader on the home PC", "ok": None,
-                          "detail": "Not set up. Guardian's rules answer on their own."})
+                          "detail": "Not set up. Harbor's rules answer on their own."})
         else:
             try:
                 alive = bool(await asyncio.wait_for(ai.health(), 6))
@@ -851,7 +946,7 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                 where = "the AI node"
             items.append({"id": "ai", "title": "AI reader on the home PC", "ok": alive,
                           "detail": (f"Answering at {where} with model {ai.model}." if alive else
-                                     f"Not answering at {where} (model {ai.model}). Guardian's rules keep working; check that Ollama is running.")})
+                                     f"Not answering at {where} (model {ai.model}). Harbor's rules keep working; check that Ollama is running.")})
 
         # ---- optional integrations
         for iid, title, sets in INTEGRATIONS:
@@ -870,12 +965,8 @@ def mount_quicksetup(app: FastAPI, ctx: Any, require_auth: Callable) -> QuickSet
                 item["action"] = {"kind": "settings", "key": first_missing, "label": "Add it"}
             items.append(item)
 
-        # ---- shadow mode (status only)
-        from .shadow import shadow_enabled
-        on = shadow_enabled()
-        items.append({"id": "shadow", "title": "Shadow mode", "ok": not on,
-                      "detail": ("On: Guardian records what it would block, but blocks nothing. It is changed in server.env on the PC."
-                                 if on else "Off: Guardian blocks what it finds.")})
+        # ---- production state (shadow, test allowances, backups), shown right under the server line
+        items[1:1] = production_items(qs, s, now)
 
         # ---- protection certificate
         items.append(certificate_item(features, now))

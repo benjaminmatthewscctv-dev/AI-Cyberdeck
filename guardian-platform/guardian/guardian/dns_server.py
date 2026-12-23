@@ -26,6 +26,9 @@ DOH_HOSTS = {
     "dns.nextdns.io", "doh.cleanbrowsing.org", "dns.cloudflare.com", "chrome.cloudflare-dns.com", "doh.dns.sb", "dns.alidns.com", "doh.pub",
 }
 BLOCK_TTL = 60
+SPLIT_TTL = 60
+SPLIT_TUNNEL_NET = ipaddress.ip_network("10.66.66.0/24")    # Harbor's own WireGuard tunnel (guardian_features/tunnel.py)
+SPLIT_TUNNEL_IP = "10.66.66.1"
 UPSTREAM_TRIES = (0.8, 1.2)       # seconds per UDP round; then TCP as a last resort
 
 
@@ -67,16 +70,92 @@ async def tcp_query(data: bytes, host: str, port: int, timeout: float) -> bytes:
 
 
 class DNSHandler:
+    _CONNECTED_NETS = (
+        ipaddress.ip_network("10.66.66.0/24"),
+        ipaddress.ip_network("10.8.0.0/24"),
+        ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("127.0.0.0/8"),
+        ipaddress.ip_network("::1/128"),
+    )
+
     def __init__(self, settings, detector, registry, db):
         self.s, self.detector, self.registry, self.db = settings, detector, registry, db
         self.query_count = 0
         import os
         self.shadow = os.environ.get("SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")    # shadow mode never refuses
+        # Connected-device-only filtering: when enabled, only enrolled/connected Harbor devices have DNS filtered;
+        # any unlinked LAN device that still queries this IP is forwarded straight through without filtering.
+        self.connected_only = os.environ.get("CONNECTED_ONLY_DNS", "0").strip().lower() in ("1", "true", "yes", "on")
         # Home-devices hooks (guardian_features.devices), both optional and never allowed to break a lookup:
         #   is_quarantined(client_ip) -> bool   a paused device gets NXDOMAIN for everything
         #   on_query(client_ip, registered_domain)   cheap bookkeeping call once the decision is made
         self.is_quarantined = None
         self.on_query = None
+        self.open_count = 0          # lookups passed through for devices left open (OPEN_CLIENT_IPS), since start
+        # Split-horizon (Part 9 P1): split_name() -> the home's own HTTPS name ("<sub>.duckdns.org") while Harbor
+        # holds a certificate for it, else None (guardian_features.certs.CertManager.split_name; main.py sets it)
+        self.split_name = None
+
+    def split_answer(self, host: str, client_ip: str) -> str | None:
+        """The address to answer for the home's HTTPS name (and any name under it), or None to resolve normally:
+        a phone in Harbor's tunnel (10.66.66.0/24) gets 10.66.66.1, a home-network client (LAN_SUBNETS) gets the
+        PC's address on that network (the first DNS_BIND inside it). Everyone else gets the public answer."""
+        fn = self.split_name
+        if fn is None:
+            return None
+        try:
+            name = fn()
+        except Exception:  # noqa: BLE001 - the hook must never break a lookup
+            return None
+        name = (name or "").rstrip(".").lower()
+        if not name or not (host == name or host.endswith("." + name)):
+            return None
+        try:
+            addr = ipaddress.ip_address(client_ip.split("%")[0])
+        except ValueError:
+            return None
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        if addr in SPLIT_TUNNEL_NET:
+            return SPLIT_TUNNEL_IP
+        for raw in str(getattr(self.s, "lan_subnets", "") or "").split(","):
+            try:
+                net = ipaddress.ip_network(raw.strip(), strict=False)
+            except ValueError:
+                continue
+            if addr.version != net.version or addr not in net:
+                continue
+            for b in list(getattr(self.s, "dns_binds", None) or []) + [str(getattr(self.s, "dns_bind", "") or "")]:
+                try:
+                    if ipaddress.ip_address(b.strip()) in net:
+                        return b.strip()
+                except ValueError:
+                    continue
+        return None
+
+    def split_reply(self, req: DNSRecord, ip: str) -> bytes | None:
+        """A for the local address; AAAA / HTTPS / SVCB empty (so nothing points the client at the public side);
+        other types (TXT, CAA, ...) resolve normally (None)."""
+        qtype = req.q.qtype
+        if qtype not in (QTYPE.A, QTYPE.AAAA, QTYPE.HTTPS, QTYPE.SVCB):
+            return None
+        reply = req.reply()
+        if qtype == QTYPE.A:
+            reply.add_answer(RR(req.q.qname, QTYPE.A, rdata=A(ip), ttl=SPLIT_TTL))
+        return reply.pack()
+
+    def _is_connected_client(self, ip: str, device) -> bool:
+        if device is not None:
+            return True
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+            if getattr(addr, "ipv4_mapped", None):
+                addr = addr.ipv4_mapped
+            if any(addr in net for net in self._CONNECTED_NETS):
+                return True
+        except ValueError:
+            pass
+        return False
 
     def _client_allowed(self, ip: str) -> bool:
         try:
@@ -86,6 +165,21 @@ class DNSHandler:
         if getattr(addr, "ipv4_mapped", None):
             addr = addr.ipv4_mapped
         return any(addr in net for net in self.s.allowed_client_nets)
+
+    def _client_open(self, ip: str) -> bool:
+        """A device the admin left open (OPEN_CLIENT_IPS): its lookups go straight to the upstream resolvers.
+        Nothing is checked, blocked, paused or recorded for it. A phone linked by token is never "open" this way:
+        the list is about addresses on the home network."""
+        nets = getattr(self.s, "open_client_nets", None)
+        if not nets:
+            return False
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+        except ValueError:
+            return False
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        return any(addr.version == net.version and addr in net for net in nets)
 
     def blocked_reply(self, req: DNSRecord) -> bytes:
         reply = req.reply()
@@ -139,7 +233,8 @@ class DNSHandler:
             return reply.pack()
         if not req.questions:
             return None
-        quarantined = self.is_quarantined
+        open_client = device is None and self._client_open(client_ip)
+        quarantined = None if open_client else self.is_quarantined
         if quarantined is not None:
             try:
                 paused = bool(quarantined(client_ip))
@@ -153,11 +248,31 @@ class DNSHandler:
 
         qname = str(req.q.qname)
         host = qname.rstrip(".").lower()
+        local = self.split_answer(host, client_ip)      # the home's own HTTPS name: answered here, never filtered
+        if local:
+            answer = self.split_reply(req, local)
+            if answer is not None:
+                return answer
+        if open_client:                                  # left open on purpose: no block lists, no detector, no log
+            self.open_count += 1
+            answer = await self.forward(data, over_tcp)
+            if answer is None:
+                reply = req.reply()
+                reply.header.rcode = RCODE.SERVFAIL
+                return reply.pack()
+            return answer
+        device = device or self.registry.for_ip(client_ip)
+        if self.connected_only and not self._is_connected_client(client_ip, device):
+            answer = await self.forward(data, over_tcp)
+            if answer is None:
+                reply = req.reply()
+                reply.header.rcode = RCODE.SERVFAIL
+                return reply.pack()
+            return answer
         if not self.shadow and (host in CANARY or (getattr(self.s, "block_dns_bypass", False) and host in DOH_HOSTS)):
             reply = req.reply()
             reply.header.rcode = RCODE.NXDOMAIN
             return reply.pack()
-        device = device or self.registry.for_ip(client_ip)
         # household block lists (ads, adult): a choice, so they apply in shadow mode too; an allow override wins
         cats = getattr(self, "categories", None)
         if cats is not None and req.q.qtype in EVALUATED_TYPES:
@@ -167,7 +282,11 @@ class DNSHandler:
                 return self.blocked_reply(req)
         decision = None
         if req.q.qtype in EVALUATED_TYPES:
-            decision = await self.detector.decide(qname, device)
+            try:
+                decision = await asyncio.wait_for(self.detector.decide(qname, device), timeout=1.8)
+            except Exception:  # noqa: BLE001 - fail-open so a slow/crashed detector never stalls internet access
+                log.debug("DNS detector fail-open for %s", qname, exc_info=True)
+                decision = None
             hook = self.on_query
             if hook is not None:
                 try:

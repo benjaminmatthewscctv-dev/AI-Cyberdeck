@@ -12,7 +12,7 @@ for another — only when that person agreed, and never for anyone outside the h
   * A lookup (start a scan, view results, the people-search link-out list, the photo check link-outs) needs a valid
     consent, a presence token from the requester ("covered_lookup"), and uses proven identifiers only (exposure.py's
     `verified` flag: an email confirmed by code or the connected mailbox; other kinds entered on the member's own
-    phone). People-search stays link-out only: the links are built in the reply and never fetched by Guardian.
+    phone). People-search stays link-out only: the links are built in the reply and never fetched by Harbor.
   * The subject is told about every lookup ("Mom ran an exposure check on you, 3:12 pm"), and every lookup is written
     to the identity ledger for both people.
   * Limits: 3 lookups a day per requester per subject (lookups by the same person within 10 minutes count as one).
@@ -102,8 +102,8 @@ ADULT_ONLY = ("Only {who} can agree to this, from their own phone. Nobody can ag
 CHILD_REQUESTER = "A child's phone can't check someone else's exposure."
 LEGACY_NOTICE = ("Your 'Let my circle check my exposure' switch now means each verifier in your circle may check you, "
                  "and you are told every time. You can choose exactly who may check you — or switch it off — in "
-                 "Guardian → My exposure → Who may check me.")
-WHERE = "Guardian → My exposure → Who may check me"
+                 "Harbor → My exposure → Who may check me.")
+WHERE = "Harbor → My exposure → Who may check me"
 PHOTO_LINKS = [
     {"id": "google_lens", "name": "Google Lens", "url": "https://lens.google.com/",
      "steps": ["Open Google Lens and tap the upload (image) button.", "Pick the photo from your own phone.",
@@ -119,8 +119,8 @@ PHOTO_STEPS = ["Use a photo the person shares publicly (a profile picture is the
                "If you find an account pretending to be them, report it from that account's page: open its menu, "
                "choose Report, then 'Pretending to be someone'.",
                "Tell the real person's friends not to accept requests from the copy."]
-PHOTO_NOTE = ("Guardian never uploads or keeps the photo. You pick it on your own phone and the search site sees it, "
-              "not Guardian.")
+PHOTO_NOTE = ("Harbor never uploads or keeps the photo. You pick it on your own phone and the search site sees it, "
+              "not Harbor.")
 
 _mounted: dict[str, Any] = {}
 
@@ -385,7 +385,7 @@ async def set_consent(deps: dict, caller: str, subject: Any, requester: Any, all
                               f"are told about every check, and you can change this any time in {WHERE}.")
             if req not in (WILDCARD, caller):
                 await _notify(deps, req, "covered_consent",
-                              f"You may now run exposure checks for {who} in Guardian. {who} is told each time.")
+                              f"You may now run exposure checks for {who} in Harbor. {who} is told each time.")
         whose = "your" if caller == subj else f"{who}'s"
         msg = (f"Done. {req_label[:1].upper() + req_label[1:]} may check {whose} exposure. Every check is reported, and "
                "it can be switched off any time.")
@@ -436,7 +436,7 @@ async def set_minor(deps: dict, caller: str, member: Any, minor: bool, pres: dic
         if _role(deps, caller, household) != "owner" or is_minor(store, caller):
             raise HTTPException(403, "Only a parent (an owner in the circle) can mark a child's phone.")
         if _role(deps, target, household) in ADULT_HELPER_ROLES:
-            raise HTTPException(400, "A verifier or caregiver is an adult in Guardian, so they can't be marked as a child.")
+            raise HTTPException(400, "A verifier or caregiver is an adult in Harbor, so they can't be marked as a child.")
     who = _label(store, target)
     verified = pres.get("presence") == "verified"
     if minor:
@@ -445,7 +445,7 @@ async def set_minor(deps: dict, caller: str, member: Any, minor: bool, pres: dic
         _ledger(deps, target, "covered_consent", f"marked as a child by {_label(store, caller)}", "changed", False)
         _ledger(deps, caller, "covered_consent", f"marked {who} as a child", "changed", verified)
         await _notify(deps, target, "covered_consent",
-                      f"{_label(store, caller)} marked you as a child in Guardian. This lets a parent agree to exposure "
+                      f"{_label(store, caller)} marked you as a child in Harbor. This lets a parent agree to exposure "
                       f"checks for you. You are told about every check. If this is wrong, you can clear it in {WHERE}.")
         msg = f"{who} is marked as a child. A parent can now agree to exposure checks for them."
     else:
@@ -478,7 +478,7 @@ async def set_poa(deps: dict, caller: str, body: dict, pres: dict) -> dict:
             raise HTTPException(400, "Power of attorney is given by the member themselves, from their own phone.")
         elder = resolve(store, deps, caller, body.get("elder"))
         if elder == caller or not has_poa(store, elder, caller):
-            raise HTTPException(404, "You don't hold power of attorney for that person in Guardian.")
+            raise HTTPException(404, "You don't hold power of attorney for that person in Harbor.")
         caregiver = caller
     else:
         elder = caller
@@ -495,7 +495,7 @@ async def set_poa(deps: dict, caller: str, body: dict, pres: dict) -> dict:
         _ledger(deps, elder, "covered_consent", f"power of attorney to {_label(store, caregiver)}", "granted", verified)
         _ledger(deps, caregiver, "covered_consent", f"power of attorney from {_label(store, elder)}", "granted", False)
         await _notify(deps, caregiver, "covered_consent",
-                      f"{_label(store, elder)} gave you power of attorney in Guardian: you may agree to exposure checks for "
+                      f"{_label(store, elder)} gave you power of attorney in Harbor: you may agree to exposure checks for "
                       "them. They are told about every check.")
         msg = f"{_label(store, caregiver)} may now agree to exposure checks for you. You can take this back any time."
     else:
@@ -509,7 +509,7 @@ async def set_poa(deps: dict, caller: str, body: dict, pres: dict) -> dict:
                 verified and caller == caregiver)
         other = caregiver if caller == elder else elder
         await _notify(deps, other, "covered_consent",
-                      f"Power of attorney in Guardian between {_label(store, elder)} and {_label(store, caregiver)} has ended. "
+                      f"Power of attorney in Harbor between {_label(store, elder)} and {_label(store, caregiver)} has ended. "
                       "Any exposure checks agreed under it are off.")
         msg = "Power of attorney ended. Anything agreed under it is switched off."
     return {"ok": True, "elder": elder, "caregiver": caregiver, "on": on, "presence": pres.get("presence"), "message": msg}
@@ -589,9 +589,9 @@ async def allowed(deps: dict, requester: str, member: Any, what: str, token: str
     session = _session(store, requester, subject, now)
     if session is None and _sessions(store, now, subject, requester) >= LOOKUPS_PER_DAY:
         await _alarm(deps, household, "blocked", subject, requester,
-                     f"{req_l} tried to check your exposure again today, after {LOOKUPS_PER_DAY} checks. Guardian stopped it.",
-                     f"{req_l} tried to check {subj_l}'s exposure again today, after {LOOKUPS_PER_DAY} checks. Guardian stopped it.")
-        raise HTTPException(429, f"You've checked {subj_l} {LOOKUPS_PER_DAY} times today. Guardian allows {LOOKUPS_PER_DAY} "
+                     f"{req_l} tried to check your exposure again today, after {LOOKUPS_PER_DAY} checks. Harbor stopped it.",
+                     f"{req_l} tried to check {subj_l}'s exposure again today, after {LOOKUPS_PER_DAY} checks. Harbor stopped it.")
+        raise HTTPException(429, f"You've checked {subj_l} {LOOKUPS_PER_DAY} times today. Harbor allows {LOOKUPS_PER_DAY} "
                                  "checks a day so nobody is watched too closely. Try again tomorrow.",
                             headers={"Retry-After": "3600"})
     pres = _presence(deps, requester, "covered_lookup", token)

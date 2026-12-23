@@ -1,4 +1,4 @@
-// Guardian 2 (CONTRACT-PART4.md): the five approval levels, the heart of the product. One accent colour per
+// Harbor 2 (CONTRACT-PART4.md): the five approval levels, the heart of the product. One accent colour per
 // level, plain words for each, and a parser that accepts whatever the node sends ("auto", "L0", 0, "notify"…).
 import 'package:flutter/material.dart';
 

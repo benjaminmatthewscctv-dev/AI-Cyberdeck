@@ -3,7 +3,7 @@
 The clearest sign that someone is taking over a person's accounts is a burst of "reset your
 password" / "new sign-in" emails from different services within a few minutes. The second is a
 letter in the inbox saying "we changed our bank — send the money here instead". This module lets a
-person connect their Gmail or Outlook mailbox to Guardian with the smallest possible permission
+person connect their Gmail or Outlook mailbox to Harbor with the smallest possible permission
 (read-only: `gmail.readonly` / `Mail.Read`; never the full `https://mail.google.com/` scope), and
 every 10 minutes looks ONLY at the headers and the one-line snippet of messages from the last hour
 that match the reset / sign-in / wire / e-sign words. Each one is scored with the same rules as the
@@ -22,7 +22,7 @@ gets the headers + one-line preview in memory, and keeps only "broker id + time"
 The "watch" link kind (Part 8B, Email Trail): ONE extra Gmail account per household, the Workspace watch mailbox
 (TRAIL_MAILBOX) that the alias domain's catch-all delivers to. It is linked by the admin from trail.py
 (`connect(..., link_kind="watch")`, stored as provider "gmail_watch", device "trail-watch:<household>") with scope
-`gmail.modify` so Guardian can put its own labels (Guardian/Evidence, ...) on messages. The code never trashes,
+`gmail.modify` so Harbor can put its own labels (Guardian/Evidence, ...) on messages. The code never trashes,
 deletes, sends or drafts anything: `GmailAPI` below is the only way trail.py talks to Gmail and it refuses those
 endpoints. The watch mailbox is not part of the account-takeover check. Credentials: TRAIL_GMAIL_CLIENT_ID /
 TRAIL_GMAIL_CLIENT_SECRET (the Workspace's Internal OAuth client), else the GMAIL_CLIENT_* pair.
@@ -92,7 +92,7 @@ CLUSTER_QUIET_S = 3600
 WIRE_ALERT_AT = 70
 KEY_FILE = "mail_token.key"
 
-HOW = ("Mailbox watching is not switched on for this Guardian yet. It needs a Google and/or Microsoft app registration "
+HOW = ("Mailbox watching is not switched on for this Harbor yet. It needs a Google and/or Microsoft app registration "
        "on the home PC (GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET, MS_CLIENT_ID/MS_CLIENT_SECRET). Until then, forward any "
        "odd 'reset your password' email to a family member, or paste it into Check.")
 
@@ -204,7 +204,7 @@ class GmailAPI:
     def _url(self, path: str) -> str:
         url = f"{GMAIL_API}/{path.lstrip('/')}"
         if GMAIL_REFUSED.search(httpx.URL(url).path):
-            raise PermissionError("Guardian never trashes, deletes, sends or drafts mail")
+            raise PermissionError("Harbor never trashes, deletes, sends or drafts mail")
         return url
 
     async def _get(self, path: str, params=None) -> httpx.Response:
@@ -242,7 +242,7 @@ class GmailAPI:
             return None
 
     async def label_ids(self, names: list[str]) -> dict[str, str]:
-        """name -> id for Guardian's own labels, creating the missing ones (watch link only)."""
+        """name -> id for Harbor's own labels, creating the missing ones (watch link only)."""
         r = await self._get("labels")
         r.raise_for_status()
         have = {str(x.get("name")): str(x.get("id")) for x in (r.json().get("labels") or [])}
@@ -333,9 +333,9 @@ class Mailbox:
         params = {"client_id": self._creds(p)[0], "redirect_uri": self.redirect_uri, "response_type": "code",
                   "scope": p["scope"], "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **p["extra"]}
         url = str(httpx.URL(p["auth"], params=params))
-        msg = (f"Guardian will only be able to read {p['label']} and add its own labels — never send, delete or move anything."
+        msg = (f"Harbor will only be able to read {p['label']} and add its own labels — never send, delete or move anything."
                if provider == WATCH else
-               f"Guardian will only be able to read {p['label']} — never send, delete or change anything.")
+               f"Harbor will only be able to read {p['label']} — never send, delete or change anything.")
         return {"url": url, "state": state, "provider": provider, "expires_in": STATE_TTL_S, "message": msg}
 
     async def callback(self, code: str | None, state: str | None, error: str | None = None) -> dict:
@@ -344,7 +344,7 @@ class Mailbox:
         now = int(time.time())
         rows = self.store.q("SELECT * FROM mail_oauth_state WHERE state=?", (state or "",))
         if not rows or rows[0]["ts"] < now - STATE_TTL_S:
-            raise HTTPException(400, "This connection link has expired. Open Guardian and try Connect again.")
+            raise HTTPException(400, "This connection link has expired. Open Harbor and try Connect again.")
         row = rows[0]
         self.store.x("DELETE FROM mail_oauth_state WHERE state=?", (state,))
         if error or not code:
@@ -363,11 +363,11 @@ class Mailbox:
         tok = r.json()
         refresh = tok.get("refresh_token")
         if not refresh:
-            raise HTTPException(502, "The mail provider did not give Guardian a lasting connection. Remove Guardian from the "
+            raise HTTPException(502, "The mail provider did not give Harbor a lasting connection. Remove Harbor from the "
                                      "account's connected apps and try again.")
         granted = str(tok.get("scope", ""))
         if any(f in granted for f in (WATCH_FORBIDDEN_SCOPES if row["provider"] == WATCH else FORBIDDEN_SCOPES)):
-            raise HTTPException(502, "More access was granted than Guardian asked for; the connection was not kept.")
+            raise HTTPException(502, "More access was granted than Harbor asked for; the connection was not kept.")
         f = self.fernet()
         access = tok.get("access_token")
         expires = now + int(tok.get("expires_in", 0) or 0) - 60
@@ -394,7 +394,7 @@ class Mailbox:
                     await c.post(p["revoke"], data={"token": token})
         self.store.x("DELETE FROM mail_accounts WHERE device=?", (device,))
         self.store.x("DELETE FROM mail_seen WHERE device=?", (device,))
-        return {"ok": True, "connected": False, "message": "Guardian no longer has access to the mailbox. Past counts are kept for a week."}
+        return {"ok": True, "connected": False, "message": "Harbor no longer has access to the mailbox. Past counts are kept for a week."}
 
     # ---------------- the connected address (for "My exposure" email verification) ----------------
     async def account_address(self, device: str) -> str | None:
@@ -441,7 +441,7 @@ class Mailbox:
                 "what_is_read": "Only the sender's domain, the subject line and the one-line preview of emails about resets, "
                                 "sign-ins, wire instructions and e-signatures from the last hour. Nothing is stored except a "
                                 "count, a kind and a score. If you chose \"Forward to me\" for Email Trail, mail sent to your "
-                                "Guardian aliases is also read in full on the home PC (never stored) to see who sent it."}
+                                "Harbor aliases is also read in full on the home PC (never stored) to see who sent it."}
 
     def _week(self, household: str, device: str | None, now: int) -> dict:
         since = now - 7 * 86400
@@ -521,10 +521,10 @@ class Mailbox:
             self.store.x("UPDATE mail_accounts SET broken=1 WHERE device=?", (acc["device"],))
             if self.notify:
                 await call(self.notify, acc["device"], "mailbox", (
-                    "Guardian lost its connection to the Email Trail watch mailbox. Link it again in Security Center when "
+                    "Harbor lost its connection to the Email Trail watch mailbox. Link it again in Harbor when "
                     "convenient." if acc["provider"] == WATCH else
-                    "Guardian lost its read-only connection to the mailbox. "
-                    "Open Guardian → Protect → Accounts and tap Connect again when convenient."), escalate=False)
+                    "Harbor lost its read-only connection to the mailbox. "
+                    "Open Harbor → Protect → Accounts and tap Connect again when convenient."), escalate=False)
             return None
         r.raise_for_status()
         tok = r.json()
@@ -747,12 +747,12 @@ def mount(r, deps: dict):
                 raise
             return _page("Not connected", str(exc.detail))
         if res.get("cancelled"):
-            return _page("Nothing changed", "The connection was cancelled. Guardian has no access to the mailbox. You can close this page.")
+            return _page("Nothing changed", "The connection was cancelled. Harbor has no access to the mailbox. You can close this page.")
         if res.get("provider") == WATCH:
-            return _page("Watch mailbox linked", "Guardian can now read the Email Trail watch mailbox and add its own labels to "
+            return _page("Watch mailbox linked", "Harbor can now read the Email Trail watch mailbox and add its own labels to "
                                                  "messages. It never sends, deletes or moves mail. You can close this page.")
-        return _page("Connected", "Guardian can now read the mailbox (read-only) to watch for account-takeover emails. "
-                                  "You can close this page and go back to the Guardian app.")
+        return _page("Connected", "Harbor can now read the mailbox (read-only) to watch for account-takeover emails. "
+                                  "You can close this page and go back to the Harbor app.")
 
     @r.get("/api/f/mail/recent")
     async def recent(device: str | None = Depends(either)):

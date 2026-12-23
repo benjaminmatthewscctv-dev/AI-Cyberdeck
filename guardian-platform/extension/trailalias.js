@@ -1,9 +1,9 @@
-// "Use a Guardian alias for this site" (Email Trail). On a sign-up form's email field a small button offers a Guardian
-// alias: an address made for this one site, so Guardian can later show who else the site gave it to. Nothing happens
-// until the person clicks the button. Then the background worker asks Guardian for an alias for the tab's own site
+// "Use a Harbor alias for this site" (Email Trail). On a sign-up form's email field a small button offers a Harbor
+// alias: an address made for this one site, so Harbor can later show who else the site gave it to. Nothing happens
+// until the person clicks the button. Then the background worker asks Harbor for an alias for the tab's own site
 // (never a site named by the page) and the alias is put into that ONE field only. The form is never submitted: the
 // person still presses the site's own button. Sign-in forms are left alone. Nothing on the page is read or sent except
-// the address of the page's own privacy-policy link (so Guardian can save a copy of the policy as it was that day).
+// the address of the page's own privacy-policy link (so Harbor can save a copy of the policy as it was that day).
 (() => {
   if (window.top !== window) return;                              // top frame only
   const SIGNUP = /sign ?up|register|create (an |your |my )?account|join( now| us| free)?\b|get started|subscribe|newsletter|create (a )?profile|enroll/i;
@@ -51,9 +51,9 @@
   }
 
   const MESSAGES = {
-    "not-linked": "Link this browser to Guardian first (extension settings).",
-    "not-set-up": "Email Trail isn't set up on your Guardian yet.",
-    "confirm-on-phone": "Guardian wants you to confirm it's you: make the alias in the Guardian app instead.",
+    "not-linked": "Link this browser to Harbor first (extension settings).",
+    "not-set-up": "Email Trail isn't set up on your Harbor yet.",
+    "confirm-on-phone": "Harbor wants you to confirm it's you: make the alias in the Harbor app instead.",
     off: "Alias offers are turned off in the extension settings.",
   };
 
@@ -62,7 +62,7 @@
     offered.add(field);
     const btn = document.createElement("button");
     btn.type = "button";                                           // never a submit button
-    btn.textContent = "Use a Guardian alias for this site";
+    btn.textContent = "Use a Harbor alias for this site";
     btn.setAttribute("data-guardian-trail", "1");
     btn.style.cssText = "display:block;margin:4px 0;padding:4px 10px;font:13px/1.4 system-ui,sans-serif;border-radius:6px;" +
       "border:1px solid #2f7d4f;background:#fff;color:#1f5e3a;cursor:pointer;";
@@ -75,10 +75,10 @@
         if (chrome.runtime.lastError) r = null;
         if (r && r.ok && typeof r.alias === "string" && r.alias.includes("@")) {
           fill(field, r.alias);
-          btn.textContent = "Guardian alias filled in. Finish the form and press the site's own button.";
+          btn.textContent = "Harbor alias filled in. Finish the form and press the site's own button.";
         } else {
           btn.disabled = false;
-          btn.textContent = MESSAGES[r && r.error] || "Couldn't reach Guardian. Try again in a minute.";
+          btn.textContent = MESSAGES[r && r.error] || "Couldn't reach Harbor. Try again in a minute.";
         }
       });
     });

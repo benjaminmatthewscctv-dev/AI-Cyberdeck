@@ -29,7 +29,7 @@ def test_sextortion_playbook_speaks_to_a_frightened_teenager():
     assert ids[0] == "sx_not_your_fault" and ids[1:3] == ["sx_dont_pay", "sx_dont_delete"]
     text = " ".join(s["title"] + " " + s["detail"] for s in p["steps"])
     for must in ("not your fault", "Don't pay", "Don't delete", "Screenshot", "takeitdown.ncmec.org", "report", "tips.fbi.gov",
-                 "1-800-CALL-FBI", "one adult you trust", "Guardian circle", "988"):
+                 "1-800-CALL-FBI", "one adult you trust", "Harbor circle", "988"):
         assert must in text, must
     assert "AARP" not in text and "tell_someone" not in ids and "watch_recovery_scams" not in ids     # the adult voice stays out
     assert not any(w in text.lower() for w in ("stupid", "should have", "your mistake"))

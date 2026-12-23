@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rotate Security Center secrets that CAN be rotated safely, and print exactly what changed.
+"""Rotate Harbor secrets that CAN be rotated safely, and print exactly what changed.
 
 What this rotates:
   * the admin password          -> a new value is written to DATA_DIR/admin_password.txt (0600). The value is
@@ -18,7 +18,7 @@ What this does NOT touch, on purpose:
 Usage (on the home PC):
     python tools/rotate_secrets.py --dry-run                 # show what would change, change nothing
     python tools/rotate_secrets.py --apply                   # actually rotate
-    python tools/rotate_secrets.py --apply --data-dir E:\\Guardian\\sentinel\\data
+    python tools/rotate_secrets.py --apply --data-dir D:\\Guardian\\sentinel\\data
     python tools/rotate_secrets.py --apply --only admin      # just the admin password  (admin|peers|partner)
 Nothing is changed unless --apply is given.
 """
@@ -31,7 +31,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DEFAULT_DATA_DIR = os.environ.get("DATA_DIR") or r"E:\Guardian\sentinel\data"
+# the live install sits on the same drive as this checkout (<drive>:\Guardian\sentinel)
+DEFAULT_DATA_DIR = os.environ.get("DATA_DIR") or (Path(__file__).resolve().drive + r"\Guardian\sentinel\data")
 
 
 def rotate_admin_password(data_dir: Path, apply: bool) -> str:
@@ -79,11 +80,11 @@ def rotate_partner_key(apply: bool) -> str:
     verb = "Set" if apply else "WOULD set"
     return (f"partner key: {verb} BANK_PARTNER_KEYS in server.env to a fresh value. Suggested new entry:\n"
             f"    BANK_PARTNER_KEYS={new_id}:{new_secret}\n"
-            "    (this script does not edit server.env; paste it in and restart Security Center)")
+            "    (this script does not edit server.env; paste it in and restart Harbor)")
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Rotate Security Center secrets (admin password, peer tokens, partner key).")
+    ap = argparse.ArgumentParser(description="Rotate Harbor secrets (admin password, peer tokens, partner key).")
     ap.add_argument("--data-dir", default=DEFAULT_DATA_DIR, help="DATA_DIR (default: %(default)s)")
     ap.add_argument("--apply", action="store_true", help="actually rotate (otherwise a dry run)")
     ap.add_argument("--dry-run", action="store_true", help="show what would change, change nothing (the default)")
@@ -96,7 +97,7 @@ def main(argv=None) -> int:
         return 2
 
     which = (args.only,) if args.only else ("admin", "peers", "partner")
-    print("Security Center secret rotation" + ("" if apply else "  (dry run — nothing changed; pass --apply to apply)"))
+    print("Harbor secret rotation" + ("" if apply else "  (dry run — nothing changed; pass --apply to apply)"))
     print("-" * 70)
     changed = []
     if "admin" in which:

@@ -429,7 +429,7 @@ class LanWatch:
         if on:
             self.store.x("INSERT OR REPLACE INTO device_consent(ip,ts,used) VALUES(?,?,0)", (ip, now))
             return {"ok": True, "ip": ip, "consent": True,
-                    "message": "Guardian may run one factory-password check on this device now."}
+                    "message": "Harbor may run one factory-password check on this device now."}
         self.store.x("DELETE FROM device_consent WHERE ip=?", (ip,))
         return {"ok": True, "ip": ip, "consent": False}
 
@@ -482,7 +482,7 @@ class LanWatch:
                     "Factory-reset the device so it forgets your accounts and Wi-Fi.",
                     "Remove it from any phone app or online account it was linked to.",
                     "Forget your Wi-Fi on the device, or change the Wi-Fi password if you cannot.",
-                    "If it was a phone, revoke its Security Center link under Settings.",
+                    "If it was a phone, revoke its Harbor link under Settings.",
                 ]}
 
     def set_label(self, ip: str, label: str) -> dict:

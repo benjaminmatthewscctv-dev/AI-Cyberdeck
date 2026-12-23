@@ -274,7 +274,7 @@ def test_transparency_report(tmp_path):
     names = [r["store"] for r in t["retention"]]
     assert "Court ledger" in names and "Kids" in names and all(r["what"] and r["kept_for"] for r in t["retention"])
     assert any("30 days" in r["kept_for"] for r in t["retention"] if r["store"] == "Court ledger")
-    assert t["plain"][0].startswith("In the last 30 days Guardian ran 2 checks") and "1 alert was refuted" in t["plain"][1]
+    assert t["plain"][0].startswith("In the last 30 days Harbor ran 2 checks") and "1 alert was refuted" in t["plain"][1]
     assert "422 website lookups" in t["plain"][2] and "does not keep your messages" in t["plain"][-1]
     assert admin.get("/api/f/transparency").status_code == 200 and c.get("/api/f/transparency").status_code == 401
     # a caregiver may read it too
@@ -312,7 +312,7 @@ def test_summary_and_mount_handle(tmp_path):
     assert worker.households() == ["home"]
 
 
-# ---------------- Guardian 2 (Part 4): retention + approvals by level ----------------
+# ---------------- Harbor 2 (Part 4): retention + approvals by level ----------------
 def test_transparency_lists_guardian_2_retention_and_counts_approvals_by_level(tmp_path):
     c, admin, store, sent, deps, _ = _build(tmp_path, assurance, people)
     t = c.get("/api/f/transparency", headers=DEV).json()

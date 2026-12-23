@@ -1,4 +1,4 @@
-"""Glue between the add-on routers and the real Guardian app objects.
+"""Glue between the add-on routers and the real Harbor app objects.
 
 Called from guardian.api.create_app when ADDONS is not "0".
 """
@@ -33,7 +33,7 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     shadow = ShadowStore(ctx.db.conn_shared, ctx.db)
     if shadow_enabled():
         shadow.install(ctx.detector)          # resolver scores but never blocks
-        log.warning("SHADOW MODE: nothing will be blocked; would-be blocks land in Security Center")
+        log.warning("SHADOW MODE: nothing will be blocked; would-be blocks land in Harbor")
 
     async def check_site(url: str) -> dict:
         v = await _check_site(url)
@@ -130,8 +130,8 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     _ip_seen: dict[tuple[str, str], float] = {}
 
     def _note_ip(device: str, request: Request | None) -> None:
-        """Remember which network address a linked phone talks to Guardian from (at most every 10 minutes per
-        address), so the certificate can match it to the DNS lookups Guardian answered from that address."""
+        """Remember which network address a linked phone talks to Harbor from (at most every 10 minutes per
+        address), so the certificate can match it to the DNS lookups Harbor answered from that address."""
         ip = getattr(getattr(request, "client", None), "host", None) if request is not None else None
         feats = getattr(app.state, "features", None)
         if not ip or feats is None or ip in ("127.0.0.1", "::1"):
@@ -150,13 +150,13 @@ def install(app: FastAPI, ctx, require_auth: Callable) -> None:
     async def device_auth(request: Request, authorization: str = Header(default="")) -> str:
         tok = authorization.split(" ", 1)[1].strip() if authorization.startswith("Bearer ") else None
         if not _tokens.lookup(tok):
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         device = TokenStore._hash(tok)                 # stable per-phone key, identical on both nodes, not the token
         _note_ip(device, request)
         return device
 
     def features_notify(device: str, category: str, message: str, escalate: bool = False) -> None:
-        notify("Security Center", message)             # reuse the trusted-contact push (always high priority)
+        notify("Harbor", message)             # reuse the trusted-contact push (always high priority)
 
     _conn = ctx.db.conn_shared
 

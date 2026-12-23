@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Guardian MCP stdio shim: lets a desktop AI host that only runs local (stdio) MCP servers talk to Guardian.
+"""Harbor MCP stdio shim: lets a desktop AI host that only runs local (stdio) MCP servers talk to Harbor.
 
-It reads newline-delimited JSON-RPC messages on stdin, POSTs each one to Guardian's Streamable HTTP endpoint
+It reads newline-delimited JSON-RPC messages on stdin, POSTs each one to Harbor's Streamable HTTP endpoint
 (`<GUARDIAN_URL>/mcp`) with the agent's bearer token, and writes every JSON-RPC reply to stdout, one per line.
 Nothing but JSON-RPC ever goes to stdout; diagnostics go to stderr. Standard library only.
 
@@ -82,18 +82,18 @@ class Shim:
             status, ctype = exc.code, exc.headers.get("Content-Type", "") if exc.headers else ""
             body = exc.read().decode("utf-8", "replace") if exc.fp else ""
         except (urllib.error.URLError, OSError) as exc:
-            log(f"cannot reach Guardian: {exc}")
-            return [_error(i, -32603, "Guardian cannot be reached right now. Check GUARDIAN_URL and the network.") for i in ids]
+            log(f"cannot reach Harbor: {exc}")
+            return [_error(i, -32603, "Harbor cannot be reached right now. Check GUARDIAN_URL and the network.") for i in ids]
         if status == 202 or not body.strip():
             if status >= 400:
-                return [_error(i, -32603, f"Guardian answered HTTP {status}") for i in ids]
+                return [_error(i, -32603, f"Harbor answered HTTP {status}") for i in ids]
             return []
         msgs = _sse_messages(body) if "text/event-stream" in ctype else None
         if msgs is None:
             try:
                 parsed = json.loads(body)
             except ValueError:
-                return [_error(i, -32603, f"Guardian answered HTTP {status} with something that is not JSON") for i in ids]
+                return [_error(i, -32603, f"Harbor answered HTTP {status} with something that is not JSON") for i in ids]
             msgs = parsed if isinstance(parsed, list) else [parsed]
         out = []
         for m in msgs:
@@ -110,7 +110,7 @@ class Shim:
 def main() -> int:
     url, token = os.environ.get("GUARDIAN_URL", ""), os.environ.get("GUARDIAN_AGENT_TOKEN", "")
     if not url or not token:
-        log("set GUARDIAN_URL and GUARDIAN_AGENT_TOKEN (the gag_ token from Guardian -> Money -> Agents)")
+        log("set GUARDIAN_URL and GUARDIAN_AGENT_TOKEN (the gag_ token from Harbor -> Money -> Agents)")
         return 2
     for stream in (sys.stdin, sys.stdout):
         try:

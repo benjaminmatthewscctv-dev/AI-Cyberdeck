@@ -1,4 +1,4 @@
-// Guardian 2 — "How approvals work": the five levels, interactive. Drag the amount and watch the level change, using
+// Harbor 2 — "How approvals work": the five levels, interactive. Drag the amount and watch the level change, using
 // this member's own policy (GET /api/f/purchases/policy). The real decision also weighs the budget, the shop, scam
 // signs and the AI, which may only raise a level.
 import 'dart:math' as math;
@@ -61,7 +61,7 @@ class _HowApprovalsScreenState extends State<HowApprovalsScreen> {
       appBar: AppBar(title: const Text('How approvals work')),
       body: PageBody(maxWidth: 820, children: [
         Text('Every purchase gets one of five levels before money leaves. Slide the amount to see where yours fall.', style: t.bodyLarge),
-        if (!fromNode) Padding(padding: const EdgeInsets.only(top: Gap.xs), child: Text('Showing the usual limits; yours load when your Guardian answers.',
+        if (!fromNode) Padding(padding: const EdgeInsets.only(top: Gap.xs), child: Text('Showing the usual limits; yours load when your Harbor answers.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
         const SizedBox(height: Gap.l),
         AnimatedContainer(duration: motion(context, 300), curve: Curves.easeOutCubic, padding: const EdgeInsets.all(Gap.xl),
@@ -111,8 +111,8 @@ class _HowApprovalsScreenState extends State<HowApprovalsScreen> {
         const SizedBox(height: Gap.l),
         G2Card(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.auto_awesome_outlined, color: cs.tertiary), const SizedBox(width: Gap.m),
-          Expanded(child: Text('The real check also looks at your budget, whether Guardian knows the shop, scam signs such as a remote-control session or a '
-              'call in progress, and the time of day. Guardian\'s AI may raise a level when something looks off. It never lowers one.', style: t.bodyMedium)),
+          Expanded(child: Text('The real check also looks at your budget, whether Harbor knows the shop, scam signs such as a remote-control session or a '
+              'call in progress, and the time of day. Harbor\'s AI may raise a level when something looks off. It never lowers one.', style: t.bodyMedium)),
         ])),
       ]));
   }

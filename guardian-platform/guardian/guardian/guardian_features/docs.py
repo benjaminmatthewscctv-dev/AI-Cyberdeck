@@ -129,7 +129,7 @@ CLOSING_WIRE_RE = re.compile(r"\b(updated|new|revised|changed|corrected) (wiring
                              r"\bsettlement (statement|funds|agent)\b|\bearnest money\b|\bdown ?payment\b", re.I)
 CLOSING_WIRE_ADVICE = ("Stop. Do not send the wire. Call the title company on the number from your original contract or "
                        "closing paperwork — not a number from this message — and read the account details to them. "
-                       "Then check the payee in Guardian.")
+                       "Then check the payee in Harbor.")
 
 # #22 Explanation of Benefits / Medicare Summary Notice: the fraud here is not the letter, it is a charge on it for
 # something you never had (medical identity theft). The letter is read for providers, dates and amounts so the person

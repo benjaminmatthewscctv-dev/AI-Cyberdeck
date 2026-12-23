@@ -1,4 +1,4 @@
-"""Part 8B module E: Scam watch. Lookalike watch (crt.sh + spelling permutations -> Guardian DNS block, told once,
+"""Part 8B module E: Scam watch. Lookalike watch (crt.sh + spelling permutations -> Harbor DNS block, told once,
 admin unblock) and the read-only safe-look report (urlscan.io unlisted result + DOM: what the page asks for, where it
 sends it, brand vs domain, age, plain verdict, report link-outs). Every HTTP call goes to an injected fake transport;
 an unexpected host fails the test. Nothing touches the network and nothing is ever sent to the suspicious site."""
@@ -198,7 +198,7 @@ def test_report_flow_read_only(tmp_path):
     rep = r.json()
     rid = rep["id"]
     assert rep["status"] == "pending" and rep["host"] == SCAM_HOST
-    assert rep["url"] == "https://paypa1-login.top/verify"                # query and fragment never leave Guardian
+    assert rep["url"] == "https://paypa1-login.top/verify"                # query and fragment never leave Harbor
     assert rep["poll"] == f"/api/f/scamwatch/report/{rid}"
     # only the asker can see it
     assert h.client.get(f"/api/f/scamwatch/report/{rid}", headers=DAD).status_code == 404
@@ -249,7 +249,7 @@ def test_report_flow_read_only(tmp_path):
 def test_report_survives_restart_of_scan_memory(tmp_path):
     h = make(tmp_path)
     rid = h.client.post("/api/f/scamwatch/report", json={"url": SCAM_URL}, headers=DEV).json()["id"]
-    h.deps["shield"]._scans.clear()                                        # as if Guardian restarted
+    h.deps["shield"]._scans.clear()                                        # as if Harbor restarted
     h.net.result_ready = h.net.dom_ready = True
     assert h.client.get(f"/api/f/scamwatch/report/{rid}", headers=DEV).json()["status"] == "done"
 

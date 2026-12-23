@@ -1,4 +1,4 @@
-// "Link this browser" from the Guardian admin panel (and the web app). Loaded ONLY on the Guardian origins listed in
+// "Link this browser" from the Harbor admin panel (and the web app). Loaded ONLY on the Harbor origins listed in
 // manifest.json, at document_start. It marks the page so the admin panel knows the extension is here, and carries one
 // message each way between the page and the background worker:
 //

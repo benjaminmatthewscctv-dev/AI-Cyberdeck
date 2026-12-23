@@ -1,4 +1,4 @@
-"""Guardian 2 (Part 4): the approval engine — five levels, cart binding, single-use tokens, decide, notifications."""
+"""Harbor 2 (Part 4): the approval engine — five levels, cart binding, single-use tokens, decide, notifications."""
 import asyncio
 import json
 import time
@@ -270,7 +270,7 @@ def test_token_single_use_binding_and_expiry(tmp_path, monkeypatch):
     d = ev(store, deps, amount=4.0, items=items)
     tok, h, rid = d["approval_token"], d["cart_hash"], d["request_id"]
     assert tok.startswith("ga_") and tok.endswith("." + rid)
-    assert verify(store, deps, tok, h, 4.0, KROGER) == {"valid": True, "reason": "Approved by Guardian.", "request_id": rid}
+    assert verify(store, deps, tok, h, 4.0, KROGER) == {"valid": True, "reason": "Approved by Harbor.", "request_id": rid}
     assert verify(store, deps, tok, h, 4.0, "kroger.com")["valid"]
     # changed cart, other amount, other shop, forged MAC, garbage
     other = cart_hash(KROGER, [{"name": "Milk", "qty": 2, "price": 4.0}], 8.0, "USD")
@@ -280,7 +280,7 @@ def test_token_single_use_binding_and_expiry(tmp_path, monkeypatch):
     assert "different shop" in verify(store, deps, tok, h, 4.0, {"name": "Walmart", "domain": "walmart.com"})["reason"]
     forged = "ga_" + "A" * 43 + "." + rid
     assert "match" in verify(store, deps, forged, h, 4.0, KROGER)["reason"]
-    assert verify(store, deps, "nonsense", h, 4.0, KROGER) == {"valid": False, "reason": "This isn't a Guardian approval.", "request_id": None}
+    assert verify(store, deps, "nonsense", h, 4.0, KROGER) == {"valid": False, "reason": "This isn't a Harbor approval.", "request_id": None}
     # single use
     r1 = verify(store, deps, tok, h, 4.0, KROGER, consume=True)
     assert r1["valid"] and "used" in r1["reason"]

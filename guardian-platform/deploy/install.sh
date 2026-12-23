@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guardian / Security Center — one-shot VPS installer for Ubuntu 24.04.
+# Harbor / Harbor — one-shot VPS installer for Ubuntu 24.04.
 # Run as root on a fresh VPS:  bash install.sh guard.example.com you@example.com
 set -euo pipefail
 
@@ -77,14 +77,14 @@ envsubst '$DOMAIN $EMAIL' < deploy/Caddyfile.template > caddy/Caddyfile
 # can present a cert it signed, so ingest simply refuses everything — the safe default.
 if [ ! -s caddy/guardian-ca.crt ]; then
   openssl ecparam -genkey -name prime256v1 -noout -out /tmp/tmp-ca.key
-  openssl req -x509 -new -key /tmp/tmp-ca.key -sha256 -days 30 -subj "/CN=Guardian placeholder CA (replace me)" \
+  openssl req -x509 -new -key /tmp/tmp-ca.key -sha256 -days 30 -subj "/CN=Harbor placeholder CA (replace me)" \
     -addext "basicConstraints=critical,CA:TRUE" -out caddy/guardian-ca.crt
   rm -f /tmp/tmp-ca.key
   echo "    !! placeholder device CA in caddy/guardian-ca.crt — replace with your real guardian-ca.crt (deploy/pki/make-ca.sh)"
 fi
 
 echo "==> Bring it up"
-[ -d guardian ] || { echo "!! Put the Guardian source (the guardian/ folder from guardian.zip) at $APP_DIR/guardian and re-run."; exit 1; }
+[ -d guardian ] || { echo "!! Put the Harbor source (the guardian/ folder from guardian.zip) at $APP_DIR/guardian and re-run."; exit 1; }
 docker compose -f deploy/docker-compose.prod.yml --env-file .env up -d --build
 
 echo "==> ntfy: trusted-contact reader account"

@@ -329,7 +329,7 @@ def test_verify_contact_yes_no_timeout(tmp_path):
     v = c.post("/api/f/identity/verify-contact", json={"claimed": "Sam", "channel": "call", "note": "says he is in jail 256-555-0142"},
                headers=DEV).json()
     assert v["status"] == "waiting" and v["claimed"] == "Sam" and 0 < v["seconds_left"] <= 180
-    assert sent == [("dads-phone", "verify_contact", "Are you contacting Mom right now by phone call? Open Guardian to answer Yes, No or Not me.", False)]
+    assert sent == [("dads-phone", "verify_contact", "Are you contacting Mom right now by phone call? Open Harbor to answer Yes, No or Not me.", False)]
     assert "256-555-0142" not in json.dumps([dict(x) for x in store.q("SELECT * FROM identity_verifications")])
     box = c.get("/api/f/identity/verify-contact/inbox", headers=DAD).json()["requests"]
     assert box[0]["question"] == "Are you contacting Mom right now by phone call?" and box[0]["answers"] == ["yes", "no", "not_me"]
@@ -553,7 +553,7 @@ def test_transparency_report_carries_identity(tmp_path):
     assert t["identity"]["actions"] == 1 and t["identity"]["by_ai"] == 1 and t["identity"]["with_presence"] == 1
     assert any("Identity Shield" in line for line in t["plain"])
     stores = {r["store"] for r in t["retention"]}
-    assert {"Fingerprint keys", "Identity vault", "What Guardian did for you (action ledger)"} <= stores
+    assert {"Fingerprint keys", "Identity vault", "What Harbor did for you (action ledger)"} <= stores
 
 
 # ====================================================================== 8. assurance identity layer

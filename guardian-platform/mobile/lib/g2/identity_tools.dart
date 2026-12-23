@@ -1,6 +1,6 @@
 // Part 8 (CONTRACT-PART8.md, Module D) - the Identity Shield tools on the phone. They check what someone SENT the member
 // (a number, an email's headers, a photo, a link, a string) and keep the member's own identity locked down (aliases, the
-// vault, credit freezes, canary tripwires). Nothing here looks anyone up: Guardian checks what you were sent, it does not
+// vault, credit freezes, canary tripwires). Nothing here looks anyone up: Harbor checks what you were sent, it does not
 // investigate people. Changes to aliases, the vault and freezes ask for the fingerprint first (presence.dart).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -96,7 +96,7 @@ class _NumberScreenState extends State<NumberScreen> {
     final n = ctl.text.trim();
     if (n.isEmpty || busy) return;
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldNumber(n, claim: claim); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldNumber(n, claim: claim); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -105,7 +105,7 @@ class _NumberScreenState extends State<NumberScreen> {
     if (q.isEmpty) return;
     setState(() => looking = true);
     try { final v = await widget.api.officialContacts(q); if (mounted) setState(() => official = listIn(v, ['matches', 'contacts', 'results', 'items'])); }
-    catch (e) { if (mounted) say(context, e.toString()); }
+    catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => looking = false);
   }
 
@@ -117,7 +117,7 @@ class _NumberScreenState extends State<NumberScreen> {
     final reports = numOf(rep['reports'] ?? rep['count']);
     final lvl = v == null ? Level.auto : (str(rep['category']) == 'scam' ? Level.block : shieldLevel(v));
     return Scaffold(appBar: AppBar(title: const Text("Who's this number?")), body: SafeArea(child: PageBody(children: [
-      Text('Type a number that called or texted you. Guardian works out what kind of line it is and where it is from, on the home PC. '
+      Text('Type a number that called or texted you. Harbor works out what kind of line it is and where it is from, on the home PC. '
           'It does not look up who owns it.', style: t.bodyLarge),
       const SizedBox(height: Gap.m),
       Row(children: [
@@ -129,7 +129,7 @@ class _NumberScreenState extends State<NumberScreen> {
       const SizedBox(height: Gap.m),
       DropdownButtonFormField<String>(isExpanded: true, initialValue: claim, decoration: const InputDecoration(labelText: 'Who did they say they were?'),
           items: [for (final c in claims) DropdownMenuItem(value: c.$1, child: Text(c.$2))], onChanged: (v) => setState(() => claim = v ?? '')),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
         VerdictCard(level: v['valid'] == false ? Level.confirm : lvl,
@@ -226,7 +226,7 @@ class _HeadersScreenState extends State<HeadersScreen> {
     if (raw.trim().isEmpty || busy) return;
     if (raw.length > _max) raw = raw.substring(0, _max);
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldHeaders(raw); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldHeaders(raw); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -240,13 +240,13 @@ class _HeadersScreenState extends State<HeadersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme; final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final v = r;
     final lvl = v == null ? Level.auto : shieldLevel(v);
     final auth = v == null ? <String, dynamic>{} : mapOf(v['auth']);
     final hops = v == null ? const <Map<String, dynamic>>[] : maps(v['hops']);
     return Scaffold(appBar: AppBar(title: const Text("Check an email's headers")), body: SafeArea(child: PageBody(children: [
-      Text('Every email carries hidden lines that show where it really came from. Paste them here, or share the email (.eml) to Guardian. '
+      Text('Every email carries hidden lines that show where it really came from. Paste them here, or share the email (.eml) to Harbor. '
           'They are read once on the home PC and not kept.', style: t.bodyLarge),
       const SizedBox(height: Gap.s),
       ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('How do I get the headers?', style: TextStyle(fontWeight: FontWeight.w700)), children: [
@@ -265,7 +265,7 @@ class _HeadersScreenState extends State<HeadersScreen> {
         const SizedBox(width: Gap.s),
         Expanded(child: FilledButton(onPressed: busy ? null : _check, child: Text(busy ? 'Checking...' : 'Check the headers'))),
       ]),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
         VerdictCard(level: lvl, title: verdictTitle(lvl, ok: 'It really came from where it says', look: 'Some things do not add up', bad: 'This email is pretending to be someone else'),
@@ -303,7 +303,7 @@ class _AliasesScreenState extends State<AliasesScreen> {
   void dispose() { site.dispose(); super.dispose(); }
 
   Future<void> _load() async {
-    try { final v = await widget.api.aliases(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    try { final v = await widget.api.aliases(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   bool get configured {
@@ -331,12 +331,12 @@ class _AliasesScreenState extends State<AliasesScreen> {
         if (mounted) say(context, 'Made and copied. Use it to sign up at $s.');
       }
       await _load();
-    } catch (e) { if (mounted) say(context, e.toString()); }
+    } catch (e) { if (mounted) say(context, plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
   Future<void> _toggle(Map<String, dynamic> a, bool on) async {
-    try { await widget.api.aliasSet(a['id'] as Object, on); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.aliasSet(a['id'] as Object, on); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _delete(Map<String, dynamic> a) async {
@@ -346,7 +346,7 @@ class _AliasesScreenState extends State<AliasesScreen> {
     if (ok != true || !mounted) return;
     final tok = await Presence.instance.token(context, widget.api, 'alias_delete');
     if (tok == null) return;
-    try { await widget.api.aliasDelete(a['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.aliasDelete(a['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -358,7 +358,7 @@ class _AliasesScreenState extends State<AliasesScreen> {
           style: t.bodyLarge),
       const SizedBox(height: Gap.l),
       if (!configured) const G2Card(child: EmptyState(icon: Icons.alternate_email, title: 'Not set up at home yet',
-          body: 'Whoever runs Guardian at home adds a SimpleLogin or addy.io key in Quick setup on the home PC. Then you can make aliases here.'))
+          body: 'Whoever runs Harbor at home adds a SimpleLogin or addy.io key in Quick setup on the home PC. Then you can make aliases here.'))
       else ...[
         G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Make an alias for a site', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -405,7 +405,7 @@ const kVaultKinds = {
 
 class VaultScreen extends StatefulWidget {
   final Api api;
-  /// Open the add form straight away for this kind (Ask Guardian's "add to my vault" card).
+  /// Open the add form straight away for this kind (Ask Harbor's "add to my vault" card).
   final String? addKind;
   const VaultScreen({super.key, required this.api, this.addKind});
   @override
@@ -420,7 +420,7 @@ class _VaultScreenState extends State<VaultScreen> {
     if (widget.addKind != null) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _add(kind: widget.addKind!); });
   }
   Future<void> _load() async {
-    try { final v = await widget.api.vault(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = e.toString(); r ??= {}; }); }
+    try { final v = await widget.api.vault(); if (mounted) setState(() { r = v; error = null; }); } catch (e) { if (mounted) setState(() { error = plainError(e); r ??= {}; }); }
   }
 
   String get _presenceAction => str(r?['presence_action']).isEmpty ? 'vault_edit' : str(r!['presence_action']);
@@ -428,7 +428,7 @@ class _VaultScreenState extends State<VaultScreen> {
   Future<void> _delete(Map<String, dynamic> it) async {
     final tok = await Presence.instance.token(context, widget.api, _presenceAction, why: 'Remove your ${kVaultKinds[str(it['kind'])]?.$1 ?? 'item'} from the vault');
     if (tok == null) return;
-    try { await widget.api.vaultDelete(it['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.vaultDelete(it['id'] as Object, tok); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   Future<void> _add({String kind = 'drivers_license'}) async {
@@ -439,7 +439,7 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   Future<void> _tick(String item, bool done) async {
-    try { await widget.api.identityChecklist(item, done); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.identityChecklist(item, done); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   static String _expiry(dynamic e) {
@@ -460,7 +460,7 @@ class _VaultScreenState extends State<VaultScreen> {
     return Scaffold(appBar: AppBar(title: const Text('Identity vault')),
       floatingActionButton: FloatingActionButton.extended(onPressed: widget.api.linked ? () => _add() : null, icon: const Icon(Icons.add), label: const Text('Add')),
       body: SafeArea(child: PageBody(onRefresh: _load, children: [
-        Text('The minimum about your identity documents, so Guardian can remind you when something expires and spot your details in a leak. '
+        Text('The minimum about your identity documents, so Harbor can remind you when something expires and spot your details in a leak. '
             'Full numbers are never kept: only the last few digits.', style: t.bodyLarge),
         if (reminders.isNotEmpty) ...[
           const G2Section('Reminders'),
@@ -534,7 +534,7 @@ class _VaultAddSheetState extends State<VaultAddSheet> {
           if (expires.text.trim().isNotEmpty) 'expires': expires.text.trim()}, tok);
       value.clear();
       if (mounted) Navigator.pop(context, true);
-    } catch (e) { if (mounted) { setState(() => busy = false); say(context, e.toString()); } }
+    } catch (e) { if (mounted) { setState(() => busy = false); say(context, plainError(e)); } }
   }
 
   @override
@@ -604,7 +604,7 @@ class _FreezesScreenState extends State<FreezesScreen> {
       ListTile(leading: const Icon(Icons.help_outline), title: const Text("I'm not sure"), onTap: () => Navigator.pop(c, 'unknown')),
     ])));
     if (pick == null || !mounted) return;
-    try { await widget.api.setFreeze(_id(b), pick); await _load(); } catch (e) { if (mounted) say(context, e.toString()); }
+    try { await widget.api.setFreeze(_id(b), pick); await _load(); } catch (e) { if (mounted) say(context, plainError(e)); }
   }
 
   @override
@@ -635,7 +635,7 @@ class _FreezesScreenState extends State<FreezesScreen> {
           TextButton.icon(onPressed: () => _set(b), icon: const Icon(Icons.edit_note), label: const Text('Mark what I did')),
         ]),
       ]))),
-      Text('Guardian opens each bureau\'s own page; you sign in there yourself. Guardian never fills in or sends those forms.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      Text('Harbor opens each bureau\'s own page; you sign in there yourself. Harbor never fills in or sends those forms.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ])));
   }
 }
@@ -671,7 +671,7 @@ class PhotoSentScreen extends StatelessWidget {
           style: t.bodyLarge),
       const G2Section('Search for the photo yourself'),
       G2Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Open one of these, then upload the photo there. Guardian does not send the photo anywhere.', style: t.bodyMedium),
+        Text('Open one of these, then upload the photo there. Harbor does not send the photo anywhere.', style: t.bodyMedium),
         for (final s in kImageSearch) G2Row(dense: true, leading: const Icon(Icons.image_search), title: s.$1, trailing: const Icon(Icons.open_in_new), onTap: () => openOutside(Uri.parse(s.$2))),
       ])),
       const G2Section('Look at what the photo carries'),
@@ -711,7 +711,7 @@ class CanaryScreen extends StatelessWidget {
         FilledButton.icon(onPressed: () => openOutside(Uri.parse('https://canarytokens.org/generate')), icon: const Icon(Icons.open_in_new), label: const Text('Open canarytokens.org')),
       ])),
       const SizedBox(height: Gap.m),
-      Text('Guardian does not make the tripwire for you, and never puts anyone else\'s address in it.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      Text('Harbor does not make the tripwire for you, and never puts anyone else\'s address in it.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
     ])));
   }
 }
@@ -748,7 +748,7 @@ class _WhatIsThisScreenState extends State<WhatIsThisScreen> {
     final s = ctl.text.trim();
     if (s.isEmpty || busy) return;
     setState(() { busy = true; error = null; });
-    try { final v = await widget.api.shieldIdentify(s); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    try { final v = await widget.api.shieldIdentify(s); if (mounted) setState(() => r = v); } catch (e) { if (mounted) setState(() => error = plainError(e)); }
     if (mounted) setState(() => busy = false);
   }
 
@@ -758,7 +758,7 @@ class _WhatIsThisScreenState extends State<WhatIsThisScreen> {
     final v = r;
     final matches = v == null ? const <Map<String, dynamic>>[] : listIn(v, ['matches', 'results', 'found', 'items']);
     return Scaffold(appBar: AppBar(title: const Text('What is this?')), body: SafeArea(child: PageBody(children: [
-      Text('Someone sent you a code, a long number or an address and you are not sure what it is? Paste it. Guardian works it out on the home PC and does not keep it.',
+      Text('Someone sent you a code, a long number or an address and you are not sure what it is? Paste it. Harbor works it out on the home PC and does not keep it.',
           style: t.bodyLarge),
       const SizedBox(height: Gap.m),
       TextField(controller: ctl, minLines: 2, maxLines: 5, autocorrect: false, enableSuggestions: false,
@@ -767,10 +767,10 @@ class _WhatIsThisScreenState extends State<WhatIsThisScreen> {
       FilledButton(onPressed: busy ? null : _go, child: Text(busy ? 'Working it out...' : 'What is it?')),
       const SizedBox(height: Gap.xs),
       Text('Never paste a password. A card number is only ever shown masked.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-      if (error != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(error!, style: TextStyle(color: cs.error))),
+      if (error != null) ErrorNote(error),
       if (v != null) ...[
         const SizedBox(height: Gap.l),
-        if (matches.isEmpty) G2Card(child: Text(str(v['advice']).isNotEmpty ? str(v['advice']) : 'Guardian does not recognise this. If someone is asking you for it, ask your circle first.', style: t.bodyLarge))
+        if (matches.isEmpty) G2Card(child: Text(str(v['advice']).isNotEmpty ? str(v['advice']) : 'Harbor does not recognise this. If someone is asking you for it, ask your circle first.', style: t.bodyLarge))
         else for (final m in matches) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: VerdictCard(
             level: kSensitiveStrings.contains(str(m['type'] ?? m['kind'])) ? Level.confirm : Level.notify,
             title: str(m['label']).isNotEmpty ? str(m['label']) : (kStringKinds[str(m['type'] ?? m['kind'])] ?? str(m['type'] ?? m['kind'])),

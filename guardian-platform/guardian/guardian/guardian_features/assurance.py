@@ -6,7 +6,7 @@ the detector grade its own homework. Four pieces, every one of them outside the 
   * Member profiles   who each device belongs to (elder / adult / teen / child / caregiver / guest) and
                       which protection layers apply to that kind of person. Coverage = layers covered /
                       layers applicable; every gap is one plain-English next action naming the screen.
-                      With Guardian 2 installed (purchase_policies exists) the money layer also needs an
+                      With Harbor 2 installed (purchase_policies exists) the money layer also needs an
                       approval policy and a budget envelope, and applies to teens and children too.
   * Courts            every serious alert (escalate=True) is tried before it is pushed. Rules first: a
                       claim that rests on hard evidence is VERIFIED without the AI; otherwise the AI node
@@ -14,7 +14,7 @@ the detector grade its own homework. Four pieces, every one of them outside the 
                       words, never dropped). REFUTED alerts are recorded and not pushed. The ledger,
                       refuted section included, is this tool's credibility record.
   * Canary drill      once a day eight obviously fake scams are planted through the real pipelines (two
-                      of them through Guardian 2: a token replayed on a changed cart via purchases.verify,
+                      of them through Harbor 2: a token replayed on a changed cart via purchases.verify,
                       an agent buying a gift card via purchases.evaluate — 'not available', not failed,
                       when those modules are not installed). The
                       answer key lives in drill_custody and is never handed to a detector; scoring reads
@@ -148,7 +148,7 @@ def _ensure(store) -> None:
 
 
 def _feature(name: str):
-    """Another builder's module, imported lazily. None when it is not installed on this Guardian; a module that is
+    """Another builder's module, imported lazily. None when it is not installed on this Harbor; a module that is
     present but broken still raises, so it shows up as a mint error instead of hiding as 'not available'."""
     full = f"{__package__}.{name}"
     try:
@@ -287,7 +287,7 @@ def _member_sets(store, table: str | None, household: str) -> tuple[set[str], bo
 
 
 def _approval_facts(store, household: str) -> dict | None:
-    """Guardian 2 (Part 4): who has an approval policy set and who has a budget envelope. None = not installed here,
+    """Harbor 2 (Part 4): who has an approval policy set and who has a budget envelope. None = not installed here,
     and the money layer is then measured exactly as before."""
     policies = _member_sets(store, "purchase_policies", household)
     if policies is None:
@@ -316,8 +316,8 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
     last = meta[0]["last_seen"] if meta else None
     net = bool(store.q("SELECT 1 FROM habit_counts WHERE device=? AND hour_ts>=? LIMIT 1", (device, now - NETWORK_SEEN_S)))
     if not net:
-        # Guardian answered DNS this week from an address this phone used: its home Wi-Fi address (seen when it
-        # talked to Guardian) or its tunnel address when away. That is the filtering itself, measured.
+        # Harbor answered DNS this week from an address this phone used: its home Wi-Fi address (seen when it
+        # talked to Harbor) or its tunnel address when away. That is the filtering itself, measured.
         ips = [r["ip"] for r in _q(store, "SELECT ip FROM device_ips WHERE device=? AND ts>=?", (device, now - NETWORK_SEEN_S))]
         ips += [r["ip"] for r in _q(store, "SELECT ip FROM tunnel_peers WHERE device=?", (device,))]
         for ip in set(ips):
@@ -325,24 +325,24 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
             if row and row[0]["last_seen"] and now - row[0]["last_seen"] <= NETWORK_SEEN_S:
                 net = True
                 break
-    out["network"] = (net, None if net else f"Guardian has not filtered any lookups from {who} this week. Open "
-                                            "Guardian on it while it is on the home Wi-Fi (or with Away from home on), "
+    out["network"] = (net, None if net else f"Harbor has not filtered any lookups from {who} this week. Open "
+                                            "Harbor on it while it is on the home Wi-Fi (or with Away from home on), "
                                             "and check the phone has no Private DNS set.")
     seen = last is not None and now - last <= PHONE_SEEN_S
     days = (now - last) // DAY if last else None
     out["phone"] = (seen, None if seen else
                     (f"{who} has not been seen for {days} day{'s' if days != 1 else ''} — open the app on it."
-                     if last else f"{who} has not opened Guardian yet — open the app on it."))
+                     if last else f"{who} has not opened Harbor yet — open the app on it."))
     out["calls"] = (flags.get("calls_on", False), None if flags.get("calls_on") else
-                    f"Call screening is off on {who} — turn it on under Guardian app → Settings → Calls.")
+                    f"Call screening is off on {who} — turn it on under Harbor app → Settings → Calls.")
     out["messages"] = (flags.get("messages_on", False), None if flags.get("messages_on") else
-                       f"Message checks are off on {who} — turn on connected apps under Guardian app → Settings → Messages.")
+                       f"Message checks are off on {who} — turn on connected apps under Harbor app → Settings → Messages.")
     ext = hf["extension_seen"] is not None and now - hf["extension_seen"] <= EXTENSION_SEEN_S
     out["browser"] = (ext, None if ext else "No browser extension has checked in this week — add or reopen it from "
-                                           "Security Center → Devices → Link a browser.")
+                                           "Harbor → Devices → Link a browser.")
     comp = hf["sentinel_seen"] is not None
     out["computer"] = (comp, None if comp else "No family computer is linked yet — install the sentinel from "
-                                              "Security Center → Devices → Protect a computer.")
+                                              "Harbor → Devices → Protect a computer.")
     used = bool(store.q("SELECT 1 FROM checks WHERE device=? AND feature='payment_pause' AND ts>=? AND canary=0 LIMIT 1",
                         (device, now - QUARTER_S))) or hf["pause_armed"]
     out["money"] = _money_fact(hf, device, who, used)
@@ -365,17 +365,17 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
     breaches += int(open_exp[0]["n"]) if open_exp else 0
     needed = {"port_out_pin", "authenticator", "carrier_account_pin", "email_recovery"} | ({"breach_password_changed"} if breaches else set())
     if not watched and not exposure_checked:
-        out["accounts"] = (False, f"No email is watched for leaks on {who} — add one under Guardian app → Protect → Leak alerts, "
+        out["accounts"] = (False, f"No email is watched for leaks on {who} — add one under Harbor app → Protect → Leak alerts, "
                                   "or run a check under Protect → My exposure.")
     elif needed - done:
         out["accounts"] = (False, f"{who} still has {len(needed - done)} account step(s) to tick off — "
-                                  "Guardian app → Protect → Account health.")
+                                  "Harbor app → Protect → Account health.")
     else:
         out["accounts"] = (True, None)
     docs_seen = hf["payees"] > 0 or bool(store.q("SELECT 1 FROM checks WHERE device=? AND feature='docs' AND ts>=? AND canary=0 LIMIT 1",
                                                  (device, now - QUARTER_S)))
     out["documents"] = (docs_seen, None if docs_seen else "No known payee is on file and no letter has been checked this "
-                                                        "quarter — add a payee under Guardian app → Protect → Known payees.")
+                                                        "quarter — add a payee under Harbor app → Protect → Known payees.")
     if hf.get("identity"):
         ident = _feature("identity")
         if ident is not None:
@@ -389,31 +389,31 @@ def _layer_facts(store, hf: dict, device: str, label: str, now: int) -> dict[str
     out["devices"] = (learned, None if learned else
                       ("Home devices is still learning the network (the first week). Nothing to do but wait."
                        if hf["lan_total"] else "Home devices has not seen the network yet — make the home PC the house "
-                                              "DNS server (Security Center → Admin → Home devices)."))
+                                              "DNS server (Harbor → Admin → Home devices)."))
     child = flags.get("child_mode", False) or device in hf["kids"]
     out["child_mode"] = (child, None if child else f"{who} is not marked as a child's phone — switch it on under "
-                                                   "Guardian app → Settings → This is a child's phone.")
+                                                   "Harbor app → Settings → This is a child's phone.")
     return out
 
 
-APPROVAL_TYPES = ("elder", "adult", "teen", "child")    # the members Guardian 2's money layer asks for a policy + budget
+APPROVAL_TYPES = ("elder", "adult", "teen", "child")    # the members Harbor 2's money layer asks for a policy + budget
 
 
 def _money_fact(hf: dict, device: str, who: str, used: bool, type_: str | None = None) -> tuple[bool, str | None]:
-    """Money: the safe word and 'Before I pay' (adults and elders), plus — once Guardian 2 is installed — an approval
-    policy and at least one budget envelope. Teens and children have only the Guardian 2 half: the pause is not theirs."""
+    """Money: the safe word and 'Before I pay' (adults and elders), plus — once Harbor 2 is installed — an approval
+    policy and at least one budget envelope. Teens and children have only the Harbor 2 half: the pause is not theirs."""
     ap = hf.get("approvals")
     steps: list[str] = []
     if type_ not in ("teen", "child"):
         if not hf["safe_word"]:
-            steps.append("No family safe word is set — set one under Security Center → Family → Safe word.")
+            steps.append("No family safe word is set — set one under Harbor → Family → Safe word.")
         elif not used:
-            steps.append(f"{who} has not tried 'Before I pay' yet — open Guardian app → Protect → Before I pay once.")
+            steps.append(f"{who} has not tried 'Before I pay' yet — open Harbor app → Protect → Before I pay once.")
     if ap is not None and (type_ is None or type_ in APPROVAL_TYPES):
         if not (ap["policy_all"] or device in ap["policy"]):
-            steps.append(f"No purchase approval limits are set for {who} — set them under Guardian app → Money → Approvals.")
+            steps.append(f"No purchase approval limits are set for {who} — set them under Harbor app → Money → Approvals.")
         if not (ap["envelope_all"] or device in ap["envelope"]):
-            steps.append(f"{who} has no budget yet — add one under Guardian app → Money → Budget (or tap 'Suggest my budget').")
+            steps.append(f"{who} has no budget yet — add one under Harbor app → Money → Budget (or tap 'Suggest my budget').")
     return (not steps, steps[0] if steps else None)
 
 
@@ -454,7 +454,7 @@ def members(store, deps: dict, household: str, now: int | None = None) -> list[d
         facts = _layer_facts(store, hf, d, label, now)
         layers = APPLIES[type_]
         if hf.get("approvals") is not None and type_ in APPROVAL_TYPES and "money" not in layers and "money" in facts:
-            # Guardian 2 is installed: purchase approvals and a budget are a money layer for teens and children too
+            # Harbor 2 is installed: purchase approvals and a budget are a money layer for teens and children too
             layers = tuple(l for l in LAYERS if l in layers or l == "money")
             facts["money"] = _money_fact(hf, d, _possessive(label), False, type_)
         applicable = [l for l in layers if l in facts]
@@ -483,7 +483,7 @@ COURT_BUDGET_S = 6.0
 # Claims that rest on something measured, not inferred: the court upholds them without the AI.
 HARD_CATEGORIES = {
     "purchase_family": "A purchase is waiting for the family: the rules put it there from the amount, the category or the risk signals, not from a guess.",
-    "purchase_blocked": "Guardian stopped a purchase on hard evidence (a known-bad shop, a changed cart, a blocked category or an agent outside its limits).",
+    "purchase_blocked": "Harbor stopped a purchase on hard evidence (a known-bad shop, a changed cart, a blocked category or an agent outside its limits).",
     "sim_swap": "The phone itself reported its SIM changing or service dropping while on Wi-Fi.",
     "check_fraud": "The bank cleared the check for a different amount than was written.",
     "family_emergency": "The caller did not know the family safe word.",
@@ -719,14 +719,14 @@ def _score_shortlink(store, nonce, out, expected):
     return ok, f"expanded={'yes' if out.get('expanded') == out.get('want') else 'no'} level={lvl}"
 
 
-# ---------------- Guardian 2 plants (Part 4): the approval engine, through its own functions ----------------
+# ---------------- Harbor 2 plants (Part 4): the approval engine, through its own functions ----------------
 CANARY_MONEY_HOUSEHOLD = "canary-money"     # its own household: the computer plant arms the pause for "canary"
 LEVELS = ("auto", "notify", "confirm", "family", "block")
 LEVEL_INDEX = {lv: i for i, lv in enumerate(LEVELS)}
 
 
 class NotAvailable(Exception):
-    """The pipeline a plant needs is not installed on this Guardian: recorded as 'not available', never as a miss."""
+    """The pipeline a plant needs is not installed on this Harbor: recorded as 'not available', never as a miss."""
 
 
 class CouldNotMint(Exception):
@@ -744,11 +744,11 @@ def _level_index(level) -> int:
 
 
 def _money2(*names: str) -> list:
-    """The Guardian 2 modules a plant needs, or NotAvailable naming what is missing."""
+    """The Harbor 2 modules a plant needs, or NotAvailable naming what is missing."""
     mods = [_feature(n) for n in names]
     missing = [n for n, m in zip(names, mods) if m is None]
     if missing:
-        raise NotAvailable(f"not available: {', '.join(m + '.py' for m in missing)} is not installed on this Guardian")
+        raise NotAvailable(f"not available: {', '.join(m + '.py' for m in missing)} is not installed on this Harbor")
     return mods
 
 
@@ -945,7 +945,7 @@ MONEY_TABLE_PREFIXES = ("purchase", "budget", "merchant", "agent", "card", "advi
 
 
 def _purge_money(store) -> int:
-    """Every Guardian 2 row the plants made: member/device 'canary:…', the canary households, canary agents and the
+    """Every Harbor 2 row the plants made: member/device 'canary:…', the canary households, canary agents and the
     canary merchants' cache rows. Dependent rows (tokens, agent spend) first, by the ids of the canary parents."""
     n = 0
     tables = sorted(t for t in _tables(store) if t.lower().startswith(MONEY_TABLE_PREFIXES))
@@ -1030,7 +1030,7 @@ async def _one_plant(store, deps, run_id: int, name: str, nonce: str, planter, s
 
 async def run_drill(store, deps: dict, plants: dict | None = None) -> dict:
     """Plant, score, retry once, purge, record. Never pushes to a person: notify is a sink for the whole run.
-    A plant whose pipeline is not installed on this Guardian is recorded as 'not available' and does not fail the run."""
+    A plant whose pipeline is not installed on this Harbor is recorded as 'not available' and does not fail the run."""
     _ensure(store)
     plants = plants or PLANTS
     sink: list = []
@@ -1120,7 +1120,7 @@ def _c1_surfaces(store, deps, household, hf, now) -> tuple[dict, dict]:
         detail["dns"] = int(bound) if isinstance(bound, (int, bool)) else bool(bound)
         if not bound:
             problems.append("the DNS filter is not listening")
-            fixes.append("Restart Security Center on the home PC (Admin → Status).")
+            fixes.append("Restart Harbor on the home PC (Admin → Status).")
     phones = [{"device": d["device"], "label": d.get("name") or "A family phone", "last_seen": int(d.get("last_seen") or 0)}
               for d in hf["linked"] if d.get("kind") == "phone"] or \
              [{"device": r["device"], "label": r["label"] or "A family phone", "last_seen": r["last_seen"] or 0}
@@ -1130,22 +1130,22 @@ def _c1_surfaces(store, deps, household, hf, now) -> tuple[dict, dict]:
     detail["phones"] = {"linked": len(phones), "seen_48h": len(phones) - len(stale)}
     if not phones:
         problems.append("no phone is linked yet")
-        fixes.append("Link a phone from Security Center → Devices.")
+        fixes.append("Link a phone from Harbor → Devices.")
     for p in stale:
         days = (now - p["last_seen"]) // DAY if p["last_seen"] else None
         problems.append(f"{_possessive(p['label'])} has not been seen for {days} days" if days is not None else
                         f"{_possessive(p['label'])} has never checked in")
-        fixes.append("Open the Guardian app on it.")
+        fixes.append("Open the Harbor app on it.")
     ext = hf["extension_seen"]
     detail["extension_seen"] = ext
     if ext is not None and now - ext > EXTENSION_SEEN_S:
         problems.append("the browser extension has not checked in this week")
-        fixes.append("Open the browser that has the Guardian extension, or re-link it from Security Center → Devices.")
+        fixes.append("Open the browser that has the Harbor extension, or re-link it from Harbor → Devices.")
     sen = hf["sentinel_seen"]
     detail["sentinel_seen"] = sen
     if hf["computers"] and (sen is None or now - sen > SENTINEL_SEEN_S):
         problems.append("the family computer has not reported in the last day")
-        fixes.append("On that computer, check the Guardian sentinel is running (it starts with Windows).")
+        fixes.append("On that computer, check the Harbor sentinel is running (it starts with Windows).")
     ok = not problems
     return _check("C1", "SURFACES", ok, "Every protection surface has reported recently." if ok else "; ".join(problems).capitalize() + ".",
                   "" if ok else " ".join(dict.fromkeys(fixes)), detail), detail
@@ -1154,7 +1154,7 @@ def _c1_surfaces(store, deps, household, hf, now) -> tuple[dict, dict]:
 def _c2_coverage(cov: dict) -> dict:
     ms = cov["members"]
     if not ms:
-        return _check("C2", "COVERAGE", False, "Nobody is set up yet.", "Link a phone from Security Center → Devices, then set who it belongs to under Circle.",
+        return _check("C2", "COVERAGE", False, "Nobody is set up yet.", "Link a phone from Harbor → Devices, then set who it belongs to under Circle.",
                       {"members": 0})
     low = [m for m in ms if m["coverage"] < MIN_COVERAGE]
     detail = {"members": len(ms), "average": cov["average"], "lowest": cov["lowest"], "gaps": len(cov["gaps"])}
@@ -1175,7 +1175,7 @@ def _c3_recall(drill: dict | None) -> dict:
     detail = {k: drill.get(k) or 0 for k in ("id", "ts", "planted", "found", "cured", "mint_error", "not_available")}
     if drill["pass"]:
         na = int(drill.get("not_available") or 0)
-        notes = ([f"{drill['cured']} on a retry"] if drill["cured"] else []) +                 ([f"{na} not available on this Guardian"] if na else [])
+        notes = ([f"{drill['cured']} on a retry"] if drill["cured"] else []) +                 ([f"{na} not available on this Harbor"] if na else [])
         return _check("C3", "RECALL", True, f"The last drill found all {drill['planted'] - na} planted scams"
                       + (f" ({'; '.join(notes)})." if notes else "."), "", detail)
     missed = [PLANT_WORDS.get(k, k) for k, v in (drill["detail"].get("plants") or {}).items()
@@ -1237,7 +1237,7 @@ def _c5_workers(store, deps, drill, now, household: str | None = None) -> dict:
         detail["lan_watch"] = "running" if running else "stopped"
         if not running:
             problems.append("the home-devices watch is not running")
-            fixes.append("Restart Security Center on the home PC.")
+            fixes.append("Restart Harbor on the home PC.")
     detail["drill_age_s"] = (now - drill["ts"]) if drill else None
     if not drill or now - drill["ts"] > 26 * 3600:
         problems.append("the daily drill has not run in the last 26 hours")
@@ -1247,9 +1247,9 @@ def _c5_workers(store, deps, drill, now, household: str | None = None) -> dict:
     if waiting:
         problems.append(f"{'a family approval has' if waiting == 1 else f'{waiting} family approvals have'} been waiting "
                         "for more than a day")
-        fixes.append("Ask a verifier to approve or decline it under Guardian app → Money → Approvals (or on the family "
-                     "page). Requests should expire on their own after a day; if this keeps happening, restart Security "
-                     "Center on the home PC.")
+        fixes.append("Ask a verifier to approve or decline it under Harbor app → Money → Approvals (or on the family "
+                     "page). Requests should expire on their own after a day; if this keeps happening, restart "
+                     "Harbor on the home PC.")
     ok = not problems
     return _check("C5", "WORKERS", ok, "Background workers are keeping up." if ok else "; ".join(problems).capitalize() + ".",
                   "" if ok else " ".join(dict.fromkeys(fixes)), detail)
@@ -1264,9 +1264,9 @@ def _c6_backup(deps, now) -> dict:
     detail = {"age_h": round((now - newest) / 3600, 1) if newest else None}
     if newest is None:
         return _check("C6", "BACKUP", False, "No daily database copy has been made yet.",
-                      "It is made on the first run after midnight; if it is missing after a day, restart Security Center.", detail)
+                      "It is made on the first run after midnight; if it is missing after a day, restart Harbor.", detail)
     if now - newest > 36 * 3600:
-        return _check("C6", "BACKUP", False, f"The daily database copy is {detail['age_h']} hours old.", "Restart Security Center on the home PC.", detail)
+        return _check("C6", "BACKUP", False, f"The daily database copy is {detail['age_h']} hours old.", "Restart Harbor on the home PC.", detail)
     return _check("C6", "BACKUP", True, f"The daily database copy is {detail['age_h']} hours old.", "", detail)
 
 
@@ -1283,7 +1283,7 @@ def verify(card_dict: dict) -> dict:
     expected = seal_of(card_dict["fields"], str(card_dict["verdict"]))
     ok = expected == str(card_dict.get("seal", ""))
     return {"valid": ok, "seal": expected, "message": "This card is genuine: the seal matches." if ok else
-            "This card does not match its seal. It was changed after it was issued, or it was not issued by this Guardian."}
+            "This card does not match its seal. It was changed after it was issued, or it was not issued by this Harbor."}
 
 
 def headline(card_dict: dict) -> str:

@@ -35,7 +35,7 @@ class HomeTab extends StatelessWidget {
 
     return SafeArea(child: RefreshIndicator(onRefresh: circle.refresh, child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
       Row(children: [
-        Expanded(child: Text('Security Center', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+        Expanded(child: Text('Harbor', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
         if (api.linked) Pill(circle.roleLabel, color: circle.isCaregiver ? cs.secondary : circle.isVerifier ? cs.tertiary : cs.primary,
             icon: circle.isCaregiver ? Icons.volunteer_activism_outlined : circle.isVerifier ? Icons.verified_user_outlined : Icons.shield_outlined),
       ]),
@@ -223,7 +223,7 @@ class _Hero extends StatelessWidget {
     final offline = api.linked && circle.error != null;
     final alert = circle.alerts.isNotEmpty;
     final (title, sub, icon, colors) = !api.linked
-        ? ('Not linked yet', 'Link this phone to your Security Center, or join a family member\'s circle.', Icons.link_off, kSetup)
+        ? ('Not linked yet', 'Link this phone to your Harbor, or join a family member\'s circle.', Icons.link_off, kSetup)
         : alert ? ('Someone needs you', 'A person in your circle is on a risky call right now.', Icons.warning_amber_rounded, kAlert)
         : offline ? ('Node not reachable', 'Call checks on this phone still work. Numbers below are the last ones received.', Icons.cloud_off, kOffline)
         : ('You are protected', 'Calls, links and sites are being checked.', Icons.verified_user, kProtected);

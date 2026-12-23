@@ -1,5 +1,5 @@
 """People: who is pretending to be you, who may help without deciding, how the family practises, and what
-Guardian keeps (items #7, #23, #27, #32 of the 360 review).
+Harbor keeps (items #7, #23, #27, #32 of the 360 review).
 
   * Profile-cloning watch (#7)   The person gives their own display name and town, with a tick of consent.
                                  Once a week the community early-warning feed (guardian_addons.watch, when
@@ -15,14 +15,14 @@ Guardian keeps (items #7, #23, #27, #32 of the 360 review).
                                  circle's own log through deps["caregiver_log"] when the integrator wires it).
                                  Pattern alert: a caregiver's phone posting three or more "new recipient" money
                                  events in a week tells every verifier.
-  * Family drills (#27)          Three scripts a verifier reads or shows IN PERSON. Guardian never sends a scam
+  * Family drills (#27)          Three scripts a verifier reads or shows IN PERSON. Harbor never sends a scam
                                  message to anyone. A drill can only start for a member who switched drills on
                                  from their own phone; the outcome is recorded; a quarterly reminder is offered
                                  for the weekly brief (drill_reminder).
   * Transparency report (#32)    The last 30 days in numbers (blocked by category, holds decided, alerts pushed
-                                 vs refuted, checks by kind, drills, purchase approvals by level once Guardian 2
-                                 is installed) and a plain table of what Guardian stores and for how long —
-                                 including the Guardian 2 purchase records (13 months), approval tokens (1 day),
+                                 vs refuted, checks by kind, drills, purchase approvals by level once Harbor 2
+                                 is installed) and a plain table of what Harbor stores and for how long —
+                                 including the Harbor 2 purchase records (13 months), approval tokens (1 day),
                                  agent tokens (until revoked) and card controls (until the card is removed).
 
 Routes (bearer device token unless noted; "either" = a linked phone or the admin session):
@@ -80,7 +80,7 @@ HITS_KEEP_DAYS = 30
 ACTIONS_KEEP_DAYS = 90
 LEDGER_KEEP_DAYS = 30
 CHECKS_KEEP_DAYS = 90
-PURCHASE_KEEP_MONTHS = 13                  # Guardian 2: a year of budgets plus the month to compare against
+PURCHASE_KEEP_MONTHS = 13                  # Harbor 2: a year of budgets plus the month to compare against
 PURCHASE_KEEP_DAYS = 395
 TOKEN_KEEP_DAYS = 1
 QUARTER_S = 91 * DAY
@@ -256,7 +256,7 @@ def watch_status(store, deps: dict, device: str) -> dict:
     search_available = callable(deps.get("search"))
     if not r:
         return {"watching": False, "consent": False, "search_available": search_available,
-                "how": "Give the name you use online and your town. Once a week Guardian looks for posts that pair "
+                "how": "Give the name you use online and your town. Once a week Harbor looks for posts that pair "
                        "them with 'fake' or 'impersonating' and asks your circle: is this really you?"}
     w = r[0]
     since = int(time.time()) - HITS_KEEP_DAYS * DAY
@@ -266,7 +266,7 @@ def watch_status(store, deps: dict, device: str) -> dict:
             "last_scan": w["last_scan"] or None, "hits_30d": len(hits),
             "recent": [dict(h) for h in hits], "search_available": search_available,
             "community_feed": bool(deps.get("watch") is not None),
-            "note": None if search_available else "Web search is not available on this Guardian; the community early-warning feed is read instead."}
+            "note": None if search_available else "Web search is not available on this Harbor; the community early-warning feed is read instead."}
 
 
 def _matches(text: str, name: str, town: str) -> bool:
@@ -340,7 +340,7 @@ async def scan(store, deps: dict, household: str, force: bool = False) -> dict:
 
 
 # ====================================================================== family drills (#27)
-IN_PERSON = ("Read or show this to them in person, then talk it through. Guardian never sends it, and neither should you: "
+IN_PERSON = ("Read or show this to them in person, then talk it through. Harbor never sends it, and neither should you: "
              "a drill is a conversation, not a trick.")
 SCRIPTS = [
     {"id": "grandchild_text", "title": "The 'grandchild in trouble' text", "channel": "text",
@@ -381,7 +381,7 @@ OUTCOMES = {
 }
 DRILL_RULES = [
     "A drill is run in person, by a verifier, with the member's agreement given from their own phone.",
-    "Guardian never sends a scam text, call or letter to anyone, and neither should you.",
+    "Harbor never sends a scam text, call or letter to anyone, and neither should you.",
     "Stop the moment they do the right thing, and tell them they did.",
     "Record the outcome honestly; a 'fell for it' is a reason to practise, never a reason to scold.",
 ]
@@ -446,7 +446,7 @@ def start_drill(store, deps: dict, household: str, verifier: str | None, script_
         raise HTTPException(403, "Only a verifier in the trusted circle can run a family drill")
     if not consent_of(store, member):
         raise HTTPException(409, f"{_label(store, member)} has not switched family drills on. They do that from their own phone "
-                                 "(Settings → Family drills) — Guardian will not run one without it.")
+                                 "(Settings → Family drills) — Harbor will not run one without it.")
     did = store.x("INSERT INTO family_drills(household,member,verifier,script,started) VALUES(?,?,?,?,?)",
                   (household, member, verifier or "admin", script_id, int(time.time())))
     return {"drill_id": did, "member": member, "member_label": _label(store, member), "member_name": _label(store, member),
@@ -522,7 +522,7 @@ RETENTION = [
                  "email codes 30 minutes"},
     {"store": "Opt me out", "what": "The name, state, town and reply email you gave for your removal letters, and the links to "
                                     "your own listings, encrypted on the home PC. For each site: what you marked (sent, confirmed...) "
-                                    "and the reply date. Letters are written when you open them and never stored or sent by Guardian. "
+                                    "and the reply date. Letters are written when you open them and never stored or sent by Harbor. "
                                     "From a connected mailbox: only which site asked you to confirm, and when — never the email.",
      "kept_for": "until you remove your details; confirmation reminders 14 days"},
     # Part 8: Identity Shield
@@ -535,24 +535,24 @@ RETENTION = [
                                         "number. Credit-freeze status per bureau and what you ticked off.", "kept_for": "until you remove an item"},
     {"store": "'Is it really them?' checks", "what": "Who asked, who was asked, how (call, text, email, in person), the answer and when.",
      "kept_for": "90 days"},
-    {"store": "What Guardian did for you (action ledger)", "what": "Every sensitive change and every action Guardian took for you: who "
-                                                                   "(you or Guardian's assistant), what, the result and whether you "
+    {"store": "What Harbor did for you (action ledger)", "what": "Every sensitive change and every action Harbor took for you: who "
+                                                                   "(you or Harbor's assistant), what, the result and whether you "
                                                                    "confirmed it with your fingerprint. Long numbers are blanked out.",
      "kept_for": "about 13 months"},
     {"store": "Safe word", "what": "A salted hash. The word itself is never stored.", "kept_for": "until changed"},
     {"store": "Caller numbers", "what": "Arrive already hashed; a reputation score per hash.", "kept_for": "with the reputation"},
-    # Guardian 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here
-    {"store": "Purchase records", "what": "For each purchase Guardian was asked about: the shop's name and web address, the category, the amount and currency, which family member, and who asked (the person, an assistant or a card). Items keep only name, quantity and price. Never a card or account number.", "kept_for": f"{PURCHASE_KEEP_MONTHS} months"},
+    # Harbor 2 (Part 4): budgeting needs amounts and merchant names — a deliberate change, stated here
+    {"store": "Purchase records", "what": "For each purchase Harbor was asked about: the shop's name and web address, the category, the amount and currency, which family member, and who asked (the person, an assistant or a card). Items keep only name, quantity and price. Never a card or account number.", "kept_for": f"{PURCHASE_KEEP_MONTHS} months"},
     {"store": "Approval tokens", "what": "A hash of each one-time approval, tied to one cart, one shop and one amount.", "kept_for": "1 day (each works once, for 15 minutes)"},
     {"store": "Budgets and approval limits", "what": "Monthly limits per category, the three approval limits, blocked categories and the shops you allowed or blocked.", "kept_for": "until you change or delete them"},
     {"store": "Assistant (agent) tokens", "what": "A hash of each assistant's token, its name, who it buys for and its spending limits.", "kept_for": "until the assistant is revoked"},
-    {"store": "Card controls", "what": "For each Guardian card: a label, the last 4 digits (random on a sandbox card), lock state and limits. Never the card number.", "kept_for": "until the card is removed"},
+    {"store": "Card controls", "what": "For each Harbor card: a label, the last 4 digits (random on a sandbox card), lock state and limits. Never the card number.", "kept_for": "until the card is removed"},
 ]
 APPROVAL_LEVELS = ("auto", "notify", "confirm", "family", "block")
 
 
 def approvals_by_level(store, household: str, since: int) -> dict | None:
-    """Purchase requests by approval level since `since` (Guardian 2). None when purchases.py is not installed here.
+    """Purchase requests by approval level since `since` (Harbor 2). None when purchases.py is not installed here.
     Read by column name; the assurance drill's canary rows never count."""
     cols = {r["name"] for r in _q(store, "PRAGMA table_info(purchase_requests)")}
     ts = next((c for c in ("ts", "created", "created_ts", "requested_ts") if c in cols), None)
@@ -618,11 +618,11 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
     except ImportError:
         identity = None
     plain = [
-        f"In the last {days} days Guardian ran {sum(checks.values())} checks for the family and sent {alerts['pushed']} serious alerts.",
+        f"In the last {days} days Harbor ran {sum(checks.values())} checks for the family and sent {alerts['pushed']} serious alerts.",
         (f"{alerts['refuted']} alert{'s were' if alerts['refuted'] != 1 else ' was'} refuted by the double-check and not sent."
          if alerts["total"] else "No serious alert needed the double-check."),
         (f"{sum(blocked.values())} website lookups were blocked by the household's categories." if blocked else
-         "Category blocking counts are not available on this Guardian."),
+         "Category blocking counts are not available on this Harbor."),
         (f"Held sites decided by the family: {holds.get('decided', 0)}." if isinstance(holds, dict) else
          "Hold decisions are shown on the Circle screen."),
         f"Family drills run: {drill['run']}.",
@@ -633,11 +633,11 @@ def transparency(store, deps: dict, household: str, days: int = 30) -> dict:
                      f"with a note, {b['confirm']} confirmed by the person, {b['family']} sent to the family, {b['block']} stopped.")
     if identity is not None:
         plain.append(f"Identity Shield: {identity['actions']} sensitive action{'s' if identity['actions'] != 1 else ''} on the record "
-                     f"({identity['by_ai']} by Guardian's assistant, {identity['with_presence']} confirmed with a fingerprint or "
+                     f"({identity['by_ai']} by Harbor's assistant, {identity['with_presence']} confirmed with a fingerprint or "
                      f"password); {identity['verify_contact']['asked']} 'is it really them?' check"
                      f"{'s' if identity['verify_contact']['asked'] != 1 else ''}, {identity['verify_contact']['not_them']} "
                      "turned out not to be them.")
-    plain.append("Guardian keeps counts, scores and categories. It does not keep your messages, the sites you visit or the numbers you call."
+    plain.append("Harbor keeps counts, scores and categories. It does not keep your messages, the sites you visit or the numbers you call."
                  + (" For the budget it keeps which shop, what kind of purchase and how much — never a card number."
                     if approvals is not None else ""))
     return {"days": days, "since": since, "generated": now, "blocked_by_category": blocked, "blocked": blocked, "holds": holds,
@@ -664,7 +664,7 @@ def purge(store) -> None:
 
 
 def _purge_purchases(store, now: int) -> None:
-    """Guardian 2 backstop for the retention table (purchases.py purges too): purchase records 13 months, approval
+    """Harbor 2 backstop for the retention table (purchases.py purges too): purchase records 13 months, approval
     tokens 1 day. Column names are read, not assumed; a table that is not there is simply skipped."""
     for table, keep_s in (("purchase_requests", PURCHASE_KEEP_DAYS * DAY), ("purchase_tokens", TOKEN_KEEP_DAYS * DAY)):
         cols = {r["name"] for r in _q(store, f"PRAGMA table_info({table})")}
@@ -748,7 +748,7 @@ def mount(r, deps: dict) -> PeopleWorker:
             clear_watch(store, device)
             return {"watching": False, "consent": False, "message": "The watch is off and anything it found has been deleted."}
         if body.get("consent") is not True:
-            raise HTTPException(400, "Tick the box to confirm this is your own name and you want Guardian to look for copies of it")
+            raise HTTPException(400, "Tick the box to confirm this is your own name and you want Harbor to look for copies of it")
         store.touch_device(device)
         try:
             out = set_watch(store, household_for(deps, device), device, str(body.get("display_name", "")), str(body.get("town", "")))
@@ -756,7 +756,7 @@ def mount(r, deps: dict) -> PeopleWorker:
             raise HTTPException(400, str(e))
         out["consent"] = True
         out["search_available"] = callable(deps.get("search"))
-        out["message"] = ("Guardian will look once a week. If a post pairs your name with your town or with words like "
+        out["message"] = ("Harbor will look once a week. If a post pairs your name with your town or with words like "
                           "'fake' or 'impersonating', your circle is asked: is this really you?")
         return out
 

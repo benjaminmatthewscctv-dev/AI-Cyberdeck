@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'account_health.dart';
 import 'admin_tab.dart';
 import 'api.dart';
+import 'apps.dart';
 import 'assurance.dart';
 import 'caller_id.dart';
 import 'calls.dart';
@@ -16,21 +17,19 @@ import 'corrections.dart';
 import 'cues.dart';
 import 'devices_screen.dart';
 import 'drills.dart';
-import 'g2/agents.dart';
 import 'g2/ask.dart';
-import 'g2/cards.dart';
 import 'g2/covered.dart';
 import 'g2/decision.dart';
 import 'g2/explore.dart';
 import 'g2/family.dart';
+import 'g2/first_run.dart';
 import 'g2/exposure.dart';
 import 'g2/exposure_tools.dart';
 import 'g2/optout.dart';
 import 'g2/home_tunnel.dart';
-import 'g2/how_approvals.dart';
 import 'g2/identity.dart';
 import 'g2/identity_tools.dart';
-import 'g2/money_hub.dart';
+import 'g2/money_app.dart';
 import 'g2/money_model.dart';
 import 'g2/onboarding.dart';
 import 'g2/presence.dart';
@@ -48,22 +47,29 @@ import 'learned_cues.dart';
 import 'listen_along.dart';
 import 'messages.dart';
 import 'money_screen.dart';
+import 'pairing.dart';
 import 'phone_guard.dart';
 import 'photo_check.dart';
 import 'protect_screen.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 import 'transparency.dart';
+import 'update_dialog.dart';
 import 'updater.dart';
 import 'voicemail.dart';
 
-void main() => runApp(const SecurityCenterApp());
+/// Harbor (the "security" flavor). Harbor Money is lib/main_money.dart (build 17).
+void main() {
+  GuardianApps.current = GuardianApp.security;
+  MoneyModel.postNotifications = false;       // until _syncMoneyApp knows whether Harbor Money posts them (no doubles at start)
+  runApp(const SecurityCenterApp());
+}
 
 class SecurityCenterApp extends StatelessWidget {
   const SecurityCenterApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Security Center',
+    title: 'Harbor',
     debugShowCheckedModeBanner: false,
     theme: appTheme(Brightness.light),
     darkTheme: appTheme(Brightness.dark),
@@ -78,8 +84,9 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  // Guardian 2: Today · Money · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens now.
-  static const _today = 0, _money = 1, _family = 3, _explore = 4;
+  // Today · Protect · Family · Explore. Calls, Circle, Settings and Admin are screens. Build 17: Money is its own app
+  // (Harbor Money); money routes open it, or the screen that installs it.
+  static const _today = 0, _protect = 1, _family = 2, _explore = 3;
   final api = Api();
   late final CallerId callerId = CallerId(api);
   late final Updater updater = Updater(api);
@@ -100,14 +107,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() => ready = true); _checkUpdate(); circle.refresh(); money.refresh();
       _maybeOnboard();
       PurchaseAlerts.bind(_approveFromNotification).then((id) { if (id != null) _approveFromNotification(id); });
-      if (api.linked) { PurchaseAlerts.startWatch(); IdentityBridge.startWatch(); }
+      if (api.linked) IdentityBridge.startWatch();
+      _syncMoneyApp();
+      GuardianApps.bind(_open).then((r) { if (r != null && r.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _open(r)); });
       IdentityBridge.bind(onSharedEmail: _openSharedEmail, onVerify: _openVerifyAnswer, onSharedContact: (n) => _open('identity.number:${n.first}')).then((l) {
         if (l.sharedEmail != null) { _openSharedEmail(l.sharedEmail!); } else if (l.verify != null) { _openVerifyAnswer(l.verify!); }
         else if (l.contactNumbers.isNotEmpty) { WidgetsBinding.instance.addPostFrameCallback((_) => _open('identity.number:${l.contactNumbers.first}')); }
       });
       _checkIdentityInbox();
       final s = _pendingShared; _pendingShared = null;
-      if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openCheck(s));
+      if (s != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openShared(s));
       final i = _pendingImage; _pendingImage = null;
       if (i != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedImage(i));
       final a = _pendingAudio; _pendingAudio = null;
@@ -151,7 +160,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
-    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); }
+    if (_foreground) { calls.sync(); messages.sync().then((_) => _postFlags()); circle.refresh(); money.refresh(); _syncMoneyApp(); }
+  }
+
+  /// Build 17: once Harbor Money is on the phone it posts the purchase notifications and Harbor stops
+  /// (PurchaseWatch steps back natively too); until then Harbor carries on, so no approval goes unseen.
+  /// Part 10: a household that does not run the Money app (the node's GUARDIAN_APPS) sees nothing about purchases.
+  Future<void> _syncMoneyApp() async {
+    await GuardianApps.refreshCatalog(api);
+    final on = GuardianApps.has(GuardianApp.money);
+    // "ready" is more than installed: Harbor Money is linked, may notify, and checked in recently (AppLinks.moneyReady).
+    // Until then Harbor keeps posting purchase notifications, so none goes unseen in between.
+    final ready = on && await GuardianApps.moneyReady();
+    final posted = MoneyModel.postNotifications;
+    MoneyModel.enabled = on;
+    MoneyModel.postNotifications = on && !ready;
+    // The 15-minute check stays scheduled whenever the household runs the Money app: each run asks Harbor Money
+    // again, so Harbor takes over by itself if Money goes quiet, even when nobody opens this app.
+    if (on && api.linked) { PurchaseAlerts.startWatch(); if (ready) PurchaseAlerts.withdraw(); } else { PurchaseAlerts.stopWatch(); }
+    if (!on) { money.clear(); } else if (MoneyModel.postNotifications && !posted) { money.notifyPending(); money.refresh(); }   // post what is waiting, now
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openMoney(String route) async {
+    if (!GuardianApps.has(GuardianApp.money)) { _say("${GuardianApps.nameOf(GuardianApp.money)} is not switched on for this household."); return; }
+    await openMoneyApp(context, api, money, route, circle.canDecide);
   }
 
   /// Tell the node what is switched on here (call screening, message checking, SIM alerts, the accessibility
@@ -192,7 +225,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void _showUpdate(UpdateInfo u, {bool force = false}) {
-    showDialog(context: context, barrierDismissible: !force, builder: (_) => _UpdateDialog(updater: updater, info: u, force: force));
+    showDialog(context: context, barrierDismissible: !force, builder: (_) => UpdateDialog(updater: updater, info: u, force: force));
   }
 
   void _say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -205,7 +238,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       await api.circleAsk(q.$1, q.$2, 0);
       _say(circle.verifiers == 0 && !circle.isVerifier ? 'Sent. Nobody is in your circle yet: add a trusted person in Circle.' : 'Sent to your circle');
-    } catch (e) { _say(e.toString()); }
+    } catch (e) { _say(plainError(e)); }
     await circle.refresh();
     if (mounted) _open('family.circle');
   }
@@ -214,9 +247,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       onAsk: (text) { Navigator.of(c).pop(); _ask(kind: text.contains(' ') ? 'message' : 'site', text: 'Is this safe? $text'); },
       onSafeLook: (url) => _open('identity.safelook:$url'))));
 
-  /// Text shared in from another app ("Share" -> Security Center). Raw email headers ("Show original") go to the header check.
+  /// Text shared in from another app ("Share" -> Harbor). Raw email headers ("Show original") go to the header check.
   void _openShared(String text) {
     if (!mounted || !ready) { _pendingShared = text; return; }
+    final pair = parsePairingInput(text, defaultServer: api.primary);
+    if (pair != null) {
+      showPairingDialog(context, api: api, initial: pair, onLinked: () {
+        setState(() {});
+        circle.refresh();
+        money.refresh();
+        _postFlags();
+        _say('Device linked to Harbor.');
+      });
+      return;
+    }
     if (looksLikeHeaders(text)) { Navigator.of(context).push(MaterialPageRoute(builder: (_) => HeadersScreen(api: api, initial: text))); } else { _openCheck(text); }
   }
 
@@ -271,17 +315,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } catch (_) { /* no web approvals on this node */ }
   }
 
-  /// "Approve on your phone": Security Center on the web wants an identity-sensitive change. Approving signs the node's
+  /// "Approve on your phone": Harbor on the web wants an identity-sensitive change. Approving signs the node's
   /// challenge with this phone's key after the fingerprint; "No" turns it down.
   Future<void> _approveWeb(Map<String, dynamic> q) async {
-    final what = str(q['label']).isNotEmpty ? str(q['label']) : 'Security Center on the web wants to: ${presenceWords(str(q['action']))}';
+    final what = str(q['label']).isNotEmpty ? str(q['label']) : 'Harbor on the web wants to: ${presenceWords(str(q['action']))}';
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(icon: const Icon(Icons.fingerprint),
         title: const Text('Approve on this phone?'),
         content: Text('$what.\n\nOnly approve if you are the one doing this right now. If not, tell your family.'),
         actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No, deny')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Approve'))]));
     if (!mounted) return;
     if (ok != true) { try { await api.presenceApprovalDeny(str(q['challenge_id'])); _say('Turned down. Nothing was changed.'); } catch (_) {} return; }
-    if (await Presence.instance.approve(context, api, q)) _say('Approved. Go back to Security Center on the web.');
+    if (await Presence.instance.approve(context, api, q)) _say('Approved. Go back to Harbor on the web.');
   }
   String? _pendingShared;
 
@@ -343,18 +387,48 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final cat = r['category'] as String;
       final conf = (r['confidence'] as num).toInt();
       return {'action': cat == 'scam' && conf >= 70 ? 'reject' : (cat == 'spam' || cat == 'robocall') ? 'silence' : 'allow',
-              'label': cat == 'unknown' ? '' : 'Security Center: reported $cat', 'category': cat};
+              'label': cat == 'unknown' ? '' : 'Harbor: reported $cat', 'category': cat};
     } catch (_) { return {'action': 'allow', 'label': '', 'category': 'unknown'}; }
   }
 
-  /// First launch after the update: the advisor's five questions.
+  /// The protections first-run setup offers, each with what it does in plain words.
+  List<SetupProtection> _setupProtections() => [
+    SetupProtection(id: 'calls', icon: Icons.phone_disabled_outlined, title: 'Stop scam calls',
+        what: 'Numbers reported as scams are stopped before your phone rings. Every other call rings as normal.',
+        isOn: () => callerId.enabled, turnOn: () async { await callerId.requestRole(); return callerId.enabled; }),
+    SetupProtection(id: 'messages', icon: Icons.mark_chat_read_outlined, title: 'Check my messages', opensSettings: true,
+        what: 'Looks at links in texts, WhatsApp and other chat apps on this phone, and warns you about scam messages. Nothing about ordinary messages is kept.',
+        isOn: () async { await messages.sync(); return messages.enabled; }, turnOn: () async { await messages.openSettings(); await messages.sync(); return messages.enabled; }),
+    SetupProtection(id: 'alerts', icon: Icons.notifications_active_outlined, title: 'Warnings on this phone',
+        what: 'Lets Harbor show a warning straight away when a call, message or payment looks wrong.',
+        isOn: () => Permission.notification.isGranted, turnOn: () async => (await Permission.notification.request()).isGranted),
+    SetupProtection(id: 'sim', icon: Icons.sim_card_outlined, title: 'SIM swap alerts',
+        what: 'Warns you and your family if someone moves your phone number to another phone.',
+        isOn: () async { final s = await PhoneGuard.simStatus(); return s.on && s.permitted; }, turnOn: () => PhoneGuard.setSimWatch(true)),
+    SetupProtection(id: 'apps', icon: Icons.install_mobile_outlined, title: 'Check new apps',
+        what: 'When an app is installed, Harbor checks what it is allowed to do and where it came from, and tells you if it looks risky.',
+        isOn: PhoneGuard.installGuardOn, turnOn: () async { await PhoneGuard.setInstallGuard(true); return PhoneGuard.installGuardOn(); }),
+  ];
+
+  /// A fresh install: link → protections → done, once.
   Future<void> _maybeOnboard() async {
-    if (!await OnboardingScreen.due(api) || !mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => OnboardingScreen(api: api), fullscreenDialog: true));
-      if (done == true) money.refresh();
-    });
+    if (await FirstRunScreen.due(api) && mounted) {
+      final completer = Completer<void>();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (mounted) {
+          await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => FirstRunScreen(api: api, protections: _setupProtections(),
+              link: (c) => showPairingDialog(c, api: api, onLinked: () { circle.refresh(); money.refresh(); }))));
+          if (mounted) setState(() {});
+          _postFlags();
+          if (api.linked) IdentityBridge.startWatch();
+          _syncMoneyApp();
+        }
+        completer.complete();
+      });
+      await completer.future;
+    }
+    // build 17: the advisor's five questions (mostly about money) are asked by Harbor Money; "Answer the first
+    // questions again" in Explore still opens them here.
   }
 
   /// "Approve" on an L2/L3 notification opened the app: show that request; approving asks for the fingerprint first.
@@ -371,7 +445,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       onOpenCorrections: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CorrectionsScreen(api: api))), updater: updater, onCheck: _checkUpdate,
       onSaved: () {
         circle.clear(); circle.refresh(); money.clear(); money.refresh(); setState(() {}); _checkUpdate(); _postFlags(); _refreshMoneyTemplates();
-        if (api.linked) PurchaseAlerts.startWatch();
+        _syncMoneyApp();
       },
       onFlagsChanged: _postFlags, caregiver: circle.isCaregiver));
 
@@ -380,10 +454,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onUpdate: () => _showUpdate(update!), onOpenCircle: () => _open('family.circle'), onOpenCalls: () => _open('protect.calls'),
           onOpenSettings: () => _open('settings'), onCheck: _openCheck, onAsk: _ask, onListen: () => _transcribe(calls.manual('')))));
 
-  /// The one router: tabs, screens and sheets by route id ("money.cards", "money.envelope:groceries", "ask"…). Ask
-  /// Guardian's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on Explore.
+  /// The one router: tabs, screens and sheets by route id ("protect.calls", "identity.number:+1…", "ask"…). Ask
+  /// Harbor's suggestions, the tours, the certificate's gaps and every tile go through here; an unknown id lands on
+  /// Explore. Money routes ("money.cards", "money.envelope:groceries"…) open Harbor Money at that screen.
   Future<void> _open(String route) async {
     if (!mounted) return;
+    if (GuardianApps.isMoneyRoute(route)) { await _openMoney(route); return; }
     final nav = Navigator.of(context);
     final i = route.indexOf(':');
     final id = (i < 0 ? route : route.substring(0, i)).trim().toLowerCase();
@@ -397,19 +473,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
     switch (id) {
       case 'today' || 'home': tab(_today);
-      case 'money': tab(_money);
-      case 'protect': tab(2);
-      case 'family' || 'family.approvals': tab(_family);
+      case 'protect': tab(_protect);
+      case 'family': tab(_family);
       case 'explore': tab(_explore);
-      case 'money.approvals' || 'approvals' || 'money.pending': go(ApprovalsScreen(money: money));
-      case 'money.history' || 'purchases': go(ApprovalsScreen(money: money, initialTab: 1));
-      case 'money.envelopes' || 'money.budget' || 'budget' || 'envelopes': go(EnvelopesScreen(money: money, open: _open));
-      case 'money.envelope' || 'envelope': go(EnvelopeDetailScreen(money: money, category: arg.isEmpty ? 'other' : arg));
-      case 'money.cards' || 'cards' || 'money.tap' || 'try_a_tap': go(CardsScreen(money: money));
-      case 'money.agents' || 'agents' || 'assistants': go(AgentsScreen(money: money));
-      case 'money.connect' || 'agents.connect': go(ConnectAssistantScreen(money: money));
-      case 'money.buy' || 'buy' || 'about_to_buy': showAboutToBuy(context, money);
-      case 'explore.levels' || 'levels' || 'money.policy' || 'policy' || 'approvals.how': go(HowApprovalsScreen(api: api, policy: money.policy));
       case 'ask' || 'explore.ask' || 'advisor': go(AskGuardianScreen(api: api, open: _open));
       case 'protect.calls' || 'calls':
         go(titled('Calls', CallsTab(store: calls, api: api, onTranscribe: (c) => _transcribe(c), onAsk: (text) => _ask(kind: 'call', text: text),
@@ -439,7 +505,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       case 'trail.choice': go(TrailChoiceScreen(api: api));
       case 'identity.whatis' || 'identity.identify' || 'what_is_this': go(WhatIsThisScreen(api: api, initial: arg));
       case 'identity.ledger' || 'ledger' || 'what_guardian_did': go(LedgerScreen(api: api));
-      case 'identity.wontdo': go(titled("What Guardian won't do", ListView(padding: const EdgeInsets.all(20), children: [WontDoNote(api: api)])));
+      case 'identity.wontdo': go(titled("What Harbor won't do", ListView(padding: const EdgeInsets.all(20), children: [WontDoNote(api: api)])));
       case 'protect.check' || 'check': _openCheck();
       case 'protect.photo' || 'photo':
         final bytes = await pickPhoto(context, title: 'Photograph a text, email or letter');
@@ -488,7 +554,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (gap != null) { go(gap); return; }
         final t = tabForGap(id);
         if (t != null && t != id) { _open(t); return; }
-        tab(id.contains('money') || id.contains('budget') ? _money : id.contains('family') ? _family : _explore);
+        tab(id.contains('family') ? _family : _explore);     // money routes left at the top (GuardianApps.isMoneyRoute)
     }
   }
 
@@ -499,67 +565,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final pages = [
         TodayTab(api: api, circle: circle, money: money, calls: calls, messages: messages, update: update, onUpdate: update == null ? null : () => _showUpdate(update!),
             open: _open, onListen: () => _transcribe(calls.manual('')), onCheck: _openCheck, onAsk: _ask),
-        MoneyHub(money: money, open: _open, caregiver: circle.isCaregiver),
         ProtectGrid(api: api, messages: messages, callerId: callerId, open: _open),
         FamilyTab(api: api, circle: circle, money: money, open: _open),
-        ExploreTab(open: _open),
+        ExploreTab(open: _open, showMoney: GuardianApps.has(GuardianApp.money)),
       ];
       return GuardianShell(index: _tab, pages: pages,
-          tabs: guardianTabs(money: money.mine.length, family: circle.attention + money.forFamily.length),
+          tabs: guardianTabs(family: circle.attention + money.forFamily.length),
           onSelect: (i) {
             setState(() => _tab = i);
-            if (i == _today || i == _family) circle.refresh();
-            if (i == _today || i == _money) money.refresh();
+            if (i == _today || i == _family) { circle.refresh(); money.refresh(); }
           });
     });
   }
-}
-
-// ------------------------------------------------------------------ self-update
-class _UpdateDialog extends StatefulWidget {
-  final Updater updater; final UpdateInfo info; final bool force;
-  const _UpdateDialog({required this.updater, required this.info, required this.force});
-  @override
-  State<_UpdateDialog> createState() => _UpdateDialogState();
-}
-
-class _UpdateDialogState extends State<_UpdateDialog> {
-  double? progress; String? error; String? path; ManifestTrust? trust;
-
-  Future<void> _go() async {
-    setState(() { error = null; progress = 0; });
-    try {
-      if (!await widget.updater.canInstall()) {
-        setState(() { error = 'Android needs a one-time permission to let Security Center install its own updates. Allow it, then tap Install again.'; progress = null; });
-        await widget.updater.openInstallSettings();
-        return;
-      }
-      final p = path ?? await widget.updater.download(widget.info, (v) { if (mounted) setState(() => progress = v); },
-          onTrust: (v) { if (mounted) setState(() => trust = v); });
-      path = p;
-      await widget.updater.install(p);
-      if (mounted) setState(() => progress = null);
-    } catch (e) {
-      if (mounted) setState(() { error = e.toString(); progress = null; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Update to ${widget.info.label}'),
-    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.info.notes.isNotEmpty ? widget.info.notes : 'A newer build is on your Security Center node.'),
-      const SizedBox(height: 8),
-      Text('${(widget.info.size / 1048576).toStringAsFixed(1)} MB, ${widget.info.abi}. '
-           '${trust == ManifestTrust.signed ? 'Your node\'s signature on this release checked out, and the file is checked against its checksum before Android installs it.'
-             : trust == ManifestTrust.checksumOnly ? 'Your node does not sign releases yet; the file is checked against its checksum before Android installs it.'
-             : 'The node\'s signature and checksum are checked before Android installs it.'}',
-           style: Theme.of(context).textTheme.bodySmall),
-      if (progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: progress), const SizedBox(height: 4), Text('Downloading ${(progress! * 100).round()}%')],
-      if (error != null) ...[const SizedBox(height: 12), Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
-    ]),
-    actions: [
-      if (!widget.force) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
-      FilledButton(onPressed: progress == null ? _go : null, child: Text(path == null ? 'Install' : 'Install again')),
-    ]);
 }

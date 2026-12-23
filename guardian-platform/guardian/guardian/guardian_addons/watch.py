@@ -382,7 +382,7 @@ def mount_watch(app, *, conn: sqlite3.Connection, settings, db, require_auth: Ca
         """For the phone's Protect tab: the newest official warnings (public-domain government sources only)."""
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         if not tokens or not tokens.lookup(tok):
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         return {"items": [{k: i[k] for k in ("title", "label", "link", "published", "excerpt", "topics")}
                           for i in store.items(12, tier="official", days=45)]}
 

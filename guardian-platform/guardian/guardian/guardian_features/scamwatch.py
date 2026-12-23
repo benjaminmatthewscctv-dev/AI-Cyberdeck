@@ -1,6 +1,6 @@
 """Scam watch (Part 8B, module E): spot a scam site before a family member reaches it.
 
-Strictly READ-ONLY toward suspicious sites. Guardian never generates identity data of any kind, never types anything
+Strictly READ-ONLY toward suspicious sites. Harbor never generates identity data of any kind, never types anything
 into a site, never submits a form, and never fetches a suspicious page from the home IP. What a page asks for comes
 only from urlscan.io's *unlisted* scan of it (the scan result and its DOM snapshot, both read from urlscan.io's API).
 The DOM is untrusted data: it is parsed by rules only and never shown to an AI model.
@@ -9,7 +9,7 @@ Two parts:
   * Lookalike watch: new certificates in Certificate Transparency (crt.sh JSON, budgeted, cached) for the names of
     the household's real sites (official directory `site`s, heuristics BRANDS, sites the admin adds) plus exact
     checks of spelling permutations of those sites. A NEW lookalike (its first certificate is recent) is blocked in
-    Guardian DNS (guardian_db.add_override(domain, "block", None, ttl)), the household is told once, and the admin
+    Harbor DNS (guardian_db.add_override(domain, "block", None, ttl)), the household is told once, and the admin
     can unblock it. A domain in heuristics.ALL_OFFICIAL, the official directory, the watch list, or .gov/.mil/.edu is
     never blocked.
   * Safe-look report: what the page asks for (SSN, card, CVV, one-time code, gift card, password, date of birth, ID
@@ -557,7 +557,7 @@ def assess(url: str, page_host: str, parsed: dict | None, scan: dict | None, age
         reasons.append(a.reasons[0])
     if lookalike:
         score += 40
-        reasons.append(f"Guardian found this address copying {lookalike['looks_like']} and blocks it at home")
+        reasons.append(f"Harbor found this address copying {lookalike['looks_like']} and blocks it at home")
     if scan.get("malicious"):
         score += 40
         reasons.append("urlscan.io's scanners say this page is harmful")
@@ -580,7 +580,7 @@ def assess(url: str, page_host: str, parsed: dict | None, scan: dict | None, age
     elif level != "looks_ok" and reasons:
         verdict = f"This page has signs of a scam: {reasons[0][0].lower() + reasons[0][1:]}."
     else:
-        verdict = "Guardian didn't find anything on this page asking for private details."
+        verdict = "Harbor didn't find anything on this page asking for private details."
     advice = {"scam_likely": "Don't type anything into this page. Close it, and delete the message it came in. You can "
                              "report it with the links below.",
               "caution": "Don't enter private details here. If it claims to be a company you use, go to their real "
@@ -629,7 +629,7 @@ def parse_rdap(d: dict, now: float) -> dict:
 
 
 def report_links(url: str, reg: str, rd: dict | None) -> list[dict]:
-    note = "Guardian doesn't send this for you: you open it, check it and press send yourself."
+    note = "Harbor doesn't send this for you: you open it, check it and press send yourself."
     links = [{"kind": "google_safe_browsing", "label": "Report it to Google Safe Browsing",
               "url": GSB_REPORT.format(url=quote(url, safe="")), "paste": url, "note": note},
              {"kind": "netcraft", "label": "Report it to Netcraft (paste the link into their form)",
@@ -902,7 +902,7 @@ class ScamWatch:
                      "override_id,expires,notified,updated) VALUES(?,?,?,?,?,?,?,?,?,?,0,?)",
                      (key, "home", site, source, reason[:200], first_cert, int(now), status, oid, expires, int(now)))
         await self.ledger("admin", "lookalike_block", key, status,
-                          f"looks like {site}; Guardian blocked it automatically" if status == "blocked"
+                          f"looks like {site}; Harbor blocked it automatically" if status == "blocked"
                           else f"looks like {site}; DNS blocking isn't available", actor="ai")
         return True
 
@@ -979,11 +979,11 @@ class ScamWatch:
             rows += self.store.q("SELECT * FROM scamwatch_lookalikes WHERE domain=? AND notified=0", (d,))
         for r in rows[:NOTIFY_PER_RUN]:
             done = "blocked it on your home network" if r["status"] == "blocked" else "added it to the watch list"
-            await self._notify(f"Guardian found a new fake website made to look like {r['looks_like']} "
+            await self._notify(f"Harbor found a new fake website made to look like {r['looks_like']} "
                                f"({r['domain']}) and {done}. If anyone sends you that link, don't open it.")
         if len(rows) > NOTIFY_PER_RUN:
-            await self._notify(f"Guardian also blocked {len(rows) - NOTIFY_PER_RUN} more look-alike websites today. "
-                               "The list is in Security Center.")
+            await self._notify(f"Harbor also blocked {len(rows) - NOTIFY_PER_RUN} more look-alike websites today. "
+                               "The list is in Harbor.")
         for r in rows:
             self.store.x("UPDATE scamwatch_lookalikes SET notified=1 WHERE domain=?", (r["domain"],))
 
@@ -1007,7 +1007,7 @@ class ScamWatch:
         d = (domain or "").strip().lower().strip(".")
         rows = self.store.q("SELECT * FROM scamwatch_lookalikes WHERE domain=?", (d,))
         if not rows:
-            raise HTTPException(404, "Guardian hasn't blocked that web address")
+            raise HTTPException(404, "Harbor hasn't blocked that web address")
         r = rows[0]
         gdb = self.deps.get("guardian_db")
         if gdb is not None and r["override_id"]:
@@ -1143,7 +1143,7 @@ class ScamWatch:
                     "report_links": report_links(url, _reg(page_host), rd) if res["level"] != "looks_ok" else [],
                     "screenshot_url": (scan or {}).get("screenshot_url")})
         if scan is not None and dom is None:
-            res["note"] = "Guardian couldn't read the page's forms this time, so the list of what it asks for may be incomplete."
+            res["note"] = "Harbor couldn't read the page's forms this time, so the list of what it asks for may be incomplete."
         self._save(row["id"], "done", res)
         await self.ledger(row["member"], "scam_report", host, res["level"], res["verdict"])
         return res
@@ -1196,7 +1196,7 @@ class ScamWatch:
         if sh is None or not sh.key("URLSCAN_KEY"):
             row = insert("pending")
             res = await self._finish(row, None, None)
-            res["note"] = ("Guardian checked the web address only. To look inside pages safely, the owner adds a "
+            res["note"] = ("Harbor checked the web address only. To look inside pages safely, the owner adds a "
                            "urlscan.io key in Quick setup.")
             self._save(rid, "done", res)
             return 200, self.view(dict(self.store.q("SELECT * FROM scamwatch_reports WHERE id=?", (rid,))[0]))
@@ -1226,7 +1226,7 @@ class ScamWatch:
             except st.ProviderError as e:
                 if e.status != 404:
                     raise
-                sh._scans[row["scan_id"]] = (row["member"], sh.now())   # Guardian restarted since the scan began
+                sh._scans[row["scan_id"]] = (row["member"], sh.now())   # Harbor restarted since the scan began
                 res = await sh.lookat_result(row["member"], row["scan_id"])
         except st.ProviderError:
             await self._fail(row)
@@ -1259,7 +1259,7 @@ class ScamWatch:
         rd = await self.rdap(_reg(host))
         res = {"scanned": False, "official": False, "asks": [], "sends_to": [], "brand_vs_domain": None,
                "age_days": rd.get("registered_days"), "age_source": "registration" if rd.get("registered_days") is not None else None,
-               "first_seen": None, "verdict": "The safe look didn't finish, so Guardian couldn't see what this page asks for.",
+               "first_seen": None, "verdict": "The safe look didn't finish, so Harbor couldn't see what this page asks for.",
                "level": "caution", "score": 0, "reasons": [], "category": None,
                "advice": "Treat the link with care: don't enter anything on it. You can try the safe look again later.",
                "report_links": report_links(url, _reg(host), rd), "screenshot_url": None}
@@ -1277,7 +1277,7 @@ class ScamWatch:
         la = self._lookalike_row(host)
         if la:
             return {"score": SIGNAL_CAP, "category": "impersonation",
-                    "reasons": [f"This web address is a fake copy of {la['looks_like']}: Guardian blocks it at home"],
+                    "reasons": [f"This web address is a fake copy of {la['looks_like']}: Harbor blocks it at home"],
                     "extra": {"scamwatch": {"lookalike_of": la["looks_like"]}}}
         rows = self.store.q("SELECT result, score, level FROM scamwatch_reports WHERE host=? AND status='done' AND "
                             "created>=? AND level IN ('caution','scam_likely') ORDER BY created DESC LIMIT 1",

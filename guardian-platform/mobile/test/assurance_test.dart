@@ -64,7 +64,7 @@ class FakeApi extends Api {
   final profiles = <String, String>{};
   Map<String, bool>? flags;
 
-  @override Future<Map<String, dynamic>> assuranceCard() async { if (fail) throw ApiError('Security Center did not answer.'); return card; }
+  @override Future<Map<String, dynamic>> assuranceCard() async { if (fail) throw ApiError('Harbor did not answer.'); return card; }
   @override Future<Map<String, dynamic>> members() async => {'members': [
     {'device': "Mom's phone", 'label': 'Mom', 'type': 'elder', 'role': 'owner', 'last_seen': _now - 60},
     {'device': 'Ben Matthews', 'label': 'Ben', 'type': 'adult', 'role': 'verifier', 'last_seen': _now - 5000},

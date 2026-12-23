@@ -1,7 +1,7 @@
 from guardian.content import analyze_html
 
 SCAREWARE_PAGE = """
-<html><head><title>Windows Defender Security Center</title>
+<html><head><title>Windows Defender Harbor</title>
 <script>document.documentElement.requestFullscreen(); window.onbeforeunload=()=>'x';
 document.oncontextmenu=()=>false;</script></head>
 <body><h1>Access to this PC has been blocked for security reasons</h1>

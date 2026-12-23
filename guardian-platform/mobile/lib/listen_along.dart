@@ -83,7 +83,7 @@ class _ListenAlongState extends State<ListenAlongScreen> {
     if (_session == null || _state.score < 25 || !widget.api.linked || !mounted) return;
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Help stop this scam?'),
-      content: const Text('Security Center can keep a record of what the caller tried. Numbers, names, codes and '
+      content: const Text('Harbor can keep a record of what the caller tried. Numbers, names, codes and '
           'account details were already removed on this phone. No audio was recorded. The record is sealed so the '
           'server itself cannot read it.'),
       actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No thanks')),
@@ -164,7 +164,7 @@ class _ListenAlongState extends State<ListenAlongScreen> {
       appBar: AppBar(title: const Text('Listening along')),
       body: Column(children: [
         AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
+          duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 250),
           width: double.infinity, color: color, padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_state.level == 'danger' ? 'Hang up' : _state.level == 'clear' ? 'Listening' : 'Be careful',

@@ -10,6 +10,6 @@ import android.app.Application
 class GuardianApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        try { HomeTunnel.installAlwaysOn(this) } catch (_: Throwable) { }
+        if (!AppLinks.isMoney(this)) try { HomeTunnel.installAlwaysOn(this) } catch (_: Throwable) { }
     }
 }

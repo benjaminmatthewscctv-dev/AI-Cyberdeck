@@ -1,6 +1,6 @@
 """API routers for the browser extension and the phone app.
 
-Mount onto the existing Guardian FastAPI app::
+Mount onto the existing Harbor FastAPI app::
 
     from guardian_addons.api import mount_addons
     mount_addons(app, ctx, require_auth=require_auth, check_site=ctx.detector.check)
@@ -122,7 +122,7 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
         tok = authorization.split(" ", 1)[1].strip() if authorization and " " in authorization else None
         d = tokens.lookup(tok)
         if not d:
-            raise HTTPException(401, "This device is not linked to Security Center")
+            raise HTTPException(401, "This device is not linked to Harbor")
         return d
 
     def _gc():
@@ -145,7 +145,7 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
                 label = {"ads": "the household's ad and tracker block list", "adult": "the household's adult-content block list"}[cat]
                 return {"score": 0, "action": "block", "category": f"list_{cat}", "reasons": [f"On {label}"],
                         "page": {"headline": "Blocked by a household list", "reasons": [f"On {label}"],
-                                 "advice": "Ask the person who looks after Security Center if you need this site."}}
+                                 "advice": "Ask the person who looks after Harbor if you need this site."}}
         verdict = await _maybe_await(check_site(body.url))
         verdict = dict(verdict or {})
         verdict.setdefault("score", 0)
@@ -173,7 +173,7 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
             try:
                 add_event(d.id, d.name, host, host, "credential_harvest" if "password_form_offdomain" in found
                           else "remote_control", 90, [_signal_label(s) for s in found], "pending")
-                notify("Security Center", f"{d.name}: a page was held for review ({_signal_label(found[0]).lower()}).")
+                notify("Harbor", f"{d.name}: a page was held for review ({_signal_label(found[0]).lower()}).")
             except TypeError:
                 pass
         return {"ok": True, "held": bool(found)}
@@ -226,7 +226,7 @@ def mount_addons(app: FastAPI, ctx: Any, *, require_auth: Callable, check_site: 
         # Alert names the device and the risk, never the number: same privacy rule as site holds.
         level = "danger" if body.score >= 75 else "warning"
         msg = f"{d.name} is on a call that looks like a scam ({body.summary[:120]}). Call them now."
-        notify("Security Center", msg)
+        notify("Harbor", msg)
         circle = getattr(app.state, "circle", None)
         if circle is not None:                      # verifiers see the alert in their app, not only as a push
             circle.add_request(d, "call", body.summary, body.score, alert=True)

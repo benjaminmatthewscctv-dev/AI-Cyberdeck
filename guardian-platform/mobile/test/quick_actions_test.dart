@@ -1,5 +1,5 @@
 // Part 5 (CONTRACT-PART5.md, phone): Explore → Manage → Quick actions. The status checklist, Send a test alert, Restart
-// Guardian (confirm sheet, then "Back in N s" while /api/health is polled) and Settings and keys (write-only inputs,
+// Harbor (confirm sheet, then "Back in N s" while /api/health is polled) and Settings and keys (write-only inputs,
 // "Restart to apply"). The node is a fake AdminApi: no network. Every screen must lay out at a phone size.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,14 +22,14 @@ class FakeAdmin extends AdminApi {
   int healthCalls = 0;
   bool alertSent = true;
   final settings = <Map<String, dynamic>>[
-    {'key': 'NTFY_URL', 'label': 'Alert server', 'help': 'Where Guardian sends push alerts.', 'set': true, 'hint': 'ntfy.sh', 'group': 'Alerts'},
+    {'key': 'NTFY_URL', 'label': 'Alert server', 'help': 'Where Harbor sends push alerts.', 'set': true, 'hint': 'ntfy.sh', 'group': 'Alerts'},
     {'key': 'NTFY_TOKEN', 'label': 'Alert server key', 'help': 'Only needed for a private topic.', 'set': false, 'hint': '', 'group': 'Alerts'},
-    {'key': 'UNIFI_API_KEY', 'label': 'Router key', 'help': 'Lets Guardian check the router settings.', 'set': true, 'hint': '', 'group': 'Router'},
+    {'key': 'UNIFI_API_KEY', 'label': 'Router key', 'help': 'Lets Harbor check the router settings.', 'set': true, 'hint': '', 'group': 'Router'},
   ];
 
   @override Future<void> load() async {}
   @override Future<List<Map<String, dynamic>>> quickStatus() async => [
-    {'id': 'server', 'title': 'Guardian server', 'ok': true, 'detail': 'Up for 3 hours'},
+    {'id': 'server', 'title': 'Harbor server', 'ok': true, 'detail': 'Up for 3 hours'},
     {'id': 'notifications', 'title': 'Alerts to phones', 'ok': false, 'detail': 'No test sent yet', 'action': 'test-alert'},
     {'id': 'extension', 'title': 'Browser extension', 'ok': false, 'detail': 'No browser linked in 7 days', 'action': {'id': 'link-browser', 'label': 'How to link'}},
     {'id': 'unifi', 'title': 'Router checks', 'ok': null, 'detail': 'Optional: not set up', 'action': {'id': 'settings'}},
@@ -82,13 +82,13 @@ void main() {
   for (final b in Brightness.values) {
     testWidgets('checklist with dots, details and actions · ${b.name}', (t) async {
       await _show(t, QuickActionsScreen(admin: FakeAdmin()), b: b);
-      expect(find.text('Guardian server'), findsOneWidget);
+      expect(find.text('Harbor server'), findsOneWidget);
       expect(find.text('Up for 3 hours'), findsOneWidget);
       expect(find.text('1 of 4 ready'), findsOneWidget);
       expect(find.text('How to link'), findsOneWidget);
       expect(find.text('Open settings'), findsOneWidget);
       expect(find.text('Send a test alert'), findsWidgets);
-      expect(find.text('Restart Guardian'), findsOneWidget);
+      expect(find.text('Restart Harbor'), findsOneWidget);
       expect(find.text('Settings and keys'), findsOneWidget);
     });
   }
@@ -98,7 +98,7 @@ void main() {
     expect(checkColor(false), Risk.caution);
     expect(checkColor(null), isNull);
     expect(actionOf('test-alert').kind, 'test-alert');
-    expect(actionOf({'id': 'restart'}).label, 'Restart Guardian');
+    expect(actionOf({'id': 'restart'}).label, 'Restart Harbor');
     expect(actionOf({'kind': 'settings', 'label': 'Add the key'}).label, 'Add the key');
     expect(actionOf('link-browser').kind, 'link');
     expect(actionOf(null).kind, '');
@@ -131,9 +131,9 @@ void main() {
   testWidgets('Restart: cancel sends nothing', (t) async {
     final admin = FakeAdmin();
     await _show(t, QuickActionsScreen(admin: admin));
-    await t.tap(find.text('Restart Guardian'));
+    await t.tap(find.text('Restart Harbor'));
     await t.pumpAndSettle();
-    expect(find.text('Restart Guardian?'), findsOneWidget);
+    expect(find.text('Restart Harbor?'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(admin.log, isEmpty);
@@ -142,7 +142,7 @@ void main() {
   testWidgets('Restart: confirm, "Back in N s", polls health until the PC answers again', (t) async {
     final admin = FakeAdmin()..healthAnswers.addAll([false, false, false]);
     await _show(t, QuickActionsScreen(admin: admin));
-    await t.tap(find.text('Restart Guardian'));
+    await t.tap(find.text('Restart Harbor'));
     await t.pumpAndSettle();
     await t.tap(find.text('Restart now'));
     await t.pump();
@@ -153,10 +153,10 @@ void main() {
     expect(find.text('Back in 14 s'), findsOneWidget);
     for (var i = 0; i < 8; i++) { await t.pump(const Duration(seconds: 1)); }
     expect(admin.healthCalls, greaterThanOrEqualTo(3));                 // asked every 2 s from 3 s on
-    expect(find.text('Guardian is back'), findsOneWidget);              // up again after being down
+    expect(find.text('Harbor is back'), findsOneWidget);              // up again after being down
     await t.tap(find.text('Done'));
     await t.pumpAndSettle();
-    expect(find.text('Guardian is back'), findsNothing);
+    expect(find.text('Harbor is back'), findsNothing);
   });
 
   testWidgets('Restart: an old process still answering is not "back" until the time is up', (t) async {
@@ -166,9 +166,9 @@ void main() {
     await t.tap(find.text('go'));
     await t.pump(const Duration(milliseconds: 400));
     for (var i = 0; i < 10; i++) { await t.pump(const Duration(seconds: 1)); }
-    expect(find.text('Guardian is back'), findsNothing);
+    expect(find.text('Harbor is back'), findsNothing);
     for (var i = 0; i < 6; i++) { await t.pump(const Duration(seconds: 1)); }
-    expect(find.text('Guardian is back'), findsOneWidget);
+    expect(find.text('Harbor is back'), findsOneWidget);
   });
 
   testWidgets('Restart: gives up calmly when the PC never answers', (t) async {
@@ -178,7 +178,7 @@ void main() {
     await t.tap(find.text('go'));
     await t.pump(const Duration(milliseconds: 400));
     for (var i = 0; i < 31; i++) { await t.pump(const Duration(seconds: 1)); }
-    expect(find.text('Guardian has not answered yet'), findsOneWidget);
+    expect(find.text('Harbor has not answered yet'), findsOneWidget);
     final calls = admin.healthCalls;
     await t.pump(const Duration(seconds: 5));
     expect(admin.healthCalls, calls);                                    // stopped asking
@@ -187,7 +187,7 @@ void main() {
   testWidgets('Restart: the node refusing (not Windows) is said plainly', (t) async {
     final admin = FakeAdmin(restartError: 'Restart from here only works on the Windows PC.');
     await _show(t, QuickActionsScreen(admin: admin));
-    await t.tap(find.text('Restart Guardian'));
+    await t.tap(find.text('Restart Harbor'));
     await t.pumpAndSettle();
     await t.tap(find.text('Restart now'));
     await t.pump(const Duration(milliseconds: 400));
@@ -204,7 +204,7 @@ void main() {
       expect(find.text('Set · ntfy.sh'), findsOneWidget);
       expect(find.text('Not set'), findsOneWidget);
       expect(find.text('Set'), findsOneWidget);
-      expect(find.text('Restart Guardian to apply'), findsNothing);
+      expect(find.text('Restart Harbor to apply'), findsNothing);
     });
   }
 
@@ -229,21 +229,21 @@ void main() {
     expect(admin.log, ['set:NTFY_TOKEN:len21']);                       // trimmed, sent once
     expect(t.widget<TextField>(find.byKey(const ValueKey('setting-NTFY_TOKEN'))).controller!.text, isEmpty);   // not kept
     expect(find.text('tk_made_up_test_value'), findsNothing);
-    expect(find.text('Restart Guardian to apply'), findsOneWidget);
+    expect(find.text('Restart Harbor to apply'), findsOneWidget);
     expect(find.text('Not set'), findsNothing);
 
     // the banner's button runs the same confirm + restart
     await t.tap(find.text('Restart to apply'));
     await t.pumpAndSettle();
-    expect(find.text('Restart Guardian?'), findsOneWidget);
+    expect(find.text('Restart Harbor?'), findsOneWidget);
     await t.tap(find.text('Restart now'));
     await t.pump(const Duration(milliseconds: 400));
     expect(admin.log.last, 'restart');
     for (var i = 0; i < 16; i++) { await t.pump(const Duration(seconds: 1)); }
-    expect(find.text('Guardian is back'), findsOneWidget);
+    expect(find.text('Harbor is back'), findsOneWidget);
     await t.tap(find.text('Done'));
     await t.pumpAndSettle();
-    expect(find.text('Restart Guardian to apply'), findsNothing);
+    expect(find.text('Restart Harbor to apply'), findsNothing);
   });
 
   testWidgets('Settings and keys: Clear asks first, then sends an empty value', (t) async {
@@ -260,6 +260,6 @@ void main() {
     await t.tap(find.widgetWithText(FilledButton, 'Clear'));
     await t.pumpAndSettle();
     expect(admin.log, ['set:NTFY_URL:cleared']);
-    expect(find.text('Restart Guardian to apply'), findsOneWidget);
+    expect(find.text('Restart Harbor to apply'), findsOneWidget);
   });
 }

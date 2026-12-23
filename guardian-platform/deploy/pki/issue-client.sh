@@ -4,7 +4,7 @@
 set -euo pipefail
 DIR="${1:?pki dir}"; NAME="${2:?device name}"; DAYS="${3:-730}"; cd "$DIR"
 openssl ecparam -genkey -name prime256v1 -noout -out "$NAME.key"; chmod 600 "$NAME.key"
-openssl req -new -key "$NAME.key" -subj "/CN=$NAME/O=Guardian devices" -out "$NAME.csr"
+openssl req -new -key "$NAME.key" -subj "/CN=$NAME/O=Harbor devices" -out "$NAME.csr"
 cat > "$NAME.ext" <<EXT
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature

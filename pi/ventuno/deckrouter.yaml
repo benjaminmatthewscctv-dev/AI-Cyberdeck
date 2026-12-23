@@ -1,0 +1,29 @@
+# deckrouter on the VENTUNO Q (Doubleshot). Overrides ~/deckrouter/router.yaml, which is the cyberdeck's file.
+listen:
+  host: 127.0.0.1                           # only programs on this board call it
+backends:
+  local:                                    # the board's own model on the NPU
+    endpoint: http://127.0.0.1:9998
+    model: auto
+    timeout: 900
+    enabled: true
+  home:                                     # the main PC's Ollama. Home network first; Tailscale is only a spare for the road
+    endpoints:
+      - http://192.168.1.32:11434
+      - http://LAPTOP-R4UVUE36.local:11434
+      - http://100.101.188.108:11434
+    model: qwen2.5-coder:14b
+    enabled: true
+  worker:
+    enabled: false
+local_npu:                                  # one model at a time, started by ~/bimo/serve.sh as the container "dispatch-llm"
+  script: ~/bimo/serve.sh
+  port: 9998
+  ctx: 16384
+local_models:
+  general:
+    label: Qwen3.5 9B
+    path: /mnt/llm/models/llm/Qwen_Qwen3.5-9B-Q4_0.gguf
+  small:                                    # as good on the code tests and quicker, weaker on tools; "offline_models": {"code": "small"} swaps it in for code
+    label: Qwen3 4B
+    path: /mnt/llm/models/llm/Qwen_Qwen3-4B-Instruct-2507-Q4_0.gguf

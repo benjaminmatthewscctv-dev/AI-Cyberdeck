@@ -104,7 +104,7 @@ class BreachWatch:
                 alerts.append({"device": row["device"], "breach": b})
                 if notify:
                     await notify(row["device"], "breach",
-                                 f"Your email showed up in a new data leak ({b['title']}). Open Guardian for what to do.")
+                                 f"Your email showed up in a new data leak ({b['title']}). Open Harbor for what to do.")
         return alerts
 
 

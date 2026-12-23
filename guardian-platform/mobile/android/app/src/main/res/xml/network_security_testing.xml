@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [TESTING-PHASE] Testing builds (gradle -PTESTING_PHASE=true, build.ps1 without -Production): plain http to the home
+     network and Tailscale nodes is allowed; the app's own rule (lib/testing_phase.dart serverAllowed) still keeps public
+     internet names on https. Production builds use network_security_production.xml instead (build.gradle.kts). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

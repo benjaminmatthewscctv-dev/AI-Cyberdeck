@@ -41,7 +41,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
       if ((r['label'] ?? '').toString().isNotEmpty) label.text = r['label'].toString();
       err = null;
       await _remember(child);
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
     await _mirrorPatterns(child && patterns);                                     // after the screen has what it needs
   }
@@ -59,7 +59,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
         title: const Text('Check messages for grooming patterns?'),
         content: const SingleChildScrollView(child: Text(
             'What is read: the notifications of the connected chat apps on this phone, on the phone itself.\n\n'
-            'What is looked for: a short list of patterns from your node, such as "add me on Snap", "don\'t tell your parents", "send a pic" or "Robux code".\n\n'
+            'What is looked for: a short list of patterns from Harbor at home, such as "add me on Snap", "don\'t tell your parents", "send a pic" or "Robux code".\n\n'
             'What leaves the phone: only which pattern matched and in which app, never the words, never who wrote them.\n\n'
             'Who sees it: you (the parent) get the kind of pattern, the app and the time. Your child sees a calm card explaining why it matters.\n\n'
             'You can turn this off here at any time.')),
@@ -70,7 +70,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
     try {
       await widget.api.setKidsProfile(true, patterns: v);
       await _mirrorPatterns(v);
-    } catch (e) { err = e.toString(); patterns = !v; await _mirrorPatterns(patterns); }
+    } catch (e) { err = plainError(e); patterns = !v; await _mirrorPatterns(patterns); }
     if (mounted) setState(() => busy = false);
     widget.onChanged?.call();
   }
@@ -87,7 +87,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
       await PhoneGuard.setChild(on, lim);
       await _remember(on);
       if (!on) { patterns = false; await _mirrorPatterns(false); }               // child mode off: no pattern scanning either
-    } catch (e) { err = e.toString(); }
+    } catch (e) { err = plainError(e); }
     if (mounted) setState(() => busy = false);
     widget.onChanged?.call();
   }
@@ -119,7 +119,7 @@ class _ChildPhonePanelState extends State<ChildPhonePanel> {
                 : 'Off. With your consent, chat notifications on this phone are checked for "move to another app", secrecy, photo requests and gift-card asks.',
                 style: t.bodySmall)),
       ],
-      if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+      if (err != null) ErrorNote(err),
       if (!loaded && widget.api.linked) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Checking…', style: t.bodySmall)),
     ]));
   }
@@ -142,7 +142,7 @@ class _KidCardScreenState extends State<KidCardScreen> {
   @override
   void initState() { super.initState(); card = widget.initial; if (card == null) _load(); }
   Future<void> _load() async {
-    try { card = await widget.api.kidsCard(); err = null; } catch (e) { err = e.toString(); }
+    try { card = await widget.api.kidsCard(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
   @override
@@ -152,7 +152,7 @@ class _KidCardScreenState extends State<KidCardScreen> {
     final title = (card?['title'] ?? (pattern ? 'Something in that chat is a warning sign' : 'Hang on a second')).toString();
     final lines = ((card?['lines'] as List?) ?? const []).map((e) => e.toString()).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Security Center')),
+      appBar: AppBar(title: const Text('Harbor')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Panel(color: cs.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(pattern ? Icons.chat_bubble_outline : Icons.sports_esports_outlined, size: 40, color: cs.onPrimaryContainer),

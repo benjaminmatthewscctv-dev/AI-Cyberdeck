@@ -1,7 +1,7 @@
 # Design notes — Memory Palace session, 2026-09-29
 
 The reasoning behind the build, kept next to the code. Sections 2–7 are implemented in this tree;
-section 1 is the BiMO side and is design only (see the bimo_personality package for that project). Section 8 (Guardian 2,
+section 1 is the BiMO side and is design only (see the bimo_personality package for that project). Section 8 (Harbor 2,
 2026-10-18) records the approvals design.
 
 ## 1. BiMO update flow + review pipeline (design)
@@ -68,7 +68,7 @@ Software first. Near-zero marginal cost, ships over the internet, every user mak
 other user, and the corpus is the asset nobody can copy once you're ahead. BiMO stays R&D and Scrapwired content —
 the credibility engine, not the business. The box is the proving ground that generates the pitch numbers.
 
-## 8. Guardian 2 — approvals, budget, cards and agents (2026-10-18) → `purchases.py`, `budget.py`, `cards.py`, `agents.py`, `advisor.py`
+## 8. Harbor 2 — approvals, budget, cards and agents (2026-10-18) → `purchases.py`, `budget.py`, `cards.py`, `agents.py`, `advisor.py`
 **Principle:** approve before the money moves, through one function, with the family on the risky ones. Every channel
 (checkout guard, agent over MCP, card authorization, "I'm about to buy") calls `purchases.evaluate`; no channel has its
 own rules, so a protection added once is a protection everywhere.
@@ -95,7 +95,7 @@ an agent outside its limits); the model sees words. A model that could lower a l
 merchant page, a cart note or an agent's prompt can be written to talk it down, and a fluent explanation would make the
 lowered level look trustworthy. So the advisor may raise a level with a reason and must otherwise only explain and
 suggest the best option; the merge is enforced in code (`max`) and tested, and the eval run counts never-lower violations
-(the target is zero). Same rule as the rest of Guardian: rules first, AI second, the AI can add caution but never remove it.
+(the target is zero). Same rule as the rest of Harbor: rules first, AI second, the AI can add caution but never remove it.
 
 **Why the card path is rules-only.** A card authorization has a hard deadline (the processor declines or stands in if
 the answer is late), so the webhook must answer in well under a second, every time, whether or not the home PC's GPU is
@@ -105,7 +105,7 @@ busy. It therefore matches a live approval token first, else runs `evaluate(chan
 matches the fresh token.
 
 **The adapter boundary.** Everything card-specific sits behind `IssuerAdapter` (`authorize`, `set_controls`,
-`list_cards`); the rest of Guardian sees approvals, levels and controls, never a processor's message format. The
+`list_cards`); the rest of Harbor sees approvals, levels and controls, never a processor's message format. The
 `SandboxIssuer` implements the whole contract locally with virtual cards (random last 4, network "sandbox", no real card
 number, no money movement) so the apps, the Try-a-tap simulator, the budget and the drill all run end to end today. The
 webhook is signed the way the bank hook is (key id, timestamp ± 5 min, single-use nonce, HMAC-SHA256), so the partner
@@ -114,7 +114,7 @@ integration is a new adapter and a key, not a rebuild.
 **Deliberately left until the partner's API documentation exists** (the `ProcessorAdapter` stub raises
 `NotImplementedError` and carries these as TODOs): which sponsor bank and program model; whether the issuing processor
 offers real-time authorization decisions (gateway / just-in-time funding) and its deadline and stand-in behaviour;
-the controls API and how it maps to MCC / merchant / velocity rules; the card display widget (Guardian must never hold a
+the controls API and how it maps to MCC / merchant / velocity rules; the card display widget (Harbor must never hold a
 PAN — display has to be the processor's hosted component); disputes and chargeback flow; webhook signing and key
 rotation as the processor does it; certification steps. No code claims processor certification, and nothing guesses
 at a format that has not been published to us.

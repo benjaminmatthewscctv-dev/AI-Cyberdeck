@@ -10,8 +10,8 @@ import pytest
 
 from guardian.guardian_addons import quicksetup as qmod
 
-ENV_TEXT = ("# Guardian server settings\r\n"
-            "DATA_DIR=E:\\Guardian\\sentinel\\data\r\n"
+ENV_TEXT = ("# Harbor server settings\r\n"
+            "DATA_DIR=D:\\Guardian\\sentinel\\data\r\n"
             "\r\n"
             "# alerts\r\n"
             "NTFY_URL=https://old.example/old-topic\r\n"
@@ -109,7 +109,10 @@ def test_link_browser_shape_origin_agent_pick_and_stale_revoke(env):
     r = env.c.post("/api/admin/quick/link-browser", json={},
                    headers={"host": "laptop-x.tail0.ts.net", "origin": "https://laptop-x.tail0.ts.net"})
     assert r.json()["server"] == "https://laptop-x.tail0.ts.net"
+    # another site's page can't mint a link with the admin's cookie (Part 9: CSRF origin check, guardian/hardening.py)
     r = env.c.post("/api/admin/quick/link-browser", json={}, headers={"host": "127.0.0.1:8080", "origin": "https://evil.example"})
+    assert r.status_code == 403 and "another website" in r.json()["detail"]
+    r = env.c.post("/api/admin/quick/link-browser", json={}, headers={"host": "127.0.0.1:8080"})
     assert r.json()["server"] == "http://127.0.0.1:8080"
 
     # same name, never checked in -> revoked; one that checked in stays
@@ -130,7 +133,7 @@ def test_settings_allow_list_refuses_everything_else(env):
     assert env.path.read_bytes() == before
     assert not list(env.path.parent.glob("server.env.bak-*"))
     keys = [s["key"] for s in env.c.get("/api/admin/quick/settings").json()]
-    assert keys == list(qmod.ALLOWED) and len(keys) == 32
+    assert keys == list(qmod.ALLOWED) and len(keys) == 34      # Part 10 added GUARDIAN_APPS and OPEN_CLIENT_IPS
 
 
 @pytest.mark.parametrize("key,value", [
@@ -232,7 +235,7 @@ def test_test_alert_with_a_fake_notifier(env):
     assert env.c.post("/api/admin/quick/test-alert").status_code == 429      # one every few seconds
     env.qs.last_test_try = 0
     assert env.c.post("/api/admin/quick/test-alert").json() == {"sent": True}
-    assert sent == [("Security Center test", "Test from Guardian: alerts reach this phone.")]
+    assert sent == [("Harbor test", "Test from Harbor: alerts reach this phone.")]
     last = json.loads(env.db.kv_get("quick:last_test"))
     assert last["sent"] is True and time.time() - last["ts"] < 5
 
@@ -340,8 +343,8 @@ def test_admin_page_has_quick_setup_and_the_link_handshake():
     html = PAGE.read_text(encoding="utf-8")
     nav = re.findall(r'<a href="#(\w+)" data-sec>', html)
     assert nav[0] == "quick" and 'id="quick"' in html
-    for text in ("Link this browser", "Send a test alert", "Settings and keys", "Restart Guardian", "Restart Guardian to apply",
-                 "Install the extension first", r"E:\salavage\AI-Cyberdeck\guardian-platform\extension"):
+    for text in ("Link this browser", "Send a test alert", "Settings and keys", "Restart Harbor", "Restart Harbor to apply",
+                 "Install the extension first", r"D:\salavage\AI-Cyberdeck\guardian-platform\extension"):
         assert text in html, text
     assert "document.documentElement.dataset.guardianExtension" in html
     assert 'window.postMessage({ source: "guardian-admin", type: "link", payload }, location.origin)' in html

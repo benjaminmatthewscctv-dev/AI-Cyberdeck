@@ -181,7 +181,7 @@ void main() {
       expect(IdentityView.fromMap({}).words, 'Not measured yet');
     });
 
-    test('Ask Guardian cards keep the presence action the node names, and map intents to screens', () {
+    test('Ask Harbor cards keep the presence action the node names, and map intents to screens', () {
       final a = AdvisorAction.fromReply({'actions': [
         {'id': 'act_1', 'intent': 'create_alias', 'params': {'site': 'shop'}, 'title': 'Make an email alias for shop', 'why': 'w', 'sensitive': true, 'presence_action': 'ai_action:create_alias'},
         {'id': 'act_2', 'intent': 'check_number', 'params': {'number': '2565550100'}, 'sensitive': false},
@@ -203,7 +203,7 @@ void main() {
 
     test('presence words name the action in plain English', () {
       expect(presenceWords('alias_create'), 'Make a new email alias');
-      expect(presenceWords('ai_action:create_alias'), 'Let Guardian do this for you');
+      expect(presenceWords('ai_action:create_alias'), 'Let Harbor do this for you');
       expect(presenceProblem('cancelled'), isNull);
       expect(presenceProblem('none_enrolled'), contains('screen lock'));
     });
@@ -219,9 +219,9 @@ void main() {
       expect(find.text('1 of 6 frozen'), findsWidgets);
       await _tap(t, find.text('Verify a contact'));
       await _tap(t, find.text("Who's this number?"));
-      await _tap(t, find.text('What Guardian did for you'));
+      await _tap(t, find.text('What Harbor did for you'));
       expect(opened, containsAllInOrder(['identity.verify', 'identity.number', 'identity.ledger']));
-      await t.scrollUntilVisible(find.text("What Guardian won't do"), 200, scrollable: find.byType(Scrollable).first);
+      await t.scrollUntilVisible(find.text("What Harbor won't do"), 200, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('Password hash crackers'), findsOneWidget);       // the node's excluded list replaces the bundled one
     });
 
@@ -380,7 +380,7 @@ void main() {
     testWidgets('the ledger marks AI actions and fingerprint-confirmed ones', (t) async {
       await _show(t, LedgerScreen(api: FakeApi()));
       expect(find.text('Made an email alias'), findsOneWidget);
-      expect(find.textContaining("Guardian's helper, after your tap"), findsOneWidget);
+      expect(find.textContaining("Harbor's helper, after your tap"), findsOneWidget);
       expect(find.byIcon(Icons.fingerprint), findsOneWidget);
       expect(find.text('Not done'), findsOneWidget);
     });

@@ -120,6 +120,6 @@ class LLMJudge:
                 r = await openai_chat(self.client, self.s.llm_base_url, headers, body, timeout)
                 text = r["choices"][0]["message"]["content"] or ""
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-            log.warning("LLM check failed for %s: %s", host, exc)
+            log.warning("LLM check failed (%s)", type(exc).__name__)       # not the site, not the reply
             return None
         return _parse(text)

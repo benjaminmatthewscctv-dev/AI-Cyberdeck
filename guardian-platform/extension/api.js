@@ -1,4 +1,4 @@
-// Thin client for the Security Center API. Shared by background + popup + options.
+// Thin client for the Harbor API. Shared by background + popup + options.
 export async function settings() {
   const s = await chrome.storage.local.get({ server: "", token: "", enabled: true });
   return s;
@@ -14,6 +14,8 @@ export async function call(path, body, method = body ? "POST" : "GET") {
     signal: AbortSignal.timeout(4000),
   });
   if (r.status === 401) throw new Error("not-linked");
+  // the household does not run the app this route belongs to (the node's tier, GUARDIAN_APPS)
+  if (r.status === 403 && r.headers.get("x-app-off")) throw new Error("app-off");
   if (!r.ok) throw new Error("server-" + r.status);
   return r.json();
 }

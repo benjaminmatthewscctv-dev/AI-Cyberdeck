@@ -1,5 +1,5 @@
-// Guardian 2 — Explore → Manage → "Quick actions" (CONTRACT-PART5.md): setup from anywhere, in a tap. The live setup
-// checklist, Send a test alert, Restart Guardian (a confirm sheet, then "Back in N s" until the PC answers again) and
+// Harbor 2 — Explore → Manage → "Quick actions" (CONTRACT-PART5.md): setup from anywhere, in a tap. The live setup
+// checklist, Send a test alert, Restart Harbor (a confirm sheet, then "Back in N s" until the PC answers again) and
 // Settings and keys. Keys are write-only: the node says set / not set (a web address shows its host at most), the
 // inputs start empty every time and nothing typed is kept after Save.
 import 'dart:async';
@@ -22,7 +22,7 @@ Color? checkColor(dynamic ok) => ok == true ? Risk.ok : ok == false ? Risk.cauti
       : id.contains('setting') || id.contains('key') || id.contains('env') ? 'settings'
       : id.contains('link') || id.contains('extension') || id.contains('browser') ? 'link'
       : '';
-  const fallback = {'test-alert': 'Send a test alert', 'restart': 'Restart Guardian', 'settings': 'Open settings', 'link': 'How to link'};
+  const fallback = {'test-alert': 'Send a test alert', 'restart': 'Restart Harbor', 'settings': 'Open settings', 'link': 'How to link'};
   // linking happens in the browser on the PC, so the phone only explains how
   return (kind: kind, label: kind == 'link' ? fallback['link']! : label.isNotEmpty ? label : (fallback[kind] ?? ''));
 }
@@ -44,7 +44,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
 
   Future<void> _load() async {
     try { checks = await widget.admin.quickStatus(); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -57,7 +57,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
       say(context, r['sent'] == true ? 'Test alert sent. It should reach your phone in a moment.'
           : 'The test alert did not go out${str(r['error']).isEmpty ? '' : ': ${str(r['error'])}'}');
     } catch (e) {
-      if (mounted) say(context, e.toString());
+      if (mounted) say(context, plainError(e));
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -82,7 +82,7 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
         padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Link a browser', style: Theme.of(s).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: Gap.m),
-          const Text('On the computer, open the Guardian admin panel in Chrome, go to Quick setup and press "Link this browser". '
+          const Text('On the computer, open the Harbor admin panel in Chrome, go to Quick setup and press "Link this browser". '
               'The extension picks up everything itself. Nothing to copy.'),
           const SizedBox(height: Gap.l),
           FilledButton(onPressed: () => Navigator.pop(s), child: const Text('OK')),
@@ -95,21 +95,21 @@ class _QuickActionsScreenState extends State<QuickActionsScreen> {
     final cs = Theme.of(context).colorScheme;
     final done = checks.where((c) => c['ok'] == true).length;
     return Scaffold(appBar: AppBar(title: const Text('Quick actions')), body: PageBody(onRefresh: _load, maxWidth: 820, children: [
-      const PageHeader('Quick actions', subtitle: 'Set up and look after Guardian from anywhere.'),
+      const PageHeader('Quick actions', subtitle: 'Set up and look after Harbor from anywhere.'),
       const G2Section('Do it now'),
       G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
         G2Row(leading: IconTile(Icons.notifications_active_outlined, color: cs.primary, size: 40), title: 'Send a test alert',
             subtitle: 'Checks that warnings reach this phone.', onTap: sending ? null : _testAlert,
             trailing: sending ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.send_outlined)),
         const Divider(height: 1),
-        G2Row(leading: IconTile(Icons.restart_alt, color: cs.tertiary, size: 40), title: 'Restart Guardian',
+        G2Row(leading: IconTile(Icons.restart_alt, color: cs.tertiary, size: 40), title: 'Restart Harbor',
             subtitle: 'About 15 seconds. Use it after changing a setting.', onTap: _restart, trailing: const Icon(Icons.chevron_right)),
         const Divider(height: 1),
         G2Row(leading: IconTile(Icons.key_outlined, color: cs.secondary, size: 40), title: 'Settings and keys',
             subtitle: 'Alerts, router, mail and other add-ons. Keys are never shown.', onTap: _settings, trailing: const Icon(Icons.chevron_right)),
       ])),
       G2Section('Setup checklist', trailing: loaded && checks.isNotEmpty ? Text('$done of ${checks.length} ready', style: TextStyle(color: cs.onSurfaceVariant)) : null),
-      if (err != null) Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+      if (err != null) ErrorNote(err),
       if (!loaded) Skeleton.card(lines: 4)
       else if (checks.isEmpty && err == null) const G2Card(child: EmptyState(icon: Icons.checklist, title: 'Nothing to show yet', body: 'Pull down to try again.'))
       else if (checks.isNotEmpty) G2Card(padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s), child: Column(children: [
@@ -144,9 +144,9 @@ class _CheckRow extends StatelessWidget {
 Future<bool> restartGuardian(BuildContext context, AdminApi admin) async {
   final go = await showModalBottomSheet<bool>(context: context, showDragHandle: true, builder: (s) => SafeArea(child: Padding(
     padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Restart Guardian?', style: Theme.of(s).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      Text('Restart Harbor?', style: Theme.of(s).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: Gap.m),
-      const Text('Guardian on the home PC stops for about 15 seconds and starts again by itself. '
+      const Text('Harbor on the home PC stops for about 15 seconds and starts again by itself. '
           'Checks pause for that short time. New settings take effect when it is back.'),
       const SizedBox(height: Gap.l),
       FilledButton.icon(onPressed: () => Navigator.pop(s, true), icon: const Icon(Icons.restart_alt), label: const Text('Restart now')),
@@ -158,7 +158,7 @@ Future<bool> restartGuardian(BuildContext context, AdminApi admin) async {
   try {
     r = await admin.quickRestart();
   } catch (e) {
-    if (context.mounted) say(context, e.toString());
+    if (context.mounted) say(context, plainError(e));
     return false;
   }
   if (!context.mounted) return true;
@@ -208,10 +208,10 @@ class _RestartProgressState extends State<RestartProgress> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final left = widget.backIn - elapsed;
-    final title = back ? 'Guardian is back' : gaveUp ? 'Guardian has not answered yet' : left > 0 ? 'Back in $left s' : 'Almost back…';
+    final title = back ? 'Harbor is back' : gaveUp ? 'Harbor has not answered yet' : left > 0 ? 'Back in $left s' : 'Almost back…';
     final body = back ? 'It restarted and is answering again.'
         : gaveUp ? 'It may still be starting. Check that the home PC is on, then pull down on Quick actions to look again.'
-        : 'Guardian is restarting on the home PC.';
+        : 'Harbor is restarting on the home PC.';
     return Padding(padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xl, Gap.xl, Gap.xl), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         if (back) const Icon(Icons.check_circle, color: Risk.ok, size: 30)
@@ -253,7 +253,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
 
   Future<void> _load() async {
     try { rows = await widget.admin.quickSettings(); err = null; }
-    catch (e) { err = e.toString(); }
+    catch (e) { err = plainError(e); }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -269,7 +269,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
       if (mounted) say(context, value.isEmpty ? 'Cleared' : 'Saved');
       _load();
     } catch (e) {
-      if (mounted) say(context, e.toString());
+      if (mounted) say(context, plainError(e));
     } finally {
       if (mounted) setState(() => saving = null);
     }
@@ -278,7 +278,7 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
   Future<void> _clear(Map<String, dynamic> row) async {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text('Clear ${str(row['label'])}?'),
-      content: const Text('Guardian stops using it after the next restart.'),
+      content: const Text('Harbor stops using it after the next restart.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Clear')),
@@ -300,14 +300,14 @@ class _QuickSettingsScreenState extends State<QuickSettingsScreen> {
         const Row(children: [
           Icon(Icons.restart_alt, color: Risk.caution),
           SizedBox(width: Gap.m),
-          Expanded(child: Text('Restart Guardian to apply', style: TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(child: Text('Restart Harbor to apply', style: TextStyle(fontWeight: FontWeight.w700))),
         ]),
         const SizedBox(height: Gap.s),
         const Text('Saved settings take effect after a restart. It takes about 15 seconds.'),
         const SizedBox(height: Gap.m),
         Align(alignment: Alignment.centerRight, child: FilledButton.tonal(onPressed: _restart, child: const Text('Restart to apply'))),
       ]))),
-      if (err != null) Padding(padding: const EdgeInsets.only(top: Gap.m), child: Text(err!, style: const TextStyle(color: Risk.danger))),
+      if (err != null) ErrorNote(err),
       if (!loaded) ...[const SizedBox(height: Gap.l), Skeleton.card(lines: 4)],
       for (final g in groups.entries) ...[
         G2Section(g.key),

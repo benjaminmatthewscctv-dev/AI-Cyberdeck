@@ -1,4 +1,4 @@
-// Part 3 #32: what Guardian did in the last 30 days and what it keeps, from GET /api/f/transparency.
+// Part 3 #32: what Harbor did in the last 30 days and what it keeps, from GET /api/f/transparency.
 // Every section is optional: a missing key is simply not shown.
 import 'package:flutter/material.dart';
 import 'api.dart';
@@ -47,7 +47,7 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { r = await widget.api.transparency(); err = null; } catch (e) { err = e.toString(); }
+    try { r = await widget.api.transparency(); err = null; } catch (e) { err = plainError(e); }
     if (mounted) setState(() {});
   }
 
@@ -64,11 +64,11 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
     final plain = ((r?['plain'] as List?) ?? const []).map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
     final top = blocked.isEmpty ? 1 : blocked.first.$2.clamp(1, 1 << 30);
     return Scaffold(
-      appBar: AppBar(title: const Text('What Guardian did and keeps')),
+      appBar: AppBar(title: const Text('What Harbor did and keeps')),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-        Panel(child: Text('The last $days days in plain numbers, straight from your node, and a list of exactly what it stores and for how long. '
-            'Nothing here is a message, a name or a web address: Guardian keeps kinds and counts, not content.', style: t.bodyLarge)),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: t.bodyMedium?.copyWith(color: Risk.caution))),
+        Panel(child: Text('The last $days days in plain numbers, straight from Harbor at home, and a list of exactly what it stores and for how long. '
+            'Nothing here is a message, a name or a web address: Harbor keeps kinds and counts, not content.', style: t.bodyLarge)),
+        if (err != null) ErrorNote(err),
         if (r == null && err == null) const Padding(padding: EdgeInsets.all(20), child: LinearProgressIndicator()),
         if (plain.isNotEmpty) ...[
           const SectionHeader('In plain words'),
@@ -130,7 +130,7 @@ class _TransparencyScreenState extends State<TransparencyScreen> {
           ])),
         ],
         if (r != null && blocked.isEmpty && holds == null && alerts.isEmpty && checks.isEmpty && retention.isEmpty)
-          Padding(padding: const EdgeInsets.only(top: 16), child: Text('Your node sent no figures yet. Pull down to try again.', style: t.bodyLarge, textAlign: TextAlign.center)),
+          Padding(padding: const EdgeInsets.only(top: 16), child: Text('Harbor at home sent no figures yet. Pull down to try again.', style: t.bodyLarge, textAlign: TextAlign.center)),
       ])));
   }
 }
