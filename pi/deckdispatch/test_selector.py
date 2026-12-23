@@ -95,6 +95,18 @@ class Web(Base):
     def test_page_and_mode(self):
         self.assertIn("Main PC", self.req("/")[1]); self.assertEqual(self.req("/api/dispatch/mode", {"mode": "offline"})[0], 200)
         self.assertEqual(json.loads(self.req("/api/state")[1])["dispatch"]["mode"], "offline"); self.assertEqual(self.req("/api/dispatch/mode", {"mode": "x"})[0], 400)
+    def test_the_3d_world_button(self):
+        st = lambda: json.loads(self.req("/api/state")[1])["dispatch"]["world"]
+        self.assertEqual(st(), {"url": "", "up": False})                             # off unless the config names it
+        up = {"window": "open-range"}
+        class W(BaseHTTPRequestHandler):
+            def log_message(s, *a): pass
+            def do_GET(s): b = json.dumps(up).encode(); s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        w = ThreadingHTTPServer(("127.0.0.1", 0), W); threading.Thread(target=w.serve_forever, daemon=True).start()
+        url = "http://127.0.0.1:%d/" % w.server_port; self.d.cfg["world_view"] = url; self.d._world = (0.0, False)
+        self.assertEqual(st(), {"url": url, "up": True}); up["window"] = "something else"; self.d._world = (0.0, True); self.assertFalse(st()["up"])
+        w.shutdown(); w.server_close(); self.d._world = (0.0, True); self.assertFalse(st()["up"])
+        self.d.cfg["world_view"] = "http://evil.example/"; self.assertEqual(st()["url"], "")
     def test_another_web_site_cannot_send_requests(self):
         self.assertEqual(self.req("/api/dispatch", {"text": "hi"}, Origin="http://evil.example")[0], 401)
         self.assertEqual(self.req("/api/state", Host="evil.example:8145")[0], 401); self.assertEqual(self.req("/api/state", Origin="null")[0], 401)

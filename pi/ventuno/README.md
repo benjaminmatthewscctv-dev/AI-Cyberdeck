@@ -10,9 +10,21 @@ Main PC mode unloads the board's model (about 7 GB). "Offline" does not cut the 
 
 **BiMo.** Offline uses port 9998, BiMo's brain port. When `~/bimo/node.sh up` runs, the dispatcher shares BiMo's 9B and never stops it.
 
+**Screen brightness.** A slider at the top of the page, a slider in the desktop's system menu (top right corner), or "brightness 40",
+"dim the screen", "brighter" as a request; from another device `POST /api/screen {"level": 20..100}`. The desktop darkens the picture
+(GNOME extension `deck-brightness@deck`, loaded at the next login after it is installed); the backlight itself stays as it is, so it
+saves no power. Why not the backlight: the screen (Waveshare 10.1DP-CAPLCD) takes brightness commands over its video cable (DDC/CI), but
+this board's HDMI port gives Linux no such channel (no `ddc` under `/sys/class/drm/card0-HDMI-A-1`, nothing in `/sys/class/backlight`).
+The screen's own buttons do change the backlight. The level is kept in `~/.config/deck-brightness.json`.
+
+**3D world.** The button opens the PC's Open Range world in the same window; "Dispatcher" there comes back. View only: walk, drive and look, no
+changes. It is drawn on the board (about 20 frames a second at 1920x1080, 22 at 1280x800, headless). It comes from a small read-only program on the PC
+(`D:\Dispatch\cbm\world_window.py`), over an SSH link the PC opens to 127.0.0.1:8776 here; the PC's manager and its hub stay on the PC's
+own address. When the PC is off the button says so. Not shown on other devices: the link ends on the board. Config: `world_view`.
+
 **Files.** `deploy.sh [address]` copies everything and restarts the services; the old files stay beside the new as `.bak-<time>`.
 `deckdispatch.json` -> `~/.config/deckdispatch/config.json`, `deckrouter.yaml` -> `~/.config/deckrouter/router.yaml`.
-Tests: `python3 -m unittest test_selector test_deckdispatch` in `deckdispatch/`.
+Tests: `python3 -m unittest test_selector test_deckdispatch test_brightness` in `deckdispatch/`.
 
 ## Which model (measured on the board, 2026-12-22; one run each, so a difference of one or two is noise)
 

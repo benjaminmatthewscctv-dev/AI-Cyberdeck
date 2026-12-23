@@ -48,7 +48,11 @@ textarea { width:100%; min-height:64px; max-height:40vh; resize:vertical; paddin
 #send { background:var(--accent); color:#101418; border-color:transparent; font-weight:600; min-width:120px; }
 dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; max-width:480px; }
 dialog input { width:100%; min-height:48px; padding:0 12px; background:var(--bg); border:1px solid var(--line); border-radius:8px; margin:10px 0; }
-#labsBtn { min-height:44px; color:var(--dim); }
+#bright { display:flex; align-items:center; gap:10px; color:var(--dim); }
+#bright[hidden] { display:none; }
+#bright input { width:180px; height:44px; accent-color:var(--accent); }
+#bright output { min-width:3.2em; color:var(--text); }
+#labsBtn, #worldBtn { min-height:44px; color:var(--dim); }
 #labsBtn.on { color:var(--off); border-color:var(--off); }
 .engrow { border-top:1px solid var(--line); padding:12px 0; }
 .engrow:first-child { border-top:0; }
@@ -69,6 +73,8 @@ dialog input { width:100%; min-height:48px; padding:0 12px; background:var(--bg)
     <button type="button" role="radio" data-mode="offline" aria-checked="false">Offline</button>
   </div>
   <div id="status" role="status">Connecting…</div>
+  <label id="bright" hidden>Brightness <input type="range" id="level" min="20" max="100" step="1"><output id="levelOut" for="level"></output></label>
+  <button type="button" id="worldBtn" hidden>3D world</button>
   <button type="button" id="labsBtn" title="Sealed pentest / RE labs">Labs</button>
 </header>
 <main id="main"><div class="wrap" id="list"></div></main>
@@ -126,6 +132,28 @@ function status(d) {
   else say("Offline.", d.mode_note || "The model loads with the first question.");
 }
 
+let worldAt = null;                                                 // the PC's 3D world, on this board's own screen only: the link ends here
+function world3d(w) { worldAt = w; $("worldBtn").hidden = !(w && w.url && ["127.0.0.1", "localhost"].includes(location.hostname)); }
+$("worldBtn").onclick = () => {
+  if (worldAt && worldAt.up) location.href = worldAt.url;
+  else $("status").textContent = "The 3D world comes from the main PC, and its link is not open. It opens by itself when the PC is on and its world window is running.";
+};
+let dimming = false, dimTimer = 0;                                    // a finger on the slider: do not move it from under it
+function screen(s) {
+  $("bright").hidden = !(s && s.enabled); if ($("bright").hidden || dimming) return;
+  $("level").min = s.low; $("level").max = s.high; $("level").value = s.level;
+  $("levelOut").textContent = s.active ? s.level + "%" : s.level + "%, after next login";
+}
+$("level").oninput = () => {
+  dimming = true; $("levelOut").textContent = $("level").value + "%";
+  if (!dimTimer) dimTimer = setTimeout(async () => {
+    const v = Number($("level").value); let s = null;
+    try { s = await api("/api/screen", { level: v }); } catch (e) { $("status").textContent = "Brightness not set: " + e.message; }
+    dimTimer = 0;
+    if (Number($("level").value) !== v) $("level").oninput(); else { dimming = false; if (s) screen(s); }
+  }, 120);
+};
+
 function answer(text) {
   const out = el("div", "a");
   text.split(/```/).forEach((part, i) => {
@@ -170,7 +198,7 @@ function card(t) {
 async function refresh() {
   clearTimeout(timer); let wait = 5000;
   try {
-    const d = (await api("/api/state")).dispatch; status(d);
+    const d = (await api("/api/state")).dispatch; status(d); screen(d.screen); world3d(d.world);
     const ts = d.tasks.slice().reverse();
     await Promise.all(ts.map(async t => { if (!full[t.id] || full[t.id].updated !== t.updated) full[t.id] = await api("/api/dispatch/task?id=" + encodeURIComponent(t.id)); }));
     const sig = mode + JSON.stringify(ts.map(t => [t.id, full[t.id].updated]));

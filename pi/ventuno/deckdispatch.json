@@ -1,5 +1,5 @@
 {
-  "machine": "an Arduino VENTUNO Q board (Ubuntu, 16 GB, Qualcomm NPU) that runs the owner's cyberdeck. There is no sudo password for you: use docker or the user's own services",
+  "machine": "an Arduino VENTUNO Q board (Ubuntu, 16 GB, Qualcomm NPU) that runs the owner's cyberdeck. It draws 3D in its browser (Adreno 623): the 3D world button on this page shows the PC's Open Range world, view only. The page also has a brightness slider. There is no sudo password for you: use docker or the user's own services",
   "lan": true,
   "selector": true,
   "default_mode": "pc",
@@ -29,6 +29,10 @@
   },
   "offload": {
     "enabled": false
+  },
+  "world_view": "http://127.0.0.1:8776/",
+  "screen": {
+    "enabled": true
   },
   "model_hunt": false,
   "big_local": "",

@@ -32,6 +32,7 @@ the deck, whether it came from the PC, the phone app or the dashboard) and a scr
 
   GET  /                              the page: the selector, a question box, the tasks and their answers
   POST /api/dispatch/mode             {mode: "pc" | "offline"}
+  GET  /api/screen , POST {level: 20..100}   the screen's brightness, where the config has "screen" (brightness.py)
   GET  /api/state                     {dispatch: {tasks, pending, running, brain, online, auto}}
   GET  /api/dispatch/tasks?limit=N    newest first: [{id, text, state, status, updated, brain, scope, where}]
   GET  /api/dispatch/task?id=         the whole task with its events (the progress log)
@@ -61,6 +62,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import brightness as _bright
 import lab as _lab
 import toolsmith as _smith
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -106,6 +108,8 @@ DEFAULTS = {
     "models_dir": "~/models", "model_max_gb": 5.5,
     "data": "~/.local/share/deckdispatch",
     "config_dir": "~/.config/deckdispatch",
+    "world_view": "",                       # where the PC's 3D world can be looked at from this deck, e.g. http://127.0.0.1:8776/ (a link the PC opens). "" = no button
+    "screen": None,                         # brightness of a screen the desktop dims (brightness.py). None = off
     "labs": None,                           # sealed pentest / RE labs (lab.py). None = off; a board turns it on with a dict
 }
 SYSTEM = """You are the dispatcher on a Raspberry Pi 5 cyberdeck mounted in a car. The owner gives you one request; carry it out with the tools, then answer in one or two short plain sentences (they are shown on a small dash display and may be spoken). For research, a few more sentences with the findings are fine.
@@ -856,6 +860,7 @@ class Dispatcher:
         self.offload = offload or Offloader(self.cfg)
         self.labs = labs if labs is not None else _lab.Engagements(self.cfg.get("labs"))
         self.tools.labs = self.labs
+        self.screen = _bright.Screen(self.cfg.get("screen"))
         if self.tools.shop is None:
             self.tools.shop = _smith.Workshop(self.cfg.get("toolsmith"), self.cfg["data"], reserved=set(Tools.SPEC) | set(Tools.LAB_SPEC) | set(Tools.SHOP_SPEC))
         self.lock = threading.RLock(); self.tasks = {}; self.q = queue.Queue(); self.waits = {}; self.idle_since = time.time()
@@ -954,6 +959,11 @@ class Dispatcher:
             mode = "offline" if said.group("off") else "pc"; self.set_mode(mode); t["kind"] = "quick"
             self._end(t, "done", "done", result="Offline: this board's own models answer now." if mode == "offline" else "Main PC: its models answer now.")
             return self.view(t)
+        bright = self.screen.said(text) if not eng else None
+        if bright is not None:
+            with self.lock: self.tasks[t["id"]] = t
+            t["kind"] = "quick"; self._end(t, "done", "done", result=self.screen.told(bright))
+            return self.view(t)
         with self.lock: self.tasks[t["id"]] = t
         self._event(t, "status", "waiting"); self.q.put(t["id"])
         return self.view(t)
@@ -990,6 +1000,18 @@ class Dispatcher:
         if now - at > 10: val = bool(self.brains.health()["home"]); self._home = (now, val)
         return val
 
+    def world(self, now=None):
+        """the PC's 3D world, view only: its address, and whether the PC's link to it is up (looked at most every 5 s)"""
+        url = str(self.cfg.get("world_view") or "")
+        if not url.startswith("http://127.0.0.1:"): return {"url": "", "up": False}
+        now = now or time.time(); at, up = getattr(self, "_world", (0.0, False))
+        if now - at > 5:
+            try:
+                with urllib.request.urlopen(url.rstrip("/") + "/ok", timeout=2) as r: up = json.loads(r.read(2000)).get("window") == "open-range"
+            except (OSError, ValueError, AttributeError): up = False
+            self._world = (now, up)
+        return {"url": url, "up": up}
+
     # ---- engagements (pentest / RE labs)
     def open_engagement(self, name):
         try: return self.labs.view(self.labs.open(name))
@@ -1013,6 +1035,7 @@ class Dispatcher:
         return {"dispatch": {**sel, "tasks": ts, "total": total, "pending": sum(1 for t in ts if t["state"] == "needs_approval"), "running": sum(1 for t in ts if t["state"] == "running"),
                              "home": home, "offloaded": [u for _k, u in self.offload.stopped],
                              "brain": self.brains.last, "model": self.brains.last_model, "online": home, "auto": self.cfg["auto"],
+                             "screen": self.screen.view(), "world": self.world(),
                              "labs": {"enabled": self.labs.enabled, "open": [self.labs.view(e) for e in self.labs.list() if e.get("state") == "open"]}}}
 
     # ---- the work
@@ -1281,6 +1304,7 @@ def make_handler(d, token=""):
             if u.path == "/api/state": return self._guard(d.state)
             if u.path == "/api/dispatch/tasks": return self._guard(lambda: d.list(int(q.get("limit") or 20)))
             if u.path == "/api/dispatch/task": return self._guard(lambda: d.view(d.get(q.get("id"))))
+            if u.path == "/api/screen": return self._guard(d.screen.view)
             if u.path == "/api/lab/engagements": return self._guard(d.engagements)
             if u.path == "/api/dispatch/tools": return self._guard(lambda: {"enabled": d.tools._building(), "tools": d.tools.shop.view()})
             self._send(404, {"error": "GET /api/state /api/dispatch/tasks /api/dispatch/task?id= /api/lab/engagements ; POST /api/dispatch {text} /api/dispatch/approve|deny|cancel {id} /api/lab/open|close"})
@@ -1293,6 +1317,7 @@ def make_handler(d, token=""):
             if p == "/api/dispatch":
                 if body.get("home_models") or body.get("home_default"): d.brains.learn(body.get("home_models"), body.get("home_default"))
                 return self._guard(lambda: d.submit(body.get("text"), body.get("source") or "text", body.get("actor") or "local", body.get("kind"), body.get("model"), body.get("after"), body.get("engagement")))
+            if p == "/api/screen": return self._guard(lambda: d.screen.set(body.get("level")))
             if p == "/api/lab/open": return self._guard(lambda: d.open_engagement(body.get("name")))
             if p == "/api/lab/close": return self._guard(lambda: d.close_engagement(body.get("id")))
             if p == "/api/dispatch/mode": return self._guard(lambda: d.set_mode(body.get("mode")))
