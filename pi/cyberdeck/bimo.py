@@ -135,6 +135,75 @@ class Bimo:
         try: return {"ok": True, **self._json(8094, "/say", {"text": str(text)[:500]}, timeout=10)}
         except Exception as e: return {"ok": False, "error": str(e)[:160]}
 
+    # ---- b-roll: the STUDIO director scripts BIMO when filming in public (owner 2026-10-25) ----
+    # His side is tools/broll.py behind his panel's /broll: {"script": {beats}} | {"start": {...}} | {"stop": true}, GET = state +
+    # the beat log (each beat's start/end time and id). The beats: say {text, face} | roam {s} | auto {s} | spin {deg} | turn {deg}
+    # | wiggle | pose | promo | joke | face {expr, s} | wait {s} | shoutout | wrap; any beat may carry "id" and "say".
+    BEATS = ("say", "roam", "auto", "spin", "turn", "wiggle", "pose", "promo", "joke", "face", "wait", "shoutout", "wrap")
+
+    def _panel(self, path, body=None, timeout=30):
+        data = None if body is None else json.dumps(body).encode()
+        r = self._open(path, data=data, method="POST" if body is not None else "GET",
+                       headers={"Content-Type": "application/json"} if body is not None else None, timeout=timeout)
+        raw = r.read().decode(errors="replace")
+        try: return json.loads(raw or "{}")
+        except ValueError: return {"raw": raw[:300], "status": getattr(r, "status", None)}
+
+    def broll_status(self):
+        try: return {"ok": True, **self._panel("/broll?n=40", timeout=6)}
+        except Exception as e: return {"ok": False, "error": str(e)[:160]}
+
+    def broll(self, body):
+        try: return {"ok": True, **self._panel("/broll", body)}
+        except Exception as e: return {"ok": False, "error": str(e)[:160]}
+
+    def broll_clean(self, script):
+        """keep only beats his side knows, with sane numbers; None when nothing usable is left"""
+        if not isinstance(script, dict): return None
+        out = []
+        for b in (script.get("beats") or [])[:60]:
+            if not isinstance(b, dict) or str(b.get("do", "")).lower() not in self.BEATS: continue
+            b = {k: v for k, v in b.items() if k in ("do", "id", "text", "say", "face", "s", "deg", "expr", "else")}
+            b["do"] = b["do"].lower()
+            for k, lo, hi in (("s", 1, 600), ("deg", -720, 720)):
+                if k in b:
+                    try: b[k] = max(lo, min(hi, float(b[k])))
+                    except (TypeError, ValueError): b.pop(k)
+            for k in ("text", "say"):
+                if k in b: b[k] = str(b[k])[:300]
+            out.append(b)
+        if not out: return None
+        sc = {"beats": out, "loop": bool(script.get("loop"))}
+        for k in ("channel", "power", "gap", "shoutouts"):
+            if k in script: sc[k] = script[k]
+        return sc
+
+    def broll_plan(self, brief, ask, channel="", minutes=10):
+        """the director's brief ("park b-roll, plug the channel, a few tricks, wave at people") -> a beat list, written by the
+        deck's mind (`ask(prompt) -> text`); a fixed plan when the model's answer is not usable"""
+        prompt = ("Write a b-roll script for BIMO, a small rebuilt robot filmed in public for the YouTube channel %s (cool teardowns and "
+                  "unique transformations). Brief: %s\nAbout %d minutes. Answer with JSON only: {\"beats\": [...]} where each beat is one of "
+                  "{\"do\":\"say\",\"text\":\"...\",\"face\":\"excited|happy|cool|wink|laughing|proud\"}, {\"do\":\"roam\",\"s\":20}, "
+                  "{\"do\":\"spin\",\"deg\":360}, {\"do\":\"turn\",\"deg\":90}, {\"do\":\"wiggle\"}, {\"do\":\"pose\"}, {\"do\":\"promo\"}, "
+                  "{\"do\":\"joke\"}, {\"do\":\"shoutout\"}, {\"do\":\"wait\",\"s\":3}, {\"do\":\"wrap\"}. Give every beat a short \"id\" "
+                  "(shot name). Mix driving (roam) between the tricks and lines, open with a hello, end with wrap. Lines are short and playful."
+                  % (channel or "the channel", str(brief)[:600], max(1, int(minutes))))
+        sc = None
+        try:
+            txt = str(ask(prompt) or "")
+            a, b = txt.find("{"), txt.rfind("}")
+            if a >= 0 and b > a: sc = self.broll_clean(json.loads(txt[a:b + 1]))
+        except Exception as e: self.last_err = "broll plan: %s" % str(e)[:100]
+        how = "mind"
+        if not sc:
+            how = "fixed"
+            sc = {"beats": [{"id": "hello", "do": "say", "text": "Hey everyone! Follow me for cool teardowns and unique transformations!", "face": "excited"},
+                            {"id": "roam1", "do": "roam", "s": 25}, {"id": "spin", "do": "spin", "deg": 360}, {"id": "roam2", "do": "roam", "s": 25},
+                            {"id": "people", "do": "shoutout"}, {"id": "dance", "do": "wiggle"}, {"id": "roam3", "do": "roam", "s": 30},
+                            {"id": "plug", "do": "promo"}, {"id": "pose", "do": "pose"}, {"id": "wrap", "do": "wrap"}]}
+        if channel: sc["channel"] = channel
+        return {"ok": True, "script": sc, "how": how}
+
     def act(self, name):
         if name not in ACTIONS: return {"ok": False, "error": "unknown action; one of " + ", ".join(ACTIONS)}
         port, path = ACTIONS[name]

@@ -682,7 +682,8 @@ class Deck:
                 if self.path.startswith("/bimo/"):                              # BIMO: only from this Pi, or with the deck token
                     if not self._local_or_token(): return self._json(401, {"error": "BIMO control is local to the deck (or X-Deck-Token)"})
                     if self.path.startswith("/bimo/status"): return self._json(200, deck.bimo.status())
-                    return self._json(404, {"error": "GET /bimo/status; POST /bimo/chat {message, speak} | /bimo/say {text} | /bimo/act {name}"})
+                    if self.path.startswith("/bimo/broll"): return self._json(200, deck.bimo.broll_status())   # the b-roll show: state + timed beat log
+                    return self._json(404, {"error": "GET /bimo/status | /bimo/broll; POST /bimo/chat {message, speak} | /bimo/say {text} | /bimo/act {name} | /bimo/broll"})
                 if self.path.startswith("/state"): return self._json(200, deck.view())
                 if self.path.startswith("/gps"): return self._json(200, deck.gps_report())            # every receiver + the deck's position (BIMO display)
                 if self.path.startswith("/display"): return self._json(200, deck.display.status())    # the BIMO display link
@@ -831,7 +832,33 @@ class Deck:
                     if self.path.startswith("/bimo/chat"): return self._json(200, deck.bimo.chat(body.get("message") or body.get("text"), bool(body.get("speak"))))
                     if self.path.startswith("/bimo/say"): return self._json(200, deck.bimo.say(body.get("text") or ""))
                     if self.path.startswith("/bimo/act"): return self._json(200, deck.bimo.act(str(body.get("name") or "")))
-                    return self._json(404, {"error": "POST /bimo/converse | /bimo/chat | /bimo/say | /bimo/act"})
+                    if self.path.startswith("/bimo/broll"):                   # the director scripts his b-roll (bimo.py, his tools/broll.py)
+                        # {brief, channel?, minutes?, run?} -> a beat list from the mind (run=true sends it) | {script} -> sent as is |
+                        # {start: {channel, minutes, power}} = his unscripted show | {stop: true} -> stopped, beat log filed | {file_log: true}
+                        if body.get("stop"):
+                            r = deck.bimo.broll({"stop": True})
+                            st = deck.bimo.broll_status()
+                            try: r["filed"] = deck.studio.broll_log(st) if st.get("ok") else None
+                            except Exception as e: r["filed"] = {"error": str(e)[:120]}
+                            return self._json(200, r)
+                        if body.get("file_log"):
+                            try: return self._json(200, {"ok": True, "filed": deck.studio.broll_log(deck.bimo.broll_status())})
+                            except Exception as e: return self._json(200, {"ok": False, "error": str(e)[:160]})
+                        if isinstance(body.get("start"), dict): return self._json(200, deck.bimo.broll({"start": body["start"]}))
+                        mins = body.get("minutes") or 10
+                        if body.get("brief"):
+                            quiet = lambda t: str(http_json(deck.voice.pc("mind") + "/v1/chat/completions", timeout=240,
+                                                            body={"messages": [{"role": "user", "content": t}], "max_tokens": 1200})["choices"][0]["message"].get("content") or "")
+                            plan = deck.bimo.broll_plan(body["brief"], quiet, str(body.get("channel") or ""), mins)
+                            if not body.get("run"): return self._json(200, plan)
+                            sc = plan["script"]
+                        else:
+                            sc = deck.bimo.broll_clean(body.get("script"))
+                            if not sc: return self._json(400, {"ok": False, "error": "script.beats: none his side knows (" + ", ".join(deck.bimo.BEATS) + ")"})
+                        r = deck.bimo.broll({"script": sc, "minutes": max(0, min(240, float(body.get("show_minutes") or 0)))})
+                        r["script"] = sc
+                        return self._json(200, r)
+                    return self._json(404, {"error": "POST /bimo/converse | /bimo/chat | /bimo/say | /bimo/act | /bimo/broll"})
                 if self.path.startswith("/screen"): return self._json(200, screen.update(body))   # {level} | {preset: day|night|auto}
                 if self.path.startswith("/gev/settings"): return self._json(200, {"ok": True, "settings": deck.nav.set_settings(body)})
                 if self.path.startswith("/phone_screen"):                     # {on: bool}: the DeckD app's "Second screen" switch -> phone_screen.py
