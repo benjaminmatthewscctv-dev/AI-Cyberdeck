@@ -52,3 +52,22 @@ See `../deckdispatch/lab.py` and `../deckdispatch/decklab/`.
 - **On the page.** A **Labs** button opens a panel to start an engagement, see its state and allowlist, pick the active lab ("Work
   here") and close it. While a lab is active the composer shows a "Lab: <name>" chip and sends tasks into it; a lab task's card is
   tagged with the engagement, and each `scope_add` shows up as an Approve/Deny prompt naming the host.
+
+## Tools the agent builds for itself
+
+A small model wastes its steps working the same job out again from bare shell commands. With `"toolsmith": {"enabled": true}` in
+`deckdispatch.json` (on for this board) a job that was worked out once is kept as a tool: a name, one sentence on when to use it,
+its arguments and a bash script. It joins the agent's tool list beside the built-in ones, marked "built on this deck".
+
+- **The agent builds one** by calling `make_tool` mid-task, and can call it in the same task. `forget_tool` deletes one.
+- **The toolsmith builds one**: after a task that took two or more commands, a second short pass of the model is shown the request and
+  the commands that worked, and writes a tool from them, or declines when the job was a one-off. The task's log says
+  "built a tool for next time: <name>". It runs only when nothing else is waiting, and never for a lab task.
+- A built tool is a shell script run as the board's user, which is what `run_command` already is: it has the same scope (`full`) and
+  the same approval rules. No `sudo`; arguments reach the script as environment variables, never as text pasted into it.
+- Each tool is one JSON file in `~/.local/share/deckdispatch/tools/` (at most 24). `GET /api/dispatch/tools` lists them;
+  `POST /api/dispatch/tools/forget {"name": ...}` deletes one. **A built tool is not tested before it is kept** (only checked that bash
+  can parse it), so read a new one once: the first one built here misread the temperature sensors and was corrected by hand.
+
+Also for the small model: `list_services` (the user's services, failed system services and containers, in one call), 24 steps a task
+on this board, and a task that runs out of steps now ends with what was found and done, in words, where it used to end as a failure.

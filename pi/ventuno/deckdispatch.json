@@ -23,6 +23,10 @@
   },
   "local_chars": 40000,
   "result_max": 12000,
+  "max_steps": 24,
+  "toolsmith": {
+    "enabled": true
+  },
   "offload": {
     "enabled": false
   },
