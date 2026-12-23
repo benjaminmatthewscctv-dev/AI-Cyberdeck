@@ -1,0 +1,6 @@
+{
+  "uuid": "osk-on-touch@deck",
+  "name": "On-screen keyboard on touch",
+  "description": "Raises the on-screen keyboard when a text box is tapped in an app that asks for it only once (Chromium, so the Dispatcher window).",
+  "shell-version": ["46"]
+}

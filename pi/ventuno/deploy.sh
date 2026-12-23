@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 B="arduino@${1:-192.168.1.127}"; K=(-i "$HOME/.ssh/id_ed25519_bimo" -o BatchMode=yes -o ConnectTimeout=8 -o HostKeyAlias=192.168.1.127); S=".bak-$(date +%Y%m%d-%H%M%S)"
 T=$(ssh "${K[@]}" "$B" 'mktemp -d')
 scp -q "${K[@]}" ../deckdispatch/{deckdispatch.py,lab.py,page.html,test_deckdispatch.py,test_selector.py,test_lab.py} ../deckrouter/router.py deckdispatch.json deckrouter.yaml open.sh dispatcher.desktop dispatcher.svg "$B:$T/"
-scp -rq "${K[@]}" ../deckdispatch/decklab "$B:$T/"
+scp -rq "${K[@]}" ../deckdispatch/decklab osk-on-touch@deck "$B:$T/"
 ssh "${K[@]}" "$B" "T=$T S=$S bash -s" <<'R'
 set -eu
 cd "$T"; find . -type f -exec sed -i 's/\r$//' {} +
@@ -22,6 +22,9 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:
 gio set ~/Desktop/dispatcher.desktop metadata::trusted true 2>/dev/null || true
 fav=$(gsettings get org.gnome.shell favorite-apps 2>/dev/null || true)       # pinned to the dock, once
 case "$fav" in *dispatcher.desktop*|"") ;; "["*"]") gsettings set org.gnome.shell favorite-apps "['dispatcher.desktop', ${fav#[}" ;; esac
+X=osk-on-touch@deck; for f in metadata.json extension.js; do put "$X/$f" ~/.local/share/gnome-shell/extensions/$X/$f; done   # keyboard for the Dispatcher's text box; the shell loads it at the next login
+ext=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || true)
+case "$ext" in *"$X"*|"") ;; "["*"]") gsettings set org.gnome.shell enabled-extensions "['$X', ${ext#[}" ;; esac
 W=~/.config/systemd/user/deckdispatch.service.d/board.conf      # it waited for Tailscale at start: no longer needed
 [ ! -e "$W" ] || mv "$W" "$W$S"
 systemctl --user daemon-reload; systemctl --user restart deckrouter deckdispatch; sleep 4
