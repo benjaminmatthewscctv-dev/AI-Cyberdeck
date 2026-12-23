@@ -32,6 +32,7 @@ the deck, whether it came from the PC, the phone app or the dashboard) and a scr
 
   GET  /                              the page: the selector, a question box, the tasks and their answers
   POST /api/dispatch/mode             {mode: "pc" | "offline"}
+  GET  /api/screen , POST {level: 20..100}   the screen's brightness, where the config has "screen" (brightness.py)
   GET  /api/state                     {dispatch: {tasks, pending, running, brain, online, auto}}
   GET  /api/dispatch/tasks?limit=N    newest first: [{id, text, state, status, updated, brain, scope, where}]
   GET  /api/dispatch/task?id=         the whole task with its events (the progress log)
@@ -61,7 +62,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import brightness as _bright
 import lab as _lab
+import toolsmith as _smith
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCOPES = ("look", "act", "full")
@@ -81,6 +84,7 @@ DEFAULTS = {
     "auto": "full",
     "moving_guard": False,
     "max_steps": 16,
+    "toolsmith": None,                      # tools the agent builds for itself (toolsmith.py). None = off; {"enabled": true} turns it on
     "home_model": "",                       # "" = the PC Dispatcher's pick for the kind of job
     "home_timeout": 240, "local_timeout": 900,
     # the larger on-deck model for hard jobs offline: loaded when this much memory is available (swapping models gives the
@@ -104,6 +108,8 @@ DEFAULTS = {
     "models_dir": "~/models", "model_max_gb": 5.5,
     "data": "~/.local/share/deckdispatch",
     "config_dir": "~/.config/deckdispatch",
+    "world_view": "",                       # where the PC's 3D world can be looked at from this deck, e.g. http://127.0.0.1:8776/ (a link the PC opens). "" = no button
+    "screen": None,                         # brightness of a screen the desktop dims (brightness.py). None = off
     "labs": None,                           # sealed pentest / RE labs (lab.py). None = off; a board turns it on with a dict
 }
 SYSTEM = """You are the dispatcher on a Raspberry Pi 5 cyberdeck mounted in a car. The owner gives you one request; carry it out with the tools, then answer in one or two short plain sentences (they are shown on a small dash display and may be spoken). For research, a few more sentences with the findings are fine.
@@ -134,6 +140,9 @@ LAB_SYSTEM = """You are a reverse-engineering and security analyst working for t
 If you cannot call tools natively, write one call per reply as:
 <tool_call>{"name": "tool_name", "arguments": {...}}</tool_call>
 and wait for the result."""
+BUILD_NOTE = """
+- Tools marked "built on this deck" were made here for jobs done before: when one fits, use it instead of working the job out again.
+- When a request took you several commands and is likely to be asked again, save what worked with make_tool before you answer."""
 MODES = ("pc", "offline")
 _MODE_RE = re.compile(r"^\s*(?:please\s+)?(?:go|switch\s+(?:over\s+)?to|change\s+to|use|run\s+(?:on|from))\s+(?:the\s+|my\s+)?"
                       r"(?:(?P<off>offline|on-?\s?board)|(?P<pc>main\s+pc|home\s+pc|pc|online))(?:\s+(?:mode|models?))?\s*[.!]?\s*$", re.I)
@@ -238,6 +247,7 @@ class Tools:
         "where_am_i": ("look", "The deck's position, speed, heading and the route it is guiding, if any.", {}),
         "deck_status": ("look", "The deck's state in brief: GPS, navigation, which links are up.", {}),
         "radio_status": ("look", "Whether the LoRa radio (DeckLink L1) is connected, and what the deck knows of it.", {}),
+        "list_services": ("look", "What runs on this deck and whether it is up: the user's services, failed system services, and containers. Start here for anything about a service that is down or misbehaving.", {"match": "only names containing this word, e.g. 'tts' (optional)"}),
         "list_devices": ("look", "Everything attached to the deck: USB devices, serial ports, cameras, network links, Bluetooth, I2C buses.", {}),
         "list_models": ("look", "The models this deck can use: the ones on the Pi (and which is loaded), the home PC's when reachable, memory and disk.", {}),
         "find_models": ("look", "Search Hugging Face for GGUF models small enough for this Pi. Returns repositories with a file to install.", {"query": "what to look for, e.g. 'qwen coder 7b instruct gguf'"}),
@@ -262,7 +272,12 @@ class Tools:
         "lab_note": ("look", "Record a note in the engagement's log: an observation or a finding.", {"text": "the note"}),
         "scope_add": ("full", "Request that the owner allow one live host out of the lab (default-deny: the lab reaches nothing until a host is approved). The owner approves each one. Use only for hosts in the engagement's scope.", {"host": "the hostname or IP to allow", "why": "why it is in scope (optional)"}),
     }
-    OPTIONAL = ("timeout", "start", "offset", "baud", "send", "seconds", "why")
+    # building tools (toolsmith.py), given when the deck has it on: what the agent builds joins the list beside the built-in ones
+    SHOP_SPEC = {
+        "make_tool": ("full", "Save a job you worked out as a new tool, so next time it is one call. Use it when a request took several commands and is likely to be asked again.", {"name": "lower_snake_case name for the job", "description": "one sentence: what it does and when to use it", "script": "the bash script; each argument arrives as an environment variable of the same name", "args": "the arguments as 'name: meaning; name: meaning' (optional)"}),
+        "forget_tool": ("full", "Delete a tool that was built on this deck (one that is wrong or no longer needed).", {"name": "the built tool's name"}),
+    }
+    OPTIONAL = ("timeout", "start", "offset", "baud", "send", "seconds", "why", "match", "args")
 
     def __init__(self, cfg=None, http=http_json, fetch=http_text, serial_mod=None):
         cfg = dict(DEFAULTS, **(cfg or {}))
@@ -270,13 +285,25 @@ class Tools:
         self.http = http; self.fetch = fetch; self.serial = serial_mod
         self.note = lambda text: None                                # the dispatcher puts the running task's progress line here
         self.labs = None; self.engagement = None                     # set per pentest task: the engagements manager and the current engagement's id
+        self.shop = None                                             # the built tools (toolsmith.Workshop), when the deck has them on
+
+    def _building(self):
+        return bool(self.shop and self.shop.enabled)
 
     def _spec(self, name):
-        return self.SPEC.get(name) or self.LAB_SPEC.get(name)
+        s = self.SPEC.get(name) or self.LAB_SPEC.get(name)
+        if s or not self._building(): return s
+        if name in self.SHOP_SPEC: return self.SHOP_SPEC[name]
+        for n, desc, args in self.shop.specs():
+            if n == name: return ("full", desc, args)                # a built tool is a shell script: the same scope as run_command
+        return None
 
     def specs(self, lab=False):
-        out = []
-        for name, (scope, desc, args) in (self.LAB_SPEC if lab else self.SPEC).items():
+        out = []; table = dict(self.LAB_SPEC if lab else self.SPEC)
+        if not lab and self._building():
+            table.update(self.SHOP_SPEC)
+            table.update({n: ("full", "%s (built on this deck)" % desc, args) for n, desc, args in self.shop.specs()})
+        for name, (scope, desc, args) in table.items():
             out.append({"type": "function", "function": {"name": name, "description": "%s [%s]" % (desc, scope),
                         "parameters": {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in args.items()},
                                        "required": [k for k in args if k not in self.OPTIONAL]}}})
@@ -288,6 +315,7 @@ class Tools:
     def call(self, name, args):
         s = self._spec(name)
         if not s: return {"ok": False, "error": "no such tool: %s" % name}
+        if self._building() and self.shop.has(name): return self.shop.run(name, {k: v for k, v in (args or {}).items() if k in s[2]})
         try: return getattr(self, "t_" + name)(**{k: v for k, v in (args or {}).items() if k in s[2]})
         except TypeError as e: return {"ok": False, "error": "bad arguments: %s" % e}
         except Exception as e:                                       # noqa: BLE001 - a tool's failure is the agent's news, not a crash
@@ -341,6 +369,18 @@ class Tools:
             out["link"] = (s.get("links") or {}).get("tracker"); out["info"] = s.get("tracker_info"); out["last"] = s.get("radio")
         except Exception: pass                                       # noqa: BLE001
         if not port: out["note"] = "the LoRa radio is not on USB"
+        return out
+
+    def t_list_services(self, match=""):
+        want = str(match or "").strip().lower()
+        pick = lambda text: [l for l in text.splitlines() if l.strip() and (not want or want in l.lower())][:60]      # noqa: E731
+        out = {"ok": True,
+               "user_services": pick(self._sh("systemctl --user list-units --type=service --all --no-legend --plain | awk '{print $1, $3, $4}'", 10)),
+               "failed_system_services": pick(self._sh("systemctl list-units --type=service --state=failed --no-legend --plain | awk '{print $1, $3, $4}'", 10)),
+               "containers": pick(self._sh("docker ps -a --format '{{.Names}}  {{.Status}}  {{.Ports}}' 2>/dev/null", 10)),
+               "how": "logs: journalctl --user -u NAME -n 40, or docker logs --tail 40 NAME. Restart: systemctl --user restart NAME, or docker restart NAME."}
+        if want and not (out["user_services"] or out["failed_system_services"] or out["containers"]):
+            out["note"] = "nothing is named like '%s': call list_services with no match to see everything" % want
         return out
 
     def t_list_devices(self):
@@ -510,6 +550,14 @@ class Tools:
         if os.path.exists(p) and not os.path.exists(p + ".bak-dispatch"): shutil.copy2(p, p + ".bak-dispatch")
         with open(p, "w", encoding="utf-8") as f: f.write(str(content))
         return {"ok": True, "path": p, "bytes": len(str(content).encode())}
+
+    def t_make_tool(self, name, description, script, args=""):
+        try: return self.shop.make(name, description, script, args, by="agent")
+        except _smith.ToolError as e: return {"ok": False, "error": str(e)}
+
+    def t_forget_tool(self, name):
+        try: return self.shop.forget(name)
+        except _smith.ToolError as e: return {"ok": False, "error": str(e)}
 
     def t_install_model(self, repo, file, name):
         repo, file = str(repo).strip(), str(file).strip()
@@ -766,6 +814,7 @@ class Brains:
         self.errors = {}
         for name, model, timeout in cands:
             body = {"model": model, "messages": messages, "temperature": 0.2, "stream": False, "tools": tools}
+            if not tools: body.pop("tools")
             if self.mode: body["deck_strict"] = True
             if name == "local":
                 ex = self.cfg.get("local_extra") or {}
@@ -774,7 +823,7 @@ class Brains:
             try:
                 try: d = self.post(self.router + "/v1/chat/completions", body, timeout)
                 except urllib.error.HTTPError as e:
-                    if e.code != 400: raise
+                    if e.code != 400 or "tools" not in body: raise
                     body.pop("tools"); d = self.post(self.router + "/v1/chat/completions", body, timeout)   # a backend that takes no tool list: the written form still works
                 msg = ((d.get("choices") or [{}])[0].get("message")) or {}
                 content = str(msg.get("content") or "")
@@ -811,6 +860,9 @@ class Dispatcher:
         self.offload = offload or Offloader(self.cfg)
         self.labs = labs if labs is not None else _lab.Engagements(self.cfg.get("labs"))
         self.tools.labs = self.labs
+        self.screen = _bright.Screen(self.cfg.get("screen"))
+        if self.tools.shop is None:
+            self.tools.shop = _smith.Workshop(self.cfg.get("toolsmith"), self.cfg["data"], reserved=set(Tools.SPEC) | set(Tools.LAB_SPEC) | set(Tools.SHOP_SPEC))
         self.lock = threading.RLock(); self.tasks = {}; self.q = queue.Queue(); self.waits = {}; self.idle_since = time.time()
         self._load()
         self.mode_file = os.path.join(os.path.expanduser(self.cfg["data"]), "mode.json"); self.mode_note = ""
@@ -907,6 +959,11 @@ class Dispatcher:
             mode = "offline" if said.group("off") else "pc"; self.set_mode(mode); t["kind"] = "quick"
             self._end(t, "done", "done", result="Offline: this board's own models answer now." if mode == "offline" else "Main PC: its models answer now.")
             return self.view(t)
+        bright = self.screen.said(text) if not eng else None
+        if bright is not None:
+            with self.lock: self.tasks[t["id"]] = t
+            t["kind"] = "quick"; self._end(t, "done", "done", result=self.screen.told(bright))
+            return self.view(t)
         with self.lock: self.tasks[t["id"]] = t
         self._event(t, "status", "waiting"); self.q.put(t["id"])
         return self.view(t)
@@ -943,6 +1000,18 @@ class Dispatcher:
         if now - at > 10: val = bool(self.brains.health()["home"]); self._home = (now, val)
         return val
 
+    def world(self, now=None):
+        """the PC's 3D world, view only: its address, and whether the PC's link to it is up (looked at most every 5 s)"""
+        url = str(self.cfg.get("world_view") or "")
+        if not url.startswith("http://127.0.0.1:"): return {"url": "", "up": False}
+        now = now or time.time(); at, up = getattr(self, "_world", (0.0, False))
+        if now - at > 5:
+            try:
+                with urllib.request.urlopen(url.rstrip("/") + "/ok", timeout=2) as r: up = json.loads(r.read(2000)).get("window") == "open-range"
+            except (OSError, ValueError, AttributeError): up = False
+            self._world = (now, up)
+        return {"url": url, "up": up}
+
     # ---- engagements (pentest / RE labs)
     def open_engagement(self, name):
         try: return self.labs.view(self.labs.open(name))
@@ -966,6 +1035,7 @@ class Dispatcher:
         return {"dispatch": {**sel, "tasks": ts, "total": total, "pending": sum(1 for t in ts if t["state"] == "needs_approval"), "running": sum(1 for t in ts if t["state"] == "running"),
                              "home": home, "offloaded": [u for _k, u in self.offload.stopped],
                              "brain": self.brains.last, "model": self.brains.last_model, "online": home, "auto": self.cfg["auto"],
+                             "screen": self.screen.view(), "world": self.world(),
                              "labs": {"enabled": self.labs.enabled, "open": [self.labs.view(e) for e in self.labs.list() if e.get("state") == "open"]}}}
 
     # ---- the work
@@ -984,7 +1054,21 @@ class Dispatcher:
                 else: self._run(t)
             except Exception as e:                                   # noqa: BLE001
                 self._end(t, "failed", "failed", error=str(e))
+            try: self._smith(t)
+            except Exception as e:                                   # noqa: BLE001 - a tool not built costs nothing
+                print("deckdispatch: toolsmith: %s" % e, flush=True)
             self.idle_since = time.time()
+
+    def _smith(self, t):
+        """the toolsmith: after a job that took several commands, a second short pass of the model turns what worked into a
+        tool for next time. Only when nothing else is waiting, and never for a lab task."""
+        shop = self.tools.shop; cmds = [c for c, ok in t.get("_cmds") or [] if ok]
+        if not (shop and shop.enabled and shop.auto) or t["state"] != "done" or t.get("engagement") or t.get("_built"): return
+        if len(cmds) < shop.min_commands or not self.q.empty(): return
+        cands = self.brains.candidates(t["kind"], None, lambda text: None, self.brains.health())
+        r = self.brains.chat(shop.brief(self.cfg["machine"], t["text"], cmds, {n for n, _d, _a in shop.specs()} | set(Tools.SPEC)), None, cands, kind=t["kind"])
+        name = shop.keep(r["content"], task=t["id"])
+        if name: self._event(t, "built", "built a tool for next time: %s" % name)
 
     def tidy(self, now=None):
         """give the deck back what was stopped for an offline task: once nothing is running and `linger_s` has passed, or as
@@ -1039,13 +1123,16 @@ class Dispatcher:
                 sysmsg += "\nThis engagement can reach owner-approved targets; its allowlist is %s." % (", ".join(eng.get("hosts") or []) or "empty, so scope_add a host first")
             else:
                 sysmsg += "\nThis engagement is fully air-gapped: there is no network at all, so do not try to reach anything and scope_add will not help."
-        else: sysmsg = BOARD_SYSTEM.replace("%s", self.cfg["machine"], 1) if self.cfg["machine"] else SYSTEM
+        else:
+            sysmsg = BOARD_SYSTEM.replace("%s", self.cfg["machine"], 1) if self.cfg["machine"] else SYSTEM
+            if self.tools._building(): sysmsg += BUILD_NOTE
         msgs = [{"role": "system", "content": sysmsg}]
         for q, a in self._thread(t.get("after")): msgs += [{"role": "user", "content": q[:3000]}, {"role": "assistant", "content": a[:3000]}]
         msgs.append({"role": "user", "content": t["text"]})
-        specs = self.tools.specs(lab=bool(t.get("engagement"))); last = None; nudged = False
+        last = None; nudged = False; t["_cmds"] = []
         for _step in range(int(self.cfg["max_steps"])):
             if t.get("_cancel"): return self._end(t, "cancelled", "cancelled")
+            specs = self.tools.specs(lab=bool(t.get("engagement")))     # each step: a tool built a moment ago is callable now
             try: r = self.brains.chat(msgs, specs, cands, allow_empty=last is not None, kind=t["kind"])
             except RuntimeError as e:
                 if last is not None:                                 # the work is done; only the model's closing words are missing
@@ -1082,8 +1169,18 @@ class Dispatcher:
                         res = self.tools.call(c["name"], c["args"])
                         self._event(t, "result", json.dumps(res)[:500])
                         last = (c["name"], res)
+                        if c["name"] == "run_command": t["_cmds"].append((str((c["args"] or {}).get("command") or ""), bool(res.get("ok"))))
+                        elif c["name"] == "make_tool" and res.get("ok"): t["_built"] = True
                 body = json.dumps(res)[:9000]
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": body} if c.get("native") else {"role": "user", "content": "<tool_result name=\"%s\">%s</tool_result>" % (c["name"], body)})
+        # out of steps. What was found and done is still worth the owner's while: ask for it in words, once, before giving up
+        if last is not None and not t.get("_cancel"):
+            msgs.append({"role": "user", "content": "You are out of steps: do not call another tool. Tell the owner in a few short sentences what you found, what you changed, and what is still left to do."})
+            try: text = self.brains.chat(msgs, None, cands, kind=t["kind"])["content"]
+            except RuntimeError: text = ""
+            if text:
+                self._event(t, "status", "out of steps: reporting what was done")
+                return self._end(t, "done", "done", result=text)
         self._end(t, "failed", "gave up", error="not finished after %d steps" % int(self.cfg["max_steps"]))
 
     @staticmethod
@@ -1207,7 +1304,9 @@ def make_handler(d, token=""):
             if u.path == "/api/state": return self._guard(d.state)
             if u.path == "/api/dispatch/tasks": return self._guard(lambda: d.list(int(q.get("limit") or 20)))
             if u.path == "/api/dispatch/task": return self._guard(lambda: d.view(d.get(q.get("id"))))
+            if u.path == "/api/screen": return self._guard(d.screen.view)
             if u.path == "/api/lab/engagements": return self._guard(d.engagements)
+            if u.path == "/api/dispatch/tools": return self._guard(lambda: {"enabled": d.tools._building(), "tools": d.tools.shop.view()})
             self._send(404, {"error": "GET /api/state /api/dispatch/tasks /api/dispatch/task?id= /api/lab/engagements ; POST /api/dispatch {text} /api/dispatch/approve|deny|cancel {id} /api/lab/open|close"})
 
         def do_POST(self):
@@ -1218,11 +1317,13 @@ def make_handler(d, token=""):
             if p == "/api/dispatch":
                 if body.get("home_models") or body.get("home_default"): d.brains.learn(body.get("home_models"), body.get("home_default"))
                 return self._guard(lambda: d.submit(body.get("text"), body.get("source") or "text", body.get("actor") or "local", body.get("kind"), body.get("model"), body.get("after"), body.get("engagement")))
+            if p == "/api/screen": return self._guard(lambda: d.screen.set(body.get("level")))
             if p == "/api/lab/open": return self._guard(lambda: d.open_engagement(body.get("name")))
             if p == "/api/lab/close": return self._guard(lambda: d.close_engagement(body.get("id")))
             if p == "/api/dispatch/mode": return self._guard(lambda: d.set_mode(body.get("mode")))
             if p == "/api/dispatch/approve": return self._guard(lambda: d.decide(body.get("id"), True))
             if p == "/api/dispatch/deny": return self._guard(lambda: d.decide(body.get("id"), False))
+            if p == "/api/dispatch/tools/forget": return self._guard(lambda: d.tools.t_forget_tool(body.get("name")))
             if p == "/api/dispatch/cancel": return self._guard(lambda: d.cancel(body.get("id")))
             if p == "/api/dispatch/settings": return self._guard(lambda: d.brains.learn(body.get("home_models"), body.get("home_default")))
             self._send(404, {"error": "no such route"})

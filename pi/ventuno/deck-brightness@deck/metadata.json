@@ -1,0 +1,7 @@
+{
+  "uuid": "deck-brightness@deck",
+  "name": "Screen brightness",
+  "description": "A brightness slider in the system menu for a screen Linux cannot dim itself (HDMI, no backlight control). It darkens the picture; the Dispatcher sets it too.",
+  "shell-version": ["46"],
+  "session-modes": ["user", "unlock-dialog"]
+}
