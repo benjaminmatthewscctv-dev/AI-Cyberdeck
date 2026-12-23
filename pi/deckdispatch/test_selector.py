@@ -121,6 +121,13 @@ class RouterSide(unittest.TestCase):
     def test_the_next_address_is_tried(self):
         good = self.srv(200, "pc"); b = R.Backend("home", {"endpoints": ["http://127.0.0.1:9", good]}); self.assertTrue(b.health()); self.assertEqual(b.endpoint, good)
         b = R.Backend("home", {"endpoints": [self.srv(503, "x"), "http://127.0.0.1:9"]}); self.assertFalse(b.health()); self.assertEqual(b.detail, "on hold")
+    def test_the_address_that_answered_is_asked_first_next_time(self):
+        seen = []; good = self.srv(200, "pc"); b = R.Backend("home", {"endpoints": ["http://127.0.0.1:9", good]})
+        real = R.urllib.request.urlopen
+        def spy(req, timeout=None): seen.append(req.full_url); return real(req, timeout=timeout)
+        R.urllib.request.urlopen = spy; self.addCleanup(setattr, R.urllib.request, "urlopen", real)
+        self.assertTrue(b.health()); b.checked = 0; del seen[:]
+        self.assertTrue(b.health()); self.assertEqual(seen, [good + "/v1/models"])       # away from home: no second wait on the home address
     def test_strict_never_moves_to_the_other_machine(self):
         rt = R.Router({"backends": {"local": {"endpoint": self.srv(200, "board")}, "home": {"endpoint": self.srv(503, "pc")}}})
         s = ThreadingHTTPServer(("127.0.0.1", 0), R.make_handler(rt)); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)

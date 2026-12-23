@@ -88,12 +88,15 @@ class Backend:
         if not self.enabled: self.detail = "disabled"; return False
         if time.time() - self.checked < max_age: return self.alive
         self.checked = time.time()
-        if len(self.endpoints) > 1: timeout = min(timeout, 2.5)
+        # Away from home (a phone's hotspot) the home-network addresses only time out, so the address that answered last
+        # time is asked first: the wait is paid once, not at every check. When it stops answering, the list is tried from
+        # the top again. The last address in the list (the spare, e.g. Tailscale through a relay) keeps the full timeout.
+        order = ([self.endpoint] if self.alive and self.endpoint in self.endpoints else []) + [e for e in self.endpoints if not (self.alive and e == self.endpoint)]
         said = ""
-        for ep in self.endpoints:
+        for i, ep in enumerate(order):
             try:
                 req = urllib.request.Request(ep + "/v1/models", headers=self.headers())
-                with urllib.request.urlopen(req, timeout=timeout) as r:
+                with urllib.request.urlopen(req, timeout=timeout if i == len(order) - 1 else min(timeout, 2.5)) as r:
                     if r.status == 200:
                         self.endpoint = ep; self.alive = True; self.detail = "ok"; return True
             except urllib.error.HTTPError as e:                       # it is there and says why not: worth more than another address's timeout
